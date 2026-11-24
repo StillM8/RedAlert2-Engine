@@ -44,6 +44,15 @@ export class AresPassengerTurretTrait implements NotifyTick {
         };
     }
 
+    validateState(state: unknown): void {
+        if (typeof state !== "object" || state === null) throw new Error("Invalid Ares PassengerTurret state: expected an object");
+        const candidate = state as Record<string, unknown>;
+        if (candidate.version !== ARES_PASSENGER_TURRET_STATE_VERSION ||
+            !Number.isSafeInteger(candidate.lastTurretIndex) || (candidate.lastTurretIndex as number) < -1) {
+            throw new Error("Invalid Ares PassengerTurret state");
+        }
+    }
+
     /**
      * Replaces the latched index only after the payload validates. An invalid
      * payload throws instead of mutating, so a corrupt snapshot cannot leave

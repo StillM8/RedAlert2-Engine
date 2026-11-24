@@ -94,6 +94,7 @@ function sourceKey(section: string, key: string): string {
  */
 export class IniSourceLoader {
     private readonly cache = new Map<string, EffectiveIni>();
+    private cacheGeneration?: number;
 
     constructor(private readonly vfs: VirtualFileSystem) {}
 
@@ -102,6 +103,11 @@ export class IniSourceLoader {
     }
 
     loadEffectiveIni(entryFile: string): EffectiveIni | undefined {
+        const generation = this.vfs.getContentGeneration();
+        if (generation !== this.cacheGeneration) {
+            this.cache.clear();
+            this.cacheGeneration = generation;
+        }
         const normalizedEntry = tryNormalizeGamePath(entryFile);
         if (!normalizedEntry || !this.vfs.fileExists(normalizedEntry)) {
             return undefined;

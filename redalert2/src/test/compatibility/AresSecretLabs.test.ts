@@ -213,6 +213,24 @@ describe("Ares SecretLab runtime", () => {
         expect(a.service.getHash()).toBe(b.service.getHash());
     });
 
+    test("a Reveal boon reveals the capturer's canonical shroud", () => {
+        const { building, owner } = makeLabService();
+        let revealedFor: any;
+        const fixture = makeLabService();
+        fixture.game.mapShroudTrait = {
+            revealAllForPlayer: (player: any) => { revealedFor = player; },
+            getPlayerShroud: () => ({}),
+        };
+        const grant = fixture.service.grant({
+            boons: [parseAresSecretLabBoon("Reveal")],
+            generateOnCapture: true,
+            requiredHouses: [],
+            forbiddenHouses: [],
+        }, fixture.building, fixture.owner)!;
+        expect(grant.delivered).toBe(true);
+        expect(revealedFor).toBe(fixture.owner);
+    });
+
     test("a money boon credits the capturer", () => {
         const { service, building, owner } = makeLabService();
         service.grant({

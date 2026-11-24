@@ -11,12 +11,30 @@ export function isAresFirestormActive(owner: any): boolean {
 }
 
 export function setAresFirestormActive(owner: any, active: boolean): void {
-    if (owner) owner.aresFirestormActive = active;
+    if (!owner) return;
+    owner.aresFirestormSuperWeaponActive = active;
+    owner.aresFirestormActive = active || owner.aresFirestormTriggerActive === true;
+}
+
+/** Map action 92/93 owns an independent latch and must not cancel an SW activation. */
+export function setAresFirestormTriggerActive(owner: any, active: boolean): void {
+    if (!owner) return;
+    owner.aresFirestormTriggerActive = active;
+    owner.aresFirestormActive = active || owner.aresFirestormSuperWeaponActive === true;
+}
+
+/** Ares stores the four-way wall mask in the low bits and adds 32 while active. */
+export function getAresFirestormWallFrameIndex(connectionMask: number, active: boolean): number {
+    if (!Number.isInteger(connectionMask) || connectionMask < 0 || connectionMask > 0x0f) {
+        throw new RangeError(`Invalid Firestorm wall connection mask: ${connectionMask}`);
+    }
+    return connectionMask + (active ? 32 : 0);
 }
 
 export function isAresFirestormWall(object: any): boolean {
     return !!object &&
         object.isDestroyed !== true &&
+        object.isSpawned !== false &&
         !object.limboData &&
         (object.rules?.firestormWall === true || object.rules?.ares?.firestormWall === true);
 }

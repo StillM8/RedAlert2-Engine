@@ -2,9 +2,12 @@ import { fnv32aStrings } from "@/util/math";
 import { scalarStateHash } from "@/util/stateHash";
 import { TagRepeatType } from "@/data/map/tag/TagRepeatType";
 import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
+import { TriggerEventType } from "@/data/map/trigger/TriggerEventType";
+import { EventType } from "@/game/event/EventType";
 import { TriggerExecutorFactory } from "@/game/trigger/TriggerExecutorFactory";
 import {
     canRememberTriggerEvent,
+    isPersistentTriggerEvent,
     isTemporalTriggerEvent,
     TriggerCondition,
 } from "@/game/trigger/TriggerCondition";
@@ -191,6 +194,72 @@ function conditionCanRemember(condition: any, event = condition?.event): boolean
         return true;
     }
     return canRememberTriggerEvent(event);
+}
+
+function aresSpecificEventPriority(instance: TriggerInstance): number {
+    const eventTypes = instance.conditions.map((condition, index) =>
+        Number(condition.event?.type ?? instance.trigger?.events?.[index]?.type));
+    if (eventTypes.includes(TriggerEventType.ReverseEngineersType) ||
+        eventTypes.includes(TriggerEventType.AbductedByHouse) ||
+        eventTypes.includes(TriggerEventType.AbductsSomethingOfHouse) ||
+        eventTypes.includes(TriggerEventType.DestroyedByHouse) ||
+        eventTypes.includes(TriggerEventType.UnderEMPByHouse) ||
+        eventTypes.includes(TriggerEventType.RemovedEMPByHouse) ||
+        eventTypes.includes(TriggerEventType.DriverKilledByHouse) ||
+        eventTypes.includes(TriggerEventType.VehicleTakenByHouse)) return 0;
+    if (eventTypes.includes(TriggerEventType.ReverseEngineersAnything) ||
+        eventTypes.includes(TriggerEventType.Abducted) ||
+        eventTypes.includes(TriggerEventType.AbductsSomething) ||
+        eventTypes.includes(TriggerEventType.DestroyedByAny) ||
+        eventTypes.includes(TriggerEventType.UnderEMP) ||
+        eventTypes.includes(TriggerEventType.RemovedEMP) ||
+        eventTypes.includes(TriggerEventType.DriverKilled) ||
+        eventTypes.includes(TriggerEventType.VehicleTaken)) return 1;
+    return 2;
+}
+
+function triggerHasEventType(instance: TriggerInstance, type: TriggerEventType): boolean {
+    return instance.conditions.some((condition, index) =>
+        Number(condition.event?.type ?? instance.trigger?.events?.[index]?.type) === type);
+}
+
+function hasReverseEngineeringEvent(events: any[], kind: "type" | "anything"): boolean {
+    return events.some((event) =>
+        event?.type === EventType.AresReverseEngineering && event.kind === kind);
+}
+
+function hasOrderedEmpTriggerEvents(events: any[], instances: TriggerInstance[]): boolean {
+    const hasSpecificDisable = instances.some(instance => triggerHasEventType(instance, TriggerEventType.UnderEMPByHouse));
+    const hasGenericDisable = instances.some(instance => triggerHasEventType(instance, TriggerEventType.UnderEMP));
+    const hasSpecificEnable = instances.some(instance => triggerHasEventType(instance, TriggerEventType.RemovedEMPByHouse));
+    const hasGenericEnable = instances.some(instance => triggerHasEventType(instance, TriggerEventType.RemovedEMP));
+    const hasDisableEvent = events.some(event => event?.type === EventType.AresEmpStateChange && event.underEMP === true);
+    const hasEnableEvent = events.some(event => event?.type === EventType.AresEmpStateChange && event.underEMP === false);
+    return (hasDisableEvent && hasSpecificDisable && hasGenericDisable) ||
+        (hasEnableEvent && hasSpecificEnable && hasGenericEnable);
+}
+
+function hasOrderedDriverTriggerEvents(events: any[], instances: TriggerInstance[]): boolean {
+    return events.some(event => event?.type === EventType.AresDriverKilled) &&
+        instances.some(instance => triggerHasEventType(instance, TriggerEventType.DriverKilledByHouse)) &&
+        instances.some(instance => triggerHasEventType(instance, TriggerEventType.DriverKilled));
+}
+
+function hasOrderedVehicleTakenEvents(events: any[], instances: TriggerInstance[]): boolean {
+    const hasEntry = events.some(event => event?.type === EventType.EnterObject);
+    return hasEntry &&
+        instances.some(instance => triggerHasEventType(instance, TriggerEventType.EnteredBy)) &&
+        (instances.some(instance => triggerHasEventType(instance, TriggerEventType.VehicleTakenByHouse)) ||
+            instances.some(instance => triggerHasEventType(instance, TriggerEventType.VehicleTaken)));
+}
+
+function hasOrderedAbductionEvents(events: any[], instances: TriggerInstance[]): boolean {
+    const hasAbduction = events.some(event => event?.type === EventType.AresAbduction);
+    const hasAbductedPair = instances.some(instance => triggerHasEventType(instance, TriggerEventType.AbductedByHouse)) &&
+        instances.some(instance => triggerHasEventType(instance, TriggerEventType.Abducted));
+    const hasAbductsPair = instances.some(instance => triggerHasEventType(instance, TriggerEventType.AbductsSomethingOfHouse)) &&
+        instances.some(instance => triggerHasEventType(instance, TriggerEventType.AbductsSomething));
+    return hasAbduction && (hasAbductedPair || hasAbductsPair);
 }
 
 function conditionEventIndexes(instance: TriggerInstance): Set<number> {
@@ -876,9 +945,49 @@ export class TriggerManager {
 
     update(context: GameContext): void {
         const events = this.pendingGameEvents.splice(0, this.pendingGameEvents.length);
-        for (const instance of [...this.triggerInstances.values()]) {
+        const hasSpecificReverseEvent = hasReverseEngineeringEvent(events, "type");
+        const hasGenericReverseEvent = hasReverseEngineeringEvent(events, "anything");
+        const orderedInstances = [...this.triggerInstances.values()];
+        const hasDestroyedObjects = events.some((event) => event?.type === EventType.ObjectDestroy);
+        const hasSpecificDestroyedByHouseTrigger = orderedInstances.some((instance) =>
+            triggerHasEventType(instance, TriggerEventType.DestroyedByHouse));
+        const hasGenericDestroyedTrigger = orderedInstances.some((instance) =>
+            triggerHasEventType(instance, TriggerEventType.DestroyedByAny));
+        const hasSpecificDestroyedEvent = hasDestroyedObjects &&
+            hasSpecificDestroyedByHouseTrigger && hasGenericDestroyedTrigger;
+        const hasOrderedAresEvents =
+            (hasSpecificReverseEvent && hasGenericReverseEvent) ||
+            hasSpecificDestroyedEvent ||
+            hasOrderedEmpTriggerEvents(events, orderedInstances) ||
+            hasOrderedDriverTriggerEvents(events, orderedInstances) ||
+            hasOrderedVehicleTakenEvents(events, orderedInstances) ||
+            hasOrderedAbductionEvents(events, orderedInstances);
+        if (hasOrderedAresEvents) {
+            orderedInstances.sort((left, right) =>
+                aresSpecificEventPriority(left) - aresSpecificEventPriority(right));
+        }
+        let previousAresPriority: number | undefined;
+        for (const instance of orderedInstances) {
+            const aresPriority = aresSpecificEventPriority(instance);
+            if (hasOrderedAresEvents && previousAresPriority !== undefined && aresPriority > previousAresPriority) {
+                // Ares specific-house events precede their generic counterparts
+                // (80 before 79, 85 before 7, 63 before 62, 65 before 64,
+                // 68 before 67, 70 before 69, 72 before 71, and 74 before 73.
+                // Flush volatile tag work between the passes so a specific
+                // trigger can suppress its fallback.
+                this.flushSemiDetachments();
+                this.processDeferredDestruction();
+            }
+            previousAresPriority = aresPriority;
             this.normalizeInstance(instance);
             if (this.isUnavailable(instance, context)) {
+                continue;
+            }
+            // Dropping an unknown event must not turn a conjunction into an
+            // easier condition (or an empty, always-true conjunction).
+            // Do not partially execute a script or consume its tag when an
+            // action was dropped during parsing.
+            if (instance.trigger.hasUnknownEvents || instance.trigger.hasUnknownActions) {
                 continue;
             }
             const runtime = this.ensureTagRuntime(firstTagForTrigger(instance.trigger), instance.targets ?? []);
@@ -892,7 +1001,17 @@ export class TriggerManager {
             const lifetime = runtime?.lifetime ?? tagLifetime(firstTagForTrigger(instance.trigger));
             const persistent = lifetime === TagRepeatType.Persistent;
             if (!persistent) {
-                instance.eventMarks.clear();
+                const persistentEventIndexes = new Set(instance.conditions
+                    .map((condition, index) => ({ condition, index }))
+                    .filter(({ condition, index }) => isPersistentTriggerEvent(
+                        condition.event ?? instance.trigger?.events?.[index],
+                    ))
+                    .map(({ condition, index }) => conditionEventIndex(condition, index)));
+                for (const mark of instance.eventMarks) {
+                    if (!persistentEventIndexes.has(mark)) {
+                        instance.eventMarks.delete(mark);
+                    }
+                }
             }
             let allConditionsMet = true;
             let returnedTargets = false;
@@ -901,14 +1020,15 @@ export class TriggerManager {
                 const condition = instance.conditions[index];
                 const event = condition.event ?? instance.trigger?.events?.[index];
                 const eventIndex = conditionEventIndex(condition, index);
-                const result = persistent && instance.eventMarks.has(eventIndex)
+                const rememberEvent = persistent || isPersistentTriggerEvent(event);
+                const result = rememberEvent && instance.eventMarks.has(eventIndex)
                     ? true
                     : condition.check(context, events);
                 if (typeof result === "boolean") {
                     if (!result) {
                         allConditionsMet = false;
                     }
-                    else if (persistent && conditionCanRemember(condition, event)) {
+                    else if (rememberEvent && conditionCanRemember(condition, event)) {
                         instance.eventMarks.add(eventIndex);
                     }
                 }
@@ -916,7 +1036,7 @@ export class TriggerManager {
                     if (result.length) {
                         returnedTargets = true;
                         triggeredTargets.push(...result);
-                        if (persistent && conditionCanRemember(condition, event)) {
+                        if (rememberEvent && conditionCanRemember(condition, event)) {
                             instance.eventMarks.add(eventIndex);
                         }
                     }
@@ -1198,7 +1318,7 @@ export class TriggerManager {
     forceTrigger(triggerId: string, context: GameContext): void {
         for (const instance of this.matchingTriggerInstances(triggerId)) {
             this.normalizeInstance(instance);
-            if (this.isUnavailable(instance, context)) {
+            if (this.isUnavailable(instance, context) || instance.trigger.hasUnknownActions) {
                 continue;
             }
             this.executeActions(instance.trigger, instance.targets, context);

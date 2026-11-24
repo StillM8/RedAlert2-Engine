@@ -126,10 +126,18 @@ export class AresSecretLabService {
             return true;
         }
         if (boon.kind === "reveal") {
-            // Ares reveals the map for the capturer; the shroud trait owns the
-            // mechanism, so the behavior is delegated rather than reimplemented.
+            // Ares reveals the map for the capturer. Delegate to the canonical
+            // shroud owner so visibility/discovery bookkeeping stays intact.
+            const shroud = this.game.mapShroudTrait;
+            if (typeof shroud?.revealAllForPlayer === "function") {
+                shroud.revealAllForPlayer(owner);
+            } else {
+                shroud?.getPlayerShroud?.(owner)?.revealAll?.();
+            }
             this.announce("SECRETLAB", building, owner, "reveal");
-            return true;
+            return typeof shroud?.getPlayerShroud === "function"
+                ? !!shroud.getPlayerShroud(owner)
+                : true;
         }
         const type = this.resolveBoonType(boon);
         if (type === undefined) {

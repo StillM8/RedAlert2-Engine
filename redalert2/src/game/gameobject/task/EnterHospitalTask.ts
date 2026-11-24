@@ -115,7 +115,8 @@ export class EnterHospitalTask extends Task {
                 controlGroup: this.game
                     .getUnitSelection()
                     .getOrCreateSelectionModel(unit)
-                    .getControlGroupNumber()
+                    .getControlGroupNumber(),
+                containerEntry: true,
             });
             this.target.hospitalTrait.startHealing(unit);
             this.game.events.dispatch(new EnterObjectEvent(this.target, unit));

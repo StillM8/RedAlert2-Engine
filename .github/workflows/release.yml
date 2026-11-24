@@ -117,6 +117,9 @@ jobs:
       - name: Production web build
         run: bun run build
 
+      - name: Check frontend for known local game assets
+        run: python3 ../scripts/check-release-assets.py dist
+
       - name: Upload validated frontend
         uses: actions/upload-artifact@v4
         with:

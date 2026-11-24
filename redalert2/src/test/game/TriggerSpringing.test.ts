@@ -150,6 +150,106 @@ describe("RA2 trigger springing phase one", () => {
         expect(target.tag).toBe(tag);
     });
 
+    test("unknown map events cannot cause automatic trigger firing", () => {
+        const result = new TriggerReader().read(
+            section("Triggers", { T: "Allied,,Test,0,1,1,1,0" }),
+            section("Events", { T: "2,13,0,1,89,0,0" }),
+            section("Actions"),
+            [{ id: "tag", triggerId: "T", repeatType: TagRepeatType.Persistent }],
+        );
+        expect(result.unknownEventTypes.has(89)).toBe(true);
+        expect(result.triggers[0].hasUnknownEvents).toBe(true);
+        expect(result.triggers[0].events).toHaveLength(1);
+        const unknownOnly = new TriggerReader().read(
+            section("Triggers", { U: "Allied,,Unknown,0,1,1,1,0" }),
+            section("Events", { U: "1,89,0,0" }),
+            section("Actions"),
+            [{ id: "other-tag", triggerId: "U", repeatType: TagRepeatType.Persistent }],
+        );
+        expect(unknownOnly.triggers[0].events).toHaveLength(0);
+        expect(unknownOnly.triggers[0].hasUnknownEvents).toBe(true);
+        const manager = new TriggerManager();
+        const always = condition(13, 0, () => true);
+        const { trigger } = addInstance(manager, TagRepeatType.Persistent, [always], []);
+        trigger.hasUnknownEvents = result.triggers[0].hasUnknownEvents;
+        const fired = observeActions(manager);
+        manager.update(context());
+        expect(fired).toHaveLength(0);
+        manager.forceTrigger("T", context());
+        expect(fired).toHaveLength(1);
+    });
+
+    test("parsed unknown-event guard survives manager initialization and ordinary ticks", () => {
+        const tags = new TagsReader().read(section("Tags", { tag: "2,Test,T" }));
+        const parsed = new TriggerReader().read(
+            section("Triggers", { T: "Allied,<none>,Test,0,1,1,1,0" }),
+            section("Events", { t: "2,13,0,0,35,0,0" }),
+            section("Actions", { T: "1,13,0,Allied,0,0,0,0,0" }), tags,
+        );
+        const bus = new GameEventBus();
+        const game: any = {
+            difficulty: "normal", events: bus,
+            map: {
+                getInitialMapObjects: () => ({ technos: [] }),
+                getCellTags: () => [], getTags: () => tags,
+                getVariables: () => new Map(), getTriggers: () => parsed.triggers,
+            },
+        };
+        const manager = new TriggerManager();
+        manager.init(game);
+        const fired = observeActions(manager);
+        manager.update(game);
+        manager.update(game);
+        expect(fired).toHaveLength(0);
+        expect((manager as any).triggerInstances.has("T")).toBe(true);
+        manager.forceTrigger("T", game);
+        expect(fired).toHaveLength(1);
+    });
+
+    test("parsed malformed actions cannot fire or consume a volatile tag after initialization", () => {
+        const tags = new TagsReader().read(section("Tags", { tag: "0,Test,T" }));
+        const parsed = new TriggerReader().read(
+            section("Triggers", { T: "Allied,<none>,Test,0,1,1,1,0" }),
+            section("Events", { T: "1,13,0,0" }),
+            section("Actions", { t: "2,13,0,Allied,0,0,0,0,0,99" }), tags,
+        );
+        const game: any = {
+            difficulty: "normal", events: new GameEventBus(),
+            map: {
+                getInitialMapObjects: () => ({ technos: [] }),
+                getCellTags: () => [], getTags: () => tags,
+                getVariables: () => new Map(), getTriggers: () => parsed.triggers,
+            },
+        };
+        const manager = new TriggerManager();
+        manager.init(game);
+        const fired = observeActions(manager);
+        manager.update(game);
+        manager.forceTrigger("T", game);
+        expect(fired).toHaveLength(0);
+        expect((manager as any).triggerInstances.has("T")).toBe(true);
+    });
+
+    test("unknown actions block automatic and forced partial execution without consuming the tag", () => {
+        const parsed = new TriggerReader().read(
+            section("Triggers", { T: "Allied,<none>,Test,0,1,1,1,0" }),
+            section("Events", { t: "1,13,0,1" }),
+            section("Actions", { t: "2,13,0,Allied,0,0,0,0,0,9999,0,0,0,0,0,0,0" }),
+            [{ id: "tag-T", triggerId: "T", repeatType: TagRepeatType.Volatile }],
+        );
+        expect(parsed.unknownActionTypes.has(9999)).toBe(true);
+        expect(parsed.triggers[0].actions).toHaveLength(1);
+        expect(parsed.triggers[0].hasUnknownActions).toBe(true);
+        const manager = new TriggerManager();
+        const { trigger } = addInstance(manager, TagRepeatType.Volatile, [condition(13, 0, () => true)], []);
+        trigger.hasUnknownActions = parsed.triggers[0].hasUnknownActions;
+        const fired = observeActions(manager);
+        manager.update(context());
+        manager.forceTrigger("T", context());
+        expect(fired).toHaveLength(0);
+        expect((manager as any).triggerInstances.has("T")).toBe(true);
+    });
+
     test("parses the eighth trigger field as mustTransfer", () => {
         const result = new TriggerReader().read(
             section("Triggers", { T: "Allied,,Test,0,1,1,1,1" }),

@@ -1,4 +1,5 @@
 import { SuperWeaponReadyEvent } from './event/SuperWeaponReadyEvent';
+import { AresSuperWeaponDeactivateEvent } from './event/AresSuperWeaponDeactivateEvent';
 import { GameSpeed } from './GameSpeed';
 import {
     isAresChargeDrainMoneyDue,
@@ -39,7 +40,13 @@ export class SuperWeapon {
     private virtualChargeSinceTick?: number;
     /** Active Battery house effects are paired with the charge-drain state. */
     public aresBatteryActive = false;
-    constructor(name: string, rules: any, owner: any, oneTimeOnly: boolean = false) {
+    constructor(
+        name: string,
+        rules: any,
+        owner: any,
+        oneTimeOnly: boolean = false,
+        private readonly events?: { dispatch(event: any): void },
+    ) {
         this.name = name;
         this.rules = rules;
         this.owner = owner;
@@ -214,6 +221,7 @@ export class SuperWeapon {
             ? SuperWeaponStatus.Ready
             : SuperWeaponStatus.Charging;
         setAresSuperWeaponActiveForWeapon(this, false, world);
+        this.emitDeactivated(world);
         return true;
     }
 
@@ -244,7 +252,13 @@ export class SuperWeapon {
             this.chargeTicks = this.rechargeTicks;
             this.status = SuperWeaponStatus.Charging;
             setAresSuperWeaponActiveForWeapon(this, false, world);
+            this.emitDeactivated(world);
         }
+    }
+
+    private emitDeactivated(world?: any): void {
+        const events = world?.events ?? this.events;
+        events?.dispatch(new AresSuperWeaponDeactivateEvent(this.name, this.rules, this.owner));
     }
 }
 

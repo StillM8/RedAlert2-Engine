@@ -35,7 +35,7 @@ Chrono Divide, RA2WEB, or Mental Omega, and those references do not imply
 endorsement or permission to use their names, code, artwork, audio, or game
 content.
 
-No game archives are distributed. The identity change reduces avoidable brand
+The repository is intended not to distribute game archives. The identity change reduces avoidable brand
 confusion but is not a copyright or trademark clearance for the code or assets
 listed below; their licenses and provenance still require review.
 
@@ -105,12 +105,14 @@ Copyright © CubicleSoft. Dual-licensed **MIT or LGPL**.
 
 ## Game content
 
-**None is distributed here.** `scripts/setup.sh` reads exclusively from a copy
+Retail archives are not intended to be tracked here. `scripts/setup.sh` reads from a copy
 of Red Alert 2 + Yuri's Revenge that you already own
 ([Steam](https://store.steampowered.com/app/2229850/)).
 
 The repository does not track or ship a retail or engine resource archive.
-Small engine-owned overrides and UI assets are kept as loose files under
+Locally extracted CSF tables in `redalert2/public/` are gitignored but can be
+copied into Vite and native build artifacts. Inspect artifacts and resolve rights
+before distribution. Small overrides and UI assets are kept as loose files under
 `redalert2/public/res/`; the game-resource importer mounts archives only after
 the player supplies them from a legally-owned installation.
 

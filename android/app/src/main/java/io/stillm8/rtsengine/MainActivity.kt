@@ -933,6 +933,7 @@ class MainActivity : Activity() {
     }
 
     private fun importGameDirectory(treeUri: Uri) {
+        startModImportKeepAlive()
         importExecutor.execute {
             val staging = File(filesDir, ".gameres-importing")
             try {
@@ -944,7 +945,22 @@ class MainActivity : Activity() {
                 }
                 val files = mutableListOf<ImportedFile>()
                 val rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-                copyTree(treeUri, rootDocumentId, staging, "", files)
+                val progress = ModImportProgress()
+                notifyGameDirectoryProgress(progress, "scanning", force = true)
+                measureTree(treeUri, rootDocumentId, progress)
+                if (progress.totalFiles > MAX_IMPORTED_FILE_COUNT) {
+                    throw IOException("The selected game folder contains too many files")
+                }
+                if (progress.totalBytes > MAX_IMPORTED_BYTES) {
+                    throw IOException("The selected game folder exceeds the safe storage limit")
+                }
+                notifyGameDirectoryProgress(progress, "copying", force = true)
+                copyTree(treeUri, rootDocumentId, staging, "", files, progress) { update ->
+                    notifyGameDirectoryProgress(update, "copying")
+                }
+                notifyGameDirectoryProgress(progress, "copying", force = true)
+                files.removeAll { it.path.equals("manifest.json", ignoreCase = true) }
+                File(staging, "manifest.json").delete()
                 if (files.isEmpty()) {
                     throw IOException("The selected folder does not contain any readable files")
                 }
@@ -966,7 +982,10 @@ class MainActivity : Activity() {
                     )
                 }
                 File(staging, "manifest.json").writeText(
-                    JSONObject().put("files", manifestFiles).toString(1),
+                    JSONObject()
+                        .put("generation", UUID.randomUUID().toString())
+                        .put("files", manifestFiles)
+                        .toString(1),
                     Charsets.UTF_8,
                 )
 
@@ -977,6 +996,9 @@ class MainActivity : Activity() {
                 staging.deleteRecursively()
                 Log.e(TAG, "Game-resource folder import failed", error)
                 notifyGameDirectoryResult(false, error.message ?: "Could not import the selected folder")
+            }
+            finally {
+                stopModImportKeepAlive()
             }
         }
     }
@@ -1006,6 +1028,10 @@ class MainActivity : Activity() {
     /** Recover a commit interrupted after the old directory was renamed. */
     private fun recoverGameResourceImport() {
         val destination = File(filesDir, GAME_RES_DIR)
+        val abandonedStaging = File(filesDir, ".gameres-importing")
+        if (abandonedStaging.exists() && !abandonedStaging.deleteRecursively()) {
+            Log.w(TAG, "Could not remove interrupted game-resource staging")
+        }
         val backups = filesDir.listFiles()
             ?.filter { it.name.startsWith(GAME_RES_BACKUP_PREFIX) && it.isDirectory }
             ?.sortedByDescending { it.lastModified() }
@@ -1091,6 +1117,7 @@ class MainActivity : Activity() {
         relativeDirectory: String,
         files: MutableList<ImportedFile>,
         progress: ModImportProgress? = null,
+        reportProgress: (ModImportProgress) -> Unit = { update -> notifyNativeModImportProgress(update) },
     ) {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val projection = arrayOf(
@@ -1125,14 +1152,18 @@ class MainActivity : Activity() {
                     if (!destination.mkdirs() && !destination.isDirectory) {
                         throw IOException("Could not create $relativePath")
                     }
-                    copyTree(treeUri, documentIdValue, destinationRoot, relativePath, files, progress)
+                    copyTree(treeUri, documentIdValue, destinationRoot, relativePath, files, progress, reportProgress)
                 } else {
-                    copyDocument(childUri, destination)
+                    copyDocument(childUri, destination) { copiedBytes ->
+                        if (progress != null) {
+                            progress.copiedBytes += copiedBytes
+                            reportProgress(progress)
+                        }
+                    }
                     files += ImportedFile(relativePath, destination.length())
                     if (progress != null) {
-                        progress.copiedBytes += destination.length()
                         progress.copiedFiles++
-                        notifyNativeModImportProgress(progress)
+                        reportProgress(progress)
                     }
                 }
             }
@@ -1159,14 +1190,22 @@ class MainActivity : Activity() {
                     progress.totalFiles++
                     if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) {
                         val size = cursor.getLong(sizeColumn)
-                        if (size > 0) progress.totalBytes += size
+                        if (size > MAX_IMPORTED_FILE_BYTES) {
+                            throw IOException("Imported file is too large: $childId")
+                        }
+                        if (size > 0) {
+                            if (progress.totalBytes > Long.MAX_VALUE - size) {
+                                throw IOException("The selected folder is too large to measure")
+                            }
+                            progress.totalBytes += size
+                        }
                     }
                 }
             }
         } ?: throw IOException("Could not read the selected folder")
     }
 
-    private fun copyDocument(sourceUri: Uri, destination: File) {
+    private fun copyDocument(sourceUri: Uri, destination: File, onBytesCopied: (Long) -> Unit = {}) {
         destination.parentFile?.mkdirs()
         val input = contentResolver.openInputStream(sourceUri)
             ?: throw IOException("Could not open $sourceUri")
@@ -1176,7 +1215,10 @@ class MainActivity : Activity() {
                 while (true) {
                     val count = source.read(buffer)
                     if (count < 0) break
-                    if (count > 0) target.write(buffer, 0, count)
+                    if (count > 0) {
+                        target.write(buffer, 0, count)
+                        onBytesCopied(count.toLong())
+                    }
                 }
             }
         }
@@ -1188,6 +1230,34 @@ class MainActivity : Activity() {
         if (error != null) result.put("error", error)
         val script = "window.__RA2_NATIVE_GAME_RES_CALLBACK__ && " +
             "window.__RA2_NATIVE_GAME_RES_CALLBACK__($result);"
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
+    private fun notifyGameDirectoryProgress(
+        progress: ModImportProgress,
+        phase: String,
+        force: Boolean = false,
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && now - progress.lastReportedAt < 250L) return
+        progress.lastReportedAt = now
+        val copiedMb = progress.copiedBytes / 1_048_576L
+        val totalMb = progress.totalBytes / 1_048_576L
+        val notificationText = when {
+            phase == "scanning" -> "Scanning the selected game folder"
+            progress.totalBytes > 0L -> "Copying game files: $copiedMb / $totalMb MB (${progress.copiedFiles} / ${progress.totalFiles})"
+            else -> "Copying game files: $copiedMb MB (${progress.copiedFiles} files)"
+        }
+        updateModImportKeepAlive(progress, notificationText)
+        if (!::webView.isInitialized) return
+        val result = JSONObject()
+            .put("phase", phase)
+            .put("copiedBytes", progress.copiedBytes)
+            .put("totalBytes", progress.totalBytes)
+            .put("copiedFiles", progress.copiedFiles)
+            .put("totalFiles", progress.totalFiles)
+        val script = "window.__RA2_NATIVE_GAME_RES_PROGRESS__ && " +
+            "window.__RA2_NATIVE_GAME_RES_PROGRESS__($result);"
         webView.post { webView.evaluateJavascript(script, null) }
     }
 

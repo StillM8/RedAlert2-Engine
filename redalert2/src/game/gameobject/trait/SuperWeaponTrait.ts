@@ -3,6 +3,7 @@ import { NotifyOwnerChange } from '@/game/gameobject/trait/interface/NotifyOwner
 import { NotifySpawn } from '@/game/gameobject/trait/interface/NotifySpawn';
 import { NotifyUnspawn } from '@/game/gameobject/trait/interface/NotifyUnspawn';
 import { evaluateAresSuperWeaponAvailabilityForOwner } from '@/extensions/ares/AresSuperWeaponAvailability';
+import { isAresEmpOperational } from '@/extensions/ares/AresEMP';
 export class SuperWeaponTrait {
     public readonly name: string;
     constructor(name: string) {
@@ -81,4 +82,19 @@ export function getAvailableBuildingSuperWeapon(building: any): {
         if (superWeapon) return { trait, superWeapon };
     }
     return undefined;
+}
+
+/** Checks the live provider and power state required by Firestorm map action 92. */
+export function hasOperationalAresFirestormProvider(player: any): boolean {
+    const weapons = player?.superWeaponsTrait?.getAll?.() ?? [];
+    const buildings = player?.buildings ?? player?.getOwnedObjectsByType?.(ObjectType.Building) ?? [];
+    return weapons.some((weapon: any) => {
+        if (weapon?.rules?.ares?.extensionType !== 'Firestorm' ||
+            (weapon.rules.isPowered && player.powerTrait?.isLowPower?.())) return false;
+        return [...buildings].some((building: any) =>
+            getBuildingSuperWeaponTraits(building).some(trait => trait.getSuperWeapon(building) === weapon) &&
+            isAresEmpOperational(building) &&
+            building.poweredTrait?.isPoweredOn?.() !== false,
+        );
+    });
 }

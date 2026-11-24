@@ -99,7 +99,7 @@ interface TechnoObject extends GameObject {
     empTrait?: {
         isUnderEMP(): boolean;
         getRemainingFrames?(): number;
-        apply(duration: number, cap: number, modifier?: number): boolean;
+        apply(duration: number, cap: number, modifier?: number, sourcePlayer?: any, world?: any): boolean;
     };
 }
 interface UnitObject extends TechnoObject {
@@ -938,6 +938,8 @@ export class Warhead {
             this.rules.empDuration,
             this.rules.empCap,
             techno.rules.empModifier ?? 1,
+            sourcePlayer,
+            gameWorld,
         );
     }
     private pickExplodeAnim(damage: number, directHitTarget: GameObject | undefined, zone: ZoneType, gameWorld: GameWorld, isWeatherStorm: boolean): string | undefined {

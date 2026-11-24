@@ -144,4 +144,48 @@ describe("Ares AttachEffect presentation", () => {
         expect(created).toContain("updated:MO_EFFECT_ANIM:100");
         expect(created).toContain("updated:MO_EFFECT_ANIM:200");
     });
+
+    test("temporal hiding removes only the animations whose effects request it", () => {
+        const hiddenEffect = { ...definition, animation: "HIDDEN_ANIM", temporalHidesAnim: true };
+        const visibleEffect = { ...definition, animation: "VISIBLE_ANIM", temporalHidesAnim: false };
+        const trait = new AresAttachEffectTrait({
+            definitions: new Map([
+                ["HIDDEN", hiddenEffect],
+                ["VISIBLE", visibleEffect],
+            ]),
+        });
+        const gameObject: any = {
+            aresAttachEffectTrait: trait,
+            isDestroyed: false,
+            isCrashing: false,
+            cloakableTrait: { isCloaked: () => false },
+            warpedOutTrait: { isActive: () => false },
+        };
+        const renderable = makeRenderable();
+        const created: any[] = [];
+        const plugin = new AresAttachEffectPlugin(gameObject, { get3DObject: () => renderable.parent });
+        plugin.onCreate(makeManager(created));
+
+        trait.apply("HIDDEN", hiddenEffect);
+        trait.apply("VISIBLE", visibleEffect);
+        plugin.update();
+        expect(renderable.children).toHaveLength(2);
+        const stateBeforeTemporal = trait.getState();
+
+        gameObject.warpedOutTrait.isActive = () => true;
+        plugin.update();
+        expect(renderable.children).toHaveLength(1);
+        expect(created.filter((entry) => entry?.name === "VISIBLE_ANIM")).toHaveLength(1);
+        expect(created).toContain("disposed:HIDDEN_ANIM");
+        expect(trait.getState()).toEqual(stateBeforeTemporal);
+
+        gameObject.warpedOutTrait.isActive = () => false;
+        plugin.update();
+        expect(renderable.children).toHaveLength(2);
+        expect(created.filter((entry) => entry?.name === "HIDDEN_ANIM")).toHaveLength(2);
+        expect(created.filter((entry) => entry?.name === "VISIBLE_ANIM")).toHaveLength(1);
+        expect(trait.getState()).toEqual(stateBeforeTemporal);
+        plugin.dispose();
+        expect(renderable.children).toHaveLength(0);
+    });
 });

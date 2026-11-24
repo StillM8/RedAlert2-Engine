@@ -4,16 +4,18 @@ import { IniSection } from '@/data/IniSection';
 export class TriggerReader {
     read(triggers: IniSection, events: IniSection, actions: IniSection, tags: Array<any>) {
         const triggerList = this.readTriggers(triggers);
-        const { events: eventMap, unknownEventTypes } = this.readEvents(events);
-        const { actions: actionMap, unknownActionTypes } = this.readActions(actions);
+        const { events: eventMap, unknownEventTypes, incompleteTriggers } = this.readEvents(events);
+        const { actions: actionMap, unknownActionTypes, incompleteActions } = this.readActions(actions);
         const tagList = [...tags.values?.() ?? tags];
         const rootTriggers = new Set(triggerList);
         for (const trigger of triggerList.values()) {
-            const triggerEvents = eventMap.get(trigger.id);
+            trigger.hasUnknownEvents = incompleteTriggers.has(String(trigger.id).toLocaleLowerCase("en-US"));
+            const triggerEvents = eventMap.get(String(trigger.id).toLocaleLowerCase("en-US"));
             if (triggerEvents) {
                 trigger.events.push(...triggerEvents);
             }
-            const triggerActions = actionMap.get(trigger.id);
+            trigger.hasUnknownActions = incompleteActions.has(String(trigger.id).toLocaleLowerCase("en-US"));
+            const triggerActions = actionMap.get(String(trigger.id).toLocaleLowerCase("en-US"));
             if (triggerActions) {
                 trigger.actions.push(...triggerActions);
             }
@@ -62,6 +64,8 @@ export class TriggerReader {
             triggers: triggerList,
             unknownEventTypes,
             unknownActionTypes,
+            incompleteEventTriggerIds: incompleteTriggers,
+            incompleteActionTriggerIds: incompleteActions,
         };
     }
     private readTriggers(triggers: IniSection) {
@@ -101,20 +105,35 @@ export class TriggerReader {
     private readEvents(events: IniSection) {
         const eventMap = new Map();
         const unknownTypes = new Set();
+        const incompleteTriggers = new Set<string>();
         for (const [triggerId, raw] of events.entries) {
             if (typeof raw !== 'string')
                 continue;
             const parts = raw.split(',');
-            if (parts.length < 4) {
+            const eventCount = Number(parts[0]);
+            if (!/^\d+$/.test(parts[0].trim()) || !Number.isSafeInteger(eventCount) ||
+                (eventCount > 0 && parts.length < 4)) {
+                incompleteTriggers.add(triggerId.toLocaleLowerCase("en-US"));
                 console.warn(`Invalid event ${triggerId}=${raw}. Skipping.`);
             }
             else {
-                const eventCount = Number(parts.shift());
+                parts.shift();
                 const eventList = [];
                 for (let i = 0; i < eventCount; i++) {
-                    const type = Number(parts.shift());
-                    const paramCount = Number(parts.shift());
-                    const params = parts.splice(0, paramCount === 2 ? 2 : 1);
+                    const typeText = parts.shift();
+                    const countText = parts.shift();
+                    const type = Number(typeText);
+                    const paramCount = Number(countText);
+                    const requiredParams = paramCount === 2 ? 2 : 1;
+                    if (typeText === undefined || countText === undefined ||
+                        !/^\d+$/.test(typeText.trim()) || !/^\d+$/.test(countText.trim()) ||
+                        !Number.isSafeInteger(type) || !Number.isSafeInteger(paramCount) ||
+                        parts.length < requiredParams) {
+                        incompleteTriggers.add(triggerId.toLocaleLowerCase("en-US"));
+                        console.warn(`Invalid event ${triggerId}=${raw}. Skipping remainder.`);
+                        break;
+                    }
+                    const params = parts.splice(0, requiredParams);
                     if (TriggerEventType[type] !== undefined) {
                         const event = {
                             triggerId,
@@ -126,35 +145,46 @@ export class TriggerReader {
                     }
                     else {
                         unknownTypes.add(type);
+                        incompleteTriggers.add(triggerId.toLocaleLowerCase("en-US"));
                         console.warn(`Unknown event type ${type} for trigger id ${triggerId}. Skipping.`);
                     }
                 }
-                eventMap.set(triggerId, eventList);
+                eventMap.set(triggerId.toLocaleLowerCase("en-US"), eventList);
             }
         }
-        return { events: eventMap, unknownEventTypes: unknownTypes };
+        return { events: eventMap, unknownEventTypes: unknownTypes, incompleteTriggers };
     }
     private readActions(actions: IniSection) {
         const actionMap = new Map();
         const unknownTypes = new Set();
+        const incompleteActions = new Set<string>();
         for (const [triggerId, raw] of actions.entries) {
             if (typeof raw !== 'string')
                 continue;
             const parts = raw.split(',');
-            if (parts.length < 9) {
+            const actionCount = Number(parts[0]);
+            if (!/^\d+$/.test(parts[0].trim()) || !Number.isSafeInteger(actionCount) ||
+                (actionCount > 0 && parts.length < 9)) {
+                incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
                 console.warn(`Invalid action ${triggerId}=${raw}. Skipping.`);
             }
             else {
-                const actionCount = Number(parts.shift());
+                parts.shift();
                 if (parts.length < 8 * actionCount) {
+                    incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
                     console.warn(`Invalid action ${triggerId}=${raw}. Skipping.`);
                 }
                 else {
                     const actionList = [];
                     for (let i = 0; i < actionCount; i++) {
-                        const type = Number(parts.shift());
+                        const typeText = parts.shift()!;
+                        const type = Number(typeText);
                         const params = parts.splice(0, 7);
-                        if (TriggerActionType[type] !== undefined) {
+                        if (!/^\d+$/.test(typeText.trim()) || !Number.isSafeInteger(type)) {
+                            incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
+                            console.warn(`Invalid action type for trigger id "${triggerId}". Skipping.`);
+                        }
+                        else if (TriggerActionType[type] !== undefined) {
                             const action = {
                                 triggerId,
                                 index: i,
@@ -175,14 +205,15 @@ export class TriggerReader {
                         }
                         else {
                             unknownTypes.add(type);
+                            incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
                             console.warn(`Unknown action type ${type} for trigger id "${triggerId}". Skipping.`);
                         }
                     }
-                    actionMap.set(triggerId, actionList);
+                    actionMap.set(triggerId.toLocaleLowerCase("en-US"), actionList);
                 }
             }
         }
-        return { actions: actionMap, unknownActionTypes: unknownTypes };
+        return { actions: actionMap, unknownActionTypes: unknownTypes, incompleteActions };
     }
     private readActionP7(param: string | undefined, actionType: number): number {
         const strict = actionType === TriggerActionType.SetObjectTechLevel;

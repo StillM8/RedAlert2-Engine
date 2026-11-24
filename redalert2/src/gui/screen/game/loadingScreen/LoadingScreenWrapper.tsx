@@ -158,6 +158,14 @@ export class LoadingScreenWrapper extends UiComponent<LoadingScreenWrapperProps>
     defineChildren(): any {
         const countries = this.props.rules.getMultiplayerCountries();
         const viewport = this.props.viewport;
+        const countryRules: any = countries.find((country: any) => country.name === this.countryName);
+        // Ares-era rules carry per-country loading text. Only show the special
+        // unit name when the rules actually name a unit (MO points it at the
+        // country name, which would duplicate the label below the briefing).
+        const specialUnitKey = countryRules?.loadScreenTextSpecialName &&
+            countryRules.loadScreenTextSpecialName !== countryRules.loadScreenTextName
+            ? countryRules.loadScreenTextSpecialName
+            : undefined;
         try {
             console.log('[LoadingScreenWrapper] defineChildren: willRenderSprite=', !this.props.gameResConfig.isCdn(), {
                 bgSpriteImg: this.bgSpriteImg,
@@ -189,6 +197,8 @@ export class LoadingScreenWrapper extends UiComponent<LoadingScreenWrapperProps>
                 strings: this.props.strings,
                 countryName: this.countryName,
                 mapName: this.props.mapName,
+                briefingKey: countryRules?.loadScreenTextBrief,
+                specialUnitKey,
                 color: this.color,
                 playerInfos: this.props.playerInfos,
                 bgImageSrc: this.bgHtmlImg,

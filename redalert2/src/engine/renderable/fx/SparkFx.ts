@@ -7,8 +7,27 @@ export interface SparkFxOptions {
     spread?: number;
     velocity?: number;
     velocitySpread?: number;
+    /** Authored X/Y horizontal and Z/upward velocity components. */
+    velocityVector?: [number, number, number];
+    /** Authored horizontal/upward velocity spreads. */
+    velocitySpreadVector?: [number, number, number];
     acceleration?: number;
+    /** Authored ParticleSystem SpawnDirection bias. */
+    direction?: [number, number, number];
     positionProvider?: () => THREE.Vector3;
+    /** Authored particle lifetime in simulation seconds for Ares systems. */
+    particleLifetimeSeconds?: number;
+    /** Expected fraction of authored spark bursts to emit. */
+    spawnProbability?: number;
+    /** The final simulation frame of a SparkSpawnFrames window always emits. */
+    guaranteeFinalBurst?: boolean;
+    /** Ares ColorList entries, in byte RGB form, for spark aging. */
+    colorList?: number[][];
+    /** Ares starting-color range, in byte RGB form. */
+    startColor1?: [number, number, number];
+    startColor2?: [number, number, number];
+    /** Ares ColorSpeed, applied per simulation frame (renderer approximation). */
+    colorSpeed?: number;
 }
 export class SparkFx {
     private static readonly PARTICLE_LIFETIME = 1;
@@ -37,7 +56,8 @@ export class SparkFx {
         this.spawnDurationSeconds = spawnDurationSeconds;
         this.gameSpeed = gameSpeed;
         this.options = options;
-        this.totalDurationSeconds = spawnDurationSeconds + SparkFx.PARTICLE_LIFETIME;
+        this.totalDurationSeconds = spawnDurationSeconds +
+            (options.particleLifetimeSeconds ?? SparkFx.PARTICLE_LIFETIME);
     }
     setContainer(container: any): void {
         this.container = container;
@@ -56,7 +76,13 @@ export class SparkFx {
             this.particleGroup.mesh.name = "fx_spark";
             this.particleGroup.mesh.frustumCulled = false;
             this.particleEmitter = new SPE.Emitter({
-                maxAge: { value: SparkFx.PARTICLE_LIFETIME },
+                maxAge: { value: this.options.particleLifetimeSeconds ?? SparkFx.PARTICLE_LIFETIME },
+                ...(this.options.particleLifetimeSeconds !== undefined
+                    ? { duration: this.spawnDurationSeconds }
+                    : {}),
+                ...(this.options.spawnProbability !== undefined
+                    ? { activeMultiplier: this.options.spawnProbability }
+                    : {}),
                 position: {
                     value: this.pos,
                     spread: new THREE.Vector3(
@@ -70,20 +96,86 @@ export class SparkFx {
                     spread: new THREE.Vector3(0, 0, 0),
                 },
                 velocity: {
-                    value: new THREE.Vector3(0, this.options.velocity ?? 30, 0).multiplyScalar(Coords.ISO_WORLD_SCALE),
-                    spread: new THREE.Vector3(
-                        this.options.velocitySpread ?? 40,
-                        5,
-                        this.options.velocitySpread ?? 40,
-                    ).multiplyScalar(Coords.ISO_WORLD_SCALE),
+                    value: (() => {
+                        const authored = this.options.velocityVector;
+                        const direction = this.options.direction ?? [0, 0, 0];
+                        const drawn = new THREE.Vector3(
+                            authored?.[0] ?? 0,
+                            authored?.[2] ?? (this.options.velocity ?? 30),
+                            authored?.[1] ?? 0,
+                        );
+                        const speed = drawn.length();
+                        if (direction.some(component => component !== 0)) {
+                            drawn.add(new THREE.Vector3(direction[0], direction[2], direction[1]));
+                            // OpenTS: SpawnDirection bends the random draw but
+                            // restores its original speed after addition. SPE
+                            // cannot normalize each spread sample, so this
+                            // applies the exact rule to the authored base vector;
+                            // spread remains an explicitly documented visual
+                            // approximation.
+                            if (speed > 0) drawn.setLength(speed);
+                        }
+                        return drawn.multiplyScalar(Coords.ISO_WORLD_SCALE);
+                    })(),
+                    spread: (() => {
+                        const authored = this.options.velocitySpreadVector;
+                        return new THREE.Vector3(
+                            authored?.[0] ?? this.options.velocitySpread ?? 40,
+                            authored?.[2] ?? 5,
+                            authored?.[1] ?? this.options.velocitySpread ?? 40,
+                        ).multiplyScalar(Coords.ISO_WORLD_SCALE);
+                    })(),
                 },
-                color: { value: [this.color] },
+                color: { value: this.getColorTimeline() },
                 opacity: { value: [1, 0.5] },
                 size: { value: 1 },
                 particleCount: this.getParticleCount(),
             });
             this.particleGroup.addEmitter(this.particleEmitter);
         }
+    }
+    /**
+     * SPE interpolates a value-over-lifetime array uniformly. Ares advances
+     * through ColorList once per logic frame using ColorSpeed plus a small
+     * random increment. Sampling that progression gives the same monotonic
+     * color transitions while remaining deterministic and compatible with
+     * the GPU particle path.
+     */
+    private getColorTimeline(): THREE.Color[] {
+        const colors = (this.options.colorList ?? [])
+            .filter(color => color.length >= 3)
+            .map(color => new THREE.Color(
+                ((color[0] ?? 0) & 0xff) / 255,
+                ((color[1] ?? 0) & 0xff) / 255,
+                ((color[2] ?? 0) & 0xff) / 255,
+            ));
+        if (!colors.length) return [this.color];
+
+        const start1 = this.options.startColor1;
+        const start2 = this.options.startColor2;
+        if (start1 || start2) {
+            const a = start1 ?? [0, 0, 0];
+            const b = start2 ?? [0, 0, 0];
+            colors[0] = new THREE.Color(
+                ((a[0] + b[0]) / 2) / 255,
+                ((a[1] + b[1]) / 2) / 255,
+                ((a[2] + b[2]) / 2) / 255,
+            );
+        }
+        if (colors.length === 1) return colors;
+
+        const frames = Math.max(1, this.options.particleLifetimeSeconds ?? SparkFx.PARTICLE_LIFETIME) * 15;
+        const speed = this.options.colorSpeed ?? 0;
+        // ColorSpeed=0 still advances by the native random [0,.05) term;
+        // .025 is its expected value, making this a stable visual estimate.
+        const progressPerFrame = speed + (speed === 0 ? 0.025 : 0);
+        const samples = 32;
+        return Array.from({ length: samples }, (_, index) => {
+            const progress = Math.max(0, index / (samples - 1) * frames * progressPerFrame);
+            const segment = Math.min(colors.length - 2, Math.floor(progress));
+            const local = Math.max(0, Math.min(1, progress - segment));
+            return colors[segment].clone().lerp(colors[segment + 1], local);
+        });
     }
     private getParticleCount(): number {
         return Math.min(
@@ -99,8 +191,17 @@ export class SparkFx {
             this.particleEmitter.position.value.copy(this.options.positionProvider());
         }
         if (this.lastUpdateMillis !== undefined) {
-            const deltaTime = timeMillis - this.lastUpdateMillis;
-            this.particleGroup?.tick((deltaTime / 1000) * this.gameSpeed.value);
+            const deltaTime = Math.max(0, timeMillis - this.lastUpdateMillis);
+            const simulationDelta = (deltaTime / 1000) * this.gameSpeed.value;
+            if (this.particleEmitter && this.options.guaranteeFinalBurst &&
+                this.spawnDurationSeconds > 0 && this.firstUpdateMillis !== undefined) {
+                const elapsed = ((timeMillis - this.firstUpdateMillis) / 1000) * this.gameSpeed.value;
+                const finalFrame = Math.floor(this.spawnDurationSeconds * 15) - 1;
+                const currentFrame = Math.floor(elapsed * 15);
+                this.particleEmitter.activeMultiplier = currentFrame >= finalFrame ? 1 :
+                    (this.options.spawnProbability ?? 1);
+            }
+            this.particleGroup?.tick(simulationDelta);
         }
         else {
             this.firstUpdateMillis = timeMillis;
@@ -111,7 +212,8 @@ export class SparkFx {
             this.finishRequested = false;
             if (this.particleEmitter?.alive) {
                 const elapsedSeconds = (timeMillis - (this.firstUpdateMillis || 0)) / 1000 * this.gameSpeed.value;
-                this.totalDurationSeconds = elapsedSeconds + SparkFx.PARTICLE_LIFETIME;
+                this.totalDurationSeconds = elapsedSeconds +
+                    (this.options.particleLifetimeSeconds ?? SparkFx.PARTICLE_LIFETIME);
                 this.particleEmitter.disable();
             }
         }

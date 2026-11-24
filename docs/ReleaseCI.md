@@ -1,56 +1,124 @@
 # Cross-platform release CI
 
-The release workflow is `.github/workflows/release.yml`. It validates the
-frontend once, builds the platform packages from that validated output, checks
-their format and architecture, and publishes checksums when a release is
-requested. It never includes Red Alert 2, Yuri's Revenge, Mental Omega, or
-other user-owned game/mod files.
+The release pipeline is `.github/workflows/release.yml`. It validates and
+builds the engine for Android, Windows, Linux, and macOS. CI is intended to use
+clean inputs, but local Vite builds copy all files in `redalert2/public/`,
+including any locally extracted CSF tables. Inspect build inputs and final
+artifacts before distribution; gitignore is not a packaging filter.
 
-## Build and publish modes
+## Known-asset staging guard
 
-Run the workflow manually with `workflow_dispatch` to validate a source ref.
-Leave **Publish/update a GitHub Release** disabled for a validation build. A
-tag named `engine-v<version>` or `ra2-v<version>` publishes automatically when
-it matches `redalert2/src-tauri/tauri.conf.json`; prerelease versions are
-marked as prereleases.
+The release workflow checks the built `redalert2/dist` before uploading the
+frontend using `python3 scripts/check-release-assets.py redalert2/dist` from
+the repository root. The check rejects known extracted string-table names,
+`.mix` files, local bundle directories and symlinks; missing input is an error.
+It is deliberately a **narrow denylist**, not a comprehensive asset, copyright,
+license, or final-package scanner. Passing it does not authorize distribution.
+Run it on local staged frontend copies too, including after `--no-web`; inspect
+final APKs, native bundles and other artifacts separately. The current iOS
+script requires the local CSFs, so a clean release path remains unresolved—do
+not delete the user's files to satisfy this check or claim the guard fixes iOS.
 
-Validation builds use development signing where a platform requires a signed
-artifact: the Android APK uses the repository's existing debug fallback and
-macOS uses ad-hoc signing. Windows artifacts are unsigned in this mode. A
-published/tagged release must have all production signing secrets configured;
-the workflow fails before packaging if a required set is incomplete.
+## Maintainer prerequisites
 
-Secrets are read only by GitHub Actions and are never committed to the
-repository:
+- Permission to run GitHub Actions and, for publication, permission to create
+  or update a GitHub Release.
+- A source ref whose `redalert2/src-tauri/tauri.conf.json` version is the
+  intended release version. Keep that version aligned with
+  `redalert2/src-tauri/Cargo.toml`.
+- For a published release, the complete production signing secret set below.
+  Store secrets in GitHub Actions; never put certificate material or passwords
+  in the repository or workflow inputs.
 
-| Platform | Required production secrets |
+The workflow uses Bun 1.3.10, Rust stable, and platform build dependencies
+declared in the workflow. It runs the complete `bun test` suite,
+`bun run typecheck:entry`, and `bun run build` before packaging. Platform
+jobs consume that validated frontend artifact rather than rebuilding it.
+
+## Run modes
+
+### Validation build
+
+Use **Actions → Build Red Alert 2 all platforms → Run workflow**. Select the
+source branch, tag, or SHA in `source_ref` and leave
+**Publish/update a GitHub Release** disabled. This produces downloadable CI
+artifacts but does not publish a GitHub Release.
+
+### Published release
+
+Either push a tag named `engine-v<version>` or `ra2-v<version>` that exactly
+matches `tauri.conf.json`, or manually dispatch the workflow with publishing
+enabled. A manual publish uses `engine-v<version>` as its release tag. Versions
+containing a prerelease suffix (for example `-beta.1`) are marked as
+prereleases; the manual prerelease input applies to non-prerelease versions.
+The workflow creates the release if it does not exist and updates it if the
+tag already has a release.
+
+Do not start a publication run until the version, signing credentials, and
+release notes/asset naming have been reviewed. A validation build is the safe
+path for packaging checks without release publication.
+
+## Signing configuration
+
+For a validation build, the Android APK is signed with a temporary
+development keystore generated during the workflow, macOS is ad-hoc signed,
+and Windows artifacts are unsigned. These outputs are not suitable for the
+production update/signing line.
+
+When publishing, all secrets for a platform are required together; the
+workflow fails if a partial set is configured or if the full set is missing:
+
+| Platform | GitHub Actions secrets |
 | --- | --- |
 | Android | `ANDROID_RELEASE_KEYSTORE_BASE64`, `ANDROID_RELEASE_KEYSTORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEY_PASSWORD` |
 | Windows | `WINDOWS_SIGNING_CERTIFICATE_BASE64`, `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` |
 | macOS | `MACOS_SIGNING_CERTIFICATE_BASE64`, `MACOS_SIGNING_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY` |
 
-The macOS certificate must be a Developer ID Application certificate in a
-PKCS#12 export. The Windows certificate must be usable by `signtool.exe` for
-Authenticode signing. Notarization is not claimed by this workflow; it is a
-separate distribution step if macOS notarization is required later.
+The macOS certificate is expected to be a Developer ID Application
+certificate exported as PKCS#12. The Windows certificate must support
+Authenticode signing with `signtool.exe`. The workflow does not notarize
+macOS artifacts.
 
-## Release artifacts
+## Output contract
 
-The checksum job requires exactly these eleven binary/package files and then
-publishes one additional checksum manifest:
+The checksum job requires these eleven package/binary artifacts and publishes
+`SHA256SUMS.txt` as a twelfth file:
 
-- Android APK
-- Windows x64 portable EXE
-- Windows x64 NSIS installer EXE
-- Linux x64 AppImage
-- Linux x64 DEB
-- Linux x64 RPM
-- Linux x64 portable `.tar.gz`
-- macOS Apple Silicon ARM64 DMG and `.app.zip`
-- macOS Intel x86_64 DMG and `.app.zip`
-- `SHA256SUMS.txt`
+| Platform | Artifact |
+| --- | --- |
+| Android | APK |
+| Windows x64 | Portable EXE and NSIS setup EXE |
+| Linux x64 | AppImage, DEB, RPM, and portable `.tar.gz` |
+| macOS Apple Silicon | ARM64 DMG and `.app.zip` |
+| macOS Intel | x86_64 DMG and `.app.zip` |
+| All | `SHA256SUMS.txt` |
 
-The macOS jobs build one architecture per runner, so each DMG and app archive
-has an explicit architecture in its filename. The desktop bundles contain the
-engine and web client only; users import their own game and mod files through
-the application.
+Artifact names include the release version and platform/architecture. The
+development Android APK also includes `DEVELOPMENT` and the workflow run
+number in its filename. The checksum step fails on a missing, empty, or
+unexpected package file before creating the manifest.
+
+## Review evidence and limits
+
+Before sharing a validation build or publishing, retain:
+
+1. The Actions run URL and source commit SHA.
+2. Successful `validate`, platform build, and checksum jobs.
+3. The downloaded artifact list and `SHA256SUMS.txt`.
+4. For publication, the release page and confirmation that the expected
+   versioned assets are attached.
+5. For signing review, the workflow's platform verification results.
+
+CI verifies package presence and selected format, architecture, alignment, or
+signature properties. It does not install and launch every artifact on a
+clean end-user machine, certify gameplay, or establish full content
+compatibility. In particular, the Windows WebView2 runtime remains a target
+machine prerequisite.
+
+## Follow-up ownership
+
+| Owner role | Gap | Done condition |
+| --- | --- | --- |
+| Release engineering / macOS distribution | macOS code signing is present for published builds, but notarization is not implemented. | Add a reviewed notarization/notary-stapling path and validate Gatekeeper behavior before claiming notarized distribution. |
+| Platform QA | Packaging checks are not end-to-end install/launch smoke tests across clean operating systems. | Define a supported OS/architecture matrix and attach install-launch evidence for each supported installer/package. |
+| Release maintainer | Branding, version, and package names must remain aligned across repository documentation and workflow outputs. | Review the identity notes in [`TauriBeta.md`](TauriBeta.md) before the next published release. |

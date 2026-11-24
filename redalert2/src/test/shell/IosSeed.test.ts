@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    canPickGameDirectoryFromShell,
     computeSeedFingerprint,
     nativeResourceRoot,
+    pickGameDirectoryFromShell,
+    seedCanReuseExistingFile,
     seedSentinelMatches,
+    seedGameResFromShell,
     selectNativeMenuVideoSource,
+    staleSeedPaths,
     type SeedManifest,
 } from '@/shell/iosSeed';
 
@@ -15,6 +20,123 @@ const manifest: SeedManifest = {
 };
 
 describe('native shell game-resource seeding', () => {
+    test('skips an HTML app fallback and seeds from the bundled manifest', async () => {
+        const previousWindow = (globalThis as any).window;
+        const previousFetch = globalThis.fetch;
+        const previousLocalStorage = (globalThis as any).localStorage;
+        const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+        const requestedUrls: string[] = [];
+        const root: any = {
+            async getFileHandle(_name: string, options?: { create?: boolean }) {
+                if (!options?.create) throw new Error('file not found');
+                return {
+                    async createWritable() {
+                        return { async write() {}, async close() {} };
+                    },
+                };
+            },
+        };
+        (globalThis as any).window = {
+            __RA2_SHELL__: { platform: 'ios' },
+            location: { href: 'http://localhost:4000/?shell=1', search: '?shell=1' },
+        };
+        (globalThis as any).localStorage = { removeItem() {} };
+        Object.defineProperty(globalThis, 'navigator', {
+            configurable: true,
+            value: { storage: { async getDirectory() { return root; } } },
+        });
+        globalThis.fetch = async (input: RequestInfo | URL) => {
+            const url = String(input);
+            requestedUrls.push(url);
+            if (url === '/gameres/manifest.json') {
+                return new Response('<!doctype html><html></html>', {
+                    status: 200,
+                    headers: { 'Content-Type': 'text/html' },
+                });
+            }
+            return new Response(JSON.stringify({ files: [] }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        };
+
+        try {
+            await seedGameResFromShell();
+            expect(requestedUrls).toEqual([
+                '/gameres/manifest.json',
+                '/gameres-bundle/manifest.json',
+                '/gameres-bundle/manifest.json',
+            ]);
+        }
+        finally {
+            globalThis.fetch = previousFetch;
+            (globalThis as any).localStorage = previousLocalStorage;
+            if (previousNavigator) {
+                Object.defineProperty(globalThis, 'navigator', previousNavigator);
+            }
+            else {
+                delete (globalThis as any).navigator;
+            }
+            if (previousWindow === undefined) {
+                delete (globalThis as any).window;
+            }
+            else {
+                (globalThis as any).window = previousWindow;
+            }
+        }
+    });
+
+    test('uses the iOS document picker bridge for game-folder selection', async () => {
+        const previousWindow = (globalThis as any).window;
+        const postedMessages: unknown[] = [];
+        const progressEvents: unknown[] = [];
+        const iosWindow: any = {
+            location: {
+                protocol: 'ra2app:',
+                search: '?shell=1&platform=ios',
+            },
+            webkit: {
+                messageHandlers: {
+                    ra2Native: {
+                        postMessage(message: unknown) {
+                            postedMessages.push(message);
+                            iosWindow.__RA2_NATIVE_GAME_RES_PROGRESS__?.({
+                                phase: 'copying',
+                                copiedBytes: 1024,
+                                totalBytes: 2048,
+                                copiedFiles: 1,
+                                totalFiles: 2,
+                            });
+                            iosWindow.__RA2_NATIVE_GAME_RES_CALLBACK__?.({ success: true });
+                        },
+                    },
+                },
+            },
+        };
+        (globalThis as any).window = iosWindow;
+        try {
+            expect(canPickGameDirectoryFromShell()).toBe(true);
+            await expect(pickGameDirectoryFromShell((progress) => progressEvents.push(progress))).resolves.toBe(true);
+            expect(postedMessages).toEqual([{ action: 'pickGameDirectory' }]);
+            expect(progressEvents).toEqual([{
+                phase: 'copying',
+                copiedBytes: 1024,
+                totalBytes: 2048,
+                copiedFiles: 1,
+                totalFiles: 2,
+            }]);
+            expect(iosWindow.__RA2_NATIVE_GAME_RES_PROGRESS__).toBeUndefined();
+        }
+        finally {
+            if (previousWindow === undefined) {
+                delete (globalThis as any).window;
+            }
+            else {
+                (globalThis as any).window = previousWindow;
+            }
+        }
+    });
+
     test('uses localhost custom protocols for scheme-based desktop shells', () => {
         const previousWindow = (globalThis as any).window;
         (globalThis as any).window = { location: { protocol: 'tauri:' } };
@@ -65,6 +187,29 @@ describe('native shell game-resource seeding', () => {
         });
 
         expect(changed).not.toBe(fingerprint);
+    });
+
+    test('changes the fingerprint when a same-size native import is committed again', async () => {
+        const first = await computeSeedFingerprint({ ...manifest, generation: 'import-a' });
+        const reimported = await computeSeedFingerprint({ ...manifest, generation: 'import-b' });
+
+        expect(reimported).not.toBe(first);
+        expect(seedCanReuseExistingFile(281888480, 281888480, false)).toBe(false);
+        expect(seedCanReuseExistingFile(281888480, 281888480, true)).toBe(true);
+    });
+
+    test('lists only paths owned by the previous seed that were removed from the next one', () => {
+        expect(staleSeedPaths(
+            [
+                { path: 'expandmo95.mix', size: 100 },
+                { path: 'ini/oldmaps.ini', size: 20 },
+                { path: 'Maps/Custom.map', size: 10 },
+            ],
+            [
+                { path: 'expandmo95.mix', size: 100 },
+                { path: 'maps/Custom.map', size: 10 },
+            ],
+        )).toEqual(['ini/oldmaps.ini', 'Maps/Custom.map']);
     });
 
     test('reseeds when the sentinel is missing or stale, but skips when it matches', () => {

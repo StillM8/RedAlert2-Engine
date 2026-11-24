@@ -11,6 +11,7 @@ import {
 import { scanMentalOmegaIniSources } from "@/extensions/ares/AresCompatibilityScanner";
 import { TechnoRules } from "@/game/rules/TechnoRules";
 import { WarheadRules } from "@/game/rules/WarheadRules";
+import { EventType } from "@/game/event/EventType";
 
 function player(name: string, countryId: string, combatant = true): any {
     return {
@@ -131,11 +132,14 @@ describe("Ares Killing Drivers", () => {
         target.transportTrait.units = [operator, passenger];
         const destroyed: any[] = [];
         const ejected: any[] = [];
+        const emitted: any[] = [];
+        const game = gameFor(target, civilian, destroyed, ejected);
+        game.events = { dispatch: (event: any) => emitted.push(event) };
 
         const applied = applyAresKillDriver(
             target,
             { owner: owner },
-            gameFor(target, civilian, destroyed, ejected),
+            game,
             { killDriver: true, killDriverOwner: "special", affectsAllies: true, affectsEnemies: true },
         );
 
@@ -148,6 +152,12 @@ describe("Ares Killing Drivers", () => {
         expect(ejected).toEqual([passenger]);
         expect(target.transportTrait.units).toHaveLength(0);
         expect(target.healthTrait.health).toBe(100);
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]).toMatchObject({
+            type: EventType.AresDriverKilled,
+            target,
+            sourcePlayer: owner,
+        });
     });
 
     test("the _ANY_ operator case removes only the first physical driver", () => {

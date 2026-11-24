@@ -21,10 +21,11 @@ current repository is an independent cross-platform project.
 
 ```sh
 bun install
-bun run dev
+RA2_HTTP=1 bun run dev
 ```
 
-The browser development server uses `http://127.0.0.1:4000`.
+With `RA2_HTTP=1`, open `http://localhost:4000`. Without it, Vite defaults
+to HTTPS and may prompt you to accept a local development certificate.
 
 Type-check and build the web engine:
 
@@ -54,7 +55,9 @@ save/load, AI, and multiplayer. Mental Omega compatibility is **work in
 progress**, not a completed feature claim. The engine must continue to support
 ordinary RA2/YR paths without hardcoded Mental Omega-only behavior.
 
-No game archives are stored in this directory or distributed by the build.
+Game archives are not intentionally distributed. Local Vite builds copy files
+from `public/`, so extracted, gitignored CSF tables may enter build output;
+inspect artifacts before distribution.
 Users import their own content through the platform shell or browser import
 flow.
 

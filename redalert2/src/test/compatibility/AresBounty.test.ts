@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { IniFile } from "@/data/IniFile";
 import { IniSection } from "@/data/IniSection";
+import { getGameProfile } from "@/engine/GameProfile";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { ArmorRegistry } from "@/extensions/ares/AresArmor";
 import {
@@ -10,6 +12,7 @@ import {
     resolveAresBountyAward,
     selectAresBountyValue,
 } from "@/extensions/ares/AresBounty";
+import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from "@/extensions/ares/AresBountyRulesLayer";
 import { Game } from "@/game/Game";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import { EventType } from "@/game/event/EventType";
@@ -59,6 +62,36 @@ function gameFor(hunter: any, victim: any): any {
 }
 
 describe("Ares Bounty", () => {
+    test("replaces a profile country catalog and keeps other numeric lists additive", () => {
+        const merged = new IniFile(`
+[Countries]
+0=Americans
+1=Germans
+2=Neutral
+
+[Sides]
+0=GDI
+1=Nod
+`);
+
+        mergeAresProfileRuleLayer(merged, new IniFile(`
+[Countries]
+0=UnitedStates
+1=Europeans
+2=Neutral
+
+[Sides]
+0=Foehn
+        `), getGameProfile("mental-omega").replaceRuleSections);
+
+        expect(Array.from(merged.getSection("Countries")!.entries.values())).toEqual([
+            "UnitedStates", "Europeans", "Neutral",
+        ]);
+        expect(Array.from(merged.getSection("Sides")!.entries.values())).toEqual([
+            "GDI", "Nod", "Foehn",
+        ]);
+    });
+
     test("normalizes omitted values and preserves authored zero and negative tiers", () => {
         const omitted = parseAresBountyTechnoRules(new IniSection("Vanilla"));
         expect(omitted).toBeUndefined();
@@ -87,6 +120,54 @@ describe("Ares Bounty", () => {
             rookieValue: 40,
             veteranValue: 40,
             eliteValue: 40,
+        });
+    });
+
+    test("resets inherited rank values when a later rules layer sets Bounty.Value", () => {
+        const merged = new IniFile(`
+[Victim]
+Bounty.Value=50
+Bounty.RookieValue=10
+Bounty.VeteranValue=20
+Bounty.EliteValue=30
+`);
+
+        mergeAresBountyRuleLayer(merged, new IniFile(`
+[victim]
+Bounty.Value=120
+`));
+
+        let rules = parseAresBountyTechnoRules(merged.getSection("Victim")!)!;
+        expect(rules).toMatchObject({
+            value: 120,
+            rookieValue: 120,
+            veteranValue: 120,
+            eliteValue: 120,
+        });
+
+        mergeAresBountyRuleLayer(merged, new IniFile(`
+[Victim]
+Bounty.Value=200
+Bounty.VeteranValue=-40
+`));
+
+        rules = parseAresBountyTechnoRules(merged.getSection("Victim")!)!;
+        expect(rules).toMatchObject({
+            value: 200,
+            rookieValue: 200,
+            veteranValue: -40,
+            eliteValue: 200,
+        });
+
+        mergeAresBountyRuleLayer(merged, new IniFile(`
+[Victim]
+Bounty.EliteValue=250
+`));
+        rules = parseAresBountyTechnoRules(merged.getSection("Victim")!)!;
+        expect(rules).toMatchObject({
+            rookieValue: 200,
+            veteranValue: -40,
+            eliteValue: 250,
         });
     });
 
@@ -142,6 +223,24 @@ describe("Ares Bounty", () => {
         game.destroyObject(victim, { player: hunterOwner, obj: hunter });
 
         expect(hunterOwner.credits).toBe(50);
+    });
+
+    test("awards only once when the same victim receives repeated destruction requests", () => {
+        const hunterOwner = player("Hunter", true, 100);
+        const victimOwner = player("Victim");
+        const hunter = techno(hunterOwner, {
+            aresBounty: { enabled: true, value: 0, rookieValue: 0, veteranValue: 0, eliteValue: 0 },
+        });
+        const victim = techno(victimOwner, {
+            aresBounty: { enabled: false, value: 75, rookieValue: 75, veteranValue: 75, eliteValue: 75 },
+        });
+        const game = gameFor(hunter, victim);
+        const killer = { player: hunterOwner, obj: hunter, weapon: {} };
+
+        game.destroyObject(victim, killer);
+        game.destroyObject(victim, killer);
+
+        expect(hunterOwner.credits).toBe(175);
     });
 
     test("honors enabler, country, and ally gates and clamps negative credits", () => {

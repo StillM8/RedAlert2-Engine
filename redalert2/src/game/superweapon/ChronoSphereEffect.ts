@@ -27,6 +27,7 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
     private objectsToTeleport: Array<{
         obj: any;
         destTile: any;
+        vehiclePlacement?: boolean;
     }> = [];
     private delayTicks: number = 0;
     getHash(): number {
@@ -42,6 +43,7 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
                 entry.obj?.id ?? -1,
                 entry.destTile?.rx ?? -1,
                 entry.destTile?.ry ?? -1,
+                entry.vehiclePlacement ? 1 : 0,
             ]),
         ]);
     }
@@ -92,6 +94,13 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
 
     private killCargo(): boolean {
         return this.flag(this.chronosphereRules?.killCargo, false);
+    }
+
+    private usesVehiclePlacement(object: any): boolean {
+        if (object?.isBuilding?.() !== true) return false;
+        if (object.rules?.undeploysInto && this.affectsUndeployable()) return true;
+        return this.flag(this.chronosphereRules?.reconsiderBuildings, true) &&
+            object.rules?.aresChronoshift?.isVehicle === true;
     }
 
     /**
@@ -198,8 +207,14 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
         return true;
     }
 
-    private findBuildingDestination(game: any, object: any, requestedTile: any): any | undefined {
+    private findBuildingDestination(
+        game: any,
+        object: any,
+        requestedTile: any,
+        vehiclePlacement: boolean,
+    ): any | undefined {
         if (this.canPlaceBuilding(game, object, requestedTile)) return requestedTile;
+        if (!vehiclePlacement) return undefined;
         const foundation = this.foundationFor(object);
         const finder = new RadialTileFinder(
             game.map.tiles,
@@ -207,17 +222,17 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
             requestedTile,
             foundation,
             1,
-            15,
+            10,
             (tile: any) => this.canPlaceBuilding(game, object, tile),
         );
         return finder.getNextTile();
     }
 
-    private teleportBuilding(object: any, requestedTile: any, game: any): void {
-        const destination = this.findBuildingDestination(game, object, requestedTile);
+    private teleportBuilding(object: any, requestedTile: any, game: any, vehiclePlacement: boolean): void {
+        const destination = this.findBuildingDestination(game, object, requestedTile, vehiclePlacement);
         if (!destination) {
             object.warpedOutTrait.setActive(false, true, game);
-            if (this.blowUnplaceable()) {
+            if (vehiclePlacement || this.blowUnplaceable()) {
                 this.killObjectCargo(object, game);
                 game.destroyObject(object, { player: this.owner }, true);
             }
@@ -235,7 +250,12 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
     onStart(t: any): void {
         this.delayTicks = t.rules.general.chronoDelay;
         let i = t.map.tiles;
-        const candidates: Array<{ object: any; sourceTile: any; destTile?: any }> = [];
+        const candidates: Array<{
+            object: any;
+            sourceTile: any;
+            destTile?: any;
+            vehiclePlacement?: boolean;
+        }> = [];
         const affectsHouse = this.chronosphereRules?.affectsHouse;
         const canAffectHouse = typeof affectsHouse === "string"
             ? createAresSuperWeaponTargetFilter(affectsHouse, undefined, this.owner, t)
@@ -260,6 +280,7 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
                 candidates.push({
                     object,
                     sourceTile,
+                    vehiclePlacement: this.usesVehiclePlacement(object),
                     destTile: i.getByMapCoords(
                         this.tile2.rx + sourceTile.rx - this.tile.rx,
                         this.tile2.ry + sourceTile.ry - this.tile.ry,
@@ -284,13 +305,18 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
                             object.isDisposed) {
                             continue;
                         }
-                        candidates.push({ object, sourceTile, destTile });
+                        candidates.push({
+                            object,
+                            sourceTile,
+                            destTile,
+                            vehiclePlacement: this.usesVehiclePlacement(object),
+                        });
                     }
                 }
             }
         }
 
-        for (const { object, destTile } of candidates) {
+        for (const { object, destTile, vehiclePlacement } of candidates) {
             const killOrganic = this.killOrganic() &&
                 object.rules.organic === true &&
                 (object.rules.teleporter !== true || this.killTeleporters());
@@ -305,6 +331,7 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
                 this.objectsToTeleport.push({
                     obj: object,
                     destTile,
+                    vehiclePlacement,
                 });
             }
         }
@@ -322,10 +349,15 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
         if (this.delayTicks) {
             return false;
         }
-        for (let { obj: d, destTile: g } of this.objectsToTeleport) {
+        for (let { obj: d, destTile: g, vehiclePlacement } of this.objectsToTeleport) {
             if (d.isSpawned) {
-                if (d.isBuilding?.()) {
-                    this.teleportBuilding(d, g, l);
+                if (d.isBuilding?.() && !vehiclePlacement) {
+                    this.teleportBuilding(d, g, l, false);
+                    this.setChronoAftereffectLock(d, false);
+                    continue;
+                }
+                if (d.isBuilding?.() && vehiclePlacement) {
+                    this.teleportBuilding(d, g, l, true);
                     this.setChronoAftereffectLock(d, false);
                     continue;
                 }

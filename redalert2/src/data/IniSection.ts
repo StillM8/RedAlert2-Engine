@@ -88,6 +88,17 @@ export class IniSection {
     public has(key: string): boolean {
         return this.findEntryKey(key) !== undefined;
     }
+    public delete(key: string): boolean {
+        const existingKey = this.findEntryKey(key);
+        if (existingKey === undefined) {
+            return false;
+        }
+        const deleted = this.entries.delete(existingKey);
+        if (deleted) {
+            this.entryKeys.delete(this.canonicalName(existingKey));
+        }
+        return deleted;
+    }
     public getString(key: string, defaultValue: string = ""): string {
         const value = this.get(key);
         return typeof value === 'string' ? value : defaultValue;

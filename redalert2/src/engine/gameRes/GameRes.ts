@@ -301,7 +301,7 @@ export class GameRes {
                                     console.info(text);
                             });
                             try {
-                                await new GameResImporter(this.appConfig, this.strings, this.sentry).import(staged.directory, rootDir, (text, image) => {
+                                await new GameResImporter(this.appConfig, this.strings, this.sentry, this.profile).import(staged.directory, rootDir, (text, image) => {
                                     updateSplashScreen(text, image);
                                     if (text)
                                         console.info(text);
@@ -328,7 +328,7 @@ export class GameRes {
                         const rootDir = rfs.getRootDirectory();
                         if (!rootDir)
                             throw new Error("RFS root directory not available for import");
-                        await new GameResImporter(this.appConfig, this.strings, this.sentry).import(userSelection, rootDir, (text, image) => {
+                        await new GameResImporter(this.appConfig, this.strings, this.sentry, this.profile).import(userSelection, rootDir, (text, image) => {
                             updateSplashScreen(text, image);
                             if (text)
                                 console.info(text);

@@ -32,6 +32,8 @@ describe("Ares RadarJamRadius", () => {
         expect(isWithinAresRadarJamRadius(jammer, techno({}, 3, 4, {}))).toBe(true);
         expect(isWithinAresRadarJamRadius(jammer, techno({}, 4, 4, {}))).toBe(false);
         expect(isWithinAresRadarJamRadius(techno({}, 0, 0, { radarJamRadius: -2 }), techno({}, 0, 0, {}))).toBe(false);
+        expect(getAresRadarJamRadius(techno({}, 0, 0, { radarJamRadius: 5.9 }))).toBe(5);
+        expect(getAresRadarJamRadius(techno({}, 0, 0, { radarJamRadius: Number.POSITIVE_INFINITY }))).toBe(0);
     });
 
     test("only hostile spawned jammers suppress a provider", () => {

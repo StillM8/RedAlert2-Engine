@@ -277,6 +277,45 @@ describe("Ares AttachEffect lifecycle seams", () => {
         expect(ordinary.getState()).toEqual([
             { effectId: "marked", remainingFrames: 3, discardOnEntry: true },
         ]);
+
+        // A limbo launch is an off-map transition but does not enter a
+        // building or another unit, so the effect remains attached.
+        ordinary[NotifyUnspawn.onUnspawn]({ limboData: { selected: false } });
+        expect(ordinary.getState()).toEqual([
+            { effectId: "marked", remainingFrames: 3, discardOnEntry: true },
+        ]);
+
+        ordinary[NotifyUnspawn.onUnspawn]({ limboData: { containerEntry: true } });
+        expect(ordinary.getState()).toEqual([]);
+    });
+
+    test("keeps DiscardOnEntry effects through ChronoSphere limbo and discards them on container entry", () => {
+        let warpedOut = true;
+        const gameObject = {
+            warpedOutTrait: { isActive: () => warpedOut },
+        };
+        const trait = new AresAttachEffectTrait({ gameObject });
+        trait.apply("marked", definition({
+            "AttachEffect.Duration": "3",
+            "AttachEffect.DiscardOnEntry": "yes",
+        }));
+
+        // ChronoSphere marks warpedOut before its remove/reinsert transition.
+        trait[NotifyUnspawn.onUnspawn]({
+            limboData: { selected: false, controlGroup: undefined },
+            warpedOutTrait: gameObject.warpedOutTrait,
+        });
+        expect(trait.getState()).toEqual([
+            { effectId: "marked", remainingFrames: 3, discardOnEntry: true },
+        ]);
+        trait[NotifySpawn.onSpawn]();
+
+        warpedOut = false;
+        trait[NotifyUnspawn.onUnspawn]({
+            limboData: { selected: false, controlGroup: undefined, inTransport: true },
+            warpedOutTrait: gameObject.warpedOutTrait,
+        });
+        expect(trait.getState()).toEqual([]);
     });
 
     test("applies Ares ROF to aircraft burst inter-shot cooldowns", () => {

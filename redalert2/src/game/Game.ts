@@ -52,6 +52,7 @@ import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
 import { CountdownTimer } from "./CountdownTimer";
 import { WeaponType } from "./WeaponType";
 import { Warhead } from "./Warhead";
+import { AresParticleDamageRuntime, AresParticleRuntime, type AresRuntimeParticle } from "@/extensions/ares/AresParticleRuntime";
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
 import { AresBountyAwardEvent } from "./event/AresBountyAwardEvent";
@@ -111,6 +112,8 @@ export class Game {
         },
     });
     public readonly aresLaserFenceRuntime: AresLaserFenceRuntime;
+    public readonly aresParticleRuntime: AresParticleRuntime;
+    public readonly aresParticleDamageRuntime: AresParticleDamageRuntime;
     public traits = new Traits();
     public debugText = new BoxedVar("");
     public world: any;
@@ -156,6 +159,42 @@ export class Game {
     private triggersInitialized: boolean = false;
     public sellTrait: any;
     public stalemateDetectTrait: any;
+    spawnAresDamageParticle(typeId: string, position?: readonly [number, number, number], source?: any): number {
+        const type = this.rules?.aresParticleTypeRules?.get?.(String(typeId).toLocaleLowerCase("en-US"));
+        if (!type) throw new Error(`Unknown Ares particle type: ${typeId}`);
+        const id = this.aresParticleRuntime.spawn(type, { position });
+        this.aresParticleDamageRuntime.attach(id, { source, sourcePlayer: source?.owner, warheadName: type.warhead });
+        return id;
+    }
+
+    private updateAresParticleDamage(): void {
+        this.aresParticleDamageRuntime.tick({
+            currentFrame: this.currentTick,
+            targetsForParticle: (particle: AresRuntimeParticle, cloud: any) => {
+                const sourcePosition = particle.position;
+                if (!sourcePosition) return [];
+                const [x, y, z] = sourcePosition;
+                return (this.world?.getAllObjects?.() ?? []).flatMap((target: any) => {
+                    if (!target?.isSpawned || target.isDestroyed || !target.position?.worldPosition) return [];
+                    const point = target.position.worldPosition;
+                    const distance = Math.hypot(point.x - x, point.y - y, point.z - z) / Coords.LEPTONS_PER_TILE;
+                    let warhead: Warhead | undefined;
+                    if (particle.state.particleType.warhead) {
+                        try { warhead = new Warhead(this.rules.getWarhead(particle.state.particleType.warhead)); }
+                        catch { warhead = undefined; }
+                    }
+                    const canDamage = !!warhead && warhead.canDamage(target, target.tile, target.zone ?? ZoneType.Ground) && warhead.canAffectTarget(target, cloud?.sourcePlayer, this as any);
+                    return [{ target, distance, canDamage }];
+                });
+            },
+            resolveWarhead: (name: string | undefined) => {
+                if (!name) return undefined;
+                try { return new Warhead(this.rules.getWarhead(name)); }
+                catch { return undefined; }
+            },
+        });
+    }
+
     get onEnd() {
         return this._onEnd.asEvent();
     }
@@ -180,6 +219,8 @@ export class Game {
         this.botManager = botManager;
         this.campaignMode = isCampaignGameOpts(gameOpts);
         this.campaignSession = getCampaignSession(gameOpts);
+        this.aresParticleRuntime = new AresParticleRuntime(this.rules?.aresParticleTypeRules ?? new Map());
+        this.aresParticleDamageRuntime = new AresParticleDamageRuntime(this.aresParticleRuntime);
         this.aresLaserFenceRuntime = new AresLaserFenceRuntime();
         this.aresLaserFenceRuntime.attach(this);
         this.aresMakeInfantryService = new AresMakeInfantryService(this);
@@ -982,7 +1023,7 @@ export class Game {
     }
     createSuperWeapon(name: string, owner: any, isReady: boolean = false) {
         const rules = this.rules.getSuperWeapon(name);
-        return new SuperWeapon(name, rules, owner, isReady);
+        return new SuperWeapon(name, rules, owner, isReady, this.events);
     }
     createTarget(obj: any, tile: any, bridgeMode: TargetBridgeMode = TargetBridgeMode.Auto) {
         return new Target(obj, tile, this.map.tileOccupation, bridgeMode);
@@ -1306,6 +1347,7 @@ export class Game {
         this.triggers.update(this);
         this.completePendingCampaignOutcome();
         this.countdownTimer.update(this);
+        this.updateAresParticleDamage();
         this.currentTick++;
         this.currentTime += 1000 / GameSpeed.BASE_TICKS_PER_SECOND;
     }

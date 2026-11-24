@@ -17,5 +17,6 @@ export {
  isTauriDesktopShell,
  selectNativeMenuVideoSource,
  pickGameDirectoryFromShell,
+ type NativeGameResourceProgress,
  seedGameResFromShell,
 } from './iosSeed';

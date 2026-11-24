@@ -597,7 +597,7 @@ SW.AffectsTarget=Infantry,Buildings
         expect(building.isSpawned).toBe(true);
     });
 
-    test("keeps an eligible building at its source when BlowUnplaceable is disabled", () => {
+    test("keeps an ordinary building at its source when BlowUnplaceable is disabled", () => {
         const sourceTile = { rx: 4, ry: 4, z: 0, onBridgeLandType: false };
         const getTile = (rx: number, ry: number) => rx === sourceTile.rx && ry === sourceTile.ry
             ? sourceTile
@@ -620,7 +620,7 @@ SW.AffectsTarget=Infantry,Buildings
                 organic: false,
                 teleporter: false,
                 speedType: 0,
-                aresChronoshift: { allow: true, isVehicle: true },
+                aresChronoshift: { allow: true, isVehicle: false },
             },
             invulnerableTrait: { isActive: () => false },
             warpedOutTrait: {
@@ -649,7 +649,7 @@ SW.AffectsTarget=Infantry,Buildings
             sourceTile,
             getTile(10, 10),
             undefined,
-            { blowUnplaceable: false },
+            { blowUnplaceable: false, affectedTargets: ["building"] },
         );
         effect.onStart(game);
         effect.onTick(game);
@@ -658,6 +658,143 @@ SW.AffectsTarget=Infantry,Buildings
         expect(destroyed).toHaveLength(0);
         expect(transitions).toEqual([true, false]);
         expect(building.tile).toBe(sourceTile);
+    });
+
+    test("does not relocate an ordinary building to a nearby cell", () => {
+        const sourceTile = { rx: 4, ry: 4, z: 0, onBridgeLandType: false };
+        const destinationTile = { rx: 10, ry: 10, z: 0, onBridgeLandType: false };
+        const tiles = new Map<string, any>();
+        const getTile = (rx: number, ry: number) => {
+            const key = `${rx},${ry}`;
+            if (!tiles.has(key)) tiles.set(key, { rx, ry, z: 0, onBridgeLandType: false });
+            return tiles.get(key);
+        };
+        tiles.set(`${sourceTile.rx},${sourceTile.ry}`, sourceTile);
+        tiles.set(`${destinationTile.rx},${destinationTile.ry}`, destinationTile);
+        const destroyed: any[] = [];
+        const building = {
+            tile: sourceTile,
+            isSpawned: true,
+            isDisposed: false,
+            isUnit: () => false,
+            isBuilding: () => true,
+            isInfantry: () => false,
+            isAircraft: () => false,
+            isVehicle: () => false,
+            onBridge: false,
+            tileElevation: 0,
+            getFoundation: () => ({ width: 1, height: 1 }),
+            rules: {
+                organic: false,
+                teleporter: false,
+                speedType: 0,
+                aresChronoshift: { allow: true, isVehicle: false },
+            },
+            invulnerableTrait: { isActive: () => false },
+            warpedOutTrait: { isActive: () => false, setActive: () => undefined },
+        } as any;
+        const game = {
+            rules: { general: { chronoDelay: 0 } },
+            map: {
+                tiles: { getByMapCoords: getTile },
+                mapBounds: { isWithinBounds: () => true },
+                tileOccupation: { calculateTilesForGameObject: (tile: any) => [tile] },
+                terrain: {
+                    getPassableSpeed: () => 1,
+                    findObstacles: ({ tile }: any) => tile === destinationTile ? [{ name: "blocker" }] : [],
+                },
+                getGroundObjectsOnTile: (tile: any) => tile === sourceTile ? [building] : [],
+            },
+            getWorld: () => ({ getAllObjects: () => [building] }),
+            destroyObject: (object: any) => destroyed.push(object),
+            limboObject: () => { throw new Error("ordinary buildings should not search nearby cells"); },
+            unlimboObject: () => { throw new Error("ordinary buildings should not search nearby cells"); },
+        } as any;
+        const effect = new ChronoSphereEffect(
+            "ChronoSphere",
+            {} as any,
+            sourceTile,
+            destinationTile,
+            undefined,
+            { affectedTargets: ["building"] },
+        );
+
+        effect.onStart(game);
+        effect.onTick(game);
+
+        expect(destroyed).toEqual([building]);
+    });
+
+    test("uses vehicle placement for AffectsUndeployable buildings even when buildings are not selected", () => {
+        const sourceTile = { rx: 4, ry: 4, z: 0, onBridgeLandType: false };
+        const destinationTile = { rx: 10, ry: 10, z: 0, onBridgeLandType: false };
+        const tiles = new Map<string, any>();
+        const getTile = (rx: number, ry: number) => {
+            const key = `${rx},${ry}`;
+            if (!tiles.has(key)) tiles.set(key, { rx, ry, z: 0, onBridgeLandType: false });
+            return tiles.get(key);
+        };
+        tiles.set(`${sourceTile.rx},${sourceTile.ry}`, sourceTile);
+        tiles.set(`${destinationTile.rx},${destinationTile.ry}`, destinationTile);
+        const building = {
+            tile: sourceTile,
+            isSpawned: true,
+            isDisposed: false,
+            isUnit: () => false,
+            isBuilding: () => true,
+            isInfantry: () => false,
+            isAircraft: () => false,
+            isVehicle: () => false,
+            onBridge: false,
+            tileElevation: 0,
+            getFoundation: () => ({ width: 1, height: 1 }),
+            rules: {
+                organic: false,
+                teleporter: false,
+                speedType: 0,
+                undeploysInto: "SomeVehicle",
+                aresChronoshift: { allow: true, isVehicle: false },
+            },
+            invulnerableTrait: { isActive: () => false },
+            warpedOutTrait: { isActive: () => false, setActive: () => undefined },
+        } as any;
+        const game = {
+            rules: { general: { chronoDelay: 0 } },
+            map: {
+                tiles: { getByMapCoords: getTile },
+                mapBounds: { isWithinBounds: () => true },
+                tileOccupation: { calculateTilesForGameObject: (tile: any) => [tile] },
+                terrain: {
+                    getPassableSpeed: () => 1,
+                    findObstacles: ({ tile }: any) => tile === destinationTile ? [{ name: "blocker" }] : [],
+                },
+                getGroundObjectsOnTile: (tile: any) => tile === sourceTile ? [building] : [],
+            },
+            getWorld: () => ({ getAllObjects: () => [building] }),
+            destroyObject: () => { throw new Error("a vehicle-placement destination should be found"); },
+            limboObject: (object: any) => { object.isSpawned = false; object.limboData = {}; },
+            unlimboObject: (object: any, tile: any) => {
+                object.tile = tile;
+                object.isSpawned = true;
+                object.limboData = undefined;
+            },
+        } as any;
+        const effect = new ChronoSphereEffect(
+            "ChronoSphere",
+            {} as any,
+            sourceTile,
+            destinationTile,
+            undefined,
+            { affectsUndeployable: true },
+        );
+
+        effect.onStart(game);
+        effect.onTick(game);
+
+        expect((effect as any).objectsToTeleport).toHaveLength(1);
+        expect(building.tile).not.toBe(sourceTile);
+        expect(building.tile).not.toBe(destinationTile);
+        expect(building.isSpawned).toBe(true);
     });
 
     test("applies KillOrganic only to organics and KillTeleporters only to organic teleporters", () => {

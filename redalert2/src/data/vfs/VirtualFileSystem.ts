@@ -201,6 +201,12 @@ export class VirtualFileSystem {
     private allArchives: Map<string, ArchiveRecord>;
     private archivesByPriority: ArchiveRecord[];
     private nextArchiveOrder = 0;
+    private contentGeneration = 0;
+
+    /** Changes when the mounted archive set changes, not when an archive is mutated in place. */
+    getContentGeneration(): number {
+        return this.contentGeneration;
+    }
     private rfsEntryIndex?: Promise<RfsEntryIndex>;
     private deferredMapArchivesPromise?: Promise<void>;
     private deferredExtraMixFiles = new Map<string, {
@@ -255,8 +261,13 @@ export class VirtualFileSystem {
         {
             const layer = metadata.layer ?? ResourceLayer.BaseGame;
             const inheritedProvenance = metadata.provenance ?? [];
+            const lastProvenance = inheritedProvenance[inheritedProvenance.length - 1];
+            // Provenance is diagnostic source text, not a virtual game path.
+            // Engine assets use absolute `/res/...` origins, which must not
+            // pass through the VFS's relative-path validator.
             const provenance = inheritedProvenance.length > 0 &&
-                gamePathKey(inheritedProvenance[inheritedProvenance.length - 1]) === gamePathKey(normalizedName)
+                lastProvenance?.replace(/\\/g, "/").toLocaleLowerCase("en-US") ===
+                    normalizedName.toLocaleLowerCase("en-US")
                 ? [...inheritedProvenance]
                 : [...inheritedProvenance, normalizedName];
             const record: ArchiveRecord = {
@@ -279,6 +290,7 @@ export class VirtualFileSystem {
             this.archivesByPriority.push(record);
             this.archivesByPriority.sort((a, b) =>
                 b.descriptor.priority - a.descriptor.priority || a.order - b.order);
+            this.contentGeneration++;
             this.logger.info(`Added archive "${name}" to VFS`);
         }
     }
@@ -304,6 +316,7 @@ export class VirtualFileSystem {
             }
         }
         if (records.length > 0) {
+            this.contentGeneration++;
             this.logger.info(`Removed archive "${name}" from VFS`);
         }
     }

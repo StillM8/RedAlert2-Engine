@@ -21,6 +21,7 @@ import { InfantryDisguisePlugin } from "@/engine/renderable/entity/plugin/Infant
 import { PsychicDetectPlugin } from "@/engine/renderable/entity/building/PsychicDetectPlugin";
 import { TrailerSmokePlugin } from "@/engine/renderable/entity/plugin/TrailerSmokePlugin";
 import { DamageSmokePlugin } from "@/engine/renderable/entity/plugin/DamageSmokePlugin";
+import { AresPromotionFlashPlugin } from "@/engine/renderable/entity/plugin/AresPromotionFlashPlugin";
 import { AresAttachEffectPlugin } from "@/engine/renderable/entity/plugin/AresAttachEffectPlugin";
 import { AresAttachedSystemPlugin } from "@/engine/renderable/entity/plugin/AresAttachedSystemPlugin";
 import type { AresDamageParticleSelection } from "@/extensions/ares/AresDamageParticles";
@@ -56,6 +57,7 @@ interface GameEntity {
     harvesterTrait?: any;
     disguiseTrait?: any;
     tntChargeTrait?: any;
+    veteranTrait?: any;
     isAircraft(): boolean;
     isProjectile(): boolean;
     isDebris(): boolean;
@@ -282,6 +284,9 @@ export class RenderableFactory {
             }
             else {
                 throw new Error("Unhandled game object type " + entity.type);
+            }
+            if (entity.veteranTrait && entity.isUnit()) {
+                plugins.push(new AresPromotionFlashPlugin(entity, this.rules.audioVisual));
             }
             if (entity.mindControllableTrait && entity.isUnit()) {
                 plugins.push(new DominatorControlAnimationPlugin(entity, renderable));

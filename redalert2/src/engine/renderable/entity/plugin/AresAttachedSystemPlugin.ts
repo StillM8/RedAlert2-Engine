@@ -83,7 +83,7 @@ export class AresAttachedSystemPlugin {
 
         const palette = this.theater.getPalette(
             animation.paletteType,
-            animation.customPaletteName,
+            this.system.particle?.palette ?? animation.customPaletteName,
         );
         this.attachedFx = new DamageSmokeFx(
             this.gameObject,
@@ -93,8 +93,19 @@ export class AresAttachedSystemPlugin {
             this.gameSpeed,
             {
                 particleCap: this.system.particleCap,
+                maxEC: this.system.particle?.maxEC,
+                translucency: this.system.particle?.translucency,
                 velocity: this.system.particle?.velocity,
                 deacc: this.system.particle?.deacc,
+                spawnRadius: this.system.spawnRadius,
+                spawnFrames: this.system.spawnFrames,
+                slowdown: this.system.slowdown,
+                spawnCutoff: this.system.spawnCutoff,
+                spawnTranslucencyCutoff: this.system.spawnTranslucencyCutoff,
+                systemLifetimeFrames: this.system.lifetime,
+                startStateAI: this.system.particle?.startStateAI,
+                endStateAI: this.system.particle?.endStateAI,
+                stateAIAdvance: this.system.particle?.stateAIAdvance,
             },
         );
         this.renderableManager.addEffect(this.attachedFx);

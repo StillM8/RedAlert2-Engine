@@ -81,11 +81,13 @@ describe("Ares Chrono Prison live integration", () => {
         expect(target.limboData).toEqual({ selected: true, controlGroup: 3, inTransport: true });
         expect(target.owner).toBe(owner);
         expect(events.map((event) => event.type)).toEqual([
+            EventType.AresAbduction,
             EventType.EnterTransport,
             EventType.EnterObject,
             EventType.TriggerAnim,
         ]);
-        expect(events[2].name).toBe("ContainmentAnim");
+        expect(events[0]).toMatchObject({ target, source: attacker, targetOwner, sourceOwner: owner });
+        expect(events[3].name).toBe("ContainmentAnim");
     });
 
     test("keeps the ordinary path available when the hold is full or the target is immune", () => {
@@ -117,6 +119,7 @@ describe("Ares Chrono Prison live integration", () => {
             warheadIsTemporal: true,
         }).reason).toBe("awaiting-temporal-erasure");
         expect(target.isSpawned).toBe(true);
+        expect(events).toHaveLength(0);
 
         expect(applyAresChronoPrison(attacker, target, weapon, world as any, {
             phase: "temporal-erasure",
@@ -124,6 +127,7 @@ describe("Ares Chrono Prison live integration", () => {
         }).eligible).toBe(true);
         expect(target.isSpawned).toBe(false);
         expect(attacker.transportTrait.units).toEqual([target]);
+        expect(events.filter(event => event.type === EventType.AresAbduction)).toHaveLength(1);
     });
 
     test("switches a PassengerTurret transport to the passenger-count turret", () => {

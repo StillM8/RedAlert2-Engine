@@ -32,6 +32,7 @@ import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as MathUtils from "@/engine/gfx/MathUtils";
 import * as THREE from "three";
 import { getLaserFenceArtFrame } from "@/extensions/ares/AresLaserFences";
+import { getAresFirestormWallFrameIndex, isAresFirestormActive } from "@/extensions/ares/AresFirestorm";
 const d = ShpBuilder;
 const p = DamageType;
 const A = AnimationType;
@@ -120,6 +121,7 @@ const l = new Map()
 ]);
 export class Building {
     static lampTextures = new Map();
+    private static readonly warnedFirestormArt = new Set<string>();
     gameObject: any;
     selectionModel: any;
     rules: any;
@@ -196,6 +198,7 @@ export class Building {
     lastHealth: any;
     lastWallType: any;
     lastLaserFenceFrame: any;
+    lastFirestormWallFrame?: number;
     lastOverpowered: any;
     renderableManager: any;
     ambientSound: any;
@@ -624,9 +627,15 @@ export class Building {
                     (this.selectionModel.isSelected() &&
                         -1 !== this.gameObject.rules.techLevel)) &&
                     !n);
+            const firestormFrame = this.objectRules.firestormWall
+                ? this.getFirestormWallFrame()
+                : undefined;
+            const firestormFrameChanged = firestormFrame !== undefined &&
+                firestormFrame !== this.lastFirestormWallFrame;
             var h, u, c = (this.gameObject.wallTrait?.wallType !==
                 this.lastWallType || (this.objectRules.laserFence &&
-                this.gameObject.laserFenceFrame !== this.lastLaserFenceFrame)) as any, d = void 0 === this.lastOccupiedState ||
+                this.gameObject.laserFenceFrame !== this.lastLaserFenceFrame) ||
+                firestormFrameChanged) as any, d = void 0 === this.lastOccupiedState ||
                 this.lastOccupiedState !==
                     !!this.gameObject.garrisonTrait?.isOccupied(), g = void 0 === this.lastHealth ||
                 this.lastHealth !== this.gameObject.healthTrait.health;
@@ -638,6 +647,7 @@ export class Building {
                     (this.lastHealth = this.gameObject.healthTrait.health),
                     (this.lastWallType = this.gameObject.wallTrait?.wallType),
                     (this.lastLaserFenceFrame = this.gameObject.laserFenceFrame),
+                    (this.lastFirestormWallFrame = firestormFrame),
                     (c || d || g) && this.updateImage(h),
                     g &&
                         h === p.DamageType.DESTROYED &&
@@ -737,6 +747,8 @@ export class Building {
                 this.mainObj && (this.mainObj.get3DObject().visible = false))
             : this.objectRules.laserFence
                 ? this.updateLaserFenceImage()
+                : this.objectRules.firestormWall
+                    ? this.updateFirestormWallImage()
                 : this.gameObject.wallTrait
                     ? this.updateWallImage(this.gameObject.wallTrait.wallType, o)
                     : this.updateMainObjFrame(!!this.gameObject.garrisonTrait?.isOccupied(), o),
@@ -798,6 +810,30 @@ export class Building {
             this.gameObject.laserFenceActive === true,
             this.shpFrameInfos.get(this.mainShpFile).frameCount,
         ));
+    }
+    private getFirestormWallFrame(): number {
+        const connectionMask = this.gameObject.firestormConnectionMask ?? 0;
+        const active = isAresFirestormActive(this.gameObject.owner);
+        return getAresFirestormWallFrameIndex(connectionMask, active);
+    }
+    private updateFirestormWallImage(): void {
+        if (!this.mainObj || !this.mainShpFile) return;
+        const requestedFrame = this.getFirestormWallFrame();
+        const frameCount = this.shpFrameInfos.get(this.mainShpFile).frameCount;
+        let frame = requestedFrame;
+        if (requestedFrame >= frameCount) {
+            const artName = this.objectArt.imageName || this.gameObject.name;
+            if (!Building.warnedFirestormArt.has(artName)) {
+                Building.warnedFirestormArt.add(artName);
+                console.warn(`Firestorm wall art "${artName}" has ${frameCount} frames; frame ${requestedFrame} is unavailable`);
+            }
+            // Ares' inactive topology frames are the safest visible fallback
+            // when a mod supplies no active frame set.
+            frame = requestedFrame & 0x0f;
+            if (frame >= frameCount) frame = 0;
+        }
+        this.mainObj.setFrame(frame);
+        this.lastFirestormWallFrame = requestedFrame;
     }
     createObjects(t) {
         var e = this.objectArt.foundation;

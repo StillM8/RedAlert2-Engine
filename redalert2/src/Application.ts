@@ -7,7 +7,7 @@ import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
 import { CsfFile, CsfLanguage, csfLocaleMap } from './data/CsfFile';
-import { Strings, type StringLayerId } from './data/Strings';
+import { Strings } from './data/Strings';
 import { VirtualFile } from './data/vfs/VirtualFile';
 import { DataStream } from './data/DataStream';
 import { version as appVersion } from './version';
@@ -268,71 +268,7 @@ export class Application {
         console.log('[Application] Sample string GUI:LoadingEx ->', this.strings.get('GUI:LoadingEx'));
         console.log('[Application] First 20 keys in Strings:', this.strings.getKeys().slice(0, 20));
     }
-    /**
-     * On the native shell the retail CSF is inside language.mix/langmd.mix,
-     * so it cannot be fetched as /generalmd.csf before GameRes has initialized
-     * the VFS. Merge that CSF now, before Gui is constructed. JSON translations
-     * remain authoritative for keys that the web UI already provides.
-     */
-    private loadGameStringsFromVfs(): void {
-        const vfs = Engine.vfs;
-        if (!vfs || !this.strings) {
-            return;
-        }
-        const profile = Engine.getActiveProfile();
-        const isYuri = Engine.getActiveEngine() === EngineType.YurisRevenge;
-        const candidates: Array<{ fileName: string; layer: StringLayerId }> = [
-            { fileName: 'ra2.csf', layer: 'retail-base' },
-            { fileName: 'general.csf', layer: 'retail-base' },
-            ...(isYuri ? [
-                { fileName: 'ra2md.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'generalmd.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'stringtable00.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'stringtable01.csf', layer: 'retail-expansion' as StringLayerId },
-            ] : []),
-            ...(profile.stringFileCandidates ?? []).map((fileName) => ({
-                fileName,
-                layer: 'profile' as StringLayerId,
-            })),
-        ];
-        let loadedCsf = false;
-        for (const { fileName, layer } of candidates) {
-            if (!vfs.fileExists(fileName)) {
-                continue;
-            }
-            try {
-                const csf = new CsfFile(vfs.openFile(fileName));
-                const resolution = vfs.explain(fileName);
-                const before = this.strings.getKeys().length;
-                this.strings.fromCsf(csf, layer, {
-                    file: fileName,
-                    archive: resolution.winner?.archive,
-                });
-                const added = this.strings.getKeys().length - before;
-                console.log(`[Application] Merged ${Object.keys(csf.data).length} ${layer} strings from VFS CSF "${fileName}" (${added} new keys).`);
-                loadedCsf = true;
-            }
-            catch (error) {
-                console.warn(`[Application] Failed to parse VFS CSF "${fileName}":`, error);
-            }
-        }
-        // Keep the most visible native labels readable even when a custom
-        // resource set omits its language archive.
-        for (const [key, value] of Object.entries({
-            'GUI:Options': 'Options',
-            'GUI:Optionss': 'Options',
-            'TXT_READY': 'Ready',
-            'TXT_HOLD': 'Hold',
-            'TXT_PRIMARY': 'Primary',
-        })) {
-            if (!this.strings.has(key)) {
-                this.strings.setLayerValue(key, value, 'application-fallback', { file: 'built-in-fallbacks' });
-            }
-        }
-        if (!loadedCsf) {
-            console.warn('[Application] No readable retail CSF found in the VFS; using built-in label fallbacks.');
-        }
-    }
+
     private checkGlobalLibs(): void {
         console.log('[MVP] Skipping Application.checkGlobalLibs().');
     }
@@ -681,7 +617,6 @@ export class Application {
             // resolved below a route or the shell's current document path.
             const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
-            this.loadGameStringsFromVfs();
             try {
                 const vfsAny: any = (Engine as any).vfs;
                 const debugRoot = ((window as any).__ra2debug ??= {});

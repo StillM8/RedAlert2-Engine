@@ -1,7 +1,9 @@
 # How AI was used on this project
 
-Three models did different jobs. This file says which, because the commit
-history is authored by a human and won't tell you.
+This is a historical account of selected contributions, not a complete or
+independently verified attribution ledger. Later work may involve additional
+people and tools. The Git history and third-party notices should be consulted
+for provenance; all contributions require human review and testing.
 
 ## Claude (Fable 5) — via Claude Code
 
@@ -42,12 +44,12 @@ by function name (`AI_Raise_Money`, `Super_Weapon_Handler` in `HOUSE.CPP`).
 Generals' skirmish pacing was read for reference but no Generals symbols appear
 in the code, so treat that as background rather than a direct port.
 
-## What none of them did
+## Historical content and provenance note
 
 The in-game English text is not translated by any model. `scripts/setup.sh`
 extracts Westwood's own English string table verbatim from your retail
 `language.mix`. The translation credited above is the source tree only.
 
-The engine itself, roughly 127,000 lines, is not AI-written. It is Chrono
-Divide's, via RA2WEB and huangkaoya — see
+The engine originated in prior Chrono Divide / RA2WEB work and the referenced
+upstream tree; the current repository includes later modifications. See
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

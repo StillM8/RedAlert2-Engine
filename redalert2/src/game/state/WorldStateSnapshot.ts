@@ -49,6 +49,8 @@ export interface WorldPlayerState {
     resigned: boolean;
     dropped: boolean;
     aresFirestormActive: boolean;
+    aresFirestormSuperWeaponActive?: boolean;
+    aresFirestormTriggerActive?: boolean;
     productionEnabled: boolean;
     aiTriggersEnabled: boolean;
     cheerCooldownTicks: number;
@@ -287,6 +289,8 @@ function capturePlayer(player: any, index: number): WorldPlayerState {
         resigned: player.resigned === true,
         dropped: player.dropped === true,
         aresFirestormActive: player.aresFirestormActive === true,
+        aresFirestormSuperWeaponActive: player.aresFirestormSuperWeaponActive === true,
+        aresFirestormTriggerActive: player.aresFirestormTriggerActive === true,
         productionEnabled: player.productionEnabled !== false,
         aiTriggersEnabled: player.aiTriggersEnabled !== false,
         cheerCooldownTicks: Number.isSafeInteger(player.cheerCooldownTicks) ? player.cheerCooldownTicks : 0,
@@ -439,7 +443,9 @@ function restorePlayer(
     player.defeated = state.defeated;
     player.resigned = state.resigned;
     player.dropped = state.dropped;
-    player.aresFirestormActive = state.aresFirestormActive;
+    player.aresFirestormSuperWeaponActive = state.aresFirestormSuperWeaponActive ?? state.aresFirestormActive;
+    player.aresFirestormTriggerActive = state.aresFirestormTriggerActive === true;
+    player.aresFirestormActive = player.aresFirestormSuperWeaponActive || player.aresFirestormTriggerActive;
     player.productionEnabled = state.productionEnabled;
     player.aiTriggersEnabled = state.aiTriggersEnabled;
     player.cheerCooldownTicks = state.cheerCooldownTicks;

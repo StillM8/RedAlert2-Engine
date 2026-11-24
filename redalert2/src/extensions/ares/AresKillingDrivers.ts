@@ -1,4 +1,5 @@
 import { fnv32aStrings } from "@/util/math";
+import { AresDriverKilledEvent } from "@/game/event/AresDriverKilledEvent";
 
 /**
  * The owner selectors accepted by Antares' KillDriver.Owner extension.  The
@@ -56,6 +57,7 @@ export interface AresDriverTarget {
 }
 
 export interface AresKillingDriverGame {
+    events?: { dispatch?(event: any): void };
     changeObjectOwner?(object: any, owner: any): void;
     getCivilianPlayer?(): any;
     getAllPlayers?(): any[];
@@ -337,6 +339,7 @@ export function applyAresKillDriver(
         }
     }
     state.markDriverKilled();
+    game.events?.dispatch?.(new AresDriverKilledEvent(target, source.owner));
     disableDriverlessTarget(target);
     return true;
 }

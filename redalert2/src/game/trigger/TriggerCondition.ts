@@ -27,6 +27,26 @@ const standingEventTypes = new Set<number>([
     TriggerEventType.PowerFull,
     TriggerEventType.TechTypeExists,
     TriggerEventType.TechTypeDoesNotExist,
+    TriggerEventType.ReverseEngineered,
+    TriggerEventType.HouseOwnsTechnoType,
+    TriggerEventType.HouseDoesNotOwnTechnoType,
+    TriggerEventType.TechnoTypeDoesNotExistMoreThan,
+]);
+
+const persistentTriggerEventTypes = new Set<number>([
+    TriggerEventType.EnemyInSpotlight,
+    TriggerEventType.DriverKilled,
+    TriggerEventType.DriverKilledByHouse,
+    TriggerEventType.VehicleTaken,
+    TriggerEventType.VehicleTakenByHouse,
+    TriggerEventType.SuperWeaponActivated,
+    TriggerEventType.SuperWeaponDeactivated,
+    TriggerEventType.SuperWeaponActivatedNearWaypoint,
+    TriggerEventType.ReverseEngineersAnything,
+    TriggerEventType.ReverseEngineersType,
+    TriggerEventType.DestroyedByHouse,
+    TriggerEventType.AllKeepAlivesDestroyed,
+    TriggerEventType.AllKeepAliveBuildingsDestroyed,
 ]);
 
 function eventType(event: any): number {
@@ -63,6 +83,9 @@ export function canRememberTriggerEvent(event: any): boolean {
     if (!isTemporalTriggerEvent(event)) {
         return false;
     }
+    if (eventType(event) === TriggerEventType.EnemyInSpotlightNow) {
+        return false;
+    }
     if (typeof event?.rememberable === "boolean") {
         return event.rememberable;
     }
@@ -71,12 +94,26 @@ export function canRememberTriggerEvent(event: any): boolean {
     }
     const type = eventType(event);
     if (type === TriggerEventType.EnteredBy ||
+        type === TriggerEventType.Abducted ||
+        type === TriggerEventType.AbductedByHouse ||
+        type === TriggerEventType.AbductsSomething ||
+        type === TriggerEventType.AbductsSomethingOfHouse ||
         type === TriggerEventType.AttackedByAny ||
-        type === TriggerEventType.AttackedByHouse) {
+        type === TriggerEventType.AttackedByHouse ||
+        type === TriggerEventType.AttackedOrDestroyedByAny ||
+        type === TriggerEventType.AttackedOrDestroyedByHouse ||
+        type === TriggerEventType.UnderEMP ||
+        type === TriggerEventType.UnderEMPByHouse ||
+        type === TriggerEventType.RemovedEMP ||
+        type === TriggerEventType.RemovedEMPByHouse) {
         return false;
     }
     const name = String(event?.name ?? event?.eventName ?? event?.id ?? "").toLocaleLowerCase("en-US");
     return !name.includes("paralyzed") && !name.includes("repeating");
+}
+
+export function isPersistentTriggerEvent(event: any): boolean {
+    return persistentTriggerEventTypes.has(eventType(event));
 }
 
 export class TriggerCondition {

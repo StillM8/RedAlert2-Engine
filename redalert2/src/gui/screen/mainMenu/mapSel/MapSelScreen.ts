@@ -306,7 +306,8 @@ export class MapSelScreen extends MainMenuScreen {
             await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
             return;
         }
-        if (mapFile.unknownActionTypes.size || mapFile.unknownEventTypes.size) {
+        if (mapFile.unknownActionTypes.size || mapFile.unknownEventTypes.size ||
+            mapFile.incompleteEventTriggerIds.size || mapFile.incompleteActionTriggerIds.size) {
             if (!(await this.messageBoxApi.confirm(this.strings.get("TS:MapUnsupportedTriggers"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel")))) {
                 return;
             }

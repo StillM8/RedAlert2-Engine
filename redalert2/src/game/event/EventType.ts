@@ -72,5 +72,11 @@ export enum EventType {
     PrismSupportBeam = 70,
     ObjectDiscovered = 71,
     HouseDiscovered = 72,
-    ObjectSelected = 73
+    ObjectSelected = 73,
+    AresReverseEngineering = 74,
+    AresEmpStateChange = 75,
+    AresDriverKilled = 76,
+    AresSuperWeaponDeactivate = 77,
+    AresAbduction = 78,
+    AresSpotlightDiscovery = 79
 }

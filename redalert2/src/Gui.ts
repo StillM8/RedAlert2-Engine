@@ -13,6 +13,7 @@ import { StorageScreen } from './gui/screen/options/StorageScreen.js';
 import { Config } from './Config.js';
 import { Strings } from './data/Strings.js';
 import { Engine, EngineType } from './engine/Engine.js';
+import { mergeGameStringsFromVfs } from './engine/GameStrings.js';
 import { MusicType } from './engine/sound/Music.js';
 import { MessageBoxApi } from './gui/component/MessageBoxApi.js';
 import { ToastApi } from './gui/component/ToastApi';
@@ -308,6 +309,40 @@ export class Gui {
         this.renderer.addScene(this.uiScene);
         this.rootEl.appendChild(this.uiScene.getHtmlContainer().getElement()!);
         console.log('[Gui] Added UiScene HTML container to DOM');
+
+        // Finalize deferred gameplay content before constructing any screen that
+        // captures the content identity (LAN rooms, online game screens, replay
+        // screens, and background-resume validation). Otherwise those consumers
+        // can advertise or compare the lightweight menu hash while the match
+        // graph is still incomplete. The preparation operation is retryable, so
+        // give a transient mount failure one clean retry before leaving the UI
+        // usable for an explicit reload/retry by the host application.
+        let matchContentError: unknown;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                await Engine.prepareMatchContent();
+                matchContentError = undefined;
+                break;
+            }
+            catch (error) {
+                matchContentError = error;
+                console.error(`[Gui] Match content preparation failed (attempt ${attempt + 1}/2)`, error);
+            }
+        }
+        if (matchContentError) {
+            this.messageBoxApi.show(
+                'The game content could not be prepared. Please reload the game and try again.',
+                'OK',
+            );
+            return;
+        }
+        // prepareMatchContent() mounts the profile's deferred archives, which
+        // is where Mental Omega keeps stringtable00/01.csf. Merge those layers
+        // before any screen captures country or loading-screen labels.
+        mergeGameStringsFromVfs(Engine.vfs, this.strings, Engine.getActiveProfile(), Engine.getActiveEngine());
+        console.log('[Gui] Match content finalized before screen construction', {
+            contentIdentity: Engine.getContentIdentity(),
+        });
         let hasShownDialog = false;
         if (this.audioSystem?.isSuspended() && isNativeShell()) {
             // The native shell allows media playback without a user gesture, but

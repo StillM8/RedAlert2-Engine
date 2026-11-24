@@ -117,6 +117,10 @@ export class RenderableManager {
         }
         return renderable;
     }
+    /** Trigger the renderer-native highlight pulse for an Ares promotion. */
+    flashPromotion(gameObject: GameObject, _ticksRemaining: number, _level: any): void {
+        this.renderablesByGameObject.get(gameObject)?.highlight?.();
+    }
     addEffect(effect: any): void {
         effect.setContainer(this.worldScene);
         this.worldScene.add(effect);

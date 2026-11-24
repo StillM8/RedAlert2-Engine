@@ -604,11 +604,17 @@ export class AresAttachEffectTrait implements NotifySpawn, NotifyTick, NotifyUns
         this.advanceTick(context);
     }
 
-    [NotifyUnspawn.onUnspawn](gameObject: { limboData?: unknown }, context?: any): void {
-        // Game.limboObject sets limboData before dispatching onUnspawn. A
-        // regular removal has no limboData and must not trigger
-        // DiscardOnEntry.
-        if (gameObject?.limboData !== undefined) {
+    [NotifyUnspawn.onUnspawn](gameObject: {
+        limboData?: { inTransport?: boolean; containerEntry?: boolean };
+        warpedOutTrait?: { isActive?(): boolean };
+    }, context?: any): void {
+        // DiscardOnEntry is about entering another unit or a building, not
+        // every temporary map removal (for example limbo-launch weapons or
+        // stored aircraft). Transport holds mark inTransport; other building
+        // containers mark containerEntry. ChronoSphere limbo remains exempt.
+        if ((gameObject?.limboData?.inTransport === true ||
+            gameObject?.limboData?.containerEntry === true) &&
+            gameObject.warpedOutTrait?.isActive?.() !== true) {
             this.discardOnEntry(context);
         }
     }

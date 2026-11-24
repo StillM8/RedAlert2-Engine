@@ -4,13 +4,47 @@ import { HtmlReactElement } from '../HtmlReactElement';
 import { Dialog, type DialogProps } from './Dialog';
 import { GameResForm, type GameResFormProps } from './GameResForm';
 import { FileSystemUtil } from '../../engine/gameRes/FileSystemUtil';
+import { persistContentSelection } from '../../content/ContentRegistry';
 import { canPickGameDirectoryFromShell, getPlatformContentProvider, pickGameDirectoryFromShell } from '../../shell/nativeShell';
+import type { NativeGameResourceProgress } from '../../shell/nativeShell';
 import type { ContentImportSource } from '../../content/PlatformContentProvider';
 import type { Viewport } from '../Viewport';
 import type { Strings } from '../../data/Strings';
 interface FsAccessLibraryShim {
     polyfillDataTransferItem: () => Promise<void>;
     showDirectoryPicker: (options?: any) => Promise<FileSystemDirectoryHandle>;
+}
+
+function nativeGameImportProgressText(strings: Strings, progress: NativeGameResourceProgress): string {
+    if (progress.phase === 'scanning') {
+        return strings.get('ts:gameres_import_scanning');
+    }
+    const copiedMiB = progress.copiedBytes / 1048576;
+    if (progress.totalBytes > 0) {
+        return strings.get(
+            'ts:gameres_import_progress',
+            copiedMiB,
+            progress.totalBytes / 1048576,
+            progress.copiedFiles,
+            progress.totalFiles,
+        );
+    }
+    return strings.get('ts:gameres_import_progress_unknown', copiedMiB, progress.copiedFiles);
+}
+
+function createNativeGameImportOverlay(): { setText: (text: string) => void; remove: () => void } {
+    const element = document.createElement('div');
+    element.setAttribute('role', 'status');
+    element.setAttribute('aria-live', 'polite');
+    element.style.cssText =
+        'position:fixed;inset:0;background:rgba(0,0,0,.88);color:#fff;display:flex;' +
+        'align-items:center;justify-content:center;z-index:99999;padding:24px;' +
+        'font:16px sans-serif;text-align:center;';
+    document.body.appendChild(element);
+    return {
+        setText: (text) => { element.textContent = text; },
+        remove: () => element.remove(),
+    };
 }
 export type GameResSourceSelection = FileSystemDirectoryHandle | FileSystemFileHandle | ContentImportSource | URL | undefined;
 export class GameResBoxApi {
@@ -58,8 +92,12 @@ export class GameResBoxApi {
                     onBrowseFolder: async () => {
                         console.log('[GameResBoxApi] onBrowseFolder called');
                         if (canPickGameDirectoryFromShell()) {
+                            let importOverlay: ReturnType<typeof createNativeGameImportOverlay> | undefined;
                             try {
-                                const imported = await pickGameDirectoryFromShell();
+                                const imported = await pickGameDirectoryFromShell((progress) => {
+                                    importOverlay ??= createNativeGameImportOverlay();
+                                    importOverlay.setText(nativeGameImportProgressText(this.strings, progress));
+                                });
                                 if (imported) {
                                     // The native importer has committed the
                                     // files and the shell will expose them to
@@ -69,12 +107,19 @@ export class GameResBoxApi {
                                     // successful import as a CDN selection and
                                     // issue a spurious archive request before
                                     // the reload takes over.
+                                    // Clear the previous route so that the new
+                                    // installation's RA2/YR/MO profile can be
+                                    // detected from its imported files.
+                                    persistContentSelection(undefined);
                                     window.location.reload();
                                 }
                             }
                             catch (e) {
                                 console.error("Error importing native game folder:", e);
                                 alert((e as Error).message || "Could not import the selected game folder.");
+                            }
+                            finally {
+                                importOverlay?.remove();
                             }
                             return;
                         }

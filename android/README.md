@@ -23,7 +23,7 @@ The repository currently uses the Gradle installation selected by
 
 ## Build from the repository root
 
-Build the normal engine-only debug APK:
+Build the debug APK without the optional GameRes bundle:
 
 ```sh
 ./scripts/build-android.sh
@@ -48,17 +48,22 @@ The debug and release application IDs are:
 | Debug | `io.stillm8.rtsengine.debug` |
 | Release | `io.stillm8.rtsengine` |
 
-The public application name is **Open RTS Engine**. These identifiers replace
+The current Android application label is **Red Alert 2** (`res/values/strings.xml`);
+the README uses **Open RTS Engine** as the intended neutral brand. Align the
+label before release. These identifiers replace
 the old upstream-derived package identity; Android therefore treats the next
 build as a new application and does not migrate the old package's private
 storage automatically.
 
 Use `--no-web` to reuse an existing `redalert2/dist/` build. The normal build
-does not package RA2, Yuri's Revenge, Mental Omega, or any other game files.
+omits the optional GameRes bundle. Vite also copies `redalert2/public/` into
+`dist/`, so locally extracted, gitignored CSF string tables there can still be
+staged into the APK. Inspect the built APK and its inputs before distribution;
+gitignore does not prevent packaging.
 
 `--with-gameres` is an opt-in local QA mode only. It stages the local,
 gitignored `gameres-export/` directory into the APK and must never be used for
-the normal distributable build:
+a distributable build:
 
 ```sh
 ./scripts/build-android.sh --with-gameres

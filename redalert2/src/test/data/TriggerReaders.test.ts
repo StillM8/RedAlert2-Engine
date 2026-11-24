@@ -25,6 +25,74 @@ class VariableMapFile extends MapFile {
 }
 
 describe("map trigger readers", () => {
+    test("binds event and action section keys case-insensitively and marks unknown events", () => {
+        const result = new TriggerReader().read(
+            section("Triggers", { MixedId: "Allied,<none>,Test,0,1,1,1,0" }),
+            section("Events", { mixedid: "2,13,0,1,89,0,0" }),
+            section("Actions", { MIXEDID: "1,13,0,Allied,0,0,0,0,0" }),
+            [{ id: "tag", triggerId: "mixedid", repeatType: 0, name: "Test" }],
+        );
+        expect(result.triggers[0].hasUnknownEvents).toBe(true);
+        expect(result.triggers[0].events.map((event: any) => event.type)).toEqual([13]);
+        expect(result.triggers[0].actions.map((action: any) => action.type)).toEqual([13]);
+        expect(result.unknownEventTypes.has(89)).toBe(true);
+    });
+
+    test("recognizes YR spotlight event 35 and Ares 3.0 event 66", () => {
+        const result = new TriggerReader().read(
+            section("Triggers", { T: "Allied,<none>,Spotlight,0,1,1,1,0" }),
+            section("Events", { T: "2,35,0,0,66,0,0" }),
+            section("Actions"),
+            [{ id: "spotlight-tag", triggerId: "T", repeatType: 0, name: "Spotlight" }],
+        );
+
+        expect(result.triggers[0].hasUnknownEvents).toBe(false);
+        expect(result.triggers[0].events.map((event: any) => event.type)).toEqual([
+            TriggerEventType.EnemyInSpotlight,
+            TriggerEventType.EnemyInSpotlightNow,
+        ]);
+        expect(result.unknownEventTypes.size).toBe(0);
+    });
+
+    test("marks malformed event and action records without treating missing values as event zero", () => {
+        for (const [event, action, badEvent, badAction] of [
+            ["2,13,0,1,19,2,one", "1,13,0", true, true],
+            ["banana", "-1", true, true],
+            ["0", "0", false, false],
+            ["1,,0,0", "1,,0,0,0,0,0,0,0", true, true],
+        ] as const) {
+            const result = new TriggerReader().read(
+                section("Triggers", { T: "Allied,<none>,Test,0,1,1,1,0" }),
+                section("Events", { t: event }), section("Actions", { t: action }),
+                [{ id: "tag", triggerId: "T" }],
+            );
+            expect(result.triggers[0].hasUnknownEvents).toBe(badEvent);
+            expect(result.triggers[0].hasUnknownActions).toBe(badAction);
+            expect(result.incompleteEventTriggerIds.has("t")).toBe(badEvent);
+            expect(result.incompleteActionTriggerIds.has("t")).toBe(badAction);
+        }
+    });
+
+    test("MapFile exposes malformed trigger records for import diagnostics", () => {
+        const sections: Record<string, IniSection> = {
+            Tags: section("Tags", { tag: "2,Test,T" }),
+            Triggers: section("Triggers", { T: "Allied,<none>,Test,0,1,1,1,0" }),
+            Events: section("Events", { T: "1,13" }),
+            Actions: section("Actions", { T: "1,13,0" }),
+        };
+        class TestMap extends MapFile {
+            override getOrCreateSection(name: string): IniSection {
+                return sections[name] ?? section(name);
+            }
+        }
+        const map = new TestMap();
+        map.readTagsAndTriggers();
+        expect(map.incompleteEventTriggerIds.has("t")).toBe(true);
+        expect(map.incompleteActionTriggerIds.has("t")).toBe(true);
+        expect(map.triggers[0].hasUnknownEvents).toBe(true);
+        expect(map.triggers[0].hasUnknownActions).toBe(true);
+    });
+
     test("preserves CellTag identifiers as strings", () => {
         const tags = new CellTagsReader().read(section("CellTags", {
             "1003000": "01000300",
@@ -58,6 +126,28 @@ describe("map trigger readers", () => {
         expect(result.triggers[0].events.map((event: any) => event.params)).toEqual([
             [2, "3", "FOO"],
             [2, "0", "BAR"],
+        ]);
+    });
+
+    test("reads Ares abduction and superweapon trigger parameters for events 71–77", () => {
+        const events = section("Events", {
+            T: "7,71,0,0,72,0,Allies,73,0,0,74,0,Soviets,75,0,WeatherControl,76,0,WeatherControl,77,2,3,WeatherControl",
+        });
+        const result = new TriggerReader().read(
+            section("Triggers", { T: "Allied,,Test,0,1,1,1,0" }),
+            events,
+            section("Actions"),
+            [{ id: "tag", triggerId: "T", repeatType: 0, name: "Test" }],
+        );
+
+        expect(result.triggers[0].events.map((event: any) => [event.type, event.params])).toEqual([
+            [TriggerEventType.Abducted, [0, "0"]],
+            [TriggerEventType.AbductedByHouse, [0, "Allies"]],
+            [TriggerEventType.AbductsSomething, [0, "0"]],
+            [TriggerEventType.AbductsSomethingOfHouse, [0, "Soviets"]],
+            [TriggerEventType.SuperWeaponActivated, [0, "WeatherControl"]],
+            [TriggerEventType.SuperWeaponDeactivated, [0, "WeatherControl"]],
+            [TriggerEventType.SuperWeaponActivatedNearWaypoint, [2, "3", "WeatherControl"]],
         ]);
     });
 
@@ -145,6 +235,30 @@ describe("map trigger readers", () => {
             TriggerEventType.TechTypeExists,
             TriggerEventType.TechTypeDoesNotExist,
         ]).toEqual([4, 5, 29, 33, 59, 60, 61]);
+        expect([
+            TriggerEventType.UnderEMP,
+            TriggerEventType.UnderEMPByHouse,
+            TriggerEventType.RemovedEMP,
+            TriggerEventType.RemovedEMPByHouse,
+        ]).toEqual([62, 63, 64, 65]);
+        expect([
+            TriggerEventType.DriverKilled,
+            TriggerEventType.DriverKilledByHouse,
+        ]).toEqual([67, 68]);
+        expect([
+            TriggerEventType.VehicleTaken,
+            TriggerEventType.VehicleTakenByHouse,
+        ]).toEqual([69, 70]);
+        expect([
+            TriggerEventType.HouseOwnsTechnoType,
+            TriggerEventType.HouseDoesNotOwnTechnoType,
+            TriggerEventType.AttackedOrDestroyedByAny,
+            TriggerEventType.AttackedOrDestroyedByHouse,
+            TriggerEventType.DestroyedByHouse,
+            TriggerEventType.TechnoTypeDoesNotExistMoreThan,
+            TriggerEventType.AllKeepAlivesDestroyed,
+            TriggerEventType.AllKeepAliveBuildingsDestroyed,
+        ]).toEqual([81, 82, 83, 84, 85, 86, 87, 88]);
         expect([
             TriggerActionType.Win,
             TriggerActionType.Lose,

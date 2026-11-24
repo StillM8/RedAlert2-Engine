@@ -1,6 +1,10 @@
 import { EventType } from "./EventType";
+import { PaletteType } from "@/engine/type/PaletteType";
 export class TriggerAnimEvent {
     public readonly type: EventType;
+    /** Optional palette context for effects authored to use a source object's palette. */
+    public paletteType?: PaletteType;
+    public customPaletteName?: string;
     constructor(
         public readonly name: string,
         public readonly tile: any,

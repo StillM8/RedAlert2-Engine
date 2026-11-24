@@ -241,6 +241,34 @@ export class Rules {
         }
         return this.getObject(typeName, type);
     }
+    /**
+     * Resolves the global TechnoTypeClass::Array index used by Ares/RA2 trigger
+     * parameters. This differs from ObjectRules.index, which is local to one
+     * of BuildingTypes, InfantryTypes, VehicleTypes, or AircraftTypes.
+     */
+    getTechnoByIndex(id: number): ObjectRules {
+        if (!Number.isSafeInteger(id) || id < 0) {
+            throw new Error(`Invalid techno type ID "${id}"`);
+        }
+        const registries: Array<[ObjectType, Map<number, string>]> = [
+            [ObjectType.Building, this.buildingTypes],
+            [ObjectType.Infantry, this.infantryTypes],
+            [ObjectType.Vehicle, this.vehicleTypes],
+            [ObjectType.Aircraft, this.aircraftTypes],
+        ];
+        let offset = id;
+        for (const [type, types] of registries) {
+            if (offset < types.size) {
+                const name = types.get(offset);
+                if (name === undefined) {
+                    throw new Error(`Techno type ID "${id}" not found`);
+                }
+                return this.getObject(name, type);
+            }
+            offset -= types.size;
+        }
+        throw new Error(`Techno type ID "${id}" not found`);
+    }
     private getObjectTechLevelRegistries(): Array<[ObjectType, Map<string, ObjectRules>]> {
         return [
             [ObjectType.Building, this.buildingRules],

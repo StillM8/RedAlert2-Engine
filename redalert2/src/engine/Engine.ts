@@ -25,6 +25,7 @@ import { MixinRulesType } from '../game/ini/MixinRulesType';
 import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
 import { gamePathKey } from './GamePath';
+import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
     type: TheaterType;
@@ -223,6 +224,13 @@ export class Engine {
     private static mapListLoadScheduled = false;
     private static loadedMapListFiles = new Set<string>();
     private static matchContentPromise?: Promise<void>;
+    private static matchContentEpoch = 0;
+    private static preparedVfsGeneration?: number;
+    private static invalidateMatchContent(): void {
+        this.matchContentEpoch++;
+        this.matchContentPromise = undefined;
+        this.preparedVfsGeneration = undefined;
+    }
     static getVersion(): string {
         return appVersion.split(".").slice(0, 2).join(".");
     }
@@ -242,16 +250,17 @@ export class Engine {
      * theater + mp-modes overrides + engine version), the active profile, the
      * selected mod name, and the extension runtime so that:
      *
-     * - two peers with identical effective content agree;
-     * - two peers with different content (different MO installs, patched
-     *   files, different mods, or different base profiles) never match;
-     * - replays reject loading under mismatched content.
+     * This is a best-effort compatibility fingerprint, not proof that every
+     * simulation input is covered (and CRC32 can collide). It can change when
+     * deferred archives are mounted. Callers must not treat a pre-mount value
+     * as a finalized multiplayer or replay identity; see CONTENT_LOADING_WORKPLAN.
      */
     static getContentIdentity(): string {
         const modHash = this.getModHash().toString(16);
         return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
     }
     static setActiveMod(modName: string | undefined): void {
+        if (this.activeMod !== modName) this.invalidateMatchContent();
         this.activeMod = modName;
     }
     static initGameResSource(source: GameResSource): void {
@@ -281,7 +290,7 @@ export class Engine {
     static async initVfs(rfsInstance: RealFileSystem | undefined, logger: VfsLogger, profile: GameProfileDescriptor = GAME_PROFILES.ra2): Promise<VirtualFileSystem> {
         this.activeProfile = profile;
         this.vfs = new VirtualFileSystem(rfsInstance, logger);
-        this.matchContentPromise = undefined;
+        this.invalidateMatchContent();
         this.iniSourceLoader = new IniSourceLoader(this.vfs);
         this.iniFiles.setVfs(this.vfs);
         this.palettes.setVfs(this.vfs);
@@ -325,15 +334,33 @@ export class Engine {
         if (!this.vfs) {
             throw new Error("File system not initialized");
         }
+        if (this.matchContentPromise && this.preparedVfsGeneration !== undefined &&
+            this.preparedVfsGeneration !== this.vfs.getContentGeneration()) {
+            this.invalidateMatchContent();
+        }
         if (!this.matchContentPromise) {
+            const vfs = this.vfs;
+            const profile = this.getActiveProfile();
+            const engine = this.getActiveEngine();
+            const mod = this.getActiveMod();
+            const epoch = this.matchContentEpoch;
             const loadPromise = (async () => {
-                await this.vfs!.loadDeferredExtraMixFiles(this.getActiveEngine(), this.getActiveProfile());
+                await vfs.loadDeferredExtraMixFiles(engine, profile);
+                // A profile/VFS change while mounting must not publish rules for
+                // a different content graph or clear its pending preparation.
+                if (this.matchContentEpoch !== epoch || this.vfs !== vfs || this.getActiveProfile() !== profile || this.getActiveEngine() !== engine || this.getActiveMod() !== mod) {
+                    throw new Error("Match content changed during preparation; retry with the active profile");
+                }
                 this.loadRules();
+                this.preparedVfsGeneration = vfs.getContentGeneration();
             })();
-            this.matchContentPromise = loadPromise.catch((error) => {
-                this.matchContentPromise = undefined;
+            const guardedPromise = loadPromise.catch((error) => {
+                if (this.matchContentPromise === guardedPromise) {
+                    this.matchContentPromise = undefined;
+                }
                 throw error;
             });
+            this.matchContentPromise = guardedPromise;
         }
         await this.matchContentPromise;
     }
@@ -441,21 +468,27 @@ export class Engine {
         // A profile such as Mental Omega supplies an override INI while still
         // depending on the retail YR definitions. Merge in this order so
         // profile content wins without making vanilla RA2/YR pay for it.
-        this.art = artBase.clone();
+        const art = artBase.clone();
         if (artFileName !== baseArtFileName) {
-            this.art.mergeWith(artProfile);
+            art.mergeWith(artProfile);
         }
-        this.art.mergeWith(artCustom);
-        this.rules = rulesBase.clone();
+        art.mergeWith(artCustom);
+        const rules = rulesBase.clone();
         if (rulesFileName !== baseRulesFileName) {
-            this.rules.mergeWith(rulesProfile);
+            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections);
         }
-        this.rules.mergeWith(rulesCustom);
-        this.ai = aiBase.clone();
+        mergeAresBountyRuleLayer(rules, rulesCustom);
+        const ai = aiBase.clone();
         if (aiFileName !== baseAiFileName) {
-            this.ai.mergeWith(aiProfile);
+            ai.mergeWith(aiProfile);
         }
-        this.modHash = this.computeModHash();
+        // Publish a coherent rules snapshot only after every merge and hash
+        // operation succeeds. A failed preparation may be retried.
+        const modHash = this.computeModHash();
+        this.art = art;
+        this.rules = rules;
+        this.ai = ai;
+        this.modHash = modHash;
     }
     static computeModHash(): number {
         if (!this.vfs)
@@ -470,6 +503,15 @@ export class Engine {
             this.getFileNameVariant("ai.ini"),
             ...Array.from(this.mixinRulesFileNames.values()),
         ];
+        // Profiles can layer separate retail INIs under their own overrides.
+        // Hash those inputs as well: differing base rules/art/AI can alter the
+        // merged match even when the profile files themselves are identical.
+        for (const baseName of ["rules.ini", "art.ini", "ai.ini"]) {
+            const engineName = this.getEngineBaseFileName(baseName);
+            if (engineName !== this.getFileNameVariant(baseName)) {
+                filesToHash.push(engineName);
+            }
+        }
         const currentEngine = this.getActiveEngine();
         const theaterSettingsForEngine = this.theaterSettings.get(currentEngine);
         if (!theaterSettingsForEngine) {
@@ -733,6 +775,7 @@ export class Engine {
         if (engineType !== EngineType.RedAlert2 && engineType !== EngineType.YurisRevenge) {
             throw new Error(`Unsupported engine type ${EngineType[engineType]}`);
         }
+        if (this.activeEngine !== engineType) this.invalidateMatchContent();
         this.activeEngine = engineType;
         console.log(`[Engine] Active engine: ${EngineType[engineType]}`);
     }
@@ -815,6 +858,7 @@ export class Engine {
         return this.mapList;
     }
     static destroy(): void {
+        this.invalidateMatchContent();
         this.activeTheater = undefined;
         this.activeMod = undefined;
         this.modHash = undefined;

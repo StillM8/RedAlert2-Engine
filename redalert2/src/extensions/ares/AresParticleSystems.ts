@@ -10,10 +10,14 @@
 export interface AresParticleTypeRules {
     id: string;
     image?: string;
+    /** Ares ParticleType Palette= override for shape particles. */
+    palette?: string;
     behavesLike?: string;
     maxEC?: number;
     maxDC?: number;
     damage?: number;
+    /** Ares gas-particle damage radius in map cells; simulation use remains pending. */
+    damageRange?: number;
     warhead?: string;
     velocity?: number;
     deacc?: number;
@@ -22,12 +26,16 @@ export interface AresParticleTypeRules {
     translucent?: boolean;
     deleteOnStateLimit?: boolean;
     endStateAI?: number;
+    startStateAI?: number;
+    nextParticle?: string;
     stateAIAdvance?: number;
     xVelocity?: number;
     yVelocity?: number;
     minZVelocity?: number;
     zVelocityRange?: number;
     colorList?: number[][];
+    startColor1?: [number, number, number];
+    startColor2?: [number, number, number];
     colorSpeed?: number;
 }
 
@@ -43,6 +51,11 @@ export interface AresParticleSystemRules {
     spawnCutoff?: number;
     spawnTranslucencyCutoff?: number;
     spawnSparkPercentage?: number;
+    sparkSpawnFrames?: number;
+    /** ParticleSystem Spark velocity bias, in X/Y/Z particle units. */
+    spawnDirection?: [number, number, number];
+    /** ParticleSystem lifetime in simulation frames; -1 means externally ended. */
+    lifetime?: number;
     lightSize?: number;
     oneFrameLight?: boolean;
 }
@@ -74,6 +87,22 @@ function optionalNumber(section: IniSection, key: string): number | undefined {
     return section.getNumber(key);
 }
 
+function parseVector3(value: string | undefined): [number, number, number] | undefined {
+    if (!value) return undefined;
+    const parts = value.split(/[, ]+/).map(component => Number(component.trim()));
+    return parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)
+        ? [parts[0], parts[1], parts[2]]
+        : undefined;
+}
+
+function parseColor(value: string | undefined): [number, number, number] | undefined {
+    if (!value) return undefined;
+    const parts = value.split(/[, ]+/).map(component => Number(component.trim()));
+    return parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)
+        ? [parts[0], parts[1], parts[2]]
+        : undefined;
+}
+
 function parseColorList(value: string | undefined): number[][] | undefined {
     if (!value) return undefined;
     const colors = [...value.matchAll(/\(([^)]+)\)/g)]
@@ -96,36 +125,49 @@ export function parseAresParticleTypeRules(
     ini: IniFile,
 ): ReadonlyMap<string, AresParticleTypeRules> {
     const result = new Map<string, AresParticleTypeRules>();
-    for (const id of readList(ini, "Particles")) {
+    // Ares registers a NextParticle name even when it is omitted from the
+    // [Particles] index. Walk the successor graph as well as the explicit
+    // list so MO chains are not silently reduced to a missing successor.
+    const pending = [...readList(ini, "Particles")];
+    const queued = new Set(pending.map(normalizeId));
+    while (pending.length) {
+        const id = pending.shift()!;
         const section = ini.getSection(id);
-        if (!section) continue;
+        if (!section || result.has(normalizeId(id))) continue;
+        const nextParticle = optionalString(section, "NextParticle");
         result.set(normalizeId(id), {
             id,
             image: optionalString(section, "Image"),
+            palette: optionalString(section, "Palette"),
             behavesLike: optionalString(section, "BehavesLike"),
             maxEC: optionalNumber(section, "MaxEC"),
             maxDC: optionalNumber(section, "MaxDC"),
             damage: optionalNumber(section, "Damage"),
+            damageRange: optionalNumber(section, "DamageRange"),
             warhead: optionalString(section, "Warhead"),
             velocity: optionalNumber(section, "Velocity"),
             deacc: optionalNumber(section, "Deacc"),
             windEffect: optionalNumber(section, "WindEffect"),
             translucency: optionalNumber(section, "Translucency"),
-            translucent: section.has("Translucent")
-                ? section.getBool("Translucent")
-                : undefined,
-            deleteOnStateLimit: section.has("DeleteOnStateLimit")
-                ? section.getBool("DeleteOnStateLimit")
-                : undefined,
+            translucent: section.has("Translucent") ? section.getBool("Translucent") : undefined,
+            deleteOnStateLimit: section.has("DeleteOnStateLimit") ? section.getBool("DeleteOnStateLimit") : undefined,
             endStateAI: optionalNumber(section, "EndStateAI"),
+            startStateAI: optionalNumber(section, "StartStateAI"),
+            nextParticle,
             stateAIAdvance: optionalNumber(section, "StateAIAdvance"),
             xVelocity: optionalNumber(section, "XVelocity"),
             yVelocity: optionalNumber(section, "YVelocity"),
             minZVelocity: optionalNumber(section, "MinZVelocity"),
             zVelocityRange: optionalNumber(section, "ZVelocityRange"),
             colorList: parseColorList(section.getString("ColorList")),
+            startColor1: parseColor(section.getString("StartColor1")),
+            startColor2: parseColor(section.getString("StartColor2")),
             colorSpeed: optionalNumber(section, "ColorSpeed"),
         });
+        if (nextParticle && !queued.has(normalizeId(nextParticle))) {
+            queued.add(normalizeId(nextParticle));
+            pending.push(nextParticle);
+        }
     }
     return result;
 }
@@ -153,6 +195,9 @@ export function parseAresParticleSystemRules(
             spawnCutoff: optionalNumber(section, "SpawnCutoff"),
             spawnTranslucencyCutoff: optionalNumber(section, "SpawnTranslucencyCutoff"),
             spawnSparkPercentage: optionalNumber(section, "SpawnSparkPercentage"),
+            sparkSpawnFrames: optionalNumber(section, "SparkSpawnFrames"),
+            spawnDirection: parseVector3(section.getString("SpawnDirection")),
+            lifetime: optionalNumber(section, "Lifetime"),
             lightSize: optionalNumber(section, "LightSize"),
             oneFrameLight: section.has("OneFrameLight")
                 ? section.getBool("OneFrameLight")

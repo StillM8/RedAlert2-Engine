@@ -35,6 +35,8 @@ interface LoadingScreenProps {
     };
     countryUiNames: Map<string, string>;
     mapName: string;
+    briefingKey?: string;
+    specialUnitKey?: string;
 }
 const countrySpecialUnits = new Map<string, string>()
     .set("Americans", "Name:Para")
@@ -63,8 +65,8 @@ export class LoadingScreen extends React.Component<LoadingScreenProps> {
         const color = this.props.color;
         const showTeams = playerInfos.length > 1 &&
             playerInfos.every(player => !player.country || player.team !== NO_TEAM_ID);
-        const briefingKey = countryBriefings.get(countryName);
-        const specialUnitKey = countrySpecialUnits.get(countryName);
+        const briefingKey = this.props.briefingKey ?? countryBriefings.get(countryName);
+        const specialUnitKey = this.props.specialUnitKey ?? countrySpecialUnits.get(countryName);
         const strings = this.props.strings;
         return (<div className="loading-screen" style={this.getStyle(this.props.bgImageSrc)}>
         {specialUnitKey && (<div className="special-unit-name">

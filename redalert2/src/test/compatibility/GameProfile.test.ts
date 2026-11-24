@@ -79,6 +79,7 @@ describe('GameProfile detection', () => {
         expect(getGameProfile('mental-omega').multiplayerMapListFiles).toEqual([
             'INI/MentalOmegaMaps.ini',
         ]);
+        expect(getGameProfile('mental-omega').looseMapDirectories).toEqual(['MapsMO']);
         expect(getGameProfile('mental-omega').nonMultiplayerMapRoots).toEqual([
             'MissionsMO',
             'Campaign',

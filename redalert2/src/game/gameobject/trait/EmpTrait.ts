@@ -4,6 +4,7 @@ import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { fnv32aStrings } from "@/util/math";
 import { resolveAresEmpCounter } from "@/extensions/ares/AresEMP";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
+import { AresEmpStateChangeEvent } from "@/game/event/AresEmpStateChangeEvent";
 
 interface DisableableTrait {
     isDisabled(): boolean;
@@ -24,6 +25,7 @@ export class EmpTrait implements NotifyTick {
     private stateApplied = false;
     private previousMoveDisabled?: boolean;
     private previousAttackDisabled?: boolean;
+    private sourceHouseName?: string;
 
     constructor(gameObject: any) {
         this.gameObject = gameObject;
@@ -46,7 +48,7 @@ export class EmpTrait implements NotifyTick {
      * Returns true when the operation affected an eligible state, including a
      * reapplication to a Techno that is already EMP'd.
      */
-    apply(duration: number, cap: number, modifier = 1): boolean {
+    apply(duration: number, cap: number, modifier = 1, sourcePlayer?: any, world?: any): boolean {
         if (!this.gameObject || !Number.isFinite(duration) || !Number.isFinite(cap)) {
             return false;
         }
@@ -57,6 +59,9 @@ export class EmpTrait implements NotifyTick {
         const oldRemaining = this.remainingFrames;
         const nextRemaining = resolveAresEmpCounter(oldRemaining, duration, cap, modifier);
         this.remainingFrames = nextRemaining;
+        if (oldRemaining <= 0 && nextRemaining > 0) {
+            this.sourceHouseName = this.getHouseName(sourcePlayer);
+        }
 
         // Ares records the counter immediately, but does not deactivate a
         // Techno while it is unloading/transforming. The counter continues to
@@ -64,36 +69,37 @@ export class EmpTrait implements NotifyTick {
         if (nextRemaining > 0 &&
             !this.stateApplied &&
             this.isDeactivationAdvisable()) {
-            this.enableParalysis();
+            this.enableParalysis(world, sourcePlayer);
         }
         else if (oldRemaining > 0 && nextRemaining <= 0) {
-            this.disableParalysis();
+            this.disableParalysis(world, sourcePlayer);
         }
 
         return oldRemaining !== nextRemaining || nextRemaining > 0 || duration !== 0;
     }
 
-    [NotifyTick.onTick](): void {
+    [NotifyTick.onTick](_gameObject?: any, world?: any): void {
         if (this.remainingFrames <= 0) {
             return;
         }
         if (!this.stateApplied && this.isDeactivationAdvisable()) {
-            this.enableParalysis();
+            this.enableParalysis(world, this.resolveSourcePlayer(world));
         }
         this.remainingFrames--;
         if (this.remainingFrames <= 0) {
             this.remainingFrames = 0;
-            this.disableParalysis();
+            this.disableParalysis(world);
         }
     }
 
-    captureState(): { version: 1; remainingFrames: number; stateApplied: boolean; previousMoveDisabled?: boolean; previousAttackDisabled?: boolean } {
+    captureState(): { version: 1; remainingFrames: number; stateApplied: boolean; previousMoveDisabled?: boolean; previousAttackDisabled?: boolean; sourceHouseName?: string } {
         return {
             version: 1,
             remainingFrames: this.remainingFrames,
             stateApplied: this.stateApplied,
             ...(this.previousMoveDisabled === undefined ? {} : { previousMoveDisabled: this.previousMoveDisabled }),
             ...(this.previousAttackDisabled === undefined ? {} : { previousAttackDisabled: this.previousAttackDisabled }),
+            ...(this.sourceHouseName ? { sourceHouseName: this.sourceHouseName } : {}),
         };
     }
     restoreState(state: unknown): void {
@@ -107,6 +113,9 @@ export class EmpTrait implements NotifyTick {
         this.stateApplied = (state as any).stateApplied;
         this.previousMoveDisabled = (state as any).previousMoveDisabled;
         this.previousAttackDisabled = (state as any).previousAttackDisabled;
+        this.sourceHouseName = typeof (state as any).sourceHouseName === "string"
+            ? (state as any).sourceHouseName
+            : undefined;
         if (this.stateApplied) {
             this.setDisabled(this.gameObject?.moveTrait, true);
             this.setDisabled(this.gameObject?.attackTrait, true);
@@ -123,6 +132,7 @@ export class EmpTrait implements NotifyTick {
             this.stateApplied ? 1 : 0,
             this.previousMoveDisabled ? 1 : 0,
             this.previousAttackDisabled ? 1 : 0,
+            this.sourceHouseName ?? "",
         ]);
     }
 
@@ -152,7 +162,7 @@ export class EmpTrait implements NotifyTick {
         return !(this.gameObject?.unitOrderTrait?.getTasks?.() ?? []).some(hasUnloadingTask);
     }
 
-    private enableParalysis(): void {
+    private enableParalysis(world?: any, sourcePlayer?: any): void {
         const newlyApplied = !this.stateApplied;
         if (!this.stateApplied) {
             this.previousMoveDisabled = this.gameObject.moveTrait?.isDisabled?.();
@@ -161,6 +171,9 @@ export class EmpTrait implements NotifyTick {
         }
         this.setDisabled(this.gameObject.moveTrait, true);
         this.setDisabled(this.gameObject.attackTrait, true);
+        if (newlyApplied) {
+            world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, true, sourcePlayer));
+        }
 
         // Flying aircraft crash on EMP in Ares.  Threshold-based destruction
         // for other flying/hovering technos is a separate capability.
@@ -174,8 +187,9 @@ export class EmpTrait implements NotifyTick {
         }
     }
 
-    private disableParalysis(): void {
+    private disableParalysis(world?: any, sourcePlayer?: any): void {
         if (!this.stateApplied) {
+            this.sourceHouseName = undefined;
             return;
         }
         this.setDisabled(this.gameObject?.moveTrait, this.previousMoveDisabled ?? false);
@@ -183,6 +197,19 @@ export class EmpTrait implements NotifyTick {
         this.previousMoveDisabled = undefined;
         this.previousAttackDisabled = undefined;
         this.stateApplied = false;
+        world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, false, sourcePlayer));
+        this.sourceHouseName = undefined;
+    }
+
+    private getHouseName(player: any): string | undefined {
+        const name = String(player?.houseName ?? player?.mapHouse?.name ?? player?.name ?? "").trim();
+        return name || undefined;
+    }
+
+    private resolveSourcePlayer(world: any): any {
+        if (!this.sourceHouseName) return undefined;
+        return world?.getPlayerByHouseName?.(this.sourceHouseName) ??
+            world?.resolveMapOwner?.(this.sourceHouseName);
     }
 
     private setDisabled(trait: DisableableTrait | undefined, disabled: boolean): void {

@@ -1,4 +1,5 @@
 import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
+import { AresFirestormExecutor } from "@/game/trigger/executor/AresFirestormExecutor";
 import { AddSuperWeaponExecutor } from "@/game/trigger/executor/AddSuperWeaponExecutor";
 import { AiTriggersExecutor } from "@/game/trigger/executor/AiTriggersExecutor";
 import { AllianceExecutor } from "@/game/trigger/executor/AllianceExecutor";
@@ -227,6 +228,10 @@ export class TriggerExecutorFactory {
                 return new SuperweaponResetExecutor(e, t);
             case TriggerActionType.SetBaseCenterCell:
                 return new SetBaseCenterCellExecutor(e, t);
+            case TriggerActionType.ActivateFirestorm:
+                return new AresFirestormExecutor(e, t, true);
+            case TriggerActionType.DeactivateFirestorm:
+                return new AresFirestormExecutor(e, t, false);
             default:
                 throw new Error(`Unhandled action type "${TriggerActionType[e.type]}"`);
         }

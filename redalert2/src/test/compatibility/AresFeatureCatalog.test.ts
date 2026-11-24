@@ -5,6 +5,7 @@ import {
     ARES_FEATURE_CATALOG,
     getAresImplementationCapability,
     getAresCatalogSummary,
+    getAresCapabilityGaps,
 } from "@/extensions/ares/AresFeatureCatalog";
 import { resolveAresCapabilityOrder } from "@/extensions/ares/AresCapabilityDependencies";
 import { createDefaultAresFeatureRegistry } from "@/extensions/ares/AresFeatureRegistry";
@@ -15,7 +16,7 @@ describe("Ares documentation catalog", () => {
         expect(paths.length).toBe(133);
         expect(new Set(paths).size).toBe(paths.length);
         expect(paths.every((path) => path.endsWith(".rst"))).toBe(true);
-        expect(paths).toContain("new/damageparticlesystems.rst");
+        expect(paths).toContain("new/superweapons.rst");
         expect(ARES_DOCUMENTATION_ROOTS).toContain("new/index.rst");
         expect(ARES_DOCUMENTATION_ROOTS).toContain("restored/index.rst");
     });
@@ -39,6 +40,7 @@ describe("Ares documentation catalog", () => {
             "ares.hardcoded-unit-properties",
             "ares.ifv-modes",
             "ares.powered-by",
+            "ares.radar-jammers",
         ];
         const registry = createDefaultAresFeatureRegistry();
         for (const id of ids) {
@@ -75,6 +77,23 @@ describe("Ares documentation catalog", () => {
         expect(damageParticles?.documentedKeys).toContain("DamageParticleSystems");
         expect(damageParticles?.runtimeStatus).toBe("partial");
         expect(damageParticles?.tests).toContain("AresDamageParticlesTechnoIntegration.test.ts");
+    });
+
+    test("records RadarJamRadius as implemented while retaining verification limits", () => {
+        const jammers = ARES_FEATURE_CATALOG.find((feature) => feature.id === "ares.radar-jammers");
+        expect(jammers?.sourceDocuments).toContain("new/radarjammers.rst");
+        expect(jammers?.documentedKeys).toContain("RadarJamRadius");
+        expect(jammers?.runtimeStatus).toBe("complete");
+        expect(jammers?.multiplayerStatus).toBe("partial");
+        expect(jammers?.tests).toContain("AresRadarJammer.test.ts");
+    });
+    test("produces actionable dimension-level gaps without hiding partial support", () => {
+        const gaps = getAresCapabilityGaps();
+        const particles = gaps.find((gap) => gap.capabilityId === "ares.superweapons");
+        expect(particles?.dimensions).toContain("runtime");
+        expect(particles?.dimensions).toContain("saveLoad");
+        expect(particles?.sourceDocuments).toContain("new/superweapons.rst");
+        expect(gaps.some((gap) => gap.targetModUsage === "required")).toBe(true);
     });
 });
 

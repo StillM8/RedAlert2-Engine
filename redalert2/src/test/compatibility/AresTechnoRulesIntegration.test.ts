@@ -55,6 +55,33 @@ describe("Ares TechnoRules integration", () => {
         expect(rules.ares?.ifv.ifvMode).toBe(7);
     });
 
+    test("loads documented spotlight configuration without implying runtime support", () => {
+        expect(techno(new IniSection("Default")).aresSpotlight).toEqual({
+            enabled: false, startHeight: 430, distance: 1024, attachedTo: "body",
+            disableRed: false, disableGreen: false, disableBlue: false, disableColor: false,
+        });
+        const ini = new IniSection("Spotlight");
+        for (const [key, value] of Object.entries({
+            HasSpotlight: "yes", "Spotlight.StartHeight": "400", "Spotlight.Distance": "900",
+            "Spotlight.AttachedTo": "Turret", "Spotlight.DisableRed": "yes",
+            "Spotlight.DisableGreen": "yes", "Spotlight.DisableBlue": "yes",
+            "Spotlight.DisableColor": "yes",
+        })) ini.set(key, value);
+        expect(techno(ini).aresSpotlight).toEqual({
+            enabled: true, startHeight: 400, distance: 900, attachedTo: "turret",
+            disableRed: true, disableGreen: true, disableBlue: true, disableColor: true,
+        });
+        ini.set("Spotlight.StartHeight", "-5");
+        expect(techno(ini).aresSpotlight.startHeight).toBe(0);
+    });
+
+    test("parses KeepAlive for the Ares victory trigger events", () => {
+        const keepAliveSection = new IniSection("MissionCriticalUnit");
+        keepAliveSection.set("KeepAlive", "yes");
+        expect(techno(keepAliveSection).keepAlive).toBe(true);
+        expect(techno(new IniSection("OrdinaryBuilding")).keepAlive).toBe(false);
+    });
+
     test("defaults Ares designator and inhibitor ranges to Sight", () => {
         const section = new IniSection("RangeBuilding");
         section.set("Sight", "5");

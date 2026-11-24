@@ -1,7 +1,20 @@
 import UIKit
 import WebKit
+import UniformTypeIdentifiers
 
-final class GameViewController: UIViewController, WKNavigationDelegate {
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+final class GameViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler, UIDocumentPickerDelegate {
     private var webView: WKWebView!
     private var contentProcessCrashCount = 0
     /// Monotonic clock, so a device-clock change cannot confuse the loop check.
@@ -9,6 +22,9 @@ final class GameViewController: UIViewController, WKNavigationDelegate {
     private var crashNotice: UILabel?
     private var thermalObserver: NSObjectProtocol?
     private var lowPowerObserver: NSObjectProtocol?
+    private var scriptMessageHandler: WeakScriptMessageHandler?
+    private var isPresentingGameFolderPicker = false
+    private var isImportingGameFolder = false
 
     /// A jetsam kill during the 750MB first-launch seed is deterministic, so an
     /// uncapped reload is an infinite zero-progress loop. Retry a few times
@@ -24,9 +40,13 @@ final class GameViewController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        GameResourceStore.recoverInterruptedImport()
 
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: BundleSchemeHandler.scheme)
+        let scriptMessageHandler = WeakScriptMessageHandler(delegate: self)
+        self.scriptMessageHandler = scriptMessageHandler
+        config.userContentController.add(scriptMessageHandler, name: "ra2Native")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
@@ -72,6 +92,81 @@ final class GameViewController: UIViewController, WKNavigationDelegate {
 
         observeThermalState()
         loadApp()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "ra2Native",
+              let body = message.body as? [String: Any],
+              body["action"] as? String == "pickGameDirectory" else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.presentGameFolderPicker()
+        }
+    }
+
+    private func presentGameFolderPicker() {
+        guard !isPresentingGameFolderPicker, !isImportingGameFolder else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        isPresentingGameFolderPicker = true
+        present(picker, animated: true)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        isPresentingGameFolderPicker = false
+        finishGameFolderImport(success: false)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        isPresentingGameFolderPicker = false
+        guard let selectedURL = urls.first else {
+            finishGameFolderImport(success: false)
+            return
+        }
+        isImportingGameFolder = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var errorMessage: String?
+            do {
+                try GameResourceStore.importFolder(selectedURL) { [weak self] progress in
+                    DispatchQueue.main.async {
+                        self?.notifyGameImportProgress(progress)
+                    }
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            DispatchQueue.main.async {
+                self?.isImportingGameFolder = false
+                self?.finishGameFolderImport(success: errorMessage == nil, error: errorMessage)
+            }
+        }
+    }
+
+    private func finishGameFolderImport(success: Bool, error: String? = nil) {
+        var result: [String: Any] = ["success": success]
+        if let error { result["error"] = error }
+        guard let data = try? JSONSerialization.data(withJSONObject: result),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript(
+            "window.__RA2_NATIVE_GAME_RES_CALLBACK__ && window.__RA2_NATIVE_GAME_RES_CALLBACK__(\(json));",
+            completionHandler: nil
+        )
+    }
+
+    private func notifyGameImportProgress(_ progress: GameResourceStore.ImportProgress) {
+        let values: [String: Any] = [
+            "phase": progress.phase.rawValue,
+            "copiedBytes": progress.copiedBytes,
+            "totalBytes": progress.totalBytes,
+            "copiedFiles": progress.copiedFiles,
+            "totalFiles": progress.totalFiles,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: values),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript(
+            "window.__RA2_NATIVE_GAME_RES_PROGRESS__ && window.__RA2_NATIVE_GAME_RES_PROGRESS__(\(json));",
+            completionHandler: nil
+        )
     }
 
     private static func thermalStateName(_ state: ProcessInfo.ThermalState) -> String {

@@ -63,6 +63,9 @@ export class Player {
     public customBotId?: string;
     /** Ares Firestorm handler state; kept on the owner for deterministic wall queries. */
     public aresFirestormActive: boolean = false;
+    /** Source flags let action 93 clear trigger activation without stopping an SW activation. */
+    public aresFirestormSuperWeaponActive: boolean = false;
+    public aresFirestormTriggerActive: boolean = false;
     public powerTrait?: any;
     public radarTrait?: any;
     public superWeaponsTrait?: any;
@@ -316,6 +319,8 @@ export class Player {
             this.defeated ? 1 : 0,
             this.score,
             this.aresFirestormActive ? 1 : 0,
+            this.aresFirestormSuperWeaponActive ? 1 : 0,
+            this.aresFirestormTriggerActive ? 1 : 0,
             ...negativeBuildLimitHistory,
             this.production?.getHash?.() ?? 0,
             // Superweapon readiness/charge timers change future simulation
@@ -331,6 +336,8 @@ export class Player {
             countryId: this.country?.id,
             sideId: this.country?.sideId,
             aresFirestormActive: this.aresFirestormActive,
+            aresFirestormSuperWeaponActive: this.aresFirestormSuperWeaponActive,
+            aresFirestormTriggerActive: this.aresFirestormTriggerActive,
             buildLimitState: this.captureBuildLimitState(),
             production: this.production?.debugGetState?.(),
             traits: this.traits.getAll().reduce((acc, trait) => {

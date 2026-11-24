@@ -8,6 +8,7 @@ import {
     resolveAresEmpCounter,
 } from "@/extensions/ares/AresEMP";
 import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
+import { EventType } from "@/game/event/EventType";
 import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { IniSection } from "@/data/IniSection";
@@ -16,6 +17,7 @@ import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { Production } from "@/game/player/production/Production";
 import { FactoryType } from "@/game/rules/TechnoRules";
 import { SuperWeaponsTrait } from "@/game/trait/SuperWeaponsTrait";
+import { NotifyPower } from "@/game/trait/interface/NotifyPower";
 import { FactoryTrait } from "@/game/gameobject/trait/FactoryTrait";
 import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
 import { NotifyTick as TraitNotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -219,6 +221,59 @@ describe("Ares EMP rules", () => {
         expect(emp.debugGetState()).toEqual({ remainingFrames: 0, underEMP: false });
     });
 
+    test("emits EMP entry and natural reactivation events for map triggers", () => {
+        const owner = { name: "Blue", houseName: "Allies" };
+        const events: any[] = [];
+        const world = { events: { dispatch: (event: any) => events.push(event) } };
+        const obj: any = {
+            rules: { immuneToEMP: false },
+            moveTrait: disableable(),
+            attackTrait: disableable(),
+            isAircraft: () => false,
+        };
+        const emp = new EmpTrait(obj);
+
+        expect(emp.apply(2, -1, 1, owner, world)).toBe(true);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            type: EventType.AresEmpStateChange,
+            target: obj,
+            underEMP: true,
+            sourcePlayer: owner,
+        });
+
+        emp[NotifyTick.onTick](obj, world);
+        expect(events).toHaveLength(1);
+        emp[NotifyTick.onTick](obj, world);
+        expect(events).toHaveLength(2);
+        expect(events[1]).toMatchObject({
+            type: EventType.AresEmpStateChange,
+            target: obj,
+            underEMP: false,
+        });
+        expect(events[1].sourcePlayer).toBeUndefined();
+    });
+
+    test("attributes healing EMP reactivation to the house that applied it", () => {
+        const attacker = { name: "Red", houseName: "Soviets" };
+        const healer = { name: "Blue", houseName: "Allies" };
+        const events: any[] = [];
+        const world = { events: { dispatch: (event: any) => events.push(event) } };
+        const obj: any = {
+            rules: { immuneToEMP: false },
+            moveTrait: disableable(),
+            attackTrait: disableable(),
+            isAircraft: () => false,
+        };
+        const emp = new EmpTrait(obj);
+
+        emp.apply(10, -1, 1, attacker, world);
+        emp.apply(-10, -1, 1, healer, world);
+
+        expect(events.map(event => event.underEMP)).toEqual([true, false]);
+        expect(events[1].sourcePlayer).toBe(healer);
+    });
+
     test("respects explicit and veteran EMP immunity", () => {
         const explicit: any = {
             rules: { immuneToEMP: true },
@@ -326,6 +381,36 @@ describe("Ares EMP rules", () => {
         expect((superWeaponsTrait as any).superWeaponHasValidBuilding(superWeapon)).toBeUndefined();
         building.empTrait.isUnderEMP = () => false;
         expect((superWeaponsTrait as any).superWeaponHasValidBuilding(superWeapon)).toBe(building);
+    });
+
+    test("rechecks powered superweapon timers when provider EMP changes output without low-power", () => {
+        const superWeaponsTrait = new SuperWeaponsTrait();
+        const player: any = {
+            buildings: new Set<any>(),
+            powerTrait: { isLowPower: () => false },
+            superWeaponsTrait: { getAll: () => [superWeapon] },
+        };
+        let paused = 0;
+        let resumed = 0;
+        const superWeapon: any = {
+            rules: { isPowered: true },
+            owner: player,
+            pauseTimer: () => paused++,
+            resumeTimer: () => resumed++,
+        };
+        const building: any = {
+            superWeaponTrait: { getSuperWeapon: () => superWeapon },
+            empTrait: { isUnderEMP: () => true },
+            warpedOutTrait: { isActive: () => false },
+        };
+        player.buildings.add(building);
+        const world: any = { currentTick: 42 };
+        (superWeaponsTrait as any)[NotifyPower.onPowerChange](player, world);
+        expect(paused).toBe(1);
+        expect(resumed).toBe(0);
+        building.empTrait.isUnderEMP = () => false;
+        (superWeaponsTrait as any)[NotifyPower.onPowerChange](player, world);
+        expect(resumed).toBe(1);
     });
 
     test("crashes visible spawned aircraft when a spawner enters EMP", () => {

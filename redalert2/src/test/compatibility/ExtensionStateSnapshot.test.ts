@@ -4,6 +4,10 @@ import { Rules } from "@/game/rules/Rules";
 import { AresAttachEffectTrait } from "@/game/gameobject/trait/AresAttachEffectTrait";
 import { MoveTrait, MoveState } from "@/game/gameobject/trait/MoveTrait";
 import { TntChargeTrait } from "@/game/gameobject/trait/TntChargeTrait";
+import { AresPoweredByTrait } from "@/game/gameobject/trait/AresPoweredByTrait";
+import { AresVehicleHijackerTrait } from "@/extensions/ares/AresVehicleThief";
+import { AresPassengerTurretTrait } from "@/game/gameobject/trait/AresPassengerTurretTrait";
+import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import {
     captureExtensionState,
     restoreExtensionState,
@@ -378,5 +382,116 @@ describe("extension state snapshot walk", () => {
         invalidVersion.objectTechLevelState.version = 2;
         expect(() => restoreExtensionState(targetGame, invalidVersion, { strict: true })).toThrow(/version/i);
         expect(targetRules.captureObjectTechLevelOverrideState()).toEqual(before);
+    });
+});
+
+describe("Ares particle extension snapshot integration", () => {
+    test("captures and restores active particles and damage-cloud scheduling", () => {
+        const makeRuntime = () => {
+            const particles = new Map<number, any>();
+            return { particles, serialize: () => ({ version: 1, nextId: 2, particles: [{ id: 1, typeId: "Gas", state: { state: 0, stateFrame: 2, ageFrames: 2, translucencySteps: 0 }, position: [1, 2, 3] }] }), restore: (state: any) => { particles.set(1, state); } };
+        };
+        const makeDamage = () => ({ serialize: () => [{ particleId: 1, pulseEveryFrames: 3, nextPulseFrame: 17, source: { id: "source" }, sourcePlayer: { playerListIndex: 0 }, warheadName: "GasWH" }], restore: () => {} });
+        const sourceGame: any = { ...makeGame().game, aresParticleRuntime: makeRuntime(), aresParticleDamageRuntime: makeDamage() };
+        const snapshot = JSON.parse(JSON.stringify(captureExtensionState(sourceGame)));
+        expect(snapshot.aresParticleState.damageClouds[0].nextPulseFrame).toBe(17);
+        const targetParticle = makeRuntime(); const targetDamage = makeDamage();
+        const targetGame: any = { ...makeGame().game, aresParticleRuntime: targetParticle, aresParticleDamageRuntime: targetDamage };
+        restoreExtensionState(targetGame, snapshot, { strict: true });
+        expect(targetParticle.particles.has(1)).toBe(true);
+    });
+
+    test("rejects malformed or orphaned particle clouds before applying any runtime", () => {
+        const particleRestore: any[] = []; const cloudRestore: any[] = [];
+        const game: any = { ...makeGame().game,
+            aresParticleRuntime: { serialize: () => ({ version: 1, nextId: 2, particles: [{ id: 1, typeId: "Gas", state: { state: 0, stateFrame: 0, ageFrames: 0, translucencySteps: 0 } }] }), restore: (state: any) => particleRestore.push(state) },
+            aresParticleDamageRuntime: { serialize: () => [], restore: (state: any) => cloudRestore.push(state) },
+        };
+        const malformed: any = captureExtensionState(game);
+        malformed.aresParticleState.damageClouds = [{ particleId: 99, pulseEveryFrames: 1, nextPulseFrame: 0 }];
+        expect(() => restoreExtensionState(game, malformed, { strict: true })).toThrow(/particle cloud/i);
+        expect(particleRestore).toEqual([]); expect(cloudRestore).toEqual([]);
+    });
+});
+
+describe("Ares PoweredBy extension snapshot integration", () => {
+    test("captures and restores provider-check state by canonical object id", () => {
+        const make = () => {
+            const object: any = { id: 41, rules: { ares: { poweredBy: { providers: ["Core"] } } }, owner: { buildings: [] }, isUnit: () => true,
+                moveTrait: { setDisabled() {} }, attackTrait: { setDisabled() {} }, unitOrderTrait: { getTasks: () => [] } };
+            object.aresPoweredByTrait = new AresPoweredByTrait(object, 3);
+            object.traits = { getAll: () => [object.aresPoweredByTrait] };
+            return object;
+        };
+        const sourceObject = make();
+        const source: any = { playerList: { getAll: () => [] }, world: { getAllObjects: () => [sourceObject] } };
+        sourceObject.aresPoweredByTrait[NotifyTick.onTick]?.(sourceObject);
+        const snapshot = captureExtensionState(source);
+        expect(snapshot.poweredByStates).toHaveLength(1);
+        const targetObject = make();
+        const target: any = { playerList: { getAll: () => [] }, world: { getAllObjects: () => [targetObject] } };
+        restoreExtensionState(target, JSON.parse(JSON.stringify(snapshot)), { strict: true });
+        expect(targetObject.aresPoweredByTrait.captureState()).toEqual(sourceObject.aresPoweredByTrait.captureState());
+    });
+});
+
+
+describe("Ares VehicleThief and PassengerTurret snapshot integration", () => {
+    test("round-trips absorbed hijacker identity and passenger turret latch", () => {
+        const makeObjects = () => {
+            const hijacker = { id: 72, healthTrait: { health: 61 }, veteranLevel: 2 };
+            const vehicle: any = {
+                id: 71,
+                rules: { turretCount: 4 },
+                transportTrait: { units: [{ id: 1 }, { id: 2 }] },
+            };
+            vehicle.aresVehicleHijackerTrait = new AresVehicleHijackerTrait();
+            vehicle.aresVehicleHijackerTrait.remember(hijacker, {
+                hijackerOneTime: true,
+                hijackerKillPilots: 3,
+                hijackerLeaveSound: "HijackLeave",
+            });
+            vehicle.aresPassengerTurretTrait = new AresPassengerTurretTrait();
+            vehicle.traits = { getAll: () => [vehicle.aresVehicleHijackerTrait, vehicle.aresPassengerTurretTrait] };
+            return { vehicle, hijacker };
+        };
+
+        const source = makeObjects();
+        source.vehicle.aresPassengerTurretTrait[NotifyTick.onTick](source.vehicle);
+        const sourceGame: any = {
+            playerList: { getAll: () => [] },
+            world: { getAllObjects: () => [source.vehicle, source.hijacker] },
+        };
+        const snapshot = JSON.parse(JSON.stringify(captureExtensionState(sourceGame)));
+
+        expect(snapshot.vehicleHijackerStates).toEqual([{ objectId: 71, state: source.vehicle.aresVehicleHijackerTrait.captureState() }]);
+        expect(snapshot.passengerTurretStates).toEqual([{ objectId: 71, state: source.vehicle.aresPassengerTurretTrait.serializeState() }]);
+
+        const target = makeObjects();
+        const targetGame: any = {
+            playerList: { getAll: () => [] },
+            world: { getAllObjects: () => [target.vehicle, target.hijacker] },
+        };
+        restoreExtensionState(targetGame, snapshot, { strict: true });
+        expect(target.vehicle.aresVehicleHijackerTrait.captureState()).toEqual(source.vehicle.aresVehicleHijackerTrait.captureState());
+        expect(target.vehicle.aresPassengerTurretTrait.serializeState()).toEqual(source.vehicle.aresPassengerTurretTrait.serializeState());
+    });
+
+    test("strict restore rejects a missing absorbed hijacker before applying either codec", () => {
+        const vehicle: any = { id: 71, rules: { turretCount: 2 }, transportTrait: { units: [] } };
+        vehicle.aresVehicleHijackerTrait = new AresVehicleHijackerTrait();
+        vehicle.aresVehicleHijackerTrait.remember({ id: 72, healthTrait: { health: 50 } }, {});
+        vehicle.aresPassengerTurretTrait = new AresPassengerTurretTrait();
+        vehicle.traits = { getAll: () => [vehicle.aresVehicleHijackerTrait, vehicle.aresPassengerTurretTrait] };
+        const sourceGame: any = { playerList: { getAll: () => [] }, world: { getAllObjects: () => [vehicle] } };
+        const snapshot: any = captureExtensionState(sourceGame);
+        const targetVehicle: any = { id: 71, rules: { turretCount: 2 }, transportTrait: { units: [] } };
+        targetVehicle.aresVehicleHijackerTrait = new AresVehicleHijackerTrait();
+        targetVehicle.aresPassengerTurretTrait = new AresPassengerTurretTrait();
+        targetVehicle.traits = { getAll: () => [targetVehicle.aresVehicleHijackerTrait, targetVehicle.aresPassengerTurretTrait] };
+        const targetGame: any = { playerList: { getAll: () => [] }, world: { getAllObjects: () => [targetVehicle] } };
+        expect(() => restoreExtensionState(targetGame, snapshot, { strict: true })).toThrow(/vehicle hijacker.*unresolved/i);
+        expect(targetVehicle.aresVehicleHijackerTrait.hasHijacker()).toBe(false);
+        expect(targetVehicle.aresPassengerTurretTrait.serializeState().lastTurretIndex).toBe(-1);
     });
 });

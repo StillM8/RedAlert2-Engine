@@ -46,6 +46,7 @@ export class DamageSmokePlugin {
     private sparkFx?: SparkFx;
     private sparkStartTime?: number;
     private sparkNextTime?: number;
+    private sparkLifetimeMillis?: number;
     private randomState = 0x9e3779b9;
 
     constructor(
@@ -109,9 +110,10 @@ export class DamageSmokePlugin {
         if (!this.damageSparkParticleSystems.length) return;
         if (this.sparkFx &&
             this.sparkStartTime !== undefined &&
-            time - this.sparkStartTime >= this.getSparkLifetimeMillis()) {
+            time - this.sparkStartTime >= (this.sparkLifetimeMillis ?? this.getSparkLifetimeMillis())) {
             this.sparkFx = undefined;
             this.sparkStartTime = undefined;
+            this.sparkLifetimeMillis = undefined;
         }
         if (!this.sparkFx &&
             (this.sparkNextTime === undefined || time >= this.sparkNextTime)) {
@@ -121,25 +123,46 @@ export class DamageSmokePlugin {
 
     private createSparkFx(time: number): void {
         const system = this.selectSparkSystem();
-        const probability = system?.spawnSparkPercentage;
-        if (probability !== undefined && !this.rollSparkProbability(probability)) {
+        // OpenTS/Ares default SpawnSparkPercentage is 0; the final
+        // SparkSpawnFrames frame is guaranteed by the native system, but an
+        // omitted/zero frame budget emits no damage burst.
+        const probability = Math.max(0, Math.min(1, system?.spawnSparkPercentage ?? 0));
+        if (probability === 0) {
             this.sparkNextTime = time + this.getSparkIntervalMillis(system);
             return;
         }
         const position = this.gameObject.position?.worldPosition?.clone?.();
         if (!position) return;
         const color = this.getSparkColor(system);
-        const spawnFrames = Math.max(1, system?.spawnFrames ?? 1);
+        const authoredFrames = system?.sparkSpawnFrames ?? 0;
+        if (authoredFrames <= 0) {
+            this.sparkNextTime = Number.POSITIVE_INFINITY;
+            return;
+        }
+        const spawnFrames = Math.max(1, authoredFrames);
+        const spawnDurationSeconds = spawnFrames / 15;
         const particle = system?.particle;
+        const particleLifetimeSeconds = particle?.maxEC !== undefined &&
+            Number.isFinite(particle.maxEC) && particle.maxEC > 0
+            ? particle.maxEC / 15
+            : undefined;
         this.sparkStartTime = time;
         this.sparkNextTime = time + this.getSparkIntervalMillis(system);
+        this.sparkLifetimeMillis =
+            (spawnDurationSeconds + (particleLifetimeSeconds ?? 1)) *
+            1000 / Math.max(0.01, this.gameSpeed.value);
         this.sparkFx = new SparkFx(
             position,
             color,
-            spawnFrames / 15,
+            spawnDurationSeconds,
             this.gameSpeed,
             {
-                particleCount: system?.particleCap,
+                // SparkSpawnFrames covers the system's burst window. The
+                // renderer distributes its expected bursts through this
+                // bounded pool and applies SpawnSparkPercentage as a rate.
+                // ParticleCap is the size of each native burst, not the
+                // total number of frames in the system lifetime.
+                particleCount: system?.particleCap ?? 50,
                 spread: Math.max(5, system?.spawnRadius ?? 10),
                 velocity: Math.max(10, particle?.minZVelocity ?? particle?.velocity ?? 30),
                 velocitySpread: Math.max(
@@ -148,8 +171,22 @@ export class DamageSmokePlugin {
                     particle?.yVelocity ?? 0,
                     particle?.zVelocityRange ?? 0,
                 ),
+                velocityVector: particle
+                    ? [particle.xVelocity ?? 0, particle.yVelocity ?? 0, particle.minZVelocity ?? particle.velocity ?? 30]
+                    : undefined,
+                velocitySpreadVector: particle
+                    ? [particle.xVelocity ?? 1, particle.yVelocity ?? 1, particle.zVelocityRange ?? 1]
+                    : undefined,
                 acceleration: Math.max(0, particle?.deacc ?? 0),
+                ...(system?.spawnDirection ? { direction: system.spawnDirection } : {}),
                 positionProvider: () => this.gameObject.position.worldPosition.clone(),
+                particleLifetimeSeconds,
+                spawnProbability: probability,
+                guaranteeFinalBurst: true,
+                colorList: particle?.colorList,
+                startColor1: particle?.startColor1,
+                startColor2: particle?.startColor2,
+                colorSpeed: particle?.colorSpeed,
             },
         );
         this.renderableManager.addEffect(this.sparkFx);
@@ -173,23 +210,18 @@ export class DamageSmokePlugin {
         );
     }
 
-    private rollSparkProbability(probability: number): boolean {
-        const normalized = Math.max(0, Math.min(1, probability));
-        return this.nextRandom() < normalized;
-    }
-
     private nextRandom(): number {
         this.randomState = (1664525 * this.randomState + 1013904223) >>> 0;
         return this.randomState / 0x100000000;
     }
 
     private getSparkIntervalMillis(system: AresParticleSystemRules | undefined): number {
-        return (Math.max(1, system?.spawnFrames ?? 1) / 15) * 1000 /
+        return (Math.max(1, system?.sparkSpawnFrames ?? system?.spawnFrames ?? 1) / 15) * 1000 /
             Math.max(0.01, this.gameSpeed.value);
     }
 
     private getSparkLifetimeMillis(): number {
-        return (1000 / Math.max(0.01, this.gameSpeed.value)) +
+        return 1000 / Math.max(0.01, this.gameSpeed.value) +
             Math.max(0, (this.sparkNextTime ?? 0) - (this.sparkStartTime ?? 0));
     }
 
@@ -200,9 +232,12 @@ export class DamageSmokePlugin {
 
         const image = this.imageFinder.findByObjectArt(resolved.animation);
         if (!image) return;
+        // Ares ParticleType Palette= takes precedence for shape particles.
+        // The animation palette remains the compatibility fallback for legacy
+        // or flat definitions that do not carry particle metadata.
         const palette = this.theater.getPalette(
             resolved.animation.paletteType,
-            resolved.animation.customPaletteName,
+            resolved.system?.particle?.palette ?? resolved.animation.customPaletteName,
         );
         this.smokeFx = new DamageSmokeFx(
             this.gameObject,
@@ -212,9 +247,19 @@ export class DamageSmokePlugin {
             this.gameSpeed,
             {
                 particleCap: resolved.system?.particleCap,
+                maxEC: resolved.system?.particle?.maxEC,
+                translucency: resolved.system?.particle?.translucency,
                 velocity: resolved.system?.particle?.velocity,
                 deacc: resolved.system?.particle?.deacc,
                 spawnRadius: resolved.system?.spawnRadius,
+                spawnFrames: resolved.system?.spawnFrames,
+                slowdown: resolved.system?.slowdown,
+                spawnCutoff: resolved.system?.spawnCutoff,
+                spawnTranslucencyCutoff: resolved.system?.spawnTranslucencyCutoff,
+                systemLifetimeFrames: resolved.system?.lifetime,
+                startStateAI: resolved.system?.particle?.startStateAI,
+                endStateAI: resolved.system?.particle?.endStateAI,
+                stateAIAdvance: resolved.system?.particle?.stateAIAdvance,
             },
         );
         this.renderableManager.addEffect(this.smokeFx);
@@ -238,6 +283,9 @@ export class DamageSmokePlugin {
             system?.behavesLike !== undefined ||
             system?.particleCap !== undefined ||
             system?.spawnFrames !== undefined ||
+            system?.slowdown !== undefined ||
+            system?.spawnCutoff !== undefined ||
+            system?.spawnTranslucencyCutoff !== undefined ||
             system?.spawnRadius !== undefined;
         const imageName = authoredImage ?? (!hasParticleMetadata ? "SGRYSMK1" : undefined);
         if (!imageName) return undefined;
@@ -260,6 +308,7 @@ export class DamageSmokePlugin {
         this.sparkFx = undefined;
         this.sparkStartTime = undefined;
         this.sparkNextTime = undefined;
+        this.sparkLifetimeMillis = undefined;
     }
 
     onRemove(): void {

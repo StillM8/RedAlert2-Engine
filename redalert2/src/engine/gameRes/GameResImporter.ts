@@ -14,6 +14,7 @@ import { InvalidArchiveError } from './importError/InvalidArchiveError';
 import { FileNotFoundError as VfsFileNotFoundError } from '../../data/vfs/FileNotFoundError';
 import { IOError } from '../../data/vfs/IOError';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
+import { detectContentProfile, getGameProfile, type GameProfileId } from '../GameProfile';
 import { NoWebAssemblyError } from './importError/NoWebAssemblyError';
 import { HttpRequest, DownloadError } from '../../network/HttpRequest';
 import { ArchiveDownloadError } from './importError/ArchiveDownloadError';
@@ -82,14 +83,88 @@ function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Arr
 }
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
+
+/** Copy profile-declared loose support files beside imported game archives. */
+export async function copyProfileLooseResourceFiles(
+    profileId: GameProfileId,
+    sourceRoot: RealFileSystemDir,
+    targetRoot: RealFileSystemDir,
+    onProgress?: ImportProgressCallback,
+): Promise<string[]> {
+    const loosePaths = getGameProfile(profileId).looseResourceFiles ?? [];
+    if (!loosePaths.length) return [];
+
+    // Game paths are case-insensitive even when the host file system isn't.
+    const caseInsensitiveSource = new RealFileSystemDir(sourceRoot.getNativeHandle(), false);
+    const imported: string[] = [];
+    for (const path of loosePaths) {
+        let file: VirtualFile;
+        try {
+            file = await caseInsensitiveSource.openFile(path);
+        }
+        catch (error) {
+            if (error instanceof VfsFileNotFoundError) {
+                console.info(`[GameResImporter] Optional ${profileId} loose file "${path}" was not present`);
+                continue;
+            }
+            throw error;
+        }
+        onProgress?.(`Importing ${path}...`);
+        const normalizedPath = path.toLocaleLowerCase("en-US");
+        await targetRoot.writeFile(file, normalizedPath);
+        imported.push(normalizedPath);
+    }
+    return imported;
+}
+
+/** Copy profile-declared loose multiplayer .map scenarios into app storage. */
+export async function copyProfileLooseMapFiles(
+    profileId: GameProfileId,
+    sourceRoot: RealFileSystemDir,
+    targetRoot: RealFileSystemDir,
+    onProgress?: ImportProgressCallback,
+): Promise<string[]> {
+    const mapDirectories = getGameProfile(profileId).looseMapDirectories ?? [];
+    if (!mapDirectories.length) return [];
+
+    const caseInsensitiveSource = new RealFileSystemDir(sourceRoot.getNativeHandle(), false);
+    const imported: string[] = [];
+    for (const directoryName of mapDirectories) {
+        let directory: RealFileSystemDir;
+        try {
+            directory = await caseInsensitiveSource.getDirectory(directoryName);
+        }
+        catch (error) {
+            if (error instanceof VfsFileNotFoundError) {
+                console.info(`[GameResImporter] Optional ${profileId} map directory "${directoryName}" was not present`);
+                continue;
+            }
+            throw error;
+        }
+
+        for await (const relativePath of directory.getEntriesRecursive()) {
+            if (!/\.map$/i.test(relativePath)) continue;
+            const sourcePath = `${directoryName}/${relativePath}`;
+            const normalizedPath = sourcePath.toLocaleLowerCase("en-US");
+            onProgress?.(`Importing ${normalizedPath}...`);
+            const file = await caseInsensitiveSource.openFile(sourcePath);
+            await targetRoot.writeFile(file, normalizedPath);
+            imported.push(normalizedPath);
+        }
+    }
+    return imported;
+}
+
 export class GameResImporter {
     private appConfig: Config;
     private strings: Strings;
     private sentry?: any;
-    constructor(appConfig: Config, strings: Strings, sentry?: any) {
+    private profileId: GameProfileId;
+    constructor(appConfig: Config, strings: Strings, sentry?: any, profileId: GameProfileId = "ra2") {
         this.appConfig = appConfig;
         this.strings = strings;
         this.sentry = sentry;
+        this.profileId = profileId;
     }
     async import(source: ImportSource | undefined, targetRfsRootDir: RealFileSystemDir, onProgress: ImportProgressCallback): Promise<void> {
         const tauntsDirName = Engine.rfsSettings.tauntsDir;
@@ -336,6 +411,22 @@ export class GameResImporter {
                     throw e;
                 }
             }
+            const detectedSourceProfile = detectContentProfile(sourceEntries);
+            const looseResourceProfile = detectedSourceProfile === "mental-omega"
+                ? detectedSourceProfile
+                : this.profileId;
+            await copyProfileLooseResourceFiles(
+                looseResourceProfile,
+                sourceDirWrapper,
+                targetRfsRootDir,
+                (text) => onProgress(text),
+            );
+            await copyProfileLooseMapFiles(
+                looseResourceProfile,
+                sourceDirWrapper,
+                targetRfsRootDir,
+                (text) => onProgress(text),
+            );
             const tauntsDirInSource = sourceEntries.find(entry => stringUtils.equalsIgnoreCase(entry, tauntsDirName)) || tauntsDirName;
             let sourceTauntsDir: RealFileSystemDir | undefined;
             try {

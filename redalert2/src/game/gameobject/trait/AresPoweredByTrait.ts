@@ -2,6 +2,7 @@ import { resolveAresPoweredByDecision } from "@/extensions/ares/AresTechnoRuntim
 import { resolveAresPoweredUnitState } from "@/extensions/ares/AresPoweredUnitRuntime";
 import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "./interface/NotifyTick";
+import { NotifyPower } from "@/game/trait/interface/NotifyPower";
 
 const DEFAULT_CHECK_INTERVAL_TICKS = 15;
 
@@ -12,7 +13,7 @@ const DEFAULT_CHECK_INTERVAL_TICKS = 15;
  * existing robot-control trait. Provider discovery and the transition choice
  * stay in the Ares adapters, so this path has no Mental Omega object names.
  */
-export class AresPoweredByTrait implements NotifyTick {
+export class AresPoweredByTrait implements NotifyTick, NotifyPower {
     private gameObject: any;
     private offline = false;
     private powered = false;
@@ -41,6 +42,19 @@ export class AresPoweredByTrait implements NotifyTick {
         return this.powered;
     }
 
+    captureState(): { version: 1; offline: boolean; powered: boolean; ticksUntilCheck: number } {
+        return { version: 1, offline: this.offline, powered: this.powered, ticksUntilCheck: this.ticksUntilCheck };
+    }
+    serializeState() { return this.captureState(); }
+    validateState(state: unknown): void {
+        const value = state as any;
+        if (!value || value.version !== 1 || typeof value.offline !== "boolean" || typeof value.powered !== "boolean" || !Number.isSafeInteger(value.ticksUntilCheck) || value.ticksUntilCheck < 0 || value.ticksUntilCheck > this.checkIntervalTicks) throw new Error("Invalid Ares PoweredBy state");
+    }
+    restoreState(state: unknown): void {
+        this.validateState(state); const value = state as any;
+        this.offline = value.offline; this.powered = value.powered; this.ticksUntilCheck = value.ticksUntilCheck;
+    }
+
     [NotifyTick.onTick](gameObject: any): void {
         const rules = gameObject?.rules?.ares?.poweredBy;
         if (!rules?.providers?.length) return;
@@ -50,6 +64,34 @@ export class AresPoweredByTrait implements NotifyTick {
             return;
         }
         this.ticksUntilCheck = this.checkIntervalTicks;
+        this.reconcile(gameObject);
+    }
+
+    /**
+     * Provider availability is also driven by the owner's power ledger.  The
+     * normal tick remains the fallback for lifecycle changes, but reacting to
+     * power notifications prevents a PoweredBy unit from staying active for
+     * up to the polling interval after a power plant/EMP/low-power transition.
+     */
+    [NotifyPower.onPowerLow](player: any): void {
+        this.reconcileIfOwnedBy(player);
+    }
+
+    [NotifyPower.onPowerRestore](player: any): void {
+        this.reconcileIfOwnedBy(player);
+    }
+
+    [NotifyPower.onPowerChange](player: any): void {
+        this.reconcileIfOwnedBy(player);
+    }
+
+    private reconcileIfOwnedBy(player: any): void {
+        if (this.gameObject?.owner === player) this.reconcile(this.gameObject);
+    }
+
+    private reconcile(gameObject: any): void {
+        const rules = gameObject?.rules?.ares?.poweredBy;
+        if (!rules?.providers?.length) return;
 
         const providers = this.getProviderObjects(gameObject);
         const providerDecision = resolveAresPoweredByDecision(rules, providers);

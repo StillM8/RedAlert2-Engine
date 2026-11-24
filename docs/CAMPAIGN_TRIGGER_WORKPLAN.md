@@ -1,0 +1,356 @@
+# Campaign and trigger engineering workplan
+
+This is an implementation-oriented inventory based on the current working tree,
+not a guarantee that any specific MO mission is playable. Trigger source data,
+team behavior, producers, condition matching, action execution, presentation,
+and save/network state must all work together. Existing test coverage proves
+only its named synthetic scenarios. The local MO rules audit is **not** a
+complete scan of every campaign map's triggers.
+
+## Current code route
+
+1. Map trigger event/action records are represented by
+   `src/data/map/trigger/TriggerEventType.ts` and `TriggerActionType.ts` and
+   parsed by the map readers. Check the raw fields and reader tests before
+   interpreting an action argument as a cell, house, type, or waypoint.
+2. `src/game/trigger/TriggerConditionFactory.ts` creates conditions under
+   `trigger/condition/`; `TriggerExecutorFactory.ts` creates executors under
+   `trigger/executor/`. A declared enum or factory case only proves dispatch,
+   not that the event is produced or the behavior is correct.
+3. `TriggerManager.ts` owns registration, event handling and trigger state;
+   individual game systems must publish the right event at the right moment.
+   Inspect lifecycle/ordering and target/source identity at the actual producer.
+4. Relevant regression entry points: `TriggerReaders.test.ts`,
+   `TriggerConditionCorrectness.test.ts`, `TriggerActionCorrectness.test.ts`,
+   `TriggerSpringing.test.ts`, and feature-specific `Ares*Triggers.test.ts`.
+   Search `src/test` for further tests; names alone are not evidence of coverage.
+
+A mechanical comparison at this working tree found 81 declared action names
+and a switch case for each. That does **not** establish 81 implemented
+behaviors. `NoAction` and `AutocreateBegins` return `NoActionExecutor`;
+`AllowWin` also returns it, but its hold semantics are managed elsewhere by
+`TriggerManager`. Both factories throw for unmatched types. The condition
+factory's apparent unmatched aliases for IDs 29 and 48 share numeric values
+with handled cases, so counting names alone would be misleading. Event IDs 3
+and 18 are not registered in the current event enum; their meaning, relevance
+to target maps, and required handling must be established before implementation.
+
+## P0: discover actual target coverage
+
+**Inputs:** legally owned MO/YR installation, selected campaign/map versions,
+and an author-supplied list of representative missions. The scanner in
+`scripts/mental-omega-audit.ts` inventories rules roots, not all map behavior.
+
+1. Build a local-only map inventory for each selected campaign and multiplayer
+   map: filename/mission identifier, source archive layer, trigger and tag IDs,
+   event/action numeric IDs, argument fields, referenced teams/task forces,
+   waypoints, scripts and linked objects. Design output so reports can share
+   counts and synthetic identifiers without copying protected map data.
+2. Compare numeric IDs against readers, enum values, factory cases **and**
+   producer/executor behavior. Classify as unknown ID, parse failure, declared
+   but producer absent, no-op/partial, implemented but unverified, or qualified
+   for a named scenario. Treat aliases as numeric equivalents.
+3. Rank by mission-blocking impact and usage. For each unknown, capture the
+   reference semantics/version and exact argument encoding; don't substitute a
+   nearby event merely to get past a throw.
+4. Add a minimal, independently authored map or test fixture that isolates
+   each behavior. Add scanner coverage for malformed and missing references,
+   duplicate IDs and map-specific overrides. Decide how unsupported events are
+   surfaced to players and maintainers without silently corrupting mission flow.
+
+**Done when:** a versioned inventory can be rerun locally; each selected
+mission's used IDs are classified; the team has reproducible blocking issues;
+and the tool doesn't publish private asset contents by default.
+
+## Local loose-map inventory: first evidence, not mission qualification
+
+Run `python3 scripts/inventory-map-triggers.py /path/to/owned/install` locally.
+It emits JSON aggregate numeric-ID counts and malformed-record counts, without
+filenames, trigger identifiers, raw arguments, or map content. It reads loose
+`.map`, `.mpr`, and `.yrm` files recursively, skips symlinks, and does not
+open MIX archives. The scanner follows the **current engine reader's** event
+field-count convention and assumes eight fields per action; its counts are not
+independent validation of the formats. It does not resolve duplicate INI keys,
+includes, overlays, archive precedence, tag bindings, or references. Counts
+represent records in files found, not unique missions or successfully loaded
+maps. An unreadable file or directory yields a nonzero exit status; malformed
+records are counted but omitted in full from ID counts. Review aggregate results
+before sharing: even counts can disclose information about a private content set.
+
+One local run against the supplied installation found 778 loose map files,
+8,945 event records and 8,851 action records, with no structural record errors
+or unreadable files reported by this limited scanner. Action 13 occurred 21
+times. This warrants investigation but **does not prove** that those actions
+are reached, that their behavior is observable in retail, or that the relevant
+missions load in this engine. Event ID 35 appeared once and is not registered
+in `TriggerEventType.ts`; community documentation identifies it as Enemy
+In Spotlight (see the work package below). Determine its map context and
+reference behavior before implementing it. Frequent IDs such as action 99 (8,373)
+and actions 53/54 (4,385/3,361) are priorities for behavioral and producer
+verification, not claims of missing functionality. These numbers are a dated
+local observation, not a canonical MO release inventory; rerun against the
+team's exact installation and version.
+
+**Remaining scanner work:** add archive-aware effective-layer selection using
+existing VFS readers, map-level private diagnostics, trigger/tag and team
+reference validation, version identification, and an explicit classification
+against runtime factory and producer behavior. Independently test the format
+against authored fixtures and actual engine parsing, including duplicate keys
+and malformed parameter counts. The current aggregate tool only completes a
+small first step of P0 discovery above.
+
+## Safety boundary for unknown events
+
+`TriggerReader` still records unsupported event IDs in `unknownEventTypes`
+for import warnings, but also marks the affected trigger as having unknown
+events. `TriggerManager.update` skips its automatic condition evaluation:
+otherwise dropping one unknown event would weaken a multi-event conjunction,
+and an empty resulting list would be considered true. This is a conservative
+safety measure, **not support for the event**: an affected mission may stall.
+The existing explicit `forceTrigger` path deliberately retains its separate
+behavior; retail semantics for forcing a trigger containing unknown events
+have not been verified. See the synthetic regression in
+`src/test/game/TriggerSpringing.test.ts`, including a parsed mixed-case
+record passed through real manager initialization and ordinary ticks. The test
+uses an observer in place of action execution and is not a full map launch.
+
+Event and action records are associated with trigger IDs case-insensitively,
+including the unknown-event marker; the original ID spelling is retained on
+the parsed records. A mixed-case regression is in `TriggerReaders.test.ts`.
+
+Unknown actions are also recorded on their trigger. Automatic firing and
+explicit forcing both skip an affected trigger, without consuming its tag or
+executing the known subset. This conservative policy avoids partial mission
+mutations but may stall a mission; it is not verified retail behavior. The
+reader still reports unknown IDs through `unknownActionTypes` for existing
+import warnings. The synthetic regression is in `TriggerSpringing.test.ts`.
+
+The reader also marks invalid counts, truncated records, and nonnumeric event
+or action type fields as incomplete. Empty-count (`0`) records remain valid.
+Malformed event records suppress automatic firing; malformed actions suppress
+both automatic and forced execution. These flags are conservative parsing
+safeguards, not a complete format validator. Trailing fields, parameter meaning,
+unsupported parameter-count variants, absent sections and malformed trigger
+headers still require a version-specific audit. Warnings for malformed records
+are exposed as incomplete trigger ID sets on `MapFile` and invoke the existing
+unsupported-trigger confirmation for map imports; raw IDs are normalized to
+lowercase. Console warnings retain the raw record. This import confirmation
+uses an existing localized string, whose wording should be reviewed for both
+malformed and unsupported records. Campaign, replay, LAN and already-imported
+map launch paths do not yet have equivalent verified UI diagnostics.
+
+These boundaries do not address factory cases that are declared but
+behaviorally incomplete, or warning visibility
+on all campaign and resume paths. Audit those independently. In particular,
+define a coherent load-time diagnostic and unsupported-action policy before
+claiming arbitrary maps are safe to play. A scanner ID count cannot establish
+whether an affected trigger is tagged, reachable, or critical to a mission.
+
+## Work package: spotlight simulation and events 35/66
+
+**Why this matters:** the loose-map scan observed event 35 once. Inspection of
+that locally installed map found its trigger tag attached to four `NASPOT`
+structures and a link to a spotlight-results sequence. No proprietary map rows
+were copied into the repository. The local rules report also lists
+`HasSpotlight`, `Spotlight.Distance`, and `Spotlight.StartHeight` on several
+building definitions. `src/extensions/ares/AresFeatureCatalog.ts` catalogs the
+spotlight tags. `AresSpotlightRules.ts` parses the per-type settings. Trigger
+events 35 and 66 now parse and share a consumer condition; event 35 is marked
+rememberable and event 66 explicitly is not. There is still no simulation
+producer or rendering that can discover an enemy and dispatch that event.
+
+**Local data-path check:** `bun scripts/mental-omega-integration.ts
+"/path/to/owned/install"` checks the parsed `FASPOT` spotlight configuration
+against the effective local MO rules. A run on the current local installation
+resolved enabled=true, start height 400, and distance 1024 with no integration
+failures. This is one definition in one local install, not an independent
+reference implementation or proof of in-game spotlight behavior. The integration
+script loads rules and assets; it does **not** exercise map trigger parsing.
+
+The local installation contains Ares 3.0 (`Ares.dll` reports initialized
+version `20.333.289`). It also contains the original Yuri's Revenge executable.
+The current Linux environment has no Windows runtime configured, so local
+reference-engine execution has not yet been performed.
+
+**Reference behavior:** [ModEnc's RA2/YR event table](https://modenc.renegadeprojects.com/Events/RA2YR)
+identifies event 35 as an enemy unit entering the attached building's spotlight.
+[Ares trigger events](https://ares-developers.github.io/Ares-docs/new/triggerevents.html#enemy-in-spotlight-now-66)
+identifies 66 as the same discovery event, incidental and non-persistent,
+whereas 35 is remembered. The [Ares spotlight specification](https://ares-developers.github.io/Ares-docs/restored/spotlights.html)
+documents circling building lights versus forward-facing mobile lights,
+height/distance, body/turret alignment, color flags, and visibility when
+cloaked, deactivated, warped out, or burrowed. It does not establish every
+detection boundary or whether a hidden visual necessarily disables detection.
+
+Source review used the pinned Ares repository revision
+[`4f1d929`](https://github.com/Ares-Developers/Ares/tree/4f1d929920aca31924c6cd4d3dfa849daa65252a)
+(2016) and YRpp revision
+[`61d0887`](https://github.com/Ares-Developers/YRpp/tree/61d0887eb6040cfb36af16d592e9770ceae4dfb2).
+Ares `Hooks.Spotlights.cpp` creates and tracks `BuildingLightClass` objects,
+positions mobile lights from their configured facing and distance, and changes
+draw height/color flags. `Hooks.Deactivated.cpp` removes and recreates the light
+on deactivation/reactivation. YRpp exposes `BuildingLightClass` and
+`SpotlightClass` methods as jumps into the game executable, so these sources do
+not reveal the native detection geometry or its target filters. The examined
+Ares revision also predates the documented Ares 3.0 event 66 and is not enough
+to establish its implementation path.
+
+**Implementation sequence:**
+1. Target version and the event-35 map attachment are now established from the
+   legal local install. Keep the discovery note aggregate only. Next establish
+   the exact event arguments, tag repeat behavior, discovery timing, and whether
+   allied, neutral, cloaked, airborne, subterranean or destroyed units qualify.
+2. Build on `AresSpotlightRules.ts` (per-type settings and defaults already
+   parsed) by parsing general movement settings and establishing building versus
+   mobile support and reference behavior for invalid values. The current parser
+   clamps negative start heights to zero as a provisional safety policy, not a
+   verified retail rule. Treat UI illumination as presentation, not the sole source of
+   authoritative detection.
+3. Implement tick-based deterministic spotlight state and discovery producer
+   in the simulation, with stable object ordering and controlled randomness if
+   reference tests require it. Specify circle geometry, movement, range, height,
+   capture, owner/diplomacy changes, deactivation, removal and restoration.
+   No empirical geometry should be presented as verified until compared to YR
+   and the targeted Ares version.
+4. The reader/factory/condition bridge is wired for both events: event 35 marks
+   discovery as remembered, and event 66 consumes it only in the current event
+   batch. Finish the producer and verify the live source/target pairing, then
+   test the pairing with another delayed condition, multiple attached buildings,
+   and repeated discovery.
+5. Include authoritative spotlight state in hash and snapshot/restore, verify
+   save continuation and two-peer lockstep, and implement rendering separately
+   with documented visual-only fallbacks. Confirm one independently authored
+   test map and one legal local MO scenario against a reference engine.
+
+**Acceptance:** no longer classified as unknown, producer-to-action tests pass
+for both persistence modes, failure cases and lifecycle transitions are covered,
+and reference behavior plus target mission impact are recorded. Parsing tags
+or displaying a light alone does not meet acceptance.
+
+## P0: dynamic attachment and team lifecycle
+
+The existing compatibility notes identify `mustTransfer` as retained but not
+consumed for dynamically created/team-member trigger attachments. Preplaced
+map objects/cells and a bounded team recruitment path exist; do not equate that
+with complete mission scripting.
+
+- Trace reading of the trigger field, team/task-force construction, member
+  creation/recruitment, tag assignment, transfer and removal. Establish which
+  object owns the attachment and when its lifetime starts/ends.
+- Define reference behavior for reinforcement vs preplaced members, team
+  disband/destruction, passenger/garrison transitions, object conversion,
+  changing house, duplicate attachment and chained triggers. Specify whether a
+  transferred tag is shared, copied, or moved; do not guess this from the name.
+- Test a team spawned after trigger initialization, member death and recreation,
+  repeated execution, a destroyed tag during dispatch, and save/restore while a
+  transfer is pending. Verify stable object IDs and no duplicate subscriptions.
+- Qualify the same script in two independently initialized peers and then in a
+  legal target-content mission. Compare event order and tick, not just final UI.
+
+**Dependencies:** map parser/reader and object lifecycle; stable team/object IDs;
+trigger event producer and hash/snapshot coverage. **Exit evidence:** a focused
+factory/host regression, deterministic continuation, and one documented target
+scenario, with still-uncovered edge cases listed.
+
+## P0: event delivery and action semantics
+
+For each high-priority event/action issue, trace the full lifecycle:
+
+```
+authored numeric record → parsed parameters → trigger binding → producer
+→ condition and house filtering → repeat/lifetime decision → executor
+→ simulation mutation / presentation event → state hash / restore
+```
+
+Implement and test:
+
+- **Ordering:** general vs specific-house events, callbacks causing nested
+  events, deferred tag destruction, and a trigger disabling/destroying itself.
+- **Lifetime:** volatile, semi-persistent and persistent tags; already-marked
+  events, disabled and difficulty-gated triggers, and `ForceTrigger`.
+- **House/object identity:** duplicate display names, neutral/observer houses,
+  owner changes and removal during execution. Use player slots/object IDs.
+- **Coordinates:** signed P7 integers/spreadsheet columns where supported,
+  invalid waypoints and off-map cells; only apply a decoder to actions whose
+  documented argument encoding actually uses it.
+- **State:** local/global variables, timer values, pending events/destruction,
+  `AllowWin` holds, AI-trigger gating and action-created objects. Test strict
+  malformed-state rejection and restore continuation.
+- **Unsupported behavior:** distinguish intentional no-op (`AutocreateBegins`
+  currently) from behavior handled outside the executor (`AllowWin`). Record
+  unsupported presentation or behavior rather than labeling a factory case
+  as complete.
+
+## Work package: investigate action 13 before implementing auto-creation
+
+**Current evidence:** `src/game/trigger/TriggerExecutorFactory.ts` maps
+`AutocreateBegins` (13) to `NoActionExecutor`, so dispatch returns without
+changing state. This differs from `ProductionBeginsExecutor`, which resolves
+P2's house and enables production. `src/game/ai/thirdpartbot/builtIn/bot/logic/ai-ini/aiTriggerDb.ts`
+parses `TeamType.Autocreate`, but a source search finds no consumer of its
+`autocreate` property. That database describes `Engine.ai`; map team
+references instead use `src/game/trigger/TeamReference.ts` and
+`TeamRuntime.ts`. The latter recruits on an explicit request; its map-object
+`autocreate` field is not proof a scheduler exists. None of these paths makes
+trigger 13 functional merely because the flag can be parsed.
+
+**Reference caveat:** [ModEnc RA2/YR actions](https://modenc.renegadeprojects.com/Actions_(maps)/RA2YR)
+describes P2 as the house and says the action initiates automatic creation,
+but flags the underlying logic as partly or wholly obsolete in RA2/YR. Avoid
+building a speculative timer or assuming Tiberian Sun behavior applies. First
+find a version-matched controlled scenario that distinguishes no-op, gate-only,
+and scheduled team production in YR/Ares with relevant MO mission content.
+
+**Implementation plan once semantics are established:**
+1. Inventory trigger-13 occurrences and referenced houses/team types in owned
+   target maps without publishing proprietary map contents. Record whether the
+   scenario uses reinforcement, AI triggers, preplaced recruitment, or factory
+   production to create its teams. Establish per-house and difficulty defaults.
+2. Model the reference gate in canonical house state only if it has observable
+   effects. Use stable house indices; validate activation and repeated actions.
+   Distinguish this gate from `productionEnabled` and AI-trigger enablement.
+3. Trace team definition overlays (map, rules and AI), task-force counts,
+   existing-unit recruitment, production requests, priority/max instances and
+   script assignment. Use an explicit deterministic scheduler if one is needed;
+   define tick order and PRNG draw consumption. Connect it to the actual bot or
+   simulation host rather than leaving a parsed but unused flag.
+4. Add hash and strict snapshot/restore coverage for gate/scheduler/team state,
+   including removal, capture, dead factories, missing types and invalid houses.
+   Avoid duplicate team creation after restore. Document behavior if the current
+   AI architecture cannot execute a scripted team.
+5. Test two houses where only one is enabled; before/after activation; repeated
+   actions; available and missing task-force members; production disabled;
+   mission script execution; snapshot continuation and two-peer fixed-input
+   determinism. Compare with a reference and a local MO mission where available.
+
+**Acceptance:** observable reference-backed behavior runs through the real
+trigger-to-team-to-AI path, without unrequested immediate spawning or changes
+to vanilla/skirmish behavior. If research establishes a retail no-op, record
+that evidence and retain the no-op deliberately rather than inventing logic.
+
+## P1: campaign AI and mission outcomes
+
+Campaign AI-trigger gating differs from skirmish in the current implementation;
+`AITriggersBegin`/`Stop` must be tested for the selected house and difficulty.
+Investigate team membership consumption, production gates, mission scripts,
+reinforcements and the `AllowWin` hold/release lifecycle with actual scenario
+traces. Test AI with a fixed seed, ensure a disabled gate doesn't consume random
+draws, and verify a match can terminate correctly when an unrelated tag persists
+or an eligible tag is destroyed. The reference semantics for exceptions and
+map-specific structures remain investigation tasks.
+
+## Issue template
+
+```
+Title / priority / owner:
+Baseline commit + dirty state; engine and content versions:
+Scenario (sanitized): map class, house, trigger/tag, numeric ID and parameter types
+Expected behavior + reference and version:
+Observed behavior, first failing tick and log:
+Parser / producer / condition / executor / UI / AI / save / network assessment:
+Minimal synthetic reproduction and tests:
+Dependency, acceptance cases, unsupported/unknown behavior:
+Local target scenario results and platform:
+```
+
+Keep raw proprietary map content and personal paths out of public issues.

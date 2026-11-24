@@ -130,6 +130,21 @@ describe("VirtualFileSystem resource precedence", () => {
         ]);
     });
 
+    test("keeps absolute engine resource origins as opaque provenance", () => {
+        const vfs = createVfs();
+        vfs.addArchive(archiveWith("menulogo.png", "logo"), "engine-resources", {
+            layer: ResourceLayer.ExtensionRuntime,
+            source: "engine",
+            provenance: ["/res/menulogo.png"],
+        });
+
+        expect(vfs.openFile("menulogo.png").readAsString()).toBe("logo");
+        expect(vfs.explain("menulogo.png").winner?.provenance).toEqual([
+            "/res/menulogo.png",
+            "engine-resources",
+        ]);
+    });
+
     test("falls back to a deterministic imported-storage leaf path", async () => {
         const files = new Map([
             ["a/expandmo95.mix", VirtualFile.fromBytes(new TextEncoder().encode("chosen"), "expandmo95.mix")],

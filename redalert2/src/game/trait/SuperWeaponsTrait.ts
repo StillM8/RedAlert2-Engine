@@ -48,6 +48,7 @@ import {
 import {
     getAvailableBuildingSuperWeapon,
     getBuildingSuperWeaponTraits,
+    hasOperationalAresFirestormProvider,
 } from "@/game/gameobject/trait/SuperWeaponTrait";
 import {
     prepareAresSuperWeaponEffectStateRestore,
@@ -57,6 +58,7 @@ import {
     type PreparedAresSuperWeaponEffectStateRestore,
 } from "@/extensions/ares/AresSuperWeaponEffectState";
 import { createAresLightningStormSettings } from "@/extensions/ares/AresSuperWeapons";
+import { setAresFirestormTriggerActive } from "@/extensions/ares/AresFirestorm";
 export class SuperWeaponsTrait {
     private effects: SuperWeaponEffect[] = [];
     private aresAvailabilityRulesSource: any;
@@ -95,6 +97,11 @@ export class SuperWeaponsTrait {
         return (this.effects ?? []).some((effect) =>
             effect.status !== EffectStatus.Finished && effect.type === type,
         );
+    }
+
+    /** True while at least one owned Firestorm superweapon has a live provider. */
+    hasOperationalAresFirestormProvider(player: any): boolean {
+        return hasOperationalAresFirestormProvider(player);
     }
     /**
      * Stable positional accessors for cross-slice state (currently the
@@ -216,6 +223,12 @@ export class SuperWeaponsTrait {
         const aresAvailabilityRules = this.getAresAvailabilityRules(t);
         for (const e of t.getCombatants()) {
             this.reconcileAresAvailability(e, t, aresAvailabilityRules);
+            if (e.aresFirestormTriggerActive === true && (
+                e.powerTrait?.isLowPower?.() === true ||
+                !this.hasOperationalAresFirestormProvider(e)
+            )) {
+                setAresFirestormTriggerActive(e, false);
+            }
             for (const i of e.superWeaponsTrait.getAll()) {
                 if (i.rules.isPowered) {
                     this.updateTimer(i, !i.owner.powerTrait?.isLowPower?.(), t.currentTick, t);
@@ -372,6 +385,7 @@ export class SuperWeaponsTrait {
         }
     }
     [NotifyPower.onPowerLow](e: any, t: any) {
+        setAresFirestormTriggerActive(e, false);
         e.superWeaponsTrait
             ?.getAll()
             ?.filter((e: any) => e.rules.isPowered)
@@ -387,7 +401,18 @@ export class SuperWeaponsTrait {
             this.updateTimer(e, true, undefined, t);
         });
     }
-    [NotifyPower.onPowerChange](e: any, t: any) { }
+    [NotifyPower.onPowerChange](e: any, t: any) {
+        // A powered superweapon can lose its launch site without crossing the
+        // house-wide low-power threshold (for example when an EMP disables a
+        // provider while other power output keeps the house online). Recheck
+        // the provider predicate on every ledger change so the recharge timer
+        // cannot continue charging from a stale operational building.
+        const lowPower = e.powerTrait?.isLowPower?.() === true;
+        e.superWeaponsTrait
+            ?.getAll?.()
+            ?.filter((weapon: any) => weapon?.rules?.isPowered)
+            .forEach((weapon: any) => this.updateTimer(weapon, !lowPower, t?.currentTick, t));
+    }
     [NotifyWarpChange.onChange](e: any, t: any) {
         const provider = getAvailableBuildingSuperWeapon(e);
         if (e.owner.powerTrait && e.isBuilding() && provider) {

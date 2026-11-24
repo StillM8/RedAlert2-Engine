@@ -118,6 +118,20 @@ describe("generic MO/Ares core rules compatibility", () => {
         }
     });
 
+    test("uses Ares InfantryElectrocuted, ELECTRO, then the retail fallback in order", () => {
+        const section = new IniSection("AudioVisual");
+        section.set("InfantryElectrocuted", "MO_ELECTRO");
+        const configured = new AudioVisualRules().readIni(section);
+        expect(getDeathAnim({ audioVisual: configured, animationNames: ["FIRST", "SECOND"] }, InfDeathType.Electro))
+            .toBe("MO_ELECTRO");
+
+        const named = new AudioVisualRules().readIni(new IniSection("AudioVisual"));
+        expect(getDeathAnim({ audioVisual: named, animationNames: ["FIRST", "ELECTRO", "SECOND"] }, InfDeathType.Electro))
+            .toBe("ELECTRO");
+        expect(getDeathAnim({ audioVisual: named, animationNames: ["FIRST", "SECOND"] }, InfDeathType.Electro))
+            .toBe("SECOND");
+    });
+
     test("uses the configured YR/MO death animations for InfDeath 8, 9, and 10", () => {
         const section = new IniSection("AudioVisual");
         const general = new IniSection("General");

@@ -13,6 +13,7 @@ export class EnterBunkerTask extends EnterBuildingTask {
                 .getUnitSelection()
                 .getOrCreateSelectionModel(e)
                 .getControlGroupNumber(),
+            containerEntry: true,
         });
         this.target.tankBunkerTrait.store(e, this.game);
     }

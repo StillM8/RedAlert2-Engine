@@ -37,6 +37,7 @@ import { BotManager } from './BotManager';
 import { getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from './gameopts/GameOpts';
 import type { CampaignSession } from './gameopts/GameOpts';
 import { TheaterType } from '@/engine/TheaterType';
+import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
 }
@@ -80,11 +81,11 @@ export class GameFactory {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
-        const mergedRules: IniFile = baseRules.clone().mergeWith(modRules);
+        const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules);
         for (const additionalRule of additionalRules) {
-            mergedRules.mergeWith(additionalRule);
+            mergeAresBountyRuleLayer(mergedRules, additionalRule);
         }
-        mergedRules.mergeWith(mapFile);
+        mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
         const rules: Rules = new Rules(mergedRules, debugFlags);
         const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags);

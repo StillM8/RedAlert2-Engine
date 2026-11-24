@@ -23,6 +23,8 @@ export class AudioVisualRules {
     private impactLandSound?: string;
     private impactWaterSound?: string;
     private infantryExplode: string = '';
+    /** Ares override for the InfDeath=5 electrocution animation. */
+    public infantryElectrocuted?: string;
     private flamingInfantry: string = '';
     private infantryHeadPop: string = '';
     private infantryNuked: string = '';
@@ -91,6 +93,7 @@ export class AudioVisualRules {
         this.impactLandSound = ini.getString("ImpactLandSound") || undefined;
         this.impactWaterSound = ini.getString("ImpactWaterSound") || undefined;
         this.infantryExplode = str("InfantryExplode", "S_BANG34");
+        this.infantryElectrocuted = ini.getString("InfantryElectrocuted") || undefined;
         this.flamingInfantry = str("FlamingInfantry", "FLAMEGUY");
         this.infantryHeadPop = str("InfantryHeadPop", "YURIDIE");
         this.infantryNuked = str("InfantryNuked", "NUKEDIE");

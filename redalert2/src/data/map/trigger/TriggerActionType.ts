@@ -74,6 +74,8 @@ export enum TriggerActionType {
     FlashCameo = 115,
     StopSoundsAt = 116,
     DestroyAll = 119,
+    ActivateFirestorm = 92,
+    DeactivateFirestorm = 93,
     CreateBuildingAt = 125,
     SuperweaponSetRechargeTime = 132,
     SuperweaponReset = 134,

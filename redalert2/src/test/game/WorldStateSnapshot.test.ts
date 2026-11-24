@@ -111,6 +111,9 @@ function restore(game: any, state: unknown) {
 describe("world state snapshot", () => {
     test("round-trips core world, player, selection, PRNG, and trait state", () => {
         const source = makeWorld(11);
+        source.owner.aresFirestormActive = true;
+        source.owner.aresFirestormSuperWeaponActive = true;
+        source.owner.aresFirestormTriggerActive = true;
         const snapshot = JSON.parse(JSON.stringify(captureWorldState(source.game)));
         const expectedPrngHash = source.game.prng.getHash();
         source.game.currentTick = 99;
@@ -125,6 +128,9 @@ describe("world state snapshot", () => {
         expect(target.game.currentTick).toBe(12);
         expect(target.game.prng.getHash()).toBe(expectedPrngHash);
         expect(target.owner.credits).toBe(0);
+        expect(target.owner.aresFirestormActive).toBe(true);
+        expect(target.owner.aresFirestormSuperWeaponActive).toBe(true);
+        expect(target.owner.aresFirestormTriggerActive).toBe(true);
         expect(target.object.direction).toBe(90);
         expect(target.object.testTrait.value).toBe(1);
         expect(target.game.unitSelection.isSelected(target.object as any)).toBe(true);

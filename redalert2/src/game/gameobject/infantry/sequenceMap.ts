@@ -136,6 +136,7 @@ export const getDeathSequence = (unit: {
 export const getDeathAnim = (unit: {
     audioVisual: {
         infantryExplode: any;
+        infantryElectrocuted?: any;
         flamingInfantry: any;
         infantryHeadPop: any;
         infantryNuked: any;
@@ -151,7 +152,12 @@ export const getDeathAnim = (unit: {
         case InfDeathType.Fire:
             return unit.audioVisual.flamingInfantry;
         case InfDeathType.Electro:
-            return [...unit.animationNames][1];
+            // Ares first honors [AudioVisual]InfantryElectrocuted, then the
+            // conventional ELECTRO animation, and finally the retail second
+            // [Animations] entry. Keep the fallback order deterministic.
+            return unit.audioVisual.infantryElectrocuted ??
+                unit.animationNames.find((name) => name.toLocaleLowerCase("en-US") === "electro") ??
+                [...unit.animationNames][1];
         case InfDeathType.HeadExplode:
             return unit.audioVisual.infantryHeadPop;
         case InfDeathType.Nuke:

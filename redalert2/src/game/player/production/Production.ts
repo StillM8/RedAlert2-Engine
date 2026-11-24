@@ -498,11 +498,13 @@ export class Production {
     addStolenTech(type: number | SideId) {
         this.stolenTech.add(type);
     }
-    addReverseEngineeredPlan(typeName: string): void {
+    addReverseEngineeredPlan(typeName: string): boolean {
         const normalized = typeName.trim();
-        if (normalized) {
-            this.reverseEngineeredPlans.add(normalized);
+        if (!normalized || this.hasReverseEngineeredPlan(normalized)) {
+            return false;
         }
+        this.reverseEngineeredPlans.add(normalized);
+        return true;
     }
     hasReverseEngineeredPlan(objectOrName: any): boolean {
         const name = typeof objectOrName === "string" ? objectOrName : objectOrName?.name;
@@ -513,8 +515,10 @@ export class Production {
         return [...(this.reverseEngineeredPlans ?? [])].some((plan) =>
             plan.trim().toLocaleLowerCase("en-US") === normalized);
     }
-    clearReverseEngineeredPlans(): void {
+    clearReverseEngineeredPlans(): boolean {
+        const hadPlans = this.reverseEngineeredPlans.size > 0;
         this.reverseEngineeredPlans.clear();
+        return hadPlans;
     }
     getReverseEngineeredPlans(): string[] {
         return [...this.reverseEngineeredPlans];

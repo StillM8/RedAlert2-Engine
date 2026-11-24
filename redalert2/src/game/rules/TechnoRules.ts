@@ -1,3 +1,4 @@
+import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { SideType } from "@/game/SideType";
 import { SpeedType } from "@/game/type/SpeedType";
@@ -67,6 +68,8 @@ export enum FactoryType {
 }
 export class TechnoRules extends ObjectRules {
     static readonly MAX_SIGHT = 11;
+    /** Spotlight configuration only; simulation and rendering are not implemented. */
+    declare aresSpotlight: AresSpotlightRules;
     declare owner: string[];
     /** Legacy numeric adapter retained for vanilla UI/AI ordering. */
     declare aiBasePlanningSide?: number;
@@ -145,6 +148,8 @@ export class TechnoRules extends ObjectRules {
     declare reverseEngineersVictims: boolean;
     /** Ares InfantryType/VehicleType: permits this unit to be reversed. */
     declare canBeReversed: boolean;
+    /** Ares trigger events 87/88 keep this techno alive for victory checks. */
+    declare keepAlive: boolean;
     /** Ares reverse-engineering output override; undefined means the unit itself. */
     declare reversedAs?: string;
     declare spyEffect: AresSpyEffectRules;
@@ -493,6 +498,7 @@ export class TechnoRules extends ObjectRules {
     private sideRegistry?: AresSideRegistry;
     parse(): void {
         super.parse();
+        this.aresSpotlight = parseAresSpotlightRules(this.ini);
         this.owner = this.ini.getArray("Owner");
         this.aresInsignia = parseAresInsigniaRules(
             this.ini,
@@ -580,6 +586,7 @@ export class TechnoRules extends ObjectRules {
         this.canBeReversed = [ObjectType.Infantry, ObjectType.Vehicle].includes(this.type)
             ? this.ini.getBool("CanBeReversed", true)
             : false;
+        this.keepAlive = this.ini.getBool("KeepAlive");
         const reversedAs = this.ini.getString("ReversedAs").trim();
         this.reversedAs = reversedAs && reversedAs.toLocaleLowerCase("en-US") !== "none"
             ? reversedAs

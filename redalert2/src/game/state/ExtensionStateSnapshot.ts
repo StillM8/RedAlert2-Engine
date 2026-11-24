@@ -18,6 +18,9 @@ import {
     type AresPreferredTargetingCellsState,
 } from "@/extensions/ares/AresSuperWeaponTargetingCell";
 import { MoveTrait } from "@/game/gameobject/trait/MoveTrait";
+import { AresPoweredByTrait } from "@/game/gameobject/trait/AresPoweredByTrait";
+import { AresVehicleHijackerTrait } from "@/extensions/ares/AresVehicleThief";
+import { AresPassengerTurretTrait } from "@/game/gameobject/trait/AresPassengerTurretTrait";
 import { TntChargeTrait, type TntChargeTraitRestoreContext } from "@/game/gameobject/trait/TntChargeTrait";
 import { InvulnerableTrait } from "@/game/gameobject/trait/InvulnerableTrait";
 import {
@@ -43,6 +46,7 @@ import {
     type PreparedAresSuperWeaponEffectStateRestore,
 } from "@/extensions/ares/AresSuperWeaponEffectState";
 import { SuperWeaponsTrait as WorldSuperWeaponsTrait } from "@/game/trait/SuperWeaponsTrait";
+import { validateAresParticleRuntimeSnapshot, validateAresParticleDamageCloudSnapshot } from "@/extensions/ares/AresParticleRuntime";
 
 /**
  * Canonical snapshot walk for extension-owned simulation state.
@@ -96,12 +100,16 @@ export interface ExtensionStateSnapshot {
     players: ExtensionStatePlayerEntry[];
     attachEffects: ExtensionStateObjectEntry[];
     moveStates?: ExtensionStateObjectEntry[];
+    poweredByStates?: ExtensionStateObjectEntry[];
+    vehicleHijackerStates?: ExtensionStateObjectEntry[];
+    passengerTurretStates?: ExtensionStateObjectEntry[];
     tntChargeStates?: ExtensionStateObjectEntry[];
     prismSupportStates?: ExtensionStateObjectEntry[];
     protectionStates?: ExtensionStateObjectEntry[];
     mindControlStates?: ExtensionStateObjectEntry[];
     mindControllerStates?: ExtensionStateObjectEntry[];
     laserFenceState?: AresLaserFenceSnapshot;
+    aresParticleState?: unknown;
 }
 
 export interface ExtensionStateRestoreOptions {
@@ -161,6 +169,21 @@ function findMoveTrait(object: any): MoveTrait | undefined {
     if (object?.moveTrait instanceof MoveTrait) return object.moveTrait;
     const traits = object?.traits?.getAll?.() ?? [];
     return traits.find((trait: unknown) => trait instanceof MoveTrait);
+}
+
+function findPoweredByTrait(object: any): AresPoweredByTrait | undefined {
+    if (object?.aresPoweredByTrait instanceof AresPoweredByTrait) return object.aresPoweredByTrait;
+    const traits = object?.traits?.getAll?.() ?? [];
+    return traits.find((trait: unknown) => trait instanceof AresPoweredByTrait);
+}
+
+function findPassengerTurretTrait(object: any): AresPassengerTurretTrait | undefined {
+    return (object?.traits?.getAll?.() ?? []).find((trait: unknown) => trait instanceof AresPassengerTurretTrait);
+}
+
+function findVehicleHijackerTrait(object: any): AresVehicleHijackerTrait | undefined {
+    if (object?.aresVehicleHijackerTrait instanceof AresVehicleHijackerTrait) return object.aresVehicleHijackerTrait;
+    return (object?.traits?.getAll?.() ?? []).find((trait: unknown) => trait instanceof AresVehicleHijackerTrait);
 }
 
 function findTntChargeTrait(object: any): TntChargeTrait | undefined {
@@ -360,6 +383,9 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
         normalizeObjectTechLevelOverrideState(candidate.objectTechLevelState);
     }
     parseObjectEntries(candidate.moveStates, "moveStates");
+    parseObjectEntries(candidate.poweredByStates, "poweredByStates");
+    parseObjectEntries(candidate.vehicleHijackerStates, "vehicleHijackerStates");
+    parseObjectEntries(candidate.passengerTurretStates, "passengerTurretStates");
     parseObjectEntries(candidate.tntChargeStates, "tntChargeStates");
     parseObjectEntries(candidate.prismSupportStates, "prismSupportStates");
     parseObjectEntries(candidate.protectionStates, "protectionStates");
@@ -367,6 +393,18 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
     parseObjectEntries(candidate.mindControllerStates, "mindControllerStates");
     if (candidate.laserFenceState !== undefined) {
         validateAresLaserFenceSnapshot(candidate.laserFenceState);
+    }
+    if (candidate.aresParticleState !== undefined) {
+        const particleState = candidate.aresParticleState as any;
+        if (!particleState || typeof particleState !== "object" || !("particles" in particleState)) {
+            throw new Error("Invalid extension state snapshot: Ares particle state");
+        }
+        validateAresParticleRuntimeSnapshot(particleState.particles);
+        validateAresParticleDamageCloudSnapshot(particleState.damageClouds ?? []);
+        const particleIds = new Set(particleState.particles.particles.map((entry: any) => entry.id));
+        for (const cloud of particleState.damageClouds ?? []) {
+            if (!particleIds.has(cloud.particleId)) throw new Error(`Invalid extension state snapshot: unknown Ares particle cloud ${cloud.particleId}`);
+        }
     }
     if (candidate.superWeaponEffectsState !== undefined) {
         validateAresSuperWeaponEffectState(candidate.superWeaponEffectsState);
@@ -420,12 +458,16 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         players,
         attachEffects: captureObjectStates(game, findAttachEffectTrait, "serializeState"),
         moveStates: captureObjectStates(game, findMoveTrait, "captureState"),
+        poweredByStates: captureObjectStates(game, findPoweredByTrait, "captureState"),
+        vehicleHijackerStates: captureObjectStates(game, findVehicleHijackerTrait, "captureState"),
+        passengerTurretStates: captureObjectStates(game, findPassengerTurretTrait, "serializeState"),
         tntChargeStates: captureObjectStates(game, findTntChargeTrait, "captureState"),
         prismSupportStates: captureObjectStates(game, findPrismSupportTrait, "captureState"),
         protectionStates: captureObjectStates(game, findProtectionTrait, "captureState"),
         mindControlStates: captureObjectStates(game, findMindControllableTrait, "captureState"),
         mindControllerStates: captureObjectStates(game, findMindControllerTrait, "captureState"),
         ...(laserFenceState !== undefined ? { laserFenceState } : {}),
+        ...(game?.aresParticleRuntime?.serialize ? { aresParticleState: { particles: game.aresParticleRuntime.serialize(), damageClouds: game.aresParticleDamageRuntime?.serialize?.() ?? [] } } : {}),
     };
 }
 
@@ -569,6 +611,9 @@ export function restoreExtensionState(
     const superWeaponRestores: Array<{ weapon: any; state: unknown }> = [];
     const attachEffectRestores: Array<{ trait: any; state: unknown }> = [];
     const moveRestores: Array<{ trait: MoveTrait; state: unknown }> = [];
+    const poweredByRestores: Array<{ trait: AresPoweredByTrait; state: unknown }> = [];
+    const vehicleHijackerRestores: Array<{ trait: AresVehicleHijackerTrait; state: unknown }> = [];
+    const passengerTurretRestores: Array<{ trait: AresPassengerTurretTrait; state: unknown }> = [];
     const tntChargeRestores: Array<{ trait: TntChargeTrait; state: unknown }> = [];
     const prismSupportRestores: Array<{ trait: PrismSupportTrait; state: unknown }> = [];
     const protectionRestores: Array<{ trait: InvulnerableTrait; state: unknown }> = [];
@@ -579,6 +624,7 @@ export function restoreExtensionState(
         plan: PreparedAresSuperWeaponEffectStateRestore;
     }> = [];
     const laserFenceState = parsed.laserFenceState;
+    const aresParticleState = parsed.aresParticleState;
     const laserFenceRuntime = game?.aresLaserFenceRuntime;
     const countdownTimer = game?.countdownTimer;
     const unresolved = (detail: string): void => {
@@ -665,6 +711,56 @@ export function restoreExtensionState(
             continue;
         }
         moveRestores.push({ trait, state: entry.state });
+    }
+    for (const entry of parseObjectEntries(parsed.poweredByStates, "poweredByStates")) {
+        const object = findObject(game, entry.objectId);
+        const trait = object && findPoweredByTrait(object);
+        if (!trait) {
+            unresolved(`powered-by object ${entry.objectId} is unresolved`);
+            continue;
+        }
+        try {
+            trait.validateState(entry.state);
+        } catch (error) {
+            unresolved(`powered-by state: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+        }
+        poweredByRestores.push({ trait, state: entry.state });
+    }
+    for (const entry of parseObjectEntries(parsed.vehicleHijackerStates, "vehicleHijackerStates")) {
+        const object = findObject(game, entry.objectId);
+        const trait = object && findVehicleHijackerTrait(object);
+        if (!trait) {
+            unresolved(`vehicle-hijacker object ${entry.objectId} is unresolved`);
+            continue;
+        }
+        try {
+            trait.validateState(entry.state);
+        } catch (error) {
+            unresolved(`vehicle-hijacker state: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+        }
+        const hijackerId = (entry.state as any).hijackerId;
+        if (hijackerId !== null && !resolveObjectById(game, hijackerId)) {
+            unresolved(`vehicle hijacker ${hijackerId} is unresolved`);
+            continue;
+        }
+        vehicleHijackerRestores.push({ trait, state: entry.state });
+    }
+    for (const entry of parseObjectEntries(parsed.passengerTurretStates, "passengerTurretStates")) {
+        const object = findObject(game, entry.objectId);
+        const trait = object && findPassengerTurretTrait(object);
+        if (!trait) {
+            unresolved(`passenger-turret object ${entry.objectId} is unresolved`);
+            continue;
+        }
+        try {
+            trait.validateState(entry.state);
+        } catch (error) {
+            unresolved(`passenger-turret state: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+        }
+        passengerTurretRestores.push({ trait, state: entry.state });
     }
     for (const entry of parseObjectEntries(parsed.tntChargeStates, "tntChargeStates")) {
         const object = findObject(game, entry.objectId);
@@ -768,6 +864,15 @@ export function restoreExtensionState(
         for (const { trait, state } of moveRestores) {
             strictValidator(trait, "validateState", "move state", state, { strict: true });
         }
+        for (const { trait, state } of poweredByRestores) {
+            strictValidator(trait, "validateState", "powered-by state", state);
+        }
+        for (const { trait, state } of vehicleHijackerRestores) {
+            strictValidator(trait, "validateState", "vehicle-hijacker state", state);
+        }
+        for (const { trait, state } of passengerTurretRestores) {
+            strictValidator(trait, "validateState", "passenger-turret state", state);
+        }
         for (const { trait, state } of tntChargeRestores) {
             strictValidator(
                 trait,
@@ -847,6 +952,17 @@ export function restoreExtensionState(
     if (laserFenceState !== undefined) {
         laserFenceRuntime?.restoreState?.(laserFenceState, strict);
     }
+    if (aresParticleState !== undefined) {
+        const particleRuntime = game?.aresParticleRuntime;
+        const damageRuntime = game?.aresParticleDamageRuntime;
+        if (!particleRuntime?.restore || !damageRuntime?.restore) {
+            if (strict) throw new Error("Cannot restore extension state: Ares particle runtime is unresolved");
+        } else {
+            const state = aresParticleState as any;
+            particleRuntime.restore(state.particles);
+            damageRuntime.restore(state.damageClouds ?? []);
+        }
+    }
     if (parsed.animationDamageState !== undefined) {
         game.aresAnimationDamageRuntime?.restoreState?.(parsed.animationDamageState, animationDamageContext);
     }
@@ -880,6 +996,9 @@ export function restoreExtensionState(
     for (const { trait, state } of moveRestores) {
         trait.restoreState(state, { strict });
     }
+    for (const { trait, state } of poweredByRestores) trait.restoreState(state);
+    for (const { trait, state } of vehicleHijackerRestores) trait.restoreState(state, { resolveObjectById: id => resolveObjectById(game, id) });
+    for (const { trait, state } of passengerTurretRestores) trait.restoreState(state);
     for (const { trait, state } of tntChargeRestores) {
         trait.restoreState(state, tntChargeContext);
     }

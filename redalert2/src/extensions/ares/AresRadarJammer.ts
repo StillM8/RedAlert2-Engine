@@ -7,7 +7,7 @@ function readRadius(rules: any): number {
     const authored = Number.isFinite(rules.radarJamRadius)
         ? Number(rules.radarJamRadius)
         : Number(rules.ini?.getNumber?.("RadarJamRadius", 0) ?? 0);
-    const radius = Math.max(0, authored || 0);
+    const radius = Number.isFinite(authored) ? Math.max(0, Math.trunc(authored)) : 0;
     jamRadiusByRules.set(rules, radius);
     return radius;
 }

@@ -1,4 +1,5 @@
 import type { IniSection } from "@/data/IniSection";
+import { TriggerEvaEvent } from "@/game/event/TriggerEvaEvent";
 import { QueueType } from "@/game/player/production/ProductionQueue";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
 import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwnerChange";
@@ -259,6 +260,7 @@ export function applyCustomAresSpyInfiltration(
     }
     if (effect.undoReverseEngineer) {
         target.owner.production?.clearReverseEngineeredPlans?.();
+        game.events?.dispatch?.(new TriggerEvaEvent("EVA_TechnologyStolen", target.owner, true));
     }
     if (effect.resetSuperweapons) {
         resetAresBuildingSuperWeapons(target, game);

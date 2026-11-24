@@ -1,20 +1,21 @@
 import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { NotifyUnspawn } from "@/game/gameobject/trait/interface/NotifyUnspawn";
+import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwnerChange";
 import {
     getAresFirestormConnectionMask,
     isAresActiveFirestormWall,
     isAresFirestormWall,
 } from "@/extensions/ares/AresFirestorm";
 import { Warhead } from "@/game/Warhead";
-import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 import { AresFirestormWallStateChangeEvent } from "@/game/event/AresFirestormWallStateChangeEvent";
+import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { fnv32aStrings } from "@/util/math";
 
-export const ARES_FIRESTORM_WALL_STATE_VERSION = 1 as const;
+export const ARES_FIRESTORM_WALL_STATE_VERSION = 3 as const;
 
-/** Versioned state for the wall's active latch and flicker cooldown. */
+/** Versioned state for the wall's last-known activation latch. */
 export interface AresFirestormWallState {
     readonly version: typeof ARES_FIRESTORM_WALL_STATE_VERSION;
     /**
@@ -23,12 +24,6 @@ export interface AresFirestormWallState {
      * value decides whether a dispatch happens after a snapshot restore.
      */
     readonly active: boolean;
-    /**
-     * Remaining frames before the wall may consume the game RNG again for a
-     * wall-flicker roll. Because it gates `generateRandom` consumption, a
-     * diverged cooldown desynchronizes the entire deterministic RNG stream.
-     */
-    readonly flickerCooldownTicks: number;
 }
 
 /**
@@ -38,67 +33,47 @@ export interface AresFirestormWallState {
  * not need Antares' map hooks to connect walls, maintain contact effects, or
  * keep the presentation-facing connection mask up to date.
  */
-export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, NotifyTick {
+export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, NotifyOwnerChange, NotifyTick {
     private active = false;
-    private flickerCooldownTicks = 0;
 
     [NotifySpawn.onSpawn](building: any, game: any): void {
+        this.updateActive(building, game);
         this.updateConnections(building, game.map);
     }
 
     [NotifyUnspawn.onUnspawn](building: any, game: any): void {
         const neighbours = this.getNeighbours(building, game.map);
         building.firestormConnectionMask = 0;
+        this.updateActive(building, game);
         for (const neighbour of neighbours) {
-            this.updateConnections(neighbour, game.map);
+            if (isAresFirestormWall(neighbour)) this.updateConnectionMask(neighbour, game.map);
         }
+    }
+
+    [NotifyOwnerChange.onChange](building: any, _oldOwner: any, game: any): void {
+        // The owner has already changed when this hook runs. Recompute every
+        // adjacent wall so former-owner sections lose stale connection bits.
+        this.updateActive(building, game);
+        this.updateConnections(building, game.map);
     }
 
     [NotifyTick.onTick](building: any, game: any): void {
-        const active = isAresActiveFirestormWall(building);
-        if (active !== this.active) {
-            this.active = active;
-            game.events.dispatch(new AresFirestormWallStateChangeEvent(building, active));
-        }
-        if (!active) return;
+        this.updateActive(building, game);
+        if (!this.active) return;
         this.immolateVictims(building, game);
-        this.maybePlayWallFlicker(building, game);
     }
 
-    /**
-     * Ares documents FirestormActiveAnim/FirestormIdleAnim as randomly-played
-     * animations on wall sections.  Keep the random decision in the simulation
-     * so it uses the deterministic game RNG, and dispatch a transient
-     * TriggerAnimEvent that the existing render-side FX handler consumes.
-     */
-    private maybePlayWallFlicker(building: any, game: any): void {
-        if (this.flickerCooldownTicks > 0) {
-            this.flickerCooldownTicks--;
-            return;
-        }
-        const audioVisual = game.rules?.audioVisual;
-        const animName = this.active
-            ? audioVisual?.firestormActiveAnim
-            : audioVisual?.firestormIdleAnim;
-        if (!animName) return;
-        const chance = 0.04;
-        if (game.generateRandom?.() < chance) {
-            game.events.dispatch(new TriggerAnimEvent(
-                animName,
-                building.tile,
-                undefined,
-                building.owner,
-                building,
-            ));
-            this.flickerCooldownTicks = 15;
-        }
+    private updateActive(building: any, game: any): void {
+        const active = isAresActiveFirestormWall(building);
+        if (active === this.active) return;
+        this.active = active;
+        game.events.dispatch(new AresFirestormWallStateChangeEvent(building, active));
     }
 
     getHash(): number {
         return fnv32aStrings([
             "AresFirestormWallTrait",
             this.active ? 1 : 0,
-            this.flickerCooldownTicks,
         ]);
     }
 
@@ -106,7 +81,6 @@ export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, Notif
         return {
             version: ARES_FIRESTORM_WALL_STATE_VERSION,
             active: this.active,
-            flickerCooldownTicks: this.flickerCooldownTicks,
         };
     }
 
@@ -120,18 +94,25 @@ export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, Notif
             throw new Error("Invalid Ares Firestorm wall state: expected an object");
         }
         const candidate = state as Record<string, unknown>;
-        if (candidate.version !== ARES_FIRESTORM_WALL_STATE_VERSION) {
+        if (candidate.version !== 1 && candidate.version !== 2 && candidate.version !== ARES_FIRESTORM_WALL_STATE_VERSION) {
             throw new Error(`Unsupported Ares Firestorm wall state version: ${String(candidate.version)}`);
         }
         if (typeof candidate.active !== "boolean") {
             throw new Error("Invalid Ares Firestorm wall state: active must be a boolean");
         }
-        const cooldown = candidate.flickerCooldownTicks;
-        if (!Number.isSafeInteger(cooldown) || (cooldown as number) < 0) {
-            throw new Error("Invalid Ares Firestorm wall state: flickerCooldownTicks must be a non-negative integer");
+        if (candidate.version === 1 || candidate.version === 2) {
+            const cooldown = candidate.flickerCooldownTicks;
+            if (!Number.isSafeInteger(cooldown) || (cooldown as number) < 0) {
+                throw new Error("Invalid Ares Firestorm wall state: flickerCooldownTicks must be a non-negative integer");
+            }
+            if (candidate.version === 2) {
+                const idleCooldown = candidate.idleFlickerCooldownTicks;
+                if (!Number.isSafeInteger(idleCooldown) || (idleCooldown as number) < 0) {
+                    throw new Error("Invalid Ares Firestorm wall state: idleFlickerCooldownTicks must be a non-negative integer");
+                }
+            }
         }
         this.active = candidate.active;
-        this.flickerCooldownTicks = cooldown as number;
     }
 
     private updateConnections(building: any, map: any): void {
@@ -139,18 +120,17 @@ export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, Notif
             building.firestormConnectionMask = 0;
             return;
         }
+        this.updateConnectionMask(building, map);
+        for (const neighbour of this.getNeighbours(building, map)) {
+            if (isAresFirestormWall(neighbour)) this.updateConnectionMask(neighbour, map);
+        }
+    }
+
+    private updateConnectionMask(building: any, map: any): void {
         building.firestormConnectionMask = getAresFirestormConnectionMask(building, {
             getTileByMapCoords: (x: number, y: number) => map.tiles.getByMapCoords(x, y),
             getObjectsOnTile: (tile: any) => map.getObjectsOnTile(tile),
         });
-        for (const neighbour of this.getNeighbours(building, map)) {
-            if (isAresFirestormWall(neighbour) && neighbour.owner === building.owner) {
-                neighbour.firestormConnectionMask = getAresFirestormConnectionMask(neighbour, {
-                    getTileByMapCoords: (x: number, y: number) => map.tiles.getByMapCoords(x, y),
-                    getObjectsOnTile: (tile: any) => map.getObjectsOnTile(tile),
-                });
-            }
-        }
     }
 
     private getNeighbours(building: any, map: any): any[] {
@@ -167,11 +147,11 @@ export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, Notif
                 building.tile.ry + direction.y,
             );
             if (!tile) continue;
-            const neighbour = map.getObjectsOnTile(tile).find((object: any) =>
+            const tileNeighbours = map.getObjectsOnTile(tile).filter((object: any) =>
                 object.isBuilding?.() &&
                 isAresFirestormWall(object),
             );
-            if (neighbour) neighbours.push(neighbour);
+            neighbours.push(...tileNeighbours);
         }
         return neighbours;
     }

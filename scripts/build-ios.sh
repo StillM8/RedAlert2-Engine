@@ -86,7 +86,7 @@ if [[ $BUNDLE_LOCAL_GAMERES -eq 1 ]]; then
   cp -R "$GAMERES"/. "$IOS/Resources/GameRes"
   echo "==> Generating GameRes manifest"
   python3 - "$IOS/Resources/GameRes" <<'EOF'
-import json, os, sys
+import json, os, sys, uuid
 root = sys.argv[1]
 files = []
 for dirpath, _, names in os.walk(root):
@@ -97,7 +97,7 @@ for dirpath, _, names in os.walk(root):
         rel = os.path.relpath(full, root)
         files.append({"path": rel.replace(os.sep, "/"), "size": os.path.getsize(full)})
 with open(os.path.join(root, "manifest.json"), "w") as f:
-    json.dump({"files": files}, f, indent=1)
+    json.dump({"generation": str(uuid.uuid4()), "files": files}, f, indent=1)
 print(f"manifest: {len(files)} files, {sum(f['size'] for f in files)/1048576:.1f} MB")
 EOF
 else

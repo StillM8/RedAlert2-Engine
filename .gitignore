@@ -45,3 +45,6 @@ xcuserdata/
 certs/
 .claude/
 .commandcode/
+
+__pycache__/
+*.pyc

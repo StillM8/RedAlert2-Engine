@@ -4,11 +4,15 @@ Cross-platform TypeScript engine and native shells for user-provided Red Alert
 2, Yuri's Revenge, and compatible community content.
 
 This repository contains the engine, platform integrations, import pipeline,
-and development tools. It does **not** contain Red Alert 2, Yuri's Revenge,
-Mental Omega, or any other game archives. Players must provide their own
-legally obtained game files through the platform's import flow.
+and development tools. It does **not** include retail MIX archives or full game
+resource packs. Players provide their own game files through the platform's
+import flow. Local setup can also extract English `.csf` string tables into
+`redalert2/public/`; these generated, gitignored files are copied by the web
+build when present, so remove or review them before packaging a distributable.
 
-The distributable application is branded **Open RTS Engine**. References to
+**Open RTS Engine** is the intended neutral project name; current Android
+and Tauri package labels still say **Red Alert 2** and need alignment before
+release. References to
 Red Alert 2, Yuri's Revenge, Mental Omega, and other projects identify
 compatibility targets only; they are not the application's name and do not
 imply affiliation or endorsement.
@@ -48,15 +52,18 @@ shells.
 
 ## Compatibility status
 
-Compatibility is being built incrementally and is not claimed to be complete.
+Compatibility is being built incrementally. The engine is an active
+development project, not a complete replacement for the original game
+executables; compatibility is not guaranteed for every campaign, map, rules
+set, or mod.
 
-| Target | Status |
+| Target | Current scope |
 | --- | --- |
-| Red Alert 2 | Shared engine and user-imported content path are active development targets |
-| Yuri's Revenge | Shared engine support is active development; import it as the base for YR content |
-| Ares | Generic, data-driven TypeScript compatibility layer under `redalert2/src/extensions/ares/`; established plumbing is kept on `main`, while ongoing feature work continues on `beta` |
-| Mental Omega | **Compatibility work in progress.** The project is working toward Mental Omega support through the required Yuri's Revenge and Ares behavior; full compatibility is not claimed |
-| Other mods | Supported as the required engine and Ares capabilities are implemented and tested |
+| Red Alert 2 | Shared engine and user-imported content path are in active development |
+| Yuri's Revenge | Shared engine support is in active development; YR content requires a YR base installation |
+| Ares | Generic, data-driven compatibility layer in `redalert2/src/extensions/ares/`; behavior is implemented and validated incrementally |
+| Mental Omega | Profile detection and compatibility work are in progress through the YR and Ares paths; full compatibility is not claimed |
+| Other mods | Support depends on the rules, assets, and runtime features each mod requires; there is no blanket compatibility guarantee |
 
 Ares is part of the shared engine as a compatibility layer. It is not a
 separate DLL, a separate application, or a Mental Omega-only patch. The goal is
@@ -73,9 +80,10 @@ one mod's name.
   compatibility-development branch. It contains the ongoing generic Ares and
   Mental Omega work before it is ready for the release line.
 
-The stable branch does not claim full Ares or Mental Omega compatibility. New
-Ares behavior should be validated on `beta` first; only completed and
-regression-tested work should move into `main`.
+Neither branch claims full Ares or Mental Omega compatibility. New compatibility
+work is developed and regression-tested on `beta` before selected changes are
+considered for `main`; branch placement is not itself a compatibility
+certification.
 
 ## Quick start: browser engine
 
@@ -90,10 +98,12 @@ Install dependencies and run the web client:
 ```sh
 cd redalert2
 bun install
-bun run dev
+RA2_HTTP=1 bun run dev
 ```
 
-The development server runs at `http://127.0.0.1:4000`.
+With `RA2_HTTP=1`, open `http://localhost:4000`. Without this setting, the
+Vite development server defaults to HTTPS; accept the local development
+certificate if prompted.
 
 Build and type-check the engine:
 
@@ -164,9 +174,12 @@ The universal target contains Apple Silicon and Intel macOS binaries. The
 Apple SDK and WebKit frameworks mean this target must be built on macOS; it is
 not a Linux/WSL cross-build.
 
-The desktop shell supports both extracted folders and ZIP imports. It still
-ships without game files; users import their own content and select it from
-**Menu → Mods**.
+The desktop shell supports extracted folders and ZIP imports. Users import
+their own content and select it from **Menu → Mods**. Local Vite builds may
+include extracted CSF files from `redalert2/public/`; inspect artifacts before
+distributing them.
+Importing resources makes them available to the engine but does not establish
+that every map, campaign, or mod feature is supported.
 
 More desktop notes are in [`docs/TauriBeta.md`](docs/TauriBeta.md).
 
@@ -177,8 +190,26 @@ The native shells are documented separately:
 - [Android build and import guide](android/README.md)
 - [iOS and iPadOS build and import guide](ios/README.md)
 
-Both normal mobile builds package the engine only. Local game resources can
-be staged for QA, but they are never part of the normal distributed build.
+Normal mobile build scripts omit the optional `GameRes` directory and retail
+MIX archives. The web build still copies files from `redalert2/public/`, so
+locally extracted, gitignored `general.csf` and `generalmd.csf` can be included
+in `dist/` and staged into native packages. Remove or review these generated
+inputs before packaging a distributable; gitignore is not a packaging filter.
+See [release CI](docs/ReleaseCI.md).
+
+## Documentation and team planning
+
+- [Implementation handbook and engineering handoff](docs/IMPLEMENTATION_HANDBOOK.md)
+- [Additional implementation work packages](docs/ADDITIONAL_WORK_PACKAGES.md)
+- [Content loading and INI precedence workplan](docs/CONTENT_LOADING_WORKPLAN.md)
+- [Campaign and trigger workplan](docs/CAMPAIGN_TRIGGER_WORKPLAN.md)
+- [Ares catalog audit](docs/ARES_CATALOG_AUDIT.md)
+- [Team backlog and validation workflow](docs/TEAM_BACKLOG.md)
+- [Mental Omega compatibility](docs/MentalOmegaCompatibility.md) and
+  [requirement report](docs/MentalOmegaRequirementReport.md)
+- [Ares compatibility matrix](docs/AresCompatibilityMatrix.md)
+- [Deterministic state coverage](docs/DeterministicStateCoverage.md) and
+  [release CI](docs/ReleaseCI.md)
 
 ## Repository layout
 
@@ -211,6 +242,7 @@ Before submitting engine changes:
 ```sh
 cd redalert2
 bun run typecheck:entry
+bun test
 bun run build
 ```
 
@@ -224,8 +256,9 @@ bun run debug:game-res-init
 bun run debug:superweapon
 ```
 
-A successful compile does not imply complete retail, Ares, or Mental Omega
-compatibility. Gameplay, imported-resource, and platform-shell paths still
+A passing type-check, test suite, or build does not imply complete retail,
+Ares, or Mental Omega compatibility. Automated coverage is selective; imported
+resources, gameplay, network sessions, and platform-specific workflows still
 need targeted verification.
 
 ## Assets, licensing, and attribution
@@ -236,9 +269,10 @@ archives. Import content from a copy the user is entitled to use.
 The neutral application name and platform identifiers do not grant permission
 to use third-party code, art, audio, names, or game content. Review
 [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)
-before redistributing code or builds. Components inherited from upstream
-projects and third-party dependencies may have additional attribution or
-license terms.
+before redistributing code or builds. The notices document selected
+third-party components and provenance issues; they are not a complete
+dependency inventory or legal clearance. Bundled dependencies may have
+additional attribution and license terms.
 Red Alert 2, Yuri's Revenge, Mental Omega, and related trademarks belong to
 their respective owners.
 

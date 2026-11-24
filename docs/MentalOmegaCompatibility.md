@@ -8,10 +8,23 @@ extension runtime identifier; vanilla `ra2` and `yr` profiles remain separate.
 
 - `mental-omega` is an explicit profile and is never inferred by the vanilla
   `detectGameProfile()` function.
-- Android has a separate `mo` flavor and rejects a plain Yuri's Revenge folder
-  unless Mental Omega rules/art and MO content are present.
+- Android and iOS users install the app normally, then select their game
+  folder with the system picker. After a fresh import, RA2/YR/MO selection is
+  detected from the installed file set; browser/desktop directory imports copy
+  MO's loose map catalog and `.map` scenarios into app storage, and native
+  shells preserve the selected folder's full tree.
+- A complete MO installation is available as **Mental Omega** in **Menu →
+  Mods** and is the first-boot choice when the imported folder contains its YR
+  base and MO archives. Its profile routes the MO rules, Ares runtime, and
+  country loading art through the normal game-loading path.
+- Android uses the shared application, not a separate MO build flavor. Profile
+  detection depends on the imported files; detection does not establish gameplay
+  compatibility.
 - MO archive names such as `expandmo95.mix` are loaded through the profile-aware
   overlay path.
+- Loose multiplayer scenarios under `MapsMO` are imported as `.map` files.
+  Their previews are embedded in the scenario files, so separate PNG previews
+  are not needed for lobby loading.
 - VFS resolution has explicit layers and provenance diagnostics.
 - The Ares scanner reports `vanilla`, `ares-known`, `mo-content`, and
   `unclassified` keys separately. An unknown key never implies Ares support.
@@ -32,7 +45,7 @@ extension runtime identifier; vanilla `ra2` and `yr` profiles remain separate.
 
 ## Local Mental Omega 3.3.6 scan checkpoint
 
-The user-owned installation at `/home/ra2 android/RA2 MO` was scanned through
+The user-owned installation at `/mnt/misc/Games/Red Alerts/RA2 MO` was scanned through
 the effective profile roots:
 
 ```text
@@ -51,37 +64,37 @@ usage currently is:
 
 | Capability | Occurrences | Source files | Sections/definitions | Runtime status |
 | --- | ---: | ---: | ---: | --- |
-| Custom ArmorTypes / `Versus.*` | 8,916 | 1 | 640 / 877 | implemented, target integration open |
+| Custom ArmorTypes / `Versus.*` | 8,917 | 1 | 640 / 877 | implemented, target integration open |
 | Custom foundations / outlines | 2,671 | 1 | 79 / 79 | implemented, target integration open |
-| Custom superweapon fields/types | 1,921 authored entries / 1,011 Ares-mapped | 1 | 96 custom types | generic host/AI slices now cover lifecycle messages/EVA/Text/Light, `Nuke.Payload`/`Nuke.SiloLaunch`, the per-weapon Lightning Storm scheduler, multi-weapon AutoFire, EMPulse PulseBall, DropPod infantry/trailer/impact, Hunter Seeker lepton/profile behavior, land/water-aware non-unit targeting, local Dominator/Genetic clusters, ParaDrop free-area/base-point selection, and a supported active-effect snapshot/restore slice; unsupported handlers/effect internals, complete AI, target-content, and live-multiplayer gaps remain |
+| Custom superweapon fields/types | 1,921 authored entries / 1,036 Ares-mapped | 1 | 96 custom types | generic host/AI slices now cover lifecycle messages/EVA/Text/Light, `Nuke.Payload`/`Nuke.SiloLaunch`, the per-weapon Lightning Storm scheduler, multi-weapon AutoFire, EMPulse PulseBall, DropPod infantry/trailer/impact, Hunter Seeker lepton/profile behavior, land/water-aware non-unit targeting, local Dominator/Genetic clusters, ParaDrop free-area/base-point selection, and a supported active-effect snapshot/restore slice; unsupported handlers/effect internals, complete AI, target-content, and live-multiplayer gaps remain |
 | CustomPalette | 541 | 1 | 541 / 541 | implemented, render certification open |
 | EMP fields | 432 | 1 | 392 / 392 | implemented, presentation/persistence gaps remain |
 | Projectile Airburst/Splits/BallisticScatter extensions | 614 | 1 | 232 / 232 | per-projectile BallisticScatter bounds and deterministic child-projectile paths are implemented; Proximity, in-flight persistence, target-content flight certification, and live multiplayer remain open |
 | VehicleThief / CanDrive | 271 | 1 | 263 / 263 | generic enemy hijack and neutral DriverKilled reclaim are implemented; CanBeDriven, mind-control, and recovery/recycle semantics are wired, while integration gaps remain |
-| AttachEffect combat | 820 | 1 | 218 / 218 | parser/model complete; state, trait, combat modifiers, attached animation visibility, temporary Cloakable source/expiry behavior, animation damage delivery, temporal-warp pause, and EMP/operator/power/robot deactivation suppression for the automatic TechnoType-owned lifecycle are wired; full transport/temporal replay, unsupported presentation/AI breadth, target-content, and live multiplayer remain partial/open |
-| Bounty | 1,343 | 1 | 626 / 626 | parser/model complete; generic weapon/crush rewards, enablers, country gates, and rank values are wired; amount presentation, full-game persistence, and target-content certification remain |
-| Chronoshift eligibility | 1,176 | 1 | 1,141 / 1,141 | parser/model complete; Chronosphere kill/affect controls, vehicle-building relocation, cargo handling, crush rules, and the hashed/restored chrono-aftereffect lock are wired; transport/building edges, target-content, and live multiplayer remain open |
+| AttachEffect combat | 820 | 1 | 218 / 218 | parser/model complete; state, trait, combat modifiers, attached animation visibility, temporary Cloakable source/expiry behavior, animation damage delivery, temporal-warp pause, and EMP/operator/power/robot deactivation suppression for the automatic TechnoType-owned lifecycle are wired; `DiscardOnEntry` fires on explicit container entry, survives ChronoSphere limbo, and ignores unrelated limbo-launch removals; broader transport/temporal replay, unsupported presentation/AI breadth, target-content, and live multiplayer remain partial/open |
+| Bounty | 1,343 | 1 | 626 / 626 | parser/model complete; generic weapon/crush rewards, enablers, country gates, rank values, and layer-aware `Bounty.Value` reset behavior are wired; signed victim-position text and HUD fallback are wired, while exact retail presentation, mind-controlled victim-house semantics, target-content comparison, and live multiplayer remain open |
+| Chronoshift eligibility | 1,176 | 1 | 1,141 / 1,141 | parser/model complete; Chronosphere kill/affect controls, exact-cell ordinary building placement, nearby vehicle-building/`AffectsUndeployable` placement, cargo handling, crush rules, and the hashed/restored chrono-aftereffect lock are wired; transport/building edges, target-content, and live multiplayer remain open |
 | PCX cameos | 708 | 1 | 525 / 525 | parser/model complete; 60x48 VFS discovery and validated manifest present; SHP-only sidebar display remains partial |
-| Damage particle systems | 590 | 1 | 590 | parser/model complete; TechnoRules candidate selection and yellow-health smoke/spark emission are wired for techno renderables; authored smoke image, planar SpawnRadius using OpenTS lepton units, legacy Particle.Velocity/Deacc motion, and cap are consumed; damage smoke now remains active during sustained damage and winds down when repaired or destroyed; exact Ares smoke sampling/rate conversion, smoke cadence/Slowdown, spark velocity ranges/direction, broader lifecycle, save/load, and multiplayer certification remain open |
+| Damage particle systems | 590 | 1 | 590 | parser/model complete; TechnoRules candidate selection and yellow-health smoke/spark emission are wired for techno renderables; authored smoke image, planar SpawnRadius, SpawnFrames/Slowdown/SpawnCutoff cadence, Particle.MaxEC lifetime, SpawnTranslucencyCutoff via a separate lower-opacity emitter, legacy Particle.Velocity/Deacc motion, ParticleType Palette/Translucency, and cap are consumed; DamageRange is parsed for future gas simulation; spark uses native SparkSpawnFrames/SpawnSparkPercentage burst-window semantics, guarantees the final burst, applies ParticleCap per burst, uses SpawnDirection, and honors Particle.MaxEC; damage effects remain active through their authored particle lifetime and wind down when repaired or destroyed; exact smoke sampling/rate and fade-step mapping, spark burst dispersion/velocity ranges/direction, broader lifecycle, save/load, and multiplayer certification remain open |
 | Customizable insignia | 855 | 1 | 401 | parser/model complete; generic SHP/frame selection and enemy/observer visibility are wired; render-host, missing-asset, save/mod-hash, and multiplayer certification remain |
-| Reverse engineering | 515 | 1 | 515 | parser/model complete; grinder entry, production unlocks, prerequisite exceptions, spy reset, and extension persistence are wired; EVA, AI, full-game save/load, and lockstep certification remain |
+| Reverse engineering | 515 | 1 | 515 | parser/model complete; grinder entry, output-plan unlocks, prerequisite exceptions, spy reset, extension persistence, and owner-scoped EVA sequences are wired; trigger 78 checks current output access, while persistent events 80/79 use original source identity and specific-before-generic ordering; TechType IDs for events 60/61 and 78/80 resolve through the global techno list; AI, full-game save/load, runtime audio behavior, replay/lockstep, and target-content certification remain |
 | Customizable veterancy | 427 | 1 | 427 / 427 | generic deterministic kill-credit attribution now applies passenger gating/modifiers, airstrike modifiers, spawn-owner/spawn modifiers, mind-control victim/self modifiers, and Trainable=no; complete occupier/passenger lifecycle, presentation, persistence, AI, and multiplayer gaps remain |
 
 ## Remaining MO-used P0 Ares backlog
 
 The official Ares pages define these as separate generic capabilities: [AttachEffect](https://ares-developers.github.io/Ares-docs/new/attacheffect.html), [Chronoshift](https://ares-developers.github.io/Ares-docs/new/chronoshift.html), [PCX Cameos](https://ares-developers.github.io/Ares-docs/new/pcxcameos.html), [Damage Particle Systems](https://ares-developers.github.io/Ares-docs/new/damageparticlesystems.html), [Reverse Engineer logic](https://ares-developers.github.io/Ares-docs/new/reverseengineerlogic.html), [Bounty](https://ares-developers.github.io/Ares-docs/new/bounty.html), and [Customizable Veterancy](https://ares-developers.github.io/Ares-docs/new/customizableveterancy.html).
 
-The local scan records **1,176 Chronoshift occurrences across 1,141 definitions**, second only to Bounty's 1,343 occurrences. The current generic slice covers unit/building eligibility, Chronosphere filtering, authored kill/affect controls, cargo behavior, and foundation-aware building placement. Customizable Veterancy, ChronoWarp/PostDependent, and the MO custom-superweapon host/AI paths now have bounded generic slices; the shared extension snapshot also restores the supported active superweapon-effect slice and pending ChronoSphere sources. None is a claim of complete Ares or Mental Omega compatibility.
+The local scan records **1,176 Chronoshift occurrences across 1,141 definitions**, second only to Bounty's 1,343 occurrences. The current generic slice covers unit/building eligibility, Chronosphere filtering, authored kill/affect controls, cargo behavior, exact-cell placement for ordinary buildings, and nearby foundation-aware placement for vehicle-type and `AffectsUndeployable` buildings. Customizable Veterancy, ChronoWarp/PostDependent, and the MO custom-superweapon host/AI paths now have bounded generic slices; the shared extension snapshot also restores the supported active superweapon-effect slice and pending ChronoSphere sources. None is a claim of complete Ares or Mental Omega compatibility.
 
 | Capability | Exact scan evidence | Official generic boundary | Current gap |
 | --- | --- | --- | --- |
-| AttachEffect combat | 820 occurrences; 218 definitions | `AttachEffect.SpeedMultiplier`, `ArmorMultiplier`, `FirepowerMultiplier`, `ROFMultiplier` plus existing duration/protection fields | Numeric combat/animation/Cloakable delivery and the automatic lifecycle are wired; duration, automatic delays, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal and expire only the automatic TechnoType-owned effect. Full transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain |
-| Chronoshift eligibility | 1,176 occurrences; 1,141 definitions | `ChronoInfantryCrush`, `Chronoshift.*`, and `Chronosphere.*` kill/affect/placement controls | The explicit chrono-aftereffect lock is hashed/restored; transport/building edges, in-flight path references, target-content verification, and live multiplayer remain open |
-| Bounty | 1,343 occurrences; 626 definitions | `BountyEnablers`, `Bounty`, `Bounty.Display`, value tiers, `BountyDisplay`, `GivesBounty` | Amount presentation, full-game persistence, multiplayer/lockstep certification, and target-content verification |
+| AttachEffect combat | 820 occurrences; 218 definitions | `AttachEffect.SpeedMultiplier`, `ArmorMultiplier`, `FirepowerMultiplier`, `ROFMultiplier` plus existing duration/protection fields | Numeric combat/animation/Cloakable delivery and the automatic lifecycle are wired; duration, automatic delays, and animation damage pause during temporal warp. `DiscardOnEntry` is signaled by transport, garrison, bunker, hospital, and aircraft-carrier entry; it ignores unrelated limbo-launch removals and ChronoSphere limbo. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal and expire only the automatic TechnoType-owned effect. Broader transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain |
+| Chronoshift eligibility | 1,176 occurrences; 1,141 definitions | `ChronoInfantryCrush`, `Chronoshift.*`, and `Chronosphere.*` kill/affect/placement controls | Ordinary buildings try the requested cell only; vehicle-type and `AffectsUndeployable` buildings search nearby using their full foundation, and `AffectsUndeployable` bypasses `SW.AffectsTarget`/`Chronoshift.IsVehicle`. The explicit chrono-aftereffect lock is hashed/restored; full building side effects, transport edges, in-flight path references, target-content verification, and live multiplayer remain open |
+| Bounty | 1,343 occurrences; 626 definitions | `BountyEnablers`, `Bounty`, `Bounty.Display`, value tiers, `BountyDisplay`, `GivesBounty` | Later `Bounty.Value` resets inherited rank values while same-layer rank keys override it; weapon/crush payout, country/enabler gates, signed victim-position text, and HUD fallback are wired. Exact retail visual behavior and current-versus-original owner semantics for mind-controlled victims need reference validation; credits already persist as player state, while live multiplayer remains open |
 | Customizable insignia | 855 occurrences; 401 definitions | `Insignia.*`, `InsigniaFrame.*`, `Insignia.ShowEnemy`, `EnemyInsignia` | Render-host and missing-asset certification, save/mod-hash, and multiplayer verification |
-| PCX cameos | 708 occurrences; 525 definitions | `CameoPCX`, `AltCameoPCX`, `SidebarPCX` with Ares's 60x48 256-color asset contract | VFS discovery/validation is wired; SHP-only sidebar display, palette/display certification, save/mod-hash, and multiplayer certification remain |
-| Damage particle systems | 590 occurrences; 590 definitions | `DamageSparks`, `DamageSmokeParticleSystems`, `DamageSparksParticleSystems` | TechnoRules resolves authored smoke/spark candidates and BehavesLike defaults when metadata is available. Smoke uses the parsed ParticleSystem → Particle → Image chain at the yellow-health threshold, stays active while the techno remains damaged, and winds down when repaired or destroyed. SpawnRadius is planar and interpreted using OpenTS lepton units; particle motion still uses the legacy Particle.Velocity/Deacc approximation. DamageSparks repeats through the shared spark effect. Exact Ares smoke sampling/rate conversion, smoke cadence/Slowdown, exact spark velocity ranges/direction, full selection/lifecycle parity, non-Smoke/Spark behavior, save/load, target-content verification, and live multiplayer remain open |
-| Reverse engineering | 515 occurrences; 515 definitions | `ReverseEngineersVictims`, `CanBeReversed`, `ReversedAs`, and reverse-engineering reset | EVA, AI/build-limit certification, full-game save/load, lockstep, and target-content verification |
+| PCX cameos | 708 occurrences; 525 definitions | `CameoPCX`, `AltCameoPCX`, `SidebarPCX` with Ares's 60x48 256-color asset contract | VFS discovery/validation and a PCX HUD display path with SHP fallback are wired; palette/display certification, save/mod-hash, and multiplayer certification remain |
+| Damage particle systems | 590 occurrences; 590 definitions | `DamageSparks`, `DamageSmokeParticleSystems`, `DamageSparksParticleSystems` | TechnoRules resolves authored smoke/spark candidates and BehavesLike defaults when metadata is available. Smoke uses the parsed ParticleSystem → Particle → Image chain at the yellow-health threshold, stays active while the techno remains damaged, and winds down when repaired or destroyed. SpawnRadius is planar; SpawnFrames/Slowdown/SpawnCutoff cadence, SpawnTranslucencyCutoff, and Particle.MaxEC lifetime are applied, while motion retains the legacy Particle.Velocity/Deacc approximation. The lower-opacity fade step is a render approximation pending target comparison. Exact Ares smoke sampling/rate conversion, spark burst random dispersion/per-sample direction normalization/velocity ranges, GPU particle succession/state animation (a deterministic rules-side lifecycle model and transitive NextParticle registration now exist), full selection/lifecycle parity, gas DamageRange simulation, non-Smoke/Spark behavior, save/load, target-content verification, and live multiplayer remain open |
+| Reverse engineering | 515 occurrences; 515 definitions | `ReverseEngineersVictims`, `CanBeReversed`, `ReversedAs`, trigger events 78–80, and reverse-engineering reset | First unlocks are keyed by the resulting output plan and scoped to the facility house; event 78 checks current output access, and source-specific event 80 precedes generic 79. TechType trigger parameters for events 60/61 and 78/80 resolve through the global techno type list. The consumed victim category selects the EVA pair. `UndoReverseEngineer` clears only the infiltrated house's plans and sends `EVA_TechnologyStolen` to that house when the custom effect executes. Production retains BuildLimit, required-theater, negative-prerequisite, and factory checks. Exact Ares audio priority/preemption, empty-reset/reacquisition behavior, AI, full-game save/load, replay/lockstep, and target-content verification remain |
 | Customizable veterancy | 427 occurrences; 427 definitions | `Trainable`, all documented `Experience.*` passenger, airstrike, spawn, and mind-control controls | Generic deterministic kill-credit attribution now applies passenger gating/modifiers, airstrike modifiers, spawn-owner/spawn modifiers, mind-control victim/self modifiers, and `Trainable=no`; complete occupier/passenger lifecycle, presentation, AI, persistence, multiplayer, and target-content verification remain |
 | ChronoWarp / `SW.PostDependent` | 3 authored ChronoWarp definitions; 3 `PostClick`/`PreDependent` definitions | Source ChronoSphere selection followed by a dependent ChronoWarp destination | Case-insensitive dependent resolution, ChronoWarp fallback, and the source/destination host path are covered; full dependent graphs, AI, cursor/presentation, persistence, multiplayer, and target-content verification remain |
 | MO custom-superweapon host/AI coverage | 96 custom-type definitions; representative handlers covered by focused host fixtures | Generic host dispatch for GenericWarhead, UnitDelivery, EMPulse, SonarPulse, DropPod, HunterSeeker, Battery, Firestorm, MultiMissile payload/silo routing, and ChronoWarp destination; per-weapon Lightning Storm duration/delay/separation/radar scheduling including MO's `Lightning.Seperation` alias; multi-launch AutoFire; bounded AI targeting and P7-decoded preferred cells; lifecycle presentation consumers; and a versioned active-effect/pending-source snapshot slice | Unsupported custom handlers, complete AI selector/scheduling and presentation breadth, unsupported effect internals, target-content verification, and live multiplayer remain |
@@ -211,3 +224,56 @@ The scanner and feature registry are the source of truth for the next phases:
 Proprietary RA2, Yuri's Revenge, and Mental Omega files are not committed to
 this repository or bundled in public APKs. Local integration tests should be
 run against user-owned installations.
+
+## Explicit remaining Ares gaps
+
+The following are tracked as implementation boundaries rather than hidden
+parser successes:
+
+- **Particle backend:** CPU lifecycle and successor materialization are now
+  deterministic, but SPE still renders a normalized batch approximation. A
+  future backend must bind each particle's current SHP state, successor event,
+  and inherited kinematics to the visual buffer.
+- **Gas damage:** `DamageRange` is parsed and filtered by an inclusive radius,
+  but world damage is not applied until a world-owned particle simulation is
+  connected to Warhead. Do not treat gas visuals as combat damage yet.
+- **Native parity:** save/load, lockstep multiplayer, target-content assets,
+  and exact random distributions require target-content or live-session
+  verification; synthetic tests are not evidence for those dimensions.
+- **Aggregate pages:** Ares SuperWeapons, AttachEffect, Veterancy, and Damage
+  Particle Systems remain partial when any documented AI, presentation,
+  persistence, or edge-case family is not proven. Individual implemented
+  slices are listed in the registry notes and must not be promoted by changing
+  a status flag alone.
+
+The machine-readable catalog has a leaf entry for every documented Ares page.
+A feature is complete only when parser, normalized model, runtime, AI,
+presentation, save/load, multiplayer, and verification dimensions all support
+that claim. The compatibility scanner may recognize a key before its complete
+runtime behavior exists.
+
+## Ares particle state boundary
+
+Mental Omega particle definitions are parsed case-insensitively and the
+supported Smoke/Gas/Web/Spark lifecycle is simulated by the engine-owned Ares
+particle runtime. Particle succession, DamageRange filtering, recurring
+Warhead pulses, source-player ownership gates, and extension snapshot/replay
+restore are covered by deterministic tests. Damage clouds are removed when
+their source particle expires, and malformed or orphaned save/replay state is
+rejected before mutation.
+
+The remaining compatibility boundary is intentional and documented: authored
+native emission sources still need per-feature wiring where a mod relies on a
+specific projectile/animation/attached-system trigger, exact native cadence
+and random sampling are not claimed, and live proprietary-MO content and
+multiplayer/network certification remain unverified. A mod report should
+therefore distinguish a parsed/CPU-supported particle rule from a fully
+certified native Ares visual or lockstep equivalent.
+
+### PoweredBy state persistence
+
+PoweredBy units now retain their online/offline state and provider-check phase
+through extension snapshots and replay-oriented restores. Invalid state is
+rejected before mutation. This covers the engine's generic provider transition
+path; it does not claim full native power-ledger, superweapon, AI, or
+multiplayer parity.

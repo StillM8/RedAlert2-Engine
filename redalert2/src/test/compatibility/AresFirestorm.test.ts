@@ -3,6 +3,7 @@ import { IniSection } from "@/data/IniSection";
 import {
     applyAresFirestormWallDamage,
     getAresFirestormConnectionMask,
+    getAresFirestormWallFrameIndex,
     findAresActiveFirestormWall,
     isAresActiveFirestormWall,
     setAresFirestormActive,
@@ -15,6 +16,9 @@ import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
 import { ProjectileRules } from "@/game/rules/ProjectileRules";
 import { TechnoRules } from "@/game/rules/TechnoRules";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { AresFirestormWallTrait } from "@/game/gameobject/trait/AresFirestormWallTrait";
+import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwnerChange";
+import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 
 function makeWall(owner: any): any {
     return {
@@ -73,6 +77,7 @@ describe("Ares Firestorm wall", () => {
             ["3,2", makeWall(owner)],
             ["2,3", makeWall(owner)],
             ["2,1", makeWall(otherOwner)],
+            ["1,2", { ...makeWall(owner), isSpawned: false }],
         ]);
         const centerWall = { ...makeWall(owner), tile: center };
         for (const [key, wall] of walls) {
@@ -84,6 +89,40 @@ describe("Ares Firestorm wall", () => {
         };
 
         expect(getAresFirestormConnectionMask(centerWall, map)).toBe(0b0110);
+    });
+
+    test("maps the four-way connection mask to the source-defined active frame range", () => {
+        expect(getAresFirestormWallFrameIndex(0, false)).toBe(0);
+        expect(getAresFirestormWallFrameIndex(0b0110, false)).toBe(6);
+        expect(getAresFirestormWallFrameIndex(0b0110, true)).toBe(38);
+        expect(getAresFirestormWallFrameIndex(0b1111, true)).toBe(47);
+        expect(() => getAresFirestormWallFrameIndex(16, false)).toThrow(/connection mask/i);
+        expect(() => getAresFirestormWallFrameIndex(-1, true)).toThrow(/connection mask/i);
+    });
+
+    test("relinks all adjacent walls after ownership changes", () => {
+        const ownerX = {};
+        const ownerY = {};
+        const walls = [
+            { ...makeWall(ownerX), tile: { rx: 0, ry: 0 } },
+            { ...makeWall(ownerX), tile: { rx: 1, ry: 0 } },
+            { ...makeWall(ownerY), tile: { rx: 2, ry: 0 } },
+        ];
+        const map = {
+            tiles: { getByMapCoords: (x: number, y: number) => ({ rx: x, ry: y }) },
+            getObjectsOnTile: (tile: any) => walls.filter(wall =>
+                wall.tile.rx === tile.rx && wall.tile.ry === tile.ry),
+        };
+        const game = { map, events: { dispatch: () => undefined } };
+        const traits = walls.map(() => new AresFirestormWallTrait());
+        traits.forEach((trait, index) => trait[NotifySpawn.onSpawn](walls[index], game));
+        // Use the public notification symbol so the test exercises the same
+        // owner-change seam Game.changeObjectOwner invokes.
+        const trait = traits[1];
+        walls[1].owner = ownerY;
+        trait[NotifyOwnerChange.onChange](walls[1], ownerX, game);
+
+        expect(walls.map(wall => wall.firestormConnectionMask)).toEqual([0, 0b0010, 0b1000]);
     });
 
     test("intercepts a projectile through the normal collision service even when ordinary walls are disabled", () => {

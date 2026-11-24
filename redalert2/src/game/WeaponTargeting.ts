@@ -207,6 +207,9 @@ export class WeaponTargeting {
                     ? weaponType === WeaponType.Secondary
                     : weaponType === WeaponType.Primary;
             case NavalTargeting.NavalAll:
+            // YR value 7 follows the same naval targeting branch as 5;
+            // land weapon selection remains governed by LandTargeting.
+            case NavalTargeting.NavalPrimary:
                 return true;
             case NavalTargeting.NavalNone:
                 return false;

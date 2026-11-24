@@ -5,6 +5,7 @@ import {
 } from "@/extensions/ares/AresChronoPrisonRuntime";
 import type { AresChronoPrisonWeaponRules } from "@/extensions/ares/AresChronoPrisons";
 import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
+import { AresAbductionEvent } from "@/game/event/AresAbductionEvent";
 import { EnterTransportEvent } from "@/game/event/EnterTransportEvent";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
@@ -114,6 +115,8 @@ export function applyAresChronoPrison(
         inTransport: true,
     };
     const sourceTile = target.tile;
+    const targetOwner = target.owner;
+    const sourceOwner = attacker.owner;
 
     // TemporalTrait owns the relationship between the erased target and its
     // attackers. Release it before limboing the target so no stale temporal
@@ -125,6 +128,7 @@ export function applyAresChronoPrison(
     if (decision.changeOwner && world.changeObjectOwner && attacker.owner && target.owner !== attacker.owner) {
         world.changeObjectOwner(target, attacker.owner);
     }
+    world.events.dispatch(new AresAbductionEvent(target, attacker, targetOwner, sourceOwner));
     world.events.dispatch(new EnterTransportEvent(attacker));
     world.events.dispatch(new EnterObjectEvent(attacker, target));
     if (chronoWeapon.animation && sourceTile) {

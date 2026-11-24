@@ -32,15 +32,10 @@ interface WallStateChangeEvent {
 }
 
 /**
- * Renders the authored Firestorm wall animation flicker.
- *
- * Ares restores Firestorm walls with the shared FirestormActiveAnim /
- * FirestormIdleAnim audio-visual fields.  The docs specify these are played
- * *randomly* on wall sections while the owner's firestorm is active or idle.
- * The simulation (AresFirestormWallTrait) makes the random decision with the
- * deterministic game RNG and dispatches transient TriggerAnimEvents; this
- * handler subscribes to the wall state-change event for future persistent
- * presentation needs and keeps the registry of wall tiles for reference.
+ * Tracks Firestorm wall activation transitions for presentation consumers.
+ * Static wall topology/active frames are rendered by Building. The optional
+ * FirestormActiveAnim and FirestormIdleAnim animation slots are not scheduled
+ * here because their source lifetime and RNG behavior are not modeled yet.
  */
 export class FirestormWallFxHandler {
     private game: Game;

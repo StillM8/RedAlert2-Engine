@@ -139,8 +139,16 @@ export class SoundHandler {
                 // Trigger/script "play speech" actions (including Ares
                 // restored triggers) reference an EVA dialog name; route it
                 // through the side-appropriate EVA voice table.
-                if (event.soundId) {
-                    this.eva.play(event.soundId);
+                // Owner-scoped events are presentation for that player's HUD
+                // only; every lockstep client simulates the same event stream.
+                if (event.soundId && (event.owner === undefined || event.owner === this.player)) {
+                    const soundIds: readonly string[] = event.soundIds ?? [event.soundId];
+                    if (soundIds.length > 1) {
+                        this.eva.playSequence(soundIds, event.queue);
+                    }
+                    else {
+                        this.eva.play(event.soundId, event.queue);
+                    }
                 }
                 break;
             case EventType.TriggerSoundFx:

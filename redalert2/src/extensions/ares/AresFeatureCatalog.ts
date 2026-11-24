@@ -226,6 +226,7 @@ const DOCUMENTED_KEYS: Readonly<Record<string, readonly string[]>> = {
     "new/killingdrivers.rst": ["[Warhead]KillDriver", "[TechnoType]ProtectedDriver", "[TechnoType]CanDrive", "[TechnoType]CanBeDriven", "[Country]CanBeDriven"],
     "new/lightningrods.rst": ["[BuildingType]LightningRod", "LightningRod.Modifier"],
     "restored/firestormwall.rst": ["Firestorm.Wall", "SubjectToFirestorm", "FirestormActiveAnim", "FirestormIdleAnim", "FirestormGroundAnim", "FirestormAirAnim", "FirestormWarhead", "DamageToFirestormDamageCoefficient"],
+    "new/triggeractions.rst": ["Activate Firestorm (92)", "Deactivate Firestorm (93)"],
     "restored/laserfences.rst": ["LaserFencePost", "LaserFence", "WallTower"],
     "restored/vehicle-thief.rst": ["[InfantryType]VehicleThief", "VehicleThief.EnterSound", "VehicleThief.LeaveSound", "VehicleThief.KillPilots", "VehicleThief.BreakMindControl", "VehicleThief.Allowed", "VehicleThief.OneTime"],
     "new/makeinfantryowner.rst": ["MakeInfantryOwner"],
@@ -312,6 +313,14 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         dependencies: ["ares.effective-ini"], targetModUsage: "required",
         notes: "Rank-specific SHP/frame selection uses the active theater unit palette, honors InsigniaFrame, preserves enemy/observer visibility, and falls back to pips frames 14/15 when a rank-specific file is absent.",
     },
+    "new/infantryelectrocuted.rst": {
+        capabilityId: "ares.infantry-electrocuted",
+        parserStatus: "complete", normalizedModelStatus: "complete", runtimeStatus: "complete",
+        presentationStatus: "partial", aiStatus: "complete", saveLoadStatus: "complete", multiplayerStatus: "complete",
+        verificationStatus: "synthetic", deterministic: true, tests: ["MentalOmegaCoreRules.test.ts"],
+        dependencies: ["ares.effective-ini"], targetModUsage: "required",
+        notes: "[AudioVisual]InfantryElectrocuted is honored for InfDeath=5, with case-insensitive ELECTRO lookup and the retail second-[Animations] fallback. Target assets and live rendering still need certification.",
+    },
     "new/customizableparachuteanimations.rst": {
         capabilityId: "ares.customizable-parachute-animations",
         parserStatus: "complete", normalizedModelStatus: "complete", runtimeStatus: "complete",
@@ -342,7 +351,7 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         verificationStatus: "synthetic", deterministic: true,
         tests: ["AresAttachEffect.test.ts", "AresAttachEffectRuntime.test.ts", "AresAttachEffectTraitBridge.test.ts", "AresAttachEffectObjectFactory.test.ts", "AresAttachEffectCombat.test.ts", "AresAttachEffectCombatCallsites.test.ts", "AresAttachEffectLifecycleSeams.test.ts", "AresAnimationDamage.test.ts", "AresAttachEffectRestoreDeterminism.test.ts", "ExtensionStateSnapshot.test.ts"],
         dependencies: ["ares.effective-ini"], targetModUsage: "required",
-        notes: "AttachEffect fields for TechnoTypes and Warheads are normalized; the generic trait covers automatic spawn timing, renewal, protection retry, instances, reapplication/stacking, expiry, entry discard, aggregate modifiers, and combat callsites. Active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. Cloakable sources, attached animation visibility, and attached/standalone animation damage share the deterministic runtime. A strict versioned subsystem codec covers instances, scheduler phase/delay, attribution, and origins. Full transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
+        notes: "AttachEffect fields for TechnoTypes and Warheads are normalized; the generic trait covers automatic spawn timing, renewal, protection retry, instances, reapplication/stacking, expiry, explicit container-entry discard, aggregate modifiers, and combat callsites. DiscardOnEntry is signaled for transport, garrison, bunker, hospital, and aircraft-carrier entry, ignores unrelated limbo-launch removals, and survives ChronoSphere's temporary limbo; active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. Cloakable sources, attached animation visibility, and attached/standalone animation damage share the deterministic runtime. A strict versioned subsystem codec covers instances, scheduler phase/delay, attribution, and origins. Broader transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
     },
     "new/makeinfantryowner.rst": {
         capabilityId: "ares.make-infantry-owner",
@@ -400,7 +409,7 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         aiStatus: "partial", presentationStatus: "partial", saveLoadStatus: "partial", multiplayerStatus: "partial",
         verificationStatus: "synthetic", deterministic: true, tests: ["AresVehicleThief.test.ts"],
         dependencies: ["ares.effective-ini", "ares.killing-drivers", "ares.operator"], targetModUsage: "required",
-        notes: "VehicleThief/CanDrive share a normalized hijack action path. Enemy hijack, neutral DriverKilled reclaim, TechnoType/Country CanBeDriven gates, operator passenger handling, mind-control cleanup, and absorbed-hijacker recovery/recycle state are implemented; the survivor pilot-count adapter exists but full survivor integration, building hijacks, audio, and trigger/event parity remain open. The local Mental Omega 3.3.6 scan found 271 driver/thief entries across 263 definitions.",
+        notes: "VehicleThief/CanDrive share a normalized hijack action path. Enemy hijack, neutral DriverKilled reclaim, TechnoType/Country CanBeDriven gates, operator passenger handling, mind-control cleanup, absorbed-hijacker recovery/recycle state, versioned hijacker identity snapshot/restore, and persistent Ares trigger events 69/70 are implemented; event 70 runs before event 69 and both run before EnteredBy event 1. The survivor pilot-count adapter exists but full survivor integration, building hijacks, audio, remaining trigger events, and lockstep certification remain open. The local Mental Omega 3.3.6 scan found 271 driver/thief entries across 263 definitions.",
     },
     "new/include.rst": {
         capabilityId: "ares.effective-ini",
@@ -443,7 +452,7 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         verificationStatus: "synthetic", deterministic: true,
         tests: ["AresProjectileExtensions.test.ts"],
         dependencies: ["ares.effective-ini", "ares.damage-particle-systems"], targetModUsage: "required",
-        notes: "AttachedSystem is parsed on projectiles and smoke-only systems use the shared authored particle image renderer while the projectile travels. Non-smoke particle behavior, save/load, and multiplayer certification remain open.",
+        notes: "AttachedSystem is parsed on projectiles and smoke-only systems use the shared authored particle image renderer while the projectile travels, including ParticleType Palette and smoke cadence/motion fields. Non-smoke particle behavior, save/load, and multiplayer certification remain open.",
     },
     "new/projectiles/ballisticscatter.rst": {
         capabilityId: "ares.projectile-extensions",
@@ -484,7 +493,23 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         presentationStatus: "missing", saveLoadStatus: "partial", multiplayerStatus: "partial",
         verificationStatus: "synthetic", deterministic: true, tests: ["AresFirestorm.test.ts"],
         dependencies: ["ares.superweapon-charge-drain"], targetModUsage: "unknown",
-        notes: "Firestorm wall metadata, same-owner linking, contact immolation, active-charge damage feedback, and hostile projectile interception are implemented; active/idle wall animation presentation and persistent/trigger/network state remain open.",
+        notes: "Firestorm wall metadata, same-owner linking with source-defined static frames, contact immolation, active-charge damage feedback, hostile projectile interception, and AI-only map actions 92/93 are implemented. Trigger activation stops on low power or loss of an operational generator; optional active/idle animation presentation, persistent state, and network synchronization remain open.",
+    },
+    "new/radarjammers.rst": {
+        capabilityId: "ares.radar-jammers",
+        parserStatus: "complete",
+        normalizedModelStatus: "complete",
+        runtimeStatus: "complete",
+        aiStatus: "partial",
+        presentationStatus: "complete",
+        saveLoadStatus: "complete",
+        multiplayerStatus: "partial",
+        verificationStatus: "synthetic",
+        deterministic: true,
+        tests: ["AresRadarJammer.test.ts"],
+        dependencies: ["ares.effective-ini"],
+        targetModUsage: "required",
+        notes: "RadarJamRadius is read as an integer cell radius. Hostile spawned jammers suppress only in-range Radar=yes and SpySat=yes providers; allied/self jammers are ignored, offline/warped providers do not count, and another unjammed provider keeps the player's radar or SpySat service online. Moving jammer positions are reconciled on a bounded five-tick cadence. Live network certification and target-content verification remain open.",
     },
     "new/warheads.rst": {
         capabilityId: "ares.warhead-effects",
@@ -543,9 +568,9 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         parserStatus: "complete", normalizedModelStatus: "complete", runtimeStatus: "partial",
         aiStatus: "missing", presentationStatus: "partial", saveLoadStatus: "missing", multiplayerStatus: "partial",
         verificationStatus: "synthetic", deterministic: true,
-        tests: ["AresChronoPrisons.test.ts", "AresChronoPrisonRuntimeDecision.test.ts", "AresChronoPrisonBridge.test.ts"],
+        tests: ["AresChronoPrisons.test.ts", "AresChronoPrisonRuntimeDecision.test.ts", "AresChronoPrisonBridge.test.ts", "AresChronoPrisonIntegration.test.ts", "AresEmpTriggers.test.ts"],
         dependencies: ["ares.effective-ini"], targetModUsage: "required",
-        notes: "Abductor, Abductor.Temporal, Abductor.ChangeOwner, health gates, PassengerTurret, and ImmuneToAbduction are parsed into the shared rules model. Live vehicle holds now absorb eligible units, preserve conventional damage on rejection, complete temporal abduction at erase time, emit the configured animation/events, and switch PassengerTurret by passenger count. Building/infantry passenger-hold edge cases, PSIONICSIMMUNE veteran ability parity, save/load, and multiplayer synchronization remain open.",
+        notes: "Abductor, Abductor.Temporal, Abductor.ChangeOwner, health gates, PassengerTurret, and ImmuneToAbduction are parsed into the shared rules model. Live vehicle holds absorb eligible units, preserve conventional damage on rejection, complete temporal abduction at erase time, emit the configured animation/events, and dispatch incidental map trigger events 71–74 with house-specific events first. Building/infantry passenger-hold edge cases, PSIONICSIMMUNE veteran ability parity, and multiplayer synchronization remain open; PassengerTurret latch state now has a versioned extension snapshot codec, while full in-game save integration remains open.",
     },
     "new/newpoweredunitlogic.rst": {
         capabilityId: "ares.powered-by",
@@ -554,7 +579,7 @@ const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
         verificationStatus: "synthetic", deterministic: true,
         tests: ["AresTechnoExtensions.test.ts", "AresPoweredUnitRuntimeDecision.test.ts", "AresPoweredByTrait.test.ts", "AresPoweredByObjectFactory.test.ts"],
         dependencies: ["ares.effective-ini"], targetModUsage: "required",
-        notes: "PoweredBy is parsed as a data-defined OR-list; ObjectFactory registration and generic provider matching plus powered-unit transitions are covered by a trait bridge. Power output accounting, superweapon availability coupling, save/load, and multiplayer synchronization remain open.",
+        notes: "PoweredBy is parsed as a data-defined OR-list; ObjectFactory registration and generic provider matching plus powered-unit transitions are covered by a trait bridge. The provider uses the live PoweredTrait/power ledger, and NotifyPower transitions reconcile immediately on low-power, restore, and output changes; superweapon availability coupling, AI, and multiplayer synchronization remain open. The powered/offline state and provider-check phase have a versioned extension snapshot codec.",
     },
     "new/solidbuildings.rst": {
         capabilityId: "ares.solid-buildings",
@@ -654,13 +679,13 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresBounty.test.ts"],
         dependencies: ["ares.effective-ini", "ares.dynamic-sides-countries"],
         targetModUsage: "required",
-        notes: "Bounty values, enablers, country gating, and weapon/crush destruction awards are wired through the generic Game.destroyObject path. Amount presentation, full-game persistence, multiplayer certification, and target-content verification remain open.",
+        notes: "Bounty values, enablers, country gating, and weapon/crush destruction awards are wired through the generic Game.destroyObject path. Later Bounty.Value layers reset inherited rank-specific values, and explicit same-layer rank values remain overrides. Signed victim-position world text and a HUD fallback are wired; exact retail presentation, mind-controlled victim-house semantics, and multiplayer parity remain unverified. Credits are already player state, so no separate bounty save data is required.",
     },
     {
         id: "ares.reverse-engineer",
         title: "Generic Ares reverse engineering",
         category: "new",
-        sourceDocuments: ["new/reverseengineerlogic.rst"],
+        sourceDocuments: ["new/reverseengineerlogic.rst", "new/triggerevents.rst", "new/buildings/spyeffects.rst"],
         documentedKeys: ["ReverseEngineersVictims", "CanBeReversed", "ReversedAs", "SpyEffect.Custom", "SpyEffect.UndoReverseEngineer"],
         documentedSections: ["BuildingType", "InfantryType", "VehicleType"],
         parserStatus: "complete",
@@ -672,10 +697,10 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         multiplayerStatus: "partial",
         deterministic: true,
         verificationStatus: "synthetic",
-        tests: ["AresReverseEngineer.test.ts", "AresFactoryOwnerPersistence.test.ts"],
+        tests: ["AresReverseEngineer.test.ts", "AresReverseEngineerTriggers.test.ts", "AresFactoryOwnerPersistence.test.ts", "AresTriggerEvaSound.test.ts", "EvaQueue.test.ts"],
         dependencies: ["ares.effective-ini", "ares.generic-prerequisites"],
         targetModUsage: "required",
-        notes: "Grinder entry, ReversedAs output, production prerequisite exceptions, deterministic production-extension persistence, and spy reset are wired. EVA, AI, full-game save/load, lockstep, and target-content verification remain open.",
+        notes: "Grinder entry, case-insensitive ReversedAs output unlocks, production prerequisite exceptions, deterministic production-extension persistence, spy reset, and Ares trigger events 62-65 and 78-80 are wired. EMP events observe actual disable/reactivation transitions, retain the disabling house across a delayed-unload boundary, and order house-specific events before general ones. Trigger 78 queries current house access; trigger 80 checks the original source type before trigger 79's generic success event. First-unlock EVA is emitted as an owner-scoped ordered sequence; UndoReverseEngineer clears the target house and emits EVA_TechnologyStolen on effect execution. AI, full-game save/load, replay/lockstep certification, runtime EVA priority/preemption, and target-content verification remain open.",
     },
     {
         id: "ares.custom-superweapons",
@@ -801,7 +826,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresParticleSystems.test.ts", "AresDamageParticles.test.ts", "AresDamageParticlesTechnoIntegration.test.ts", "AresDamageParticlesRenderIntegration.test.ts", "AresCompatibilityScanner.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "ParticleSystem and Particle definitions are parsed into a shared case-insensitive registry; DamageSparks and explicit Smoke/Spark lists retain Ares precedence and BehavesLike filtering. Authored smoke images render through the parsed ParticleSystem -> Particle -> Image chain for every techno type, with the retail yellow threshold, bounded particle cap, planar SpawnRadius using OpenTS lepton units in the engine world space, and the legacy Particle.Velocity/Deacc motion path. Damage smoke stays active while the techno remains damaged and winds down when repaired or destroyed. Exact Ares smoke sampling and rate conversion remain unverified. Authored spark systems repeat through the shared movement-particle effect with parsed color, velocity, spawn radius, and cap, including the Cyborg default; exact spark velocity ranges and direction remain partial. Non-Smoke/Spark BehavesLike is a documented Ares 0.7 limitation (the docs say only Smoke and Spark are fully supported). Smoke slowdown, complete selection/lifecycle parity, save/load, and multiplayer certification remain open.",
+        notes: "ParticleSystem and Particle definitions are parsed into a shared case-insensitive registry; DamageSparks and explicit Smoke/Spark lists retain Ares precedence and BehavesLike filtering. Authored smoke images render through the parsed ParticleSystem -> Particle -> Image chain for every techno type, with the retail yellow threshold, bounded particle cap, planar SpawnRadius using OpenTS lepton units in the engine world space, SpawnFrames/Slowdown/SpawnCutoff scheduling at 15 simulation frames per second, authored Particle.MaxEC lifetime, SpawnTranslucencyCutoff through a separate lower-opacity emitter, and the legacy Particle.Velocity/Deacc motion path. ParticleType Palette= is honored for authored shape images, with the animation palette as fallback; ParticleType Translucency is applied to smoke emitter opacity, ParticleType DamageRange is parsed for future gas-damage integration, and SparkSpawnFrames/SpawnSparkPercentage now use native burst-window semantics including the guaranteed final burst and ParticleCap-sized bursts. The scheduler applies interval growth, stops new puffs at SpawnCutoff, and lets existing puffs fade; exact Ares sampling, opacity step mapping, particle succession/state progression is modeled in a deterministic rules-side lifecycle helper, successor definitions are registered transitively, and AttachedSystem ParticleSystem lifetime is enforced; the GPU SHP renderer still does not expose per-particle successor replacement; animation-rate conversion remains unverified. Authored spark systems use SparkSpawnFrames as a bounded emission window, SpawnSparkPercentage as an expected emission rate, Particle.MaxEC as puff lifetime, and render parsed ColorList/StartColor/ColorSpeed timelines, velocity, spawn radius, and cap, including the Cyborg default; per-particle start-color randomization and exact native random burst sizing remain approximate. Exact burst dispersion, per-sample direction normalization, spark velocity ranges, and repeated damage-system hold timing remain partial. Non-Smoke/Spark BehavesLike is a documented Ares 0.7 limitation (the docs say only Smoke and Spark are fully supported). Complete selection/lifecycle parity, save/load, and multiplayer certification remain open.",
     },
     {
         id: "ares.weapon-visuals",
@@ -910,7 +935,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresAttachEffect.test.ts", "AresAttachEffectCombat.test.ts", "AresAttachEffectRuntime.test.ts", "AresAttachEffectTraitBridge.test.ts", "AresAttachEffectPresentation.test.ts", "AresAttachEffectLifecycleSeams.test.ts", "AresAttachEffectRestoreDeterminism.test.ts", "WarheadAttachEffectIntegration.test.ts"],
         dependencies: ["ares.effective-ini", "ares.warhead-effects"],
         targetModUsage: "required",
-        notes: "TechnoType/Warhead AttachEffect fields are normalized; a generic trait covers automatic timing, renewal, protection retry, instances, reapplication/stacking, expiry, entry discard, and combat/animation/Cloakable delivery. Active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. The versioned subsystem codec restores instances, automatic phase/delay, attribution, and origins with strict identity checks. Full transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
+        notes: "TechnoType/Warhead AttachEffect fields are normalized; a generic trait covers automatic timing, renewal, protection retry, instances, reapplication/stacking, expiry, explicit container-entry discard, and combat/animation/Cloakable delivery. Container-entry signals cover transports, garrisons, bunkers, hospitals, and aircraft carriers, while unrelated limbo-launch and ChronoSphere transitions preserve the effect. Active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. The versioned subsystem codec restores instances, automatic phase/delay, attribution, and origins with strict identity checks. Broader transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
     },
     {
         id: "ares.urban-combat",
@@ -970,17 +995,17 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         multiplayerStatus: "partial",
         deterministic: true,
         verificationStatus: "synthetic",
-        tests: ["AresChronoPrisons.test.ts", "AresChronoPrisonBridge.test.ts", "AresChronoPrisonIntegration.test.ts", "AresChronoPrisonRuntimeDecision.test.ts"],
+        tests: ["AresChronoPrisons.test.ts", "AresChronoPrisonBridge.test.ts", "AresChronoPrisonIntegration.test.ts", "AresChronoPrisonRuntimeDecision.test.ts", "AresEmpTriggers.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "Abductor, Abductor.Temporal, Abductor.ChangeOwner, health gates, PassengerTurret, and ImmuneToAbduction are parsed into the shared rules model. Live vehicle holds absorb eligible units through the warhead path, preserve conventional damage on rejection, and expose passenger-turret behavior. AI, persistence, and full network certification remain open.",
+        notes: "Abductor, Abductor.Temporal, Abductor.ChangeOwner, health gates, PassengerTurret, and ImmuneToAbduction are parsed into the shared rules model. Live vehicle holds absorb eligible units through the warhead path, preserve conventional damage on rejection, and dispatch Ares abduction trigger events 71–74, with event 72 before 71 and 74 before 73. AI, persistence, and full network certification remain open.",
     },
     {
         id: "ares.firestorm-wall",
         title: "Ares Firestorm wall linking, contact effects, and projectile interception",
         category: "restored",
-        sourceDocuments: ["restored/firestormwall.rst"],
-        documentedKeys: ["Firestorm.Wall", "SubjectToFirestorm", "IgnoresFirestorm", "FirestormActiveAnim", "FirestormIdleAnim"],
+        sourceDocuments: ["restored/firestormwall.rst", "new/triggeractions.rst"],
+        documentedKeys: ["Firestorm.Wall", "SubjectToFirestorm", "IgnoresFirestorm", "FirestormActiveAnim", "FirestormIdleAnim", "Activate Firestorm (92)", "Deactivate Firestorm (93)"],
         documentedSections: ["BuildingType", "Projectile"],
         parserStatus: "complete",
         normalizedModelStatus: "complete",
@@ -991,10 +1016,10 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         multiplayerStatus: "partial",
         deterministic: true,
         verificationStatus: "synthetic",
-        tests: ["AresFirestorm.test.ts", "AresFirestormWallPresentation.test.ts", "AresFirestormWallFlicker.test.ts"],
+        tests: ["AresFirestorm.test.ts", "AresFirestormWallPresentation.test.ts", "AresFirestormWallFlicker.test.ts", "AresFirestormTriggerActions.test.ts"],
         dependencies: ["ares.effective-ini", "ares.superweapon-charge-drain"],
         targetModUsage: "required",
-        notes: "Same-owner four-way wall linking, per-owner activation via charge-drain, full projectile-path interception, direct-contact immolation, and damage-to-active-charge feedback are wired through normal building/collision/warhead services. FirestormActiveAnim/FirestormIdleAnim now match the Ares docs: random flicker on wall sections using the deterministic game RNG, dispatched as transient TriggerAnimEvents (idle anim while inactive, active anim while draining). Persistent/trigger/network state and AI remain open.",
+        notes: "Same-owner four-way wall linking, source-defined static frame mapping, per-owner activation via charge-drain or AI-only map actions 92/93, full projectile-path interception, direct-contact immolation, and damage-to-active-charge feedback are wired through normal building/collision/warhead services. Trigger activation stops on low power or loss of an operational generator. FirestormActiveAnim/FirestormIdleAnim animation-slot behavior, persistent state, network synchronization, and remaining AI behavior stay open.",
     },
     {
         id: "ares.killing-drivers",
@@ -1015,7 +1040,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresKillingDrivers.test.ts"],
         dependencies: ["ares.effective-ini", "ares.operator"],
         targetModUsage: "required",
-        notes: "KillDriver and ProtectedDriver use a normalized driver state with deterministic owner resolution, passenger/operator handling, and driverless movement/weapon suppression. All documented fields are covered: KillDriver.Owner/KillBelowPercent/Chance/RemoveVeterancy, ProtectedDriver.MinHealth, CanDrive, CanBeDriven, and Country.CanBeDriven. The docs specify no audio fields; the remaining gap is target-content verification.",
+        notes: "KillDriver and ProtectedDriver use a normalized driver state with deterministic owner resolution, passenger/operator handling, and driverless movement/weapon suppression. Persistent trigger events 67/68 report driver loss and process the source-house event before the general event. All documented fields are covered: KillDriver.Owner/KillBelowPercent/Chance/RemoveVeterancy, ProtectedDriver.MinHealth, CanDrive, CanBeDriven, and Country.CanBeDriven. The docs specify no audio fields; the remaining gap is target-content verification.",
     },
     {
         id: "ares.vehicle-thief",
@@ -1071,14 +1096,14 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         runtimeStatus: "partial",
         aiStatus: "missing",
         presentationStatus: "partial",
-        saveLoadStatus: "missing",
+        saveLoadStatus: "partial",
         multiplayerStatus: "partial",
         deterministic: true,
         verificationStatus: "synthetic",
-        tests: ["AresPoweredByObjectFactory.test.ts", "AresPoweredByTrait.test.ts", "AresPoweredUnitRuntimeDecision.test.ts", "AresPoweredByPresentation.test.ts"],
+        tests: ["AresPoweredByObjectFactory.test.ts", "AresPoweredByTrait.test.ts", "AresPoweredUnitRuntimeDecision.test.ts", "AresPoweredByPresentation.test.ts", "ExtensionStateSnapshot.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "PoweredBy alternatives are normalized as an ordered data-defined OR-list; ObjectFactory registration and generic provider matching plus powered-unit power-down/power-up decisions are covered by a trait bridge. Unpowered units now render at half brightness (vehicle/aircraft/infantry renderables) using the shared offline-light path, matching the shut-down robot-tank presentation. Power output accounting, superweapon availability, AI, and persistence remain open.",
+        notes: "PoweredBy alternatives are normalized as an ordered data-defined OR-list; ObjectFactory registration and generic provider matching plus powered-unit power-down/power-up decisions are covered by a trait bridge. Unpowered units now render at half brightness (vehicle/aircraft/infantry renderables) using the shared offline-light path, matching the shut-down robot-tank presentation. The provider observes the live PoweredTrait/power ledger and reconciles immediately through NotifyPower callbacks. Powered-superweapon provider timer coupling now rechecks on every power-ledger output change, including provider EMP changes; availability grant/removal still uses its separate provider model. AI remains open; the supported trait snapshot/replay codec is implemented and covered by canonical round-trip and unresolved-reference tests, while retail save-container integration, target-content verification, and multiplayer certification remain open.",
     },
     {
         id: "ares.superweapon-providers",
@@ -1190,6 +1215,36 @@ export function getAresCapability(id: string): AresCapability | undefined {
 
 export function getAresImplementationCapability(id: string): AresCapability | undefined {
     return ARES_IMPLEMENTATION_CAPABILITIES.find((feature) => feature.id === id);
+}
+
+export type AresCapabilityGapDimension =
+    | "parser" | "normalizedModel" | "runtime" | "ai" | "presentation"
+    | "saveLoad" | "multiplayer" | "verification";
+
+export interface AresCapabilityGap {
+    capabilityId: string;
+    title: string;
+    targetModUsage: AresCapability["targetModUsage"];
+    dimensions: readonly AresCapabilityGapDimension[];
+    sourceDocuments: readonly string[];
+    tests: readonly string[];
+    notes?: string;
+}
+
+/** Return actionable dimension-level gaps while preserving partial support. */
+export function getAresCapabilityGaps(): readonly AresCapabilityGap[] {
+    return ARES_FEATURE_CATALOG.flatMap((feature) => {
+        const dimensions: AresCapabilityGapDimension[] = [];
+        if (feature.parserStatus !== "complete") dimensions.push("parser");
+        if (feature.normalizedModelStatus !== "complete") dimensions.push("normalizedModel");
+        if (feature.runtimeStatus !== "complete") dimensions.push("runtime");
+        if (feature.aiStatus !== "complete") dimensions.push("ai");
+        if (feature.presentationStatus !== "complete") dimensions.push("presentation");
+        if (feature.saveLoadStatus !== "complete") dimensions.push("saveLoad");
+        if (feature.multiplayerStatus !== "complete") dimensions.push("multiplayer");
+        if (feature.verificationStatus === "unverified") dimensions.push("verification");
+        return dimensions.length ? [{ capabilityId: feature.id, title: feature.title, targetModUsage: feature.targetModUsage, dimensions, sourceDocuments: feature.sourceDocuments, tests: feature.tests, notes: feature.notes }] : [];
+    });
 }
 
 export function getAresCatalogSummary(): {

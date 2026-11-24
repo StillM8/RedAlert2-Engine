@@ -8,7 +8,11 @@ A simple example AI bot for Red Alert 2 Web. Supports both Allied and Soviet fac
 2. Upload the zip file in the game's bot upload interface
 3. Start a game with an AI opponent — the uploaded bot will be used
 
-The uploader accepts TypeScript (`.ts`) files directly — no compilation needed. Type annotations are automatically stripped at load time.
+The uploader accepts a ZIP (up to 10 MiB), not a standalone `.ts` upload. It
+uses a lightweight TypeScript-syntax stripper, not a full TypeScript compiler;
+use JavaScript-compatible TypeScript like the example and test your bot after
+loading. Only upload code you trust: source validation is not a substitute for
+a security boundary.
 
 ## Features
 

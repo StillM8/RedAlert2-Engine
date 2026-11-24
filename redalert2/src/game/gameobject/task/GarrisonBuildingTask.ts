@@ -14,6 +14,7 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
                 .getUnitSelection()
                 .getOrCreateSelectionModel(e)
                 .getControlGroupNumber(),
+            containerEntry: true,
         });
         const garrison = this.target.garrisonTrait;
         // Retail neutral structures and Ares Bunker.Raidable both use

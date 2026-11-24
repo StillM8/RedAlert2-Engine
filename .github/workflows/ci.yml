@@ -26,6 +26,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate GitHub Actions expressions and workflow syntax
         uses: docker://rhysd/actionlint:1.7.7
+      - name: Test release staging guard
+        run: python3 -m unittest discover -s scripts/tests -v
 
   web-typecheck:
     name: web / typecheck

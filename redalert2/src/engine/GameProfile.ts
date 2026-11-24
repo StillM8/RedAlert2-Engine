@@ -17,10 +17,16 @@ export interface GameProfileDescriptor {
     presentationProfile?: string;
     /** Profile-specific replacements for the engine's canonical INI names. */
     fileNameOverrides?: Readonly<Record<string, string>>;
+    /** Rule sections whose profile layer is a complete replacement catalog. */
+    replaceRuleSections?: readonly string[];
     /** Optional profile files selected only when present in the mounted VFS. */
     optionalFileNameOverrides?: Readonly<Record<string, string>>;
     /** Additional CSF names loaded as profile-local string overrides. */
     stringFileCandidates?: readonly string[];
+    /** Loose files from an installation folder that must be copied beside its MIX archives. */
+    looseResourceFiles?: readonly string[];
+    /** Loose multiplayer scenario directories whose .map files are needed at match start. */
+    looseMapDirectories?: readonly string[];
     /**
      * Authoritative multiplayer map catalogs supplied by this content
      * profile. When present, map discovery can use these indexes without
@@ -128,6 +134,7 @@ export const GAME_PROFILES: Record<GameProfileId, GameProfileDescriptor> = {
             "art.ini": "artmo.ini",
             "ai.ini": "aimo.ini",
         },
+        replaceRuleSections: ["Countries"],
         optionalFileNameOverrides: {
             // MO 3.3.6 uses the standard YR `md` UI filename. It is packed
             // in expandmo##.mix, so this remains an optional profile alias
@@ -151,6 +158,18 @@ export const GAME_PROFILES: Record<GameProfileId, GameProfileDescriptor> = {
             "stringtable10.csf",
             "stringtable11.csf",
         ],
+        // Directory imports copy root MIX files by default. These loose MO
+        // indexes carry its multiplayer map and campaign catalogs, so retain
+        // them at their authored paths for browser and desktop installs too.
+        looseResourceFiles: [
+            "INI/MentalOmegaMaps.ini",
+            "INI/BattleClient.ini",
+            "Resources/thememo.ini",
+        ],
+        // The MO multiplayer catalog references loose MapsMO/Standard/*.map
+        // files. Copy scenario files into app storage so imported installs
+        // can launch the catalog's default map on every platform.
+        looseMapDirectories: ["MapsMO"],
         // The CnCNet client declaration points at this multiplayer catalog.
         // Keeping the path at the profile boundary lets the shared engine use
         // the same catalog machinery for any content package.

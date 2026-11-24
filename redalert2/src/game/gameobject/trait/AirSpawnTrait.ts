@@ -309,7 +309,7 @@ export class AirSpawnTrait implements NotifyDestroy, NotifyOwnerChange, NotifySp
         if (aircraft.limboData) {
             throw new Error(`Object "${aircraft.name}#${aircraft.id}" is already in limbo`);
         }
-        world.limboObject(aircraft, { selected: false, controlGroup: undefined });
+        world.limboObject(aircraft, { selected: false, controlGroup: undefined, containerEntry: true });
         this.storage.push(aircraft);
     }
 }

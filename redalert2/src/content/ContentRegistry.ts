@@ -5,9 +5,9 @@ import {
     type InstalledContentMetadata,
 } from "@/content/ContentIdentity";
 import { gamePathKey } from "@/engine/GamePath";
-import { GAME_PROFILES, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
+import { detectContentProfile, GAME_PROFILES, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
 
-export type BuiltinContentId = "builtin:ra2" | "builtin:yr";
+export type BuiltinContentId = "builtin:ra2" | "builtin:yr" | "builtin:mental-omega";
 export type ContentSelectionId = BuiltinContentId | `mod:${string}`;
 export const ACTIVE_CONTENT_STORAGE_KEY = "_ra2_active_content";
 
@@ -38,7 +38,7 @@ export interface ContentLibraryItem {
 }
 
 function isBuiltinContentId(value: string): value is BuiltinContentId {
-    return value === "builtin:ra2" || value === "builtin:yr";
+    return value === "builtin:ra2" || value === "builtin:yr" || value === "builtin:mental-omega";
 }
 
 export function parseContentSelectionId(value: string | null | undefined): ContentSelectionId | undefined {
@@ -59,7 +59,11 @@ export function parseContentSelectionId(value: string | null | undefined): Conte
 }
 
 function profileForBuiltin(id: BuiltinContentId): GameProfileId {
-    return id === "builtin:yr" ? "yr" : "ra2";
+    switch (id) {
+        case "builtin:yr": return "yr";
+        case "builtin:mental-omega": return "mental-omega";
+        default: return "ra2";
+    }
 }
 
 function baseProfileForRuntime(profileId: GameProfileId): "ra2" | "yr" {
@@ -199,7 +203,7 @@ export function persistContentSelection(
     }
 }
 
-/** Shared content catalog and explicit Mod Menu route resolver. */
+/** Shared content catalog, imported-install detector, and Mod Menu route resolver. */
 export class ContentRegistry {
     /**
      * Resolve the route written by the Mods screen, then its persisted copy
@@ -218,7 +222,7 @@ export class ContentRegistry {
         const requested = explicitContent ?? (legacyMod ? parseContentSelectionId(`mod:${legacyMod}`) : undefined);
         if (requested) {
             const selection = await this.selectionFromId(requested, fallbackProfile);
-            if (selection) {
+            if (selection && await this.isSelectionAvailable(selection.id) !== false) {
                 persistContentSelection(selection.id, options.storage);
                 return selection;
             }
@@ -238,15 +242,19 @@ export class ContentRegistry {
             persistContentSelection(undefined, options.storage);
         }
 
-        // RA2 is the neutral first-boot baseline. YR, MO, and every other
-        // content package become active only through Menu -> Mods.
-        const builtinId: BuiltinContentId = "builtin:ra2";
+        // A complete installation can be selected as one game folder on
+        // mobile. Once the native shell seeds it into OPFS, select its most
+        // specific recognized profile without requiring a second import.
+        const detectedProfile = await this.detectImportedProfile();
+        const builtinId: BuiltinContentId = detectedProfile === "mental-omega"
+            ? "builtin:mental-omega"
+            : detectedProfile === "yr" ? "builtin:yr" : "builtin:ra2";
         return { id: builtinId, kind: "builtin", profileId: profileForBuiltin(builtinId) };
     }
 
     async listLibrary(): Promise<ContentLibraryItem[]> {
         if (typeof navigator.storage?.getDirectory !== "function") {
-            return this.builtinItems(new Set());
+            return this.builtinItems(new Set(), false);
         }
         const root = await navigator.storage.getDirectory();
         const rootFiles: string[] = [];
@@ -256,7 +264,8 @@ export class ContentRegistry {
             }
         }
         const baseProfiles = this.detectBaseProfiles(rootFiles);
-        const items = this.builtinItems(baseProfiles);
+        const isMentalOmegaInstalled = baseProfiles.has("yr") && detectContentProfile(rootFiles) === "mental-omega";
+        const items = this.builtinItems(baseProfiles, isMentalOmegaInstalled);
         let modsDirectory: FileSystemDirectoryHandle;
         try {
             modsDirectory = await root.getDirectoryHandle("mods");
@@ -347,12 +356,6 @@ export class ContentRegistry {
     }
 
     private async isSelectionAvailable(id: ContentSelectionId): Promise<boolean | undefined> {
-        if (id.startsWith("mod:")) {
-            return (await this.findInstalledMod(id.slice("mod:".length)))?.exists;
-        }
-        if (!isBuiltinContentId(id)) {
-            return undefined;
-        }
         if (typeof navigator.storage?.getDirectory !== "function") {
             return undefined;
         }
@@ -364,10 +367,53 @@ export class ContentRegistry {
                     rootFiles.push(name);
                 }
             }
-            return this.detectBaseProfiles(rootFiles).has(baseProfileForRuntime(profileForBuiltin(id)));
+            const baseProfiles = this.detectBaseProfiles(rootFiles);
+            if (id.startsWith("mod:")) {
+                const installed = await this.findInstalledMod(id.slice("mod:".length));
+                if (!installed) {
+                    return undefined;
+                }
+                if (!installed.exists) {
+                    return false;
+                }
+                const profileId = metadataProfile(installed.metadata) ?? installed.profileId;
+                const baseProfile = metadataBaseProfile(installed.metadata) ??
+                    (profileId ? baseProfileForRuntime(profileId) : undefined);
+                return baseProfile ? baseProfiles.has(baseProfile) : false;
+            }
+            if (!isBuiltinContentId(id)) {
+                return false;
+            }
+            if (id === "builtin:mental-omega") {
+                return baseProfiles.has("yr") && detectContentProfile(rootFiles) === "mental-omega";
+            }
+            return baseProfiles.has(baseProfileForRuntime(profileForBuiltin(id)));
         }
         catch {
             return undefined;
+        }
+    }
+
+    private async detectImportedProfile(): Promise<GameProfileId> {
+        if (typeof navigator.storage?.getDirectory !== "function") {
+            return "ra2";
+        }
+        try {
+            const root = await navigator.storage.getDirectory();
+            const rootFiles: string[] = [];
+            for (const [name, handle] of await directoryEntries(root)) {
+                if (handle.kind === "file") {
+                    rootFiles.push(name);
+                }
+            }
+            const baseProfiles = this.detectBaseProfiles(rootFiles);
+            if (baseProfiles.has("yr")) {
+                return detectContentProfile(rootFiles) === "mental-omega" ? "mental-omega" : "yr";
+            }
+            return "ra2";
+        }
+        catch {
+            return "ra2";
         }
     }
 
@@ -383,8 +429,8 @@ export class ContentRegistry {
         return result;
     }
 
-    private builtinItems(baseProfiles: Set<"ra2" | "yr">): ContentLibraryItem[] {
-        return [
+    private builtinItems(baseProfiles: Set<"ra2" | "yr">, isMentalOmegaInstalled: boolean): ContentLibraryItem[] {
+        const items: ContentLibraryItem[] = [
             {
                 id: "builtin:ra2",
                 kind: "builtin",
@@ -406,5 +452,18 @@ export class ContentRegistry {
                 status: baseProfiles.has("yr") ? "ready" : "needs-base",
             },
         ];
+        if (isMentalOmegaInstalled) {
+            items.push({
+                id: "builtin:mental-omega",
+                kind: "builtin",
+                name: GAME_PROFILES["mental-omega"].displayName,
+                profileId: "mental-omega",
+                baseProfile: "yr",
+                extensions: ["ares"],
+                installed: true,
+                status: "ready",
+            });
+        }
+        return items;
     }
 }

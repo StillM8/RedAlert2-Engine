@@ -13,8 +13,7 @@ import { setAresFirestormActive } from "@/extensions/ares/AresFirestorm";
  * Lockstep/snapshot qualification for the stateful Ares building/vehicle
  * traits. These traits previously carried mutable state with no getHash(),
  * so the canonical object hash treated them as constant and a diverged
- * state (most critically, the firestorm flicker cooldown that gates
- * `generateRandom` consumption) could desync peers invisibly.
+ * state could desync peers invisibly.
  */
 
 describe("AresPassengerTurretTrait lockstep state", () => {
@@ -104,56 +103,55 @@ describe("AresFirestormWallTrait lockstep state", () => {
         };
     }
 
-    test("hash diverges when the RNG-gating cooldown differs", () => {
-        const owner = {};
-        setAresFirestormActive(owner, true);
-        const wall = makeWall(owner);
-
-        // Drive one wall into cooldown by winning the roll, leave another idle.
-        const winner = new AresFirestormWallTrait();
-        winner[NotifyTick.onTick](wall, makeGame([0.01]));
-        const idle = new AresFirestormWallTrait();
-        idle[NotifyTick.onTick](wall, makeGame([]));
-        expect(winner.getHash()).not.toBe(idle.getHash());
+    test("hash diverges when the activation transition latch differs", () => {
+        const inactive = new AresFirestormWallTrait();
+        const active = new AresFirestormWallTrait();
+        active.restoreState({ version: 3, active: true });
+        expect(active.getHash()).not.toBe(inactive.getHash());
     });
 
-    test("restored cooldown consumes the RNG stream identically to the live wall", () => {
+    test("cosmetic Firestorm animation scheduling is deferred without consuming gameplay RNG", () => {
         const owner = {};
         setAresFirestormActive(owner, true);
         const wall = makeWall(owner);
+        const game = makeGame([0.01]);
+        new AresFirestormWallTrait()[NotifyTick.onTick](wall, game);
+        expect(game.rngCalls()).toBe(0);
+    });
 
-        const live = new AresFirestormWallTrait();
-        live[NotifyTick.onTick](wall, makeGame([0.01]));
-        expect(live.serializeState().flickerCooldownTicks).toBe(15);
+    test("v1 and v2 snapshots migrate by preserving only the activation latch", () => {
+        const trait = new AresFirestormWallTrait();
+        trait.restoreState({ version: 1, active: true, flickerCooldownTicks: 12 });
+        expect(trait.serializeState()).toEqual({ version: 3, active: true });
+
+        trait.restoreState({
+            version: 2,
+            active: false,
+            flickerCooldownTicks: 3,
+            idleFlickerCooldownTicks: 8,
+        });
+        const snapshot: AresFirestormWallState = JSON.parse(JSON.stringify(trait.serializeState()));
+        expect(snapshot).toEqual({ version: 3, active: false });
 
         const restored = new AresFirestormWallTrait();
-        const snapshot: AresFirestormWallState =
-            JSON.parse(JSON.stringify(live.serializeState()));
         restored.restoreState(snapshot);
-        expect(restored.getHash()).toBe(live.getHash());
-
-        // Both walls must skip the same number of rolls while cooling down,
-        // then roll on the same tick. Divergence here shifts every later
-        // random draw for the whole match.
-        const liveGame = makeGame([0.99, 0.99, 0.01]);
-        const restoredGame = makeGame([0.99, 0.99, 0.01]);
-        for (let tick = 0; tick < 17; tick++) {
-            live[NotifyTick.onTick](wall, liveGame);
-            restored[NotifyTick.onTick](wall, restoredGame);
-        }
-        expect(restoredGame.rngCalls()).toBe(liveGame.rngCalls());
-        expect(live.serializeState()).toEqual(restored.serializeState());
+        expect(restored.getHash()).toBe(trait.getHash());
     });
 
-    test("codec rejects invalid payloads transactionally", () => {
+    test("codec rejects malformed v1/v2/v3 payloads transactionally", () => {
         const trait = new AresFirestormWallTrait();
-        expect(() => trait.restoreState({ version: 1, active: "yes", flickerCooldownTicks: 0 }))
-            .toThrow(/active/i);
-        expect(() => trait.restoreState({ version: 1, active: true, flickerCooldownTicks: -1 }))
-            .toThrow(/flickerCooldownTicks/i);
-        expect(() => trait.restoreState({ version: 9, active: true, flickerCooldownTicks: 0 }))
-            .toThrow(/version/i);
+        trait.restoreState({ version: 3, active: true });
         const before = trait.serializeState();
+        expect(() => trait.restoreState({ version: 1, active: false, flickerCooldownTicks: -1 }))
+            .toThrow(/flickerCooldownTicks/i);
+        expect(() => trait.restoreState({ version: 2, active: false, flickerCooldownTicks: 0, idleFlickerCooldownTicks: -1 }))
+            .toThrow(/idleFlickerCooldownTicks/i);
+        expect(() => trait.restoreState({ version: 2, active: false, flickerCooldownTicks: 0 }))
+            .toThrow(/idleFlickerCooldownTicks/i);
+        expect(() => trait.restoreState({ version: 3, active: "yes" }))
+            .toThrow(/active/i);
+        expect(() => trait.restoreState({ version: 9, active: true }))
+            .toThrow(/version/i);
         expect(trait.serializeState()).toEqual(before);
     });
 });

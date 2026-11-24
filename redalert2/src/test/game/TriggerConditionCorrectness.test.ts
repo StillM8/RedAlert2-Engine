@@ -9,6 +9,11 @@ import { SpyEnteringAsHouseCondition } from "@/game/trigger/condition/SpyEnterin
 import { SpyEnteringAsInfantryCondition } from "@/game/trigger/condition/SpyEnteringAsInfantryCondition";
 import { TriggerConditionFactory } from "@/game/trigger/TriggerConditionFactory";
 import { resolveHousePlayer } from "@/game/trigger/HouseReference";
+import {
+    canRememberTriggerEvent,
+    isPersistentTriggerEvent,
+    isTemporalTriggerEvent,
+} from "@/game/trigger/TriggerCondition";
 import { TriggerManager } from "@/game/trigger/TriggerManager";
 
 function houseContext() {
@@ -97,7 +102,7 @@ describe("trigger condition API", () => {
     test("factory creates all requested YR event conditions", () => {
         const factory = new TriggerConditionFactory();
         const trigger = { houseName: "Alpha" };
-        for (const type of [4, 5, 29, 33, 59, 60, 61]) {
+        for (const type of [4, 5, 29, 33, 59, 60, 61, 81, 82, 83, 84, 85, 86, 87, 88]) {
             const event = { type, params: [type === 60 || type === 61 ? 2 : 1, "1", "9"] };
             expect(factory.create(event, trigger)).toBeDefined();
         }
@@ -134,21 +139,171 @@ describe("trigger condition API", () => {
         }])).toEqual([tile]);
     });
 
-    test("events 60 and 61 count techno types on the map", () => {
-        const target = { rules: { index: 9 } };
-        const other = { rules: { index: 10 } };
-        const context = { getWorld: () => ({ getAllObjects: () => [target, other] }) };
+    test("events 60 and 61 resolve the global techno ID across category index collisions", () => {
+        const buildingAtLocalIndexOne = { type: "building", index: 1 };
+        const infantryAtLocalIndexOne = { type: "infantry", index: 1 };
+        const other = { type: "vehicle", index: 0 };
+        const absent = { type: "aircraft", index: 0 };
+        const target = { rules: infantryAtLocalIndexOne };
+        const collision = { rules: buildingAtLocalIndexOne };
+        const context = {
+            rules: {
+                getTechnoByIndex: (id: number) =>
+                    id === 3 ? infantryAtLocalIndexOne : id === 4 ? absent : other,
+            },
+            getWorld: () => ({ getAllObjects: () => [target, collision, { rules: other }] }),
+        };
         const factory = new TriggerConditionFactory();
         const exists = factory.create(
-            { type: TriggerEventType.TechTypeExists, params: [2, 1, 9] },
+            { type: TriggerEventType.TechTypeExists, params: [2, 1, 3] },
             { houseName: "Alpha" },
         );
         const missing = factory.create(
-            { type: TriggerEventType.TechTypeDoesNotExist, params: [2, 0, 8] },
+            { type: TriggerEventType.TechTypeDoesNotExist, params: [2, 99, 4] },
             { houseName: "Alpha" },
         );
         expect(exists.check(context, [])).toBe(true);
         expect(missing.check(context, [])).toBe(true);
+
+        const countTwo = factory.create(
+            { type: TriggerEventType.TechTypeExists, params: [2, 2, 3] },
+            { houseName: "Alpha" },
+        );
+        expect(countTwo.check(context, [])).toBe(false);
+    });
+
+    test("Ares techno count events scope 81/82 to the trigger house and 86 globally", () => {
+        const { player, context } = houseContext();
+        const enemy = { name: "Enemy" };
+        const expectedType = { type: "infantry", index: 1 };
+        const indexCollision = { type: "building", index: 1 };
+        const worldObjects = [
+            { owner: player, rules: expectedType },
+            { owner: enemy, rules: expectedType },
+            { owner: player, rules: indexCollision },
+        ];
+        (context.rules as any).getTechnoByIndex = (id: number) =>
+            id === 3 ? expectedType : indexCollision;
+        (context as any).getWorld = () => ({ getAllObjects: () => worldObjects });
+        const factory = new TriggerConditionFactory();
+        const ownsTwo = factory.create(
+            { type: TriggerEventType.HouseOwnsTechnoType, params: [2, 2, 3] },
+            { houseName: "Alpha" },
+        );
+        const ownsOne = factory.create(
+            { type: TriggerEventType.HouseOwnsTechnoType, params: [2, 1, 3] },
+            { houseName: "Alpha" },
+        );
+        const lacksTwo = factory.create(
+            { type: TriggerEventType.HouseDoesNotOwnTechnoType, params: [2, 2, 3] },
+            { houseName: "Alpha" },
+        );
+        const lacksOne = factory.create(
+            { type: TriggerEventType.HouseDoesNotOwnTechnoType, params: [2, 1, 3] },
+            { houseName: "Alpha" },
+        );
+        const noMoreThanTwo = factory.create(
+            { type: TriggerEventType.TechnoTypeDoesNotExistMoreThan, params: [2, 2, 3] },
+            { houseName: "Alpha" },
+        );
+        const noMoreThanOne = factory.create(
+            { type: TriggerEventType.TechnoTypeDoesNotExistMoreThan, params: [2, 1, 3] },
+            { houseName: "Alpha" },
+        );
+        for (const condition of [ownsTwo, ownsOne, lacksTwo, lacksOne, noMoreThanTwo, noMoreThanOne]) {
+            condition.init(context);
+        }
+
+        expect(ownsTwo.check(context, [])).toBe(false);
+        expect(ownsOne.check(context, [])).toBe(true);
+        expect(lacksTwo.check(context, [])).toBe(true);
+        expect(lacksOne.check(context, [])).toBe(false);
+        expect(noMoreThanTwo.check(context, [])).toBe(true);
+        expect(noMoreThanOne.check(context, [])).toBe(false);
+        expect(isTemporalTriggerEvent(ownsOne.event)).toBe(false);
+        expect(isTemporalTriggerEvent(lacksOne.event)).toBe(false);
+        expect(isTemporalTriggerEvent(noMoreThanOne.event)).toBe(false);
+    });
+
+    test("Ares events 83-85 include fatal hits and match the source house", () => {
+        const { player, context } = houseContext();
+        const target = { isTechno: () => true };
+        const attack = {
+            type: EventType.ObjectAttacked,
+            target,
+            attacker: { player },
+        };
+        const fatalHit = {
+            type: EventType.ObjectDestroy,
+            target,
+            attackerInfo: { player },
+        };
+        const otherHouse = {
+            type: EventType.ObjectDestroy,
+            target,
+            attackerInfo: { player: { name: "Enemy" } },
+        };
+        const factory = new TriggerConditionFactory();
+        const anyone = factory.create(
+            { type: TriggerEventType.AttackedOrDestroyedByAny, params: [0, "0"] },
+            { houseName: "Alpha" },
+        );
+        const byAlpha = factory.create(
+            { type: TriggerEventType.AttackedOrDestroyedByHouse, params: [0, "Alpha"] },
+            { houseName: "Alpha" },
+        );
+        const destroyedByAlpha = factory.create(
+            { type: TriggerEventType.DestroyedByHouse, params: [0, "Alpha"] },
+            { houseName: "Alpha" },
+        );
+        for (const condition of [anyone, byAlpha, destroyedByAlpha]) condition.setTargets([target]);
+
+        expect(anyone.check(context, [attack])).toEqual([target]);
+        expect(anyone.check(context, [fatalHit])).toEqual([target]);
+        expect(byAlpha.check(context, [fatalHit])).toEqual([target]);
+        expect(byAlpha.check(context, [otherHouse])).toEqual([]);
+        expect(destroyedByAlpha.check(context, [attack])).toEqual([]);
+        expect(destroyedByAlpha.check(context, [fatalHit])).toEqual([target]);
+        expect(canRememberTriggerEvent(anyone.event)).toBe(false);
+        expect(canRememberTriggerEvent(byAlpha.event)).toBe(false);
+        expect(isPersistentTriggerEvent(destroyedByAlpha.event)).toBe(true);
+    });
+
+    test("Ares events 87/88 latch loss of all KeepAlive units or buildings", () => {
+        const { player, context } = houseContext();
+        const keepAliveUnit = {
+            rules: { keepAlive: true },
+            isDestroyed: false,
+            isDisposed: false,
+            isBuilding: () => false,
+        };
+        const keepAliveBuilding = {
+            rules: { keepAlive: true, type: 2 },
+            isDestroyed: false,
+            isDisposed: false,
+            isBuilding: () => true,
+        };
+        (player as any).getOwnedObjects = () => [keepAliveUnit, keepAliveBuilding];
+        const factory = new TriggerConditionFactory();
+        const allKeepAlivesDestroyed = factory.create(
+            { type: TriggerEventType.AllKeepAlivesDestroyed, params: [0, "Alpha"] },
+            { houseName: "Alpha" },
+        );
+        const allKeepAliveBuildingsDestroyed = factory.create(
+            { type: TriggerEventType.AllKeepAliveBuildingsDestroyed, params: [0, "Alpha"] },
+            { houseName: "Alpha" },
+        );
+
+        expect(allKeepAlivesDestroyed.check(context, [])).toBe(false);
+        expect(allKeepAliveBuildingsDestroyed.check(context, [])).toBe(false);
+        keepAliveUnit.isDestroyed = true;
+        expect(allKeepAliveBuildingsDestroyed.check(context, [])).toBe(false);
+        keepAliveBuilding.isDestroyed = true;
+        expect(allKeepAlivesDestroyed.check(context, [])).toBe(true);
+        expect(allKeepAliveBuildingsDestroyed.check(context, [])).toBe(true);
+        expect(isPersistentTriggerEvent(allKeepAlivesDestroyed.event)).toBe(true);
+        expect(isPersistentTriggerEvent(allKeepAliveBuildingsDestroyed.event)).toBe(true);
+        expect(isTemporalTriggerEvent(allKeepAlivesDestroyed.event)).toBe(true);
     });
 
     test("canonical house resolver accepts numeric and string references", () => {

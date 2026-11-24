@@ -3,6 +3,7 @@ import { Application, SplashScreenUpdateCallback } from './Application';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import { installShellDebugLog, installShellRepl, seedGameResFromShell } from './shell/nativeShell';
 import { installPowerStateReceiver } from './engine/PowerState';
+import { ContentRegistry } from './content/ContentRegistry';
 import type { ComponentProps } from 'react';
 function App() {
     const appRef = useRef<Application | null>(null);
@@ -52,7 +53,7 @@ function App() {
                     // route Application.resolveSelection() will use. Mental Omega is
                     // a Yuri's Revenge profile at the engine level, but it has its own
                     // runtime/resource profile and must not briefly boot as vanilla RA2.
-                    const profile = content === 'builtin:yr' || content?.startsWith('mod:')
+                    const profile = content === 'builtin:yr' || content === 'builtin:mental-omega' || content?.startsWith('mod:')
                         ? 'yr'
                         : 'ra2';
                     handleSplashScreenUpdate({
@@ -73,6 +74,19 @@ function App() {
                     // and after renderer recovery.
                     window.Ra2Android?.platformReady?.();
                     await seedGameResFromShell();
+                    const detectedSelection = await new ContentRegistry().resolveSelection({
+                        location: window.location,
+                    });
+                    const detectedProfile = detectedSelection.profileId === 'ra2' ? 'ra2' : 'yr';
+                    handleSplashScreenUpdate({
+                        width: window.innerWidth,
+                        height: window.innerHeight,
+                        parentElement: rootElement,
+                        backgroundImage: detectedProfile === 'yr'
+                            ? '/res/img/yr-loading.png'
+                            : '/res/img/ra2-loading.png',
+                        loadingText: 'Initializing...',
+                    });
                     await app.main();
                     console.log('App.tsx: app.main() completed.');
                 }

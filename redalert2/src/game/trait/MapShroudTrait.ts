@@ -64,6 +64,10 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
     getPlayerShroud(player: any) {
         return this.shroudByPlayer.get(player);
     }
+    /** Reveal the complete map for one house (Ares SecretLab reveal boon). */
+    revealAllForPlayer(player: any): void {
+        this.shroudByPlayer.get(player)?.revealAll();
+    }
     init(gameState: any) {
         this.gameState = gameState;
         gameState.map.tileOccupation.onChange.subscribe(this.handleTileOccupationUpdate);

@@ -1,32 +1,56 @@
-# Deterministic identity invariant
+# Deterministic identity
 
-The engine has two different player identifiers:
+Deterministic state must refer to players and game objects by identities that
+are stable across equivalent game construction and restore. Display labels and
+JavaScript object references are not suitable serialized foreign keys.
 
-* `Player.name` is a display/session string. It is used at API and protocol
-  boundaries that explicitly accept a name, and is not a simulation foreign
-  key. Two `Player` instances may have the same name.
-* `PlayerList` insertion order is the canonical player identity. Its numeric
-  slot is assigned to `playerListIndex` and is the only player key permitted
-  in deterministic hashes, snapshots, replay records, and reconstructed-world
-  references.
+## Player identity
 
-`PlayerList.getPlayerByName` is therefore a boundary lookup, not an identity
-resolver. It rejects ambiguous names instead of silently selecting the first
-match. Lobby/session code that exposes names must provide unique names for
-name-addressed operations; simulation state remains valid even when display
-names collide.
+- `Player.name` is a display/session string. Names are not required to be
+  unique; empty and duplicate names are valid in the simulation.
+- `PlayerList.addPlayer()` assigns `playerListIndex` from insertion order.
+  This slot is the canonical player key for hashes, snapshots, and replay
+  records. It is local to a game, not a globally persistent player ID.
+- `PlayerList.getPlayerNumber(player)` resolves an object's current slot and
+  rejects players that are not members of that list.
+- `PlayerList.getPlayerByName(name)` is a boundary lookup. It throws when the
+  name is absent or ambiguous. Any name-addressed lobby or session operation
+  must handle that failure rather than selecting the first match.
 
-Alliances and gameplay relationships retain `Player` references while the
-world is live. Snapshot and lockstep codecs convert those references to the
-canonical player-list slot and resolve the slot in the destination world.
-Replay action/event records continue to use their existing numeric wire field;
-the recorder now fills it from PlayerList membership rather than a display
-name or an incidental object property. This does not change the replay wire
-format.
+Equivalent peers and reconstructed worlds must build their `PlayerList` in the
+same canonical order. When recording replay action/event IDs, use the numeric
+slot; the existing replay field remains one byte (0–255). Name-based APIs such
+as chat/taunt recording still need an unambiguous name before they can resolve
+that slot.
 
-GameObject references use canonical object IDs. Authored rules are rebound by
-stable authored names; neither live JavaScript object identity nor a display
-name is serialized as canonical state.
+Alliances and gameplay relationships may hold live `Player` references while
+the world is running. At a serialization boundary, encode the canonical slot
+and resolve it against the destination world's `PlayerList`.
 
-The invariant is exercised by `PlayerIdentity.test.ts` and by the AttachEffect
-and animation-damage restore tests, including same-name and empty-name players.
+## Object and authored-definition identity
+
+Use canonical game-object IDs for cross-object references in hashes and
+snapshots. Do not serialize JavaScript object identity. Rebind authored rules
+through their stable authored identifiers and validate that the resolved
+definition is the expected one; do not substitute a player display name for a
+simulation identity.
+
+## Review and verification
+
+When adding a deterministic reference:
+
+1. Identify whether it is a display/session lookup or a simulation foreign key.
+2. Use the `PlayerList` slot or canonical object ID for the latter.
+3. Add a test for duplicate or empty display names where the boundary accepts
+   names, and a cross-world restore/replay test where the state stores an ID.
+4. Keep the replay wire format unchanged unless a separately reviewed format
+   migration is intended.
+
+The implementation is in `redalert2/src/game/PlayerList.ts`,
+`redalert2/src/game/Player.ts`, and
+`redalert2/src/network/gamestate/ReplayRecorder.ts`. Focused coverage is in
+`redalert2/src/test/game/PlayerIdentity.test.ts`; run it from `redalert2/`:
+
+```sh
+bun test src/test/game/PlayerIdentity.test.ts
+```

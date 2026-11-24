@@ -36,6 +36,7 @@ struct ManifestFile {
 
 #[derive(Serialize)]
 struct GameResourceManifest {
+    generation: String,
     files: Vec<ManifestFile>,
 }
 
@@ -629,6 +630,7 @@ fn copy_game_directory(
             })?;
         }
         let manifest = GameResourceManifest {
+            generation: format!("import-{}", unique_suffix()),
             files: normalized_files
                 .iter()
                 .map(|(source_file, normalized_path)| ManifestFile {

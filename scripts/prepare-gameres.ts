@@ -14,6 +14,7 @@
  * clone plus a legally-owned copy of the game can produce a working build.
  */
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { join } from "node:path";
@@ -127,6 +128,31 @@ function copyProfileFiles(paths: readonly string[], description: string): void {
         copied++;
     }
     if (copied === 0) console.warn(`   (skip) no ${description} found`);
+}
+
+function copyProfileDirectory(relativePath: string, description: string): void {
+    const sourceRoot = findRetailRelativePath(relativePath);
+    if (!sourceRoot || !statSync(sourceRoot).isDirectory()) {
+        console.warn(`   (skip) ${description} folder not found`);
+        return;
+    }
+    let copied = 0;
+    const copyDirectory = (source: string, destination: string): void => {
+        mkdirSync(destination, { recursive: true });
+        for (const entry of readdirSync(source, { withFileTypes: true }).sort((left, right) => left.name.localeCompare(right.name))) {
+            const sourcePath = join(source, entry.name);
+            const destinationPath = join(destination, entry.name.toLocaleLowerCase("en-US"));
+            if (entry.isDirectory()) {
+                copyDirectory(sourcePath, destinationPath);
+            }
+            else if (entry.isFile()) {
+                copyFileSync(sourcePath, destinationPath);
+                copied++;
+            }
+        }
+    };
+    copyDirectory(sourceRoot, join(OUT, relativePath.toLocaleLowerCase("en-US")));
+    console.log(`   ${description}: copied ${copied} files`);
 }
 
 function openMix(path: string): MixFile {
@@ -283,6 +309,10 @@ if (RESOURCE_PROFILE === "mental-omega") {
         "INI/BattleClient.ini",
         "Resources/thememo.ini",
     ], "Mental Omega loose catalogs");
+    // The MO multiplayer catalog points at loose MapsMO/Standard/*.map files.
+    // Copying mapsmo03.mix alone leaves the menu visible but makes the default
+    // Skirmish lobby fail to initialize because ActionReaction.map is absent.
+    copyProfileDirectory("MapsMO", "Mental Omega loose maps");
 }
 
 // Ares can add audio outside the retail audio.mix/audiomd.mix containers.
@@ -395,6 +425,6 @@ const walk = (dir: string, prefix: string) => {
     }
 };
 walk(OUT, "");
-writeFileSync(join(OUT, "manifest.json"), JSON.stringify({ files: manifestFiles }, null, 1));
+writeFileSync(join(OUT, "manifest.json"), JSON.stringify({ generation: randomUUID(), files: manifestFiles }, null, 1));
 
 console.log("== Done. Now run scripts/build-ios.sh to bundle everything.");

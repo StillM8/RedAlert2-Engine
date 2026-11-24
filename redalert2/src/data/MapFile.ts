@@ -96,6 +96,8 @@ export class MapFile extends IniFile {
     declare triggers: any;
     declare unknownEventTypes: any;
     declare unknownActionTypes: any;
+    declare incompleteEventTriggerIds: Set<string>;
+    declare incompleteActionTriggerIds: Set<string>;
     declare cellTags: any;
     declare variables: Map<number, Variable>;
     declare startingLocations: {
@@ -309,10 +311,12 @@ export class MapFile extends IniFile {
         const triggersSection = this.getOrCreateSection("Triggers");
         const eventsSection = this.getOrCreateSection("Events");
         const actionsSection = this.getOrCreateSection("Actions");
-        const { triggers, unknownEventTypes, unknownActionTypes, } = new TriggerReader().read(triggersSection, eventsSection, actionsSection, this.tags);
+        const { triggers, unknownEventTypes, unknownActionTypes, incompleteEventTriggerIds, incompleteActionTriggerIds } = new TriggerReader().read(triggersSection, eventsSection, actionsSection, this.tags);
         this.triggers = triggers;
         this.unknownEventTypes = unknownEventTypes;
         this.unknownActionTypes = unknownActionTypes;
+        this.incompleteEventTriggerIds = incompleteEventTriggerIds;
+        this.incompleteActionTriggerIds = incompleteActionTriggerIds;
     }
     readCellTags(e: number) {
         this.cellTags = new CellTagsReader().read(this.getOrCreateSection("CellTags"), e);

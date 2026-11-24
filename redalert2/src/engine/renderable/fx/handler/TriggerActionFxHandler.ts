@@ -1,6 +1,7 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Coords } from '@/game/Coords';
 import { EventType } from '@/game/event/EventType';
+import { PaletteType } from '@/engine/type/PaletteType';
 interface Game {
     events: {
         subscribe: (event: EventType, handler: (event: any) => void) => () => void;
@@ -20,6 +21,8 @@ interface TriggerAnimEvent {
     position?: any;
     mutationOwner?: any;
     useUnitPalette?: boolean;
+    paletteType?: PaletteType;
+    customPaletteName?: string;
     animationChain?: string[];
 }
 export class TriggerActionFxHandler {
@@ -41,6 +44,9 @@ export class TriggerActionFxHandler {
                             const position = event.position ??
                                 Coords.tile3dToWorld(event.tile.rx + 0.5, event.tile.ry + 0.5, event.tile.z);
                             anim.setPosition(position);
+                            if (event.paletteType !== undefined) {
+                                anim.palette = anim.theater.getPalette(event.paletteType, event.customPaletteName);
+                            }
                             if (event.useUnitPalette && event.mutationOwner) {
                                 anim.remapUnitColor(event.mutationOwner.color);
                             }

@@ -46,7 +46,24 @@ import { SpyEnteringAsHouseCondition } from "@/game/trigger/condition/SpyEnterin
 import { SpyEnteringAsInfantryCondition } from "@/game/trigger/condition/SpyEnteringAsInfantryCondition";
 import { TechTypeDoesNotExistCondition } from "@/game/trigger/condition/TechTypeDoesNotExistCondition";
 import { TechTypeExistsCondition } from "@/game/trigger/condition/TechTypeExistsCondition";
+import { ReverseEngineeredCondition } from "@/game/trigger/condition/ReverseEngineeredCondition";
+import { ReverseEngineersAnythingCondition } from "@/game/trigger/condition/ReverseEngineersAnythingCondition";
+import { ReverseEngineersTypeCondition } from "@/game/trigger/condition/ReverseEngineersTypeCondition";
+import { HouseOwnsTechnoTypeCondition } from "@/game/trigger/condition/HouseOwnsTechnoTypeCondition";
+import { HouseDoesNotOwnTechnoTypeCondition } from "@/game/trigger/condition/HouseDoesNotOwnTechnoTypeCondition";
+import { TechnoTypeDoesNotExistMoreThanCondition } from "@/game/trigger/condition/TechnoTypeDoesNotExistMoreThanCondition";
+import { AttackedOrDestroyedByAnyCondition } from "@/game/trigger/condition/AttackedOrDestroyedByAnyCondition";
+import { AttackedOrDestroyedByHouseCondition } from "@/game/trigger/condition/AttackedOrDestroyedByHouseCondition";
+import { DestroyedByHouseCondition } from "@/game/trigger/condition/DestroyedByHouseCondition";
+import { AllKeepAlivesDestroyedCondition } from "@/game/trigger/condition/AllKeepAlivesDestroyedCondition";
+import { AllKeepAliveBuildingsDestroyedCondition } from "@/game/trigger/condition/AllKeepAliveBuildingsDestroyedCondition";
+import { EmpStateChangeCondition } from "@/game/trigger/condition/EmpStateChangeCondition";
+import { DriverKilledCondition } from "@/game/trigger/condition/DriverKilledCondition";
+import { VehicleTakenCondition } from "@/game/trigger/condition/VehicleTakenCondition";
 import { TimerExpiredCondition } from "@/game/trigger/condition/TimerExpiredCondition";
+import { SuperWeaponCondition } from "@/game/trigger/condition/SuperWeaponCondition";
+import { AbductionCondition } from "@/game/trigger/condition/AbductionCondition";
+import { EnemyInSpotlightCondition } from "@/game/trigger/condition/EnemyInSpotlightCondition";
 export class TriggerConditionFactory {
     create(e: any, t: any) {
         switch (e.type) {
@@ -114,6 +131,9 @@ export class TriggerConditionFactory {
                 return new ObjectSelectedCondition(e, t);
             case TriggerEventType.ComesNearWaypoint:
                 return new ComesNearWaypointCondition(e, t);
+            case TriggerEventType.EnemyInSpotlight:
+            case TriggerEventType.EnemyInSpotlightNow:
+                return new EnemyInSpotlightCondition(e, t);
             case TriggerEventType.LocalIsSet:
                 return new LocalVariableCondition(e, t, true);
             case TriggerEventType.LocalIsCleared:
@@ -166,6 +186,48 @@ export class TriggerConditionFactory {
                 return new TechTypeExistsCondition(e, t);
             case TriggerEventType.TechTypeDoesNotExist:
                 return new TechTypeDoesNotExistCondition(e, t);
+            case TriggerEventType.UnderEMP:
+            case TriggerEventType.UnderEMPByHouse:
+            case TriggerEventType.RemovedEMP:
+            case TriggerEventType.RemovedEMPByHouse:
+                return new EmpStateChangeCondition(e, t);
+            case TriggerEventType.DriverKilled:
+            case TriggerEventType.DriverKilledByHouse:
+                return new DriverKilledCondition(e, t);
+            case TriggerEventType.VehicleTaken:
+            case TriggerEventType.VehicleTakenByHouse:
+                return new VehicleTakenCondition(e, t);
+            case TriggerEventType.Abducted:
+            case TriggerEventType.AbductedByHouse:
+            case TriggerEventType.AbductsSomething:
+            case TriggerEventType.AbductsSomethingOfHouse:
+                return new AbductionCondition(e, t);
+            case TriggerEventType.SuperWeaponActivated:
+            case TriggerEventType.SuperWeaponDeactivated:
+            case TriggerEventType.SuperWeaponActivatedNearWaypoint:
+                return new SuperWeaponCondition(e, t);
+            case TriggerEventType.ReverseEngineered:
+                return new ReverseEngineeredCondition(e, t);
+            case TriggerEventType.ReverseEngineersAnything:
+                return new ReverseEngineersAnythingCondition(e, t);
+            case TriggerEventType.ReverseEngineersType:
+                return new ReverseEngineersTypeCondition(e, t);
+            case TriggerEventType.HouseOwnsTechnoType:
+                return new HouseOwnsTechnoTypeCondition(e, t);
+            case TriggerEventType.HouseDoesNotOwnTechnoType:
+                return new HouseDoesNotOwnTechnoTypeCondition(e, t);
+            case TriggerEventType.AttackedOrDestroyedByAny:
+                return new AttackedOrDestroyedByAnyCondition(e, t);
+            case TriggerEventType.AttackedOrDestroyedByHouse:
+                return new AttackedOrDestroyedByHouseCondition(e, t);
+            case TriggerEventType.DestroyedByHouse:
+                return new DestroyedByHouseCondition(e, t);
+            case TriggerEventType.TechnoTypeDoesNotExistMoreThan:
+                return new TechnoTypeDoesNotExistMoreThanCondition(e, t);
+            case TriggerEventType.AllKeepAlivesDestroyed:
+                return new AllKeepAlivesDestroyedCondition(e, t);
+            case TriggerEventType.AllKeepAliveBuildingsDestroyed:
+                return new AllKeepAliveBuildingsDestroyedCondition(e, t);
             default:
                 throw new Error(`Unhandled trigger event type "${TriggerEventType[e.type]}"`);
         }
