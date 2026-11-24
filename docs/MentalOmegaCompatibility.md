@@ -26,6 +26,11 @@ extension runtime identifier; vanilla `ra2` and `yr` profiles remain separate.
   Their previews are embedded in the scenario files, so separate PNG previews
   are not needed for lobby loading.
 - VFS resolution has explicit layers and provenance diagnostics.
+- MO ships `stringtable00.csf`/`stringtable01.csf` inside `expandmo97.mix`, so
+  retail and profile CSF tables are merged only after the deferred profile
+  archives mount, immediately before screen construction. Country loading
+  briefings and special-unit names come from each country's `LoadScreenText`
+  rules, with the retail name maps retained as vanilla fallbacks.
 - The Ares scanner reports `vanilla`, `ares-known`, `mo-content`, and
   `unclassified` keys separately. An unknown key never implies Ares support.
 - Additional armor types and per-armor warhead verses are normalized through a
@@ -42,6 +47,16 @@ extension runtime identifier; vanilla `ra2` and `yr` profiles remain separate.
   subterranean elevation and horizontal speed, Mech's no-acceleration and
   reduced-speed behavior, and generic Ares Dig/DigIn/DigOut presentation
   fields. Full locomotor edge parity and content certification remain open.
+
+## Browser smoke checkpoint
+
+A local browser run with the MO profile loaded from the OPFS bundle showed the
+full 12-country MO multiplayer list plus Random/Observer, resolved
+`NAME:PacificFront` to "Pacific Front" in the lobby, displayed "Pacific Front"
+and the authored MO briefing on the loading screen, and started a Pacific
+Front vs AI skirmish whose running match reported Pacific/GDI for the human
+player. This is a menu/lobby/loading/runtime check, not a full match or
+multiplayer certification.
 
 ## Local Mental Omega 3.3.6 scan checkpoint
 
