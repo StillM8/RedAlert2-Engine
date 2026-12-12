@@ -650,7 +650,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         normalizedModelStatus: "complete",
         runtimeStatus: "partial",
         aiStatus: "partial",
-        presentationStatus: "missing",
+        presentationStatus: "partial",
         saveLoadStatus: "partial",
         multiplayerStatus: "partial",
         deterministic: true,
