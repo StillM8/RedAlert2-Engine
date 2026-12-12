@@ -682,13 +682,15 @@ describe("Ares MakeInfantry service and presentation integration", () => {
     });
 
     test("plays each authored animation sequentially and applies the unit palette", () => {
-        let listener: (event: any) => void = () => undefined;
+        // The handler subscribes to more than one event type, so the mock
+        // keeps a listener per type rather than a single slot.
+        const listeners = new Map<EventType, (event: any) => void>();
         const created: Array<{ name: string; finish: () => void; remaps: any[] }> = [];
         const game: any = {
             events: {
-                subscribe: (_type: EventType, callback: (event: any) => void) => {
-                    listener = callback;
-                    return () => undefined;
+                subscribe: (type: EventType, callback: (event: any) => void) => {
+                    listeners.set(type, callback);
+                    return () => listeners.delete(type);
                 },
             },
         };
@@ -711,7 +713,7 @@ describe("Ares MakeInfantry service and presentation integration", () => {
         event.animationChain = ["FIRST", "SECOND"];
         event.mutationOwner = owner;
         event.useUnitPalette = true;
-        listener(event);
+        listeners.get(EventType.TriggerAnim)!(event);
         expect(created.map((entry) => entry.name)).toEqual(["FIRST"]);
         expect(created[0].remaps).toEqual([owner.color]);
         created[0].finish();

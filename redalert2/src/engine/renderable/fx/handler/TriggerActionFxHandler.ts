@@ -30,6 +30,7 @@ export class TriggerActionFxHandler {
     private renderableManager: RenderableManager;
     private disposables: CompositeDisposable;
     private handleEvent: (event: TriggerAnimEvent) => void;
+    private handleParticleAnim: (event: any) => void;
     constructor(game: Game, renderableManager: RenderableManager) {
         this.game = game;
         this.renderableManager = renderableManager;
@@ -59,9 +60,26 @@ export class TriggerActionFxHandler {
                 }
             }
         };
+        // The retail Particle Anim action (88) plays a named animation at a
+        // waypoint, which is the same transient animation path the trigger
+        // animation action uses.
+        this.handleParticleAnim = (event: any) => {
+            if (!event?.animation) {
+                return;
+            }
+            this.renderableManager.createTransientAnim(event.animation, (anim: any) => {
+                const position = Coords.tile3dToWorld(
+                    event.tile.rx + 0.5,
+                    event.tile.ry + 0.5,
+                    event.tile.z ?? 0,
+                );
+                anim.setPosition(position);
+            });
+        };
     }
     init(): void {
         this.disposables.add(this.game.events.subscribe(EventType.TriggerAnim, this.handleEvent));
+        this.disposables.add(this.game.events.subscribe(EventType.TriggerParticleAnim, this.handleParticleAnim));
     }
     dispose(): void {
         this.disposables.dispose();

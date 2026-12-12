@@ -1,5 +1,12 @@
 import { resolveHousePlayer } from "@/game/trigger/HouseReference";
 import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
+import {
+    TriggerCameraToEvent,
+    TriggerFlashCameoEvent,
+    TriggerParticleAnimEvent,
+    TriggerSoundFxAtEvent,
+    TriggerTalkBubbleEvent,
+} from "@/game/event/TriggerRetailActionEvents";
 
 /**
  * The retail Yuri's Revenge trigger actions that the engine had not
@@ -7,12 +14,16 @@ import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
  *
  * A map trigger whose actions include an id the engine does not know is
  * skipped in its entirety, so a single unsupported action id disabled every
- * other action on that trigger. Across the Mental Omega map set these fifteen
- * ids disabled 164 whole triggers in 349 of 778 maps.
+ * other action on that trigger. Across the Mental Omega map set these ids
+ * disabled 164 whole triggers in 349 of 778 maps.
  *
  * The action ids and their meanings come from the retail trigger action
  * table; the parameter layout is the map format the engine's trigger reader
  * already parses (`mode, p1..p6`).
+ *
+ * Actions that change the simulation act on the world directly. Actions that
+ * only affect what the player sees dispatch an event, following the same
+ * pattern the existing sound and animation actions use.
  */
 
 /**
@@ -22,16 +33,15 @@ import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
  */
 export class ParticleAnimExecutor extends TriggerExecutor {
     execute(context: any): void {
-        const waypointId = this.action.params[1];
-        const tile = context.map.getTileAtWaypoint(waypointId);
+        const tile = context.map.getTileAtWaypoint(this.action.params[1]);
         if (!tile) {
             return;
         }
-        context.spawnParticleAnim?.({
+        context.events.dispatch(new TriggerParticleAnimEvent(
             tile,
-            animation: this.action.params[2],
-            frameCount: this.action.params[6],
-        });
+            String(this.action.params[2] ?? ""),
+            this.action.params[6],
+        ));
     }
 }
 
@@ -54,7 +64,7 @@ export class PlaySoundEffectRandomExecutor extends TriggerExecutor {
         if (!tile) {
             return;
         }
-        context.playSoundAt?.(sound, tile);
+        context.events.dispatch(new TriggerSoundFxAtEvent(String(sound), tile));
     }
 }
 
@@ -69,7 +79,7 @@ export class FlashTeamExecutor extends TriggerExecutor {
         if (!teamType) {
             return;
         }
-        context.flashTeam?.(teamType.id, this.action.params[6]);
+        context.events.dispatch(new TriggerFlashCameoEvent(String(teamType.id), this.action.params[6]));
     }
 }
 
@@ -85,7 +95,7 @@ export class TalkBubbleExecutor extends TriggerExecutor {
             return;
         }
         for (const object of targets ?? []) {
-            context.showTalkBubble?.(object, String(text));
+            context.events.dispatch(new TriggerTalkBubbleEvent(object, String(text)));
         }
     }
 }
@@ -122,8 +132,7 @@ export class CenterCameraAtWaypointExecutor extends TriggerExecutor {
         if (!tile) {
             return;
         }
-        context.cameraTarget = tile;
-        context.centerCameraAtWaypoint?.(tile);
+        context.events.dispatch(new TriggerCameraToEvent(tile));
     }
 }
 
@@ -194,7 +203,7 @@ export class FlashBuildingsOfTypeExecutor extends TriggerExecutor {
         if (!buildingType) {
             return;
         }
-        context.flashBuildingsOfType?.(String(buildingType), this.action.params[6]);
+        context.events.dispatch(new TriggerFlashCameoEvent(String(buildingType), this.action.params[6]));
     }
 }
 

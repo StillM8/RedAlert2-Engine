@@ -1,4 +1,5 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import { EventType } from "@/game/event/EventType";
 import { WorldScene } from '@/engine/renderable/WorldScene';
 import { WorldViewportHelper } from '@/engine/util/WorldViewportHelper';
 import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
@@ -65,6 +66,19 @@ export class WorldView {
             this.game.map.startingLocations[startLocationIndex];
         const panningHelper = new MapPanningHelper(this.game.map);
         worldScene.cameraPan.setPan(panningHelper.computeCameraPanFromTile(startPos.x, startPos.y));
+        // The retail trigger actions 48 and 112 move the camera to a waypoint.
+        // They run in the simulation and reach the view through an event,
+        // because the camera belongs to the presentation layer.
+        const cameraToListener = (event: any) => {
+            const tile = event?.tile;
+            if (!tile) {
+                return;
+            }
+            worldScene.cameraPan.setPan(
+                panningHelper.computeCameraPanFromTile(tile.rx, tile.ry),
+            );
+        };
+        this.disposables.add(this.game.events.subscribe(EventType.TriggerCameraTo, cameraToListener));
         try {
             console.log('[WorldView.init] startLocation', { startLocationIndex, startPos });
         }

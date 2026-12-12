@@ -78,5 +78,9 @@ export enum EventType {
     AresDriverKilled = 76,
     AresSuperWeaponDeactivate = 77,
     AresAbduction = 78,
-    AresSpotlightDiscovery = 79
+    AresSpotlightDiscovery = 79,
+    TriggerCameraTo = 80,
+    TriggerTalkBubble = 81,
+    TriggerParticleAnim = 82,
+    TriggerFlashCameo = 83
 }

@@ -1,5 +1,11 @@
 import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
+import { TriggerFlashCameoEvent } from "@/game/event/TriggerRetailActionEvents";
 
+/**
+ * Flash Cameo (retail id 115).
+ *
+ * Flashes the sidebar cameo of every object of a type.
+ */
 export class FlashCameoExecutor extends TriggerExecutor {
     execute(context: any): void {
         const request = {
@@ -7,6 +13,6 @@ export class FlashCameoExecutor extends TriggerExecutor {
             frames: this.action.params[6],
         };
         context.cameoFlash = request;
-        context.flashCameo?.(request);
+        context.events.dispatch(new TriggerFlashCameoEvent(String(request.objectType), request.frames));
     }
 }
