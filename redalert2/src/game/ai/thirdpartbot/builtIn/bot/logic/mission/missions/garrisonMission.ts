@@ -64,7 +64,7 @@ export class GarrisonMission extends Mission {
 
         const unitIds = this.getUnitIds();
         if (unitIds.length === 0) {
-            return requestUnits(GARRISON_INFANTRY_PRIORITIES);
+            return requestUnits(this.acceptableInfantry(context));
         }
         if (currentTick > this.lastOrderAt + GARRISON_ORDER_INTERVAL_TICKS) {
             this.lastOrderAt = currentTick;
@@ -73,6 +73,32 @@ export class GarrisonMission extends Mission {
         // Units that make it inside are limboed and drop out of the roster
         // automatically; when the building flips to us we disband above.
         return noop();
+    }
+
+    /**
+     * The infantry this building will actually accept.
+     *
+     * Ares' CanBeOccupiedBy narrows which infantry may enter, so the AI must
+     * not spend bodies that will be turned away at the door.
+     */
+    private acceptableInfantry(context: MissionContext): Record<string, number> {
+        const building = context.game.getGameObjectData(this.buildingId);
+        const allowed = building?.rules?.aresUrbanCombat?.canBeOccupiedBy;
+        if (!Array.isArray(allowed) || allowed.length === 0) {
+            return GARRISON_INFANTRY_PRIORITIES;
+        }
+        const normalized = allowed
+            .map((name: unknown) => String(name ?? "").trim().toLocaleLowerCase("en-US"))
+            .filter(Boolean);
+        const filtered: Record<string, number> = {};
+        for (const [name, priority] of Object.entries(GARRISON_INFANTRY_PRIORITIES)) {
+            if (normalized.includes(name.toLocaleLowerCase("en-US"))) {
+                filtered[name] = priority;
+            }
+        }
+        // If the authored list names none of our usual garrison infantry, the
+        // building is simply not worth garrisoning with them.
+        return filtered;
     }
 
     public getGlobalDebugText(): string | undefined {
@@ -132,7 +158,16 @@ export class GarrisonMissionFactory {
                 .map((mission) => (mission as any).buildingId),
         );
         let best: { id: number; distance: number } | null = null;
-        for (const id of game.getNeutralUnits((r: any) => r.canBeOccupied && (r.maxNumberOccupants ?? 0) > 0)) {
+        // A raidable bunker can be taken from the enemy as well as claimed
+        // from the neutrals, so the search covers both.
+        const candidateIds = new Set<number>([
+            ...game.getNeutralUnits((r: any) => r.canBeOccupied && (r.maxNumberOccupants ?? 0) > 0),
+            ...game.getVisibleUnits(context.player.name, "hostile", (r: any) =>
+                r.canBeOccupied &&
+                (r.maxNumberOccupants ?? 0) > 0 &&
+                r.aresUrbanCombat?.bunkerRaidable === true),
+        ]);
+        for (const id of candidateIds) {
             if (takenIds.has(id)) {
                 continue;
             }

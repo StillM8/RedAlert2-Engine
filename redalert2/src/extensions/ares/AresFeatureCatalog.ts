@@ -947,7 +947,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         parserStatus: "complete",
         normalizedModelStatus: "complete",
         runtimeStatus: "complete",
-        aiStatus: "missing",
+        aiStatus: "partial",
         presentationStatus: "partial",
         saveLoadStatus: "partial",
         multiplayerStatus: "partial",
@@ -956,7 +956,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresUrbanCombat.test.ts", "AresUrbanCombatProjectileHook.test.ts", "AresUrbanCombatRuntimeAdapter.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "Urban Combat is implemented end to end, not partially. The projectile path applies generic pass-through, fatal-rate, and occupant damage decisions while preserving ordinary detonation when optional data is absent. Trench traversal follows Ares #666: same-trench-kind, adjacency within one cell, target not full, and an atomic occupant transfer that never leaves the infantry in limbo. Raidable capture changes the building owner on the first occupant and reverts it when the garrison empties, and a raided building cannot be sold; Antares #838 is honoured, so a defeated previous owner does not get the building back. Advanced Rubble transitions are wired through AresAdvancedRubbleTrait. The garrison state the rules act on is persisted: GarrisonTrait captures occupant object ids and the retained owner through its versioned codec, and the owning object participates in the world snapshot. The AI axis is still open: the built-in AI does not choose to garrison or raid on the strength of these rules.",
+        notes: "Urban Combat is implemented end to end, not partially. The projectile path applies generic pass-through, fatal-rate, and occupant damage decisions while preserving ordinary detonation when optional data is absent. Trench traversal follows Ares #666: same-trench-kind, adjacency within one cell, target not full, and an atomic occupant transfer that never leaves the infantry in limbo. Raidable capture changes the building owner on the first occupant and reverts it when the garrison empties, and a raided building cannot be sold; Antares #838 is honoured, so a defeated previous owner does not get the building back. Advanced Rubble transitions are wired through AresAdvancedRubbleTrait. The garrison state the rules act on is persisted: GarrisonTrait captures occupant object ids and the retained owner through its versioned codec, and the owning object participates in the world snapshot. The built-in AI now garrisons on the strength of these rules: it only spends infantry the building will actually accept (Ares CanBeOccupiedBy), and it raids an enemy Bunker.Raidable as well as claiming a neutral one. What is still open is the tactical side: the AI does not yet weigh a raid against the cost of the infantry it loses.",
     },
     {
         id: "ares.secret-labs",
