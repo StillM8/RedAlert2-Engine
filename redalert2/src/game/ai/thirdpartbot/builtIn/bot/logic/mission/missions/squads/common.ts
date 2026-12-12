@@ -1,6 +1,8 @@
 import { AttackState, MovementZone, ObjectType, OrderType, StanceType, UnitData, Vector2, ZoneType } from "../../../../../game-api";
 import { getDistanceBetweenPoints, getDistanceBetweenUnits } from "../../../map/map";
 import { BatchableAction } from "../../actionBatcher";
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import {
     evaluateAresAbductionTarget,
     type AresAbductorWeapon,
@@ -122,6 +124,20 @@ export function getAttackWeight(attacker: UnitData, target: UnitData, squadHasAi
     if (target.maxHitPoints > 0) {
         bonus += (1 - target.hitPoints / target.maxHitPoints) * 8;
     }
+    // Ares veterancy: an Elite target has a damage multiplier the attacker
+    // has to chew through, so it is worth more attention than a fresh one.
+    // A self-healing veteran recovers, so it is a more dangerous target to
+    // leave alone, not a safer one.
+    const targetVeterancy = veteranThreatOf(target);
+    if (targetVeterancy === "elite") {
+        bonus += 4;
+    }
+    else if (targetVeterancy === "veteran") {
+        bonus += 2;
+    }
+    if (hasAresSelfHealingVeterancy(target)) {
+        bonus += 5;
+    }
     // Armed targets shoot back; silence them before chewing on walls.
     if (target.primaryWeapon) {
         bonus += 3;
@@ -173,4 +189,37 @@ export function aresAbductorWeaponOf(attacker: UnitData): AresAbductorWeapon | n
         abductBelowPercent: chronoPrison.abductBelowPercent,
         maxHealth: chronoPrison.maxHealth,
     };
+}
+
+/**
+ * The threat a unit's Ares veterancy represents.
+ *
+ * `veteranLevel` is the retail rank (None/Veteran/Elite). The Ares
+ * `VeteranAbilities` / `EliteAbilities` lists decide what that rank actually
+ * does for a given TechnoType, so a unit that heals itself is a more
+ * dangerous wounded target than one that cannot.
+ */
+export function veteranThreatOf(unit: UnitData): "none" | "veteran" | "elite" {
+    const level = unit.veteranLevel;
+    if (level >= VeteranLevel.Elite) return "elite";
+    if (level >= VeteranLevel.Veteran) return "veteran";
+    return "none";
+}
+
+/**
+ * True when the unit's authored Ares veterancy lets it recover on its own.
+ *
+ * A self-healing target must not be treated as nearly finished just because
+ * it is currently hurt.
+ */
+export function hasAresSelfHealingVeterancy(unit: UnitData): boolean {
+    const rules: any = unit.rules;
+    const veteran = rules?.veteranAbilities;
+    const elite = rules?.eliteAbilities;
+    const selfHeal = VeteranAbility.SELF_HEAL;
+    const has = (set: unknown) => !!set && typeof (set as Set<number>).has === "function"
+        && (set as Set<number>).has(selfHeal);
+    if (unit.veteranLevel >= VeteranLevel.Elite && has(elite)) return true;
+    if (unit.veteranLevel >= VeteranLevel.Veteran && has(veteran)) return true;
+    return false;
 }
