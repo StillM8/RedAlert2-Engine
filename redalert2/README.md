@@ -74,6 +74,7 @@ scripts/                Browser regression and development tooling
 src-tauri/              Tauri desktop shell
 ```
 
-Focused regression scripts are available through `bun run debug:*`. Run the
-script that covers the system being changed in addition to the type-check and
-production build.
+`bun test` is the regression gate; run it together with the type-check and
+production build. Browser-level flow scripts (`bun run debug:*`) are not
+currently present in the tree — see the note in the top-level
+[README](../README.md#verification).

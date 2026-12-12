@@ -234,7 +234,6 @@ Important commands and locations:
 | `scripts/setup.sh` | Local dependency setup and user-owned resource import |
 | `scripts/build-android.sh` | Web build, Android staging, Gradle APK, optional device install |
 | `scripts/build-ios.sh` | Web build, iOS staging, XcodeGen, and Xcode build |
-| `bun run debug:*` | Focused browser regression flows under `redalert2/` |
 
 ## Verification
 
@@ -247,15 +246,17 @@ bun test
 bun run build
 ```
 
-When changing a specific system, run its focused regression flow as well. For
-example:
+The `bun test` suite is the automated regression gate. It covers the engine's
+rules parsing, simulation, determinism, Ares compatibility layer, and the
+release asset guards.
 
-```sh
-bun run debug:options
-bun run debug:skirmish
-bun run debug:game-res-init
-bun run debug:superweapon
-```
+> **Note on browser flow scripts.** Earlier revisions referenced
+> `bun run debug:*` focused browser flows. Those scripts were never committed:
+> a broad `scripts/` rule in `redalert2/.gitignore` excluded the whole
+> directory, so the `package.json` entries pointed at files that did not exist.
+> The rule is now scoped to build output, and the dead `package.json`
+> entries have been removed rather than left pointing at missing files.
+> Reintroducing browser-level flows is tracked as follow-up work.
 
 A passing type-check, test suite, or build does not imply complete retail,
 Ares, or Mental Omega compatibility. Automated coverage is selective; imported
