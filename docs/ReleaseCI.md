@@ -15,17 +15,49 @@ the repository root. The check rejects known extracted string-table names,
 It is deliberately a **narrow denylist**, not a comprehensive asset, copyright,
 license, or final-package scanner. Passing it does not authorize distribution.
 Run it on local staged frontend copies too, including after `--no-web`; inspect
-final APKs, native bundles and other artifacts separately. The current iOS
-script requires the local CSFs, so a clean release path remains unresolved—do
-not delete the user's files to satisfy this check or claim the guard fixes iOS.
+final APKs, native bundles and other artifacts separately.
+
+### Retail string tables are removed from the build
+
+`scripts/prepare-gameres.ts` extracts Westwood's English string tables
+(`general.csf`, `generalmd.csf`) from the player's own installation into
+`redalert2/public/`. Vite copies everything in `public/` into `dist/`, so a
+local build would otherwise embed them in the distributable.
+
+The `strip-retail-string-tables` Vite plugin removes them from the build
+output, so a release artifact never contains retail-derived strings. The
+committed JSON locale under `redalert2/public/res/locale/` supplies the
+pre-import UI text instead, and the `LocaleCoverage` test keeps it complete.
+Because of this, the iOS build no longer requires the local CSF files: it
+warns when they are absent instead of failing, and a clean checkout can
+produce a release build.
+
+## Release contract check
+
+`scripts/simulate-release.sh` mirrors the release workflow's own preconditions
+so that a mismatch is caught before a release job fails. It checks that:
+
+- the version in `redalert2/src-tauri/tauri.conf.json` agrees with
+  `redalert2/src-tauri/Cargo.toml` and `redalert2/src/version.ts`;
+- the tag scheme accepts that version;
+- the artifact names the checksum job requires are the ones the packaging
+  jobs produce;
+- every CI artifact upload matches the download pattern the checksum and
+  publish jobs glob;
+- the packaging jobs locate the Rust binary at its current name;
+- the frontend production build succeeds and still passes the asset guard.
+
+It runs in CI as the `ci / release-contract` job.
 
 ## Maintainer prerequisites
 
 - Permission to run GitHub Actions and, for publication, permission to create
   or update a GitHub Release.
 - A source ref whose `redalert2/src-tauri/tauri.conf.json` version is the
-  intended release version. Keep that version aligned with
-  `redalert2/src-tauri/Cargo.toml`.
+  intended release version. That file is the version source of truth; keep
+  `redalert2/src-tauri/Cargo.toml`, `redalert2/src/version.ts`,
+  `redalert2/package.json`, the Android `versionName` fallback and the iOS
+  `CFBundleShortVersionString` aligned with it.
 - For a published release, the complete production signing secret set below.
   Store secrets in GitHub Actions; never put certificate material or passwords
   in the repository or workflow inputs.
@@ -39,7 +71,7 @@ jobs consume that validated frontend artifact rather than rebuilding it.
 
 ### Validation build
 
-Use **Actions → Build Red Alert 2 all platforms → Run workflow**. Select the
+Use **Actions → Build Open RTS Engine all platforms → Run workflow**. Select the
 source branch, tag, or SHA in `source_ref` and leave
 **Publish/update a GitHub Release** disabled. This produces downloadable CI
 artifacts but does not publish a GitHub Release.
