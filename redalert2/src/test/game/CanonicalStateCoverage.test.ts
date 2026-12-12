@@ -28,6 +28,36 @@ function worldsDivergingOnlyByOwner(): [QualifiedWorld, QualifiedWorld] {
     return [first, second];
 }
 
+describe("canonical state Ares runtime coverage", () => {
+    test("the top-level hash observes the Ares particle runtimes", () => {
+        // The Ares particle runtime and its damage cloud scheduler live outside
+        // the object graph. They decide when and how much damage a particle
+        // applies, so the top-level hash has to see them: two lockstep clients
+        // that disagree about a particle must not fingerprint the same.
+        const first = createQualifiedWorld({ seed: 9101 });
+        const second = createQualifiedWorld({ seed: 9101 });
+
+        const particleType = {
+            id: "Gas1",
+            behavesLike: "Gas",
+            maxEC: 10,
+            damage: 5,
+            damageRange: 2,
+            warhead: "GasWH",
+        };
+        (first.game as any).aresParticleRuntime.types.set?.("gas1", particleType);
+
+        const firstId = (first.game as any).aresParticleRuntime.spawn(particleType, { position: [1, 2, 3] });
+        (first.game as any).aresParticleDamageRuntime.attach(firstId, {
+            pulseEveryFrames: 3,
+            nextPulseFrame: 9,
+            warheadName: "GasWH",
+        });
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+});
+
 describe("canonical state ownership coverage", () => {
     test("two worlds differing only in an object's owner produce different hashes", () => {
         const [first, second] = worldsDivergingOnlyByOwner();
