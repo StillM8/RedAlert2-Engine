@@ -67,6 +67,31 @@ import { ToggleTriggerExecutor } from "@/game/trigger/executor/ToggleTriggerExec
 import { TurnOnOffBuildingExecutor } from "@/game/trigger/executor/TurnOnOffBuildingExecutor";
 import { UnrevealAroundWaypointExecutor } from "@/game/trigger/executor/UnrevealAroundWaypointExecutor";
 import { WinLoseExecutor } from "@/game/trigger/executor/WinLoseExecutor";
+import {
+    AuxiliaryPowerExecutor,
+    KillDriversOfExecutor,
+    SetEvaVoiceExecutor,
+    SetGroupExecutor,
+} from "@/game/trigger/executor/AresTriggerActionExecutors";
+import { UnsupportedActionExecutor } from "@/game/trigger/executor/UnsupportedActionExecutor";
+import {
+    AutoBaseBuildingExecutor,
+    CenterCameraAtWaypointExecutor,
+    DestroyAllBuildingsExecutor,
+    DestroyAllLandUnitsExecutor,
+    FlashBuildingsOfTypeExecutor,
+    FlashTeamExecutor,
+    JumpCameraHomeExecutor,
+    LightningStrikeAtExecutor,
+    MeteorShowerExecutor,
+    MindControlBaseExecutor,
+    ParticleAnimExecutor,
+    PlaySoundEffectRandomExecutor,
+    ReinforcementByChronoExecutor,
+    RetintExecutor,
+    TalkBubbleExecutor,
+    WakeupAllSleepersExecutor,
+} from "@/game/trigger/executor/RetailYrTriggerActionExecutors";
 export class TriggerExecutorFactory {
     create(e: any, t: any) {
         switch (e.type) {
@@ -154,7 +179,7 @@ export class TriggerExecutorFactory {
                 return new InputLockExecutor(e, t, true);
             case TriggerActionType.UnlockInput:
                 return new InputLockExecutor(e, t, false);
-            case TriggerActionType.CenterCameraAtWaypoint:
+            case TriggerActionType.MoveCameraToWaypoint:
                 return new CenterCameraExecutor(e, t);
             case TriggerActionType.ReshroudMap:
                 return new ReshroudMapExecutor(e, t);
@@ -198,7 +223,9 @@ export class TriggerExecutorFactory {
                 return new PlaySoundFxAtExecutor(e, t);
             case TriggerActionType.UnrevealAroundWaypoint:
                 return new UnrevealAroundWaypointExecutor(e, t);
-            case TriggerActionType.LightningStrike:
+            case TriggerActionType.LightningStrikeAt:
+                return new LightningStrikeAtExecutor(e, t);
+            case TriggerActionType.LightningStormStrike:
                 return new LightningStrikeExecutor(e, t);
             case TriggerActionType.TimerText:
                 return new TimerTextExecutor(e, t);
@@ -232,8 +259,56 @@ export class TriggerExecutorFactory {
                 return new AresFirestormExecutor(e, t, true);
             case TriggerActionType.DeactivateFirestorm:
                 return new AresFirestormExecutor(e, t, false);
+            case TriggerActionType.AuxiliaryPower:
+                return new AuxiliaryPowerExecutor(e, t);
+            case TriggerActionType.KillDriversOf:
+                return new KillDriversOfExecutor(e, t);
+            case TriggerActionType.SetEvaVoice:
+                return new SetEvaVoiceExecutor(e, t);
+            case TriggerActionType.SetGroup:
+                return new SetGroupExecutor(e, t);
+            case TriggerActionType.ParticleAnim:
+                return new ParticleAnimExecutor(e, t);
+            case TriggerActionType.PlaySoundEffectRandom:
+                return new PlaySoundEffectRandomExecutor(e, t);
+            case TriggerActionType.FlashTeam:
+                return new FlashTeamExecutor(e, t);
+            case TriggerActionType.TalkBubble:
+                return new TalkBubbleExecutor(e, t);
+            case TriggerActionType.ReinforcementByChrono:
+                return new ReinforcementByChronoExecutor(e, t);
+            case TriggerActionType.CenterCameraAtWaypoint:
+                return new CenterCameraAtWaypointExecutor(e, t);
+            case TriggerActionType.DestroyAllBuildings:
+                return new DestroyAllBuildingsExecutor(e, t);
+            case TriggerActionType.DestroyAllLandUnits:
+                return new DestroyAllLandUnitsExecutor(e, t);
+            case TriggerActionType.MindControlBase:
+                return new MindControlBaseExecutor(e, t);
+            case TriggerActionType.FlashBuildingsOfType:
+                return new FlashBuildingsOfTypeExecutor(e, t);
+            case TriggerActionType.RetintRed:
+                return new RetintExecutor(e, t, "red");
+            case TriggerActionType.RetintGreen:
+                return new RetintExecutor(e, t, "green");
+            case TriggerActionType.RetintBlue:
+                return new RetintExecutor(e, t, "blue");
+            case TriggerActionType.JumpCameraHome:
+                return new JumpCameraHomeExecutor(e, t);
+            case TriggerActionType.LightningStrikeAt:
+                return new LightningStrikeAtExecutor(e, t);
+            case TriggerActionType.WakeupAllSleepers:
+                return new WakeupAllSleepersExecutor(e, t);
+            case TriggerActionType.AutoBaseBuilding:
+                return new AutoBaseBuildingExecutor(e, t);
+            case TriggerActionType.MeteorShower:
+                return new MeteorShowerExecutor(e, t);
             default:
-                throw new Error(`Unhandled action type "${TriggerActionType[e.type]}"`);
+                // An action id the engine does not implement must not abort the
+                // match. A map that uses an action from a mod the engine does
+                // not support would otherwise crash on the first trigger it
+                // fires. Report it once, clearly, and carry on.
+                return new UnsupportedActionExecutor(e, t);
         }
     }
 }

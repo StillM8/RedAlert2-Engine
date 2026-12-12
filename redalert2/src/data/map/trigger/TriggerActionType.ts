@@ -41,7 +41,8 @@ export enum TriggerActionType {
     DetonateWarhead = 42,
     LockInput = 46,
     UnlockInput = 47,
-    CenterCameraAtWaypoint = 48,
+    /** Retail id 48 is "Move Camera To Waypoint", distinct from id 112. */
+    MoveCameraToWaypoint = 48,
     ReshroudMap = 51,
     EnableTrigger = 53,
     DisableTrigger = 54,
@@ -63,7 +64,8 @@ export enum TriggerActionType {
     NukeStrike = 95,
     PlaySoundFxAt = 99,
     UnrevealAroundWaypoint = 101,
-    LightningStrike = 102,
+    /** Retail id 102 is "Lightning Storm Strike"; id 90 is a single strike. */
+    LightningStormStrike = 102,
     TimerText = 103,
     SetObjectTechLevel = 106,
     CreateCrate = 108,
@@ -80,7 +82,43 @@ export enum TriggerActionType {
     SuperweaponSetRechargeTime = 132,
     SuperweaponReset = 134,
     SetBaseCenterCell = 137,
+    // Retail Yuri's Revenge actions the engine had not implemented. A trigger
+    // using one of these was skipped in its entirety, so they disabled every
+    // other action on the same trigger.
+    ParticleAnim = 88,
+    PlaySoundEffectRandom = 98,
+    FlashTeam = 104,
+    TalkBubble = 105,
+    ReinforcementByChrono = 107,
+    CenterCameraAtWaypoint = 112,
+    DestroyAllBuildings = 120,
+    DestroyAllLandUnits = 121,
+    MindControlBase = 123,
+    FlashBuildingsOfType = 131,
+    RetintRed = 142,
+    RetintGreen = 143,
+    RetintBlue = 144,
+    JumpCameraHome = 145,
+    /** Retail id 90: a single lightning strike, distinct from id 102. */
+    LightningStrikeAt = 90,
+    /** Retail id 82: wakes every sleeping unit on the map. */
+    WakeupAllSleepers = 82,
+    /** Retail id 30: toggles a house's automatic base building. */
+    AutoBaseBuilding = 30,
+    /** Retail id 58: rains meteors onto a waypoint. */
+    MeteorShower = 58,
     // Ares map actions: preferred AI targeting cells for the trigger house.
     SetAresOffensivePreferredCell = 135,
-    SetAresDefensivePreferredCell = 140
+    SetAresDefensivePreferredCell = 140,
+    // Ares trigger actions (documented in the Ares 3.0p1 trigger action
+    // reference). These extend the trigger system; they never change how a
+    // vanilla map behaves.
+    /** Auxiliary Power: adds an amount to a house's auxiliary power. */
+    AuxiliaryPower = 146,
+    /** Kill Drivers Of: kills the drivers of the objects carrying the trigger. */
+    KillDriversOf = 147,
+    /** Set EVA Voice: sets the house's EVA voice index. */
+    SetEvaVoice = 148,
+    /** Set Group: sets the group number of the object that triggered it. */
+    SetGroup = 149
 }

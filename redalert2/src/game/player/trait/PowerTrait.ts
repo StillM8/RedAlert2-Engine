@@ -107,6 +107,30 @@ export class PowerTrait {
     getAresAuxiliaryPower(): number {
         return this.auxiliaryPower;
     }
+
+    /**
+     * Applies a permanent change to a house's auxiliary power.
+     *
+     * The Ares Auxiliary Power trigger action (146) adds an amount to the
+     * target house, and may be negative to create a drain or to remove
+     * auxiliary power that was given earlier. The change is cumulative, and
+     * it persists across save/load because the auxiliary power is part of
+     * the player's own state.
+     */
+    applyAresAuxiliaryPower(amount: number): number {
+        if (!Number.isFinite(amount) || amount === 0) {
+            return this.auxiliaryPower;
+        }
+        const delta = Math.trunc(amount);
+        this.auxiliaryPower += delta;
+        if (delta >= 0) {
+            this.power += delta;
+        }
+        else {
+            this.drain += -delta;
+        }
+        return this.auxiliaryPower;
+    }
     updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any) {
         const power = object.rules.power;
         if (!power)

@@ -275,7 +275,7 @@ describe("map trigger readers", () => {
             TriggerActionType.PlayAnimAt,
             TriggerActionType.LockInput,
             TriggerActionType.UnlockInput,
-            TriggerActionType.CenterCameraAtWaypoint,
+            TriggerActionType.MoveCameraToWaypoint,
             TriggerActionType.AITriggersBegin,
             TriggerActionType.AITriggersStop,
             TriggerActionType.ReinforcementAtWaypoint,
