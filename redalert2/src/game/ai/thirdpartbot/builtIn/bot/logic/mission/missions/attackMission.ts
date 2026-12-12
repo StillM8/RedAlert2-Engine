@@ -10,6 +10,7 @@ import { MissionContext, SupabotContext } from "../../common/context";
 import { UnitComposition } from "../../../strategy/strategy";
 import { SideComposition } from "../../../strategy/compositionUtils";
 import { AiTriggerDatabase, AiTriggerEntry, TargetIntent } from "../../ai-ini/aiTriggerDb";
+import { resolveAiTeamDiscipline, type AiSquadDiscipline } from "../../ai-ini/aiTeamDiscipline";
 import { EffectiveBotConfig, TargetPreference } from "../../../../botProfiles";
 import { isTriggerMasked } from "../../../strategy/doctrines";
 import type { AttackLane } from "./squads/combatSquad";
@@ -73,11 +74,13 @@ export class AttackMission extends Mission<AttackFailReason> {
         private targetIntent: TargetIntent = null,
         // Approach lane (Generals-style Center/Flank/Backdoor pathing).
         lane: AttackLane = "center",
+        // The team's authored discipline: whether it breaks off a lost fight.
+        discipline: AiSquadDiscipline = "standard",
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
         super(uniqueName, logger);
-        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane);
+        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane, discipline);
         this.requestedUnitCount = composition.maximumUnits;
     }
 
@@ -729,6 +732,7 @@ export class AttackMissionFactory {
                 this.launchTimeoutTicks,
                 intent,
                 lane,
+                resolveAiTeamDiscipline(triggerEntry?.teamType),
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;

@@ -1168,6 +1168,27 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         targetModUsage: "required",
         notes: "IFVMode, 1-based WeaponTurretIndex*, WeaponUIName*, and VoiceIFVRepair are normalized generically; passenger changes re-evaluate the selected weapon, turret, and tooltip through the shared GunnerTrait path. VoiceIFVRepair is now consumed by the repair-order feedback path (falls back to VoiceAttack when absent). Full passenger weapon/turret parity, save/load, and multiplayer synchronization remain open.",
     },
+    {
+        id: "ares.ai-team-discipline",
+        title: "Generic AI team discipline from the authored team keys",
+        category: "new",
+        sourceDocuments: ["new/miscellaneousmoddingenhancements.rst"],
+        documentedKeys: ["Aggressive", "Suicide", "GuardSlower", "AvoidThreats", "VeteranLevel", "Recruiter"],
+        documentedSections: ["TeamType"],
+        parserStatus: "complete",
+        normalizedModelStatus: "complete",
+        runtimeStatus: "partial",
+        aiStatus: "partial",
+        presentationStatus: "complete",
+        saveLoadStatus: "complete",
+        multiplayerStatus: "partial",
+        deterministic: true,
+        verificationStatus: "synthetic",
+        tests: ["AiTeamDiscipline.test.ts"],
+        dependencies: ["ares.effective-ini"],
+        targetModUsage: "required",
+        notes: "The authored team keys are parsed from the merged ai(md).ini team sections. Aggressive and Suicide now decide whether a squad breaks off a clearly-lost fight: an ordinary team breaks off, an aggressive team presses on, and a suicidal team never breaks off. The behaviour is read from the authored keys, so a team without them behaves exactly as before. GuardSlower is effectively covered by the squad's slowest-unit leader selection, and VeteranLevel, Recruiter, AvoidThreats, and the remaining team keys are parsed but not yet acted on; the bot's recruitment model differs from retail's, so those need a matching design rather than a direct hook.",
+    },
 ];
 
 function capabilityIdFor(path: string): string {

@@ -33,6 +33,30 @@ export interface AiTeamType {
     autocreate: boolean;
     taskForceId: string;
     scriptId: string;
+    /**
+     * TeamType.VeteranLevel: the veteran rank the team's units are created
+     * at. Retail uses 0 for a plain team and 1 for a veteran team.
+     */
+    veteranLevel: number;
+    /**
+     * TeamType.GuardSlower: the team guards its own slower units, so the
+     * faster members wait for the stragglers instead of leaving them behind.
+     */
+    guardSlower: boolean;
+    /**
+     * TeamType.AvoidThreats: the team avoids the threat zones the enemy
+     * projects, rather than marching through them.
+     */
+    avoidThreats: boolean;
+    /**
+     * TeamType.Aggressive: the team keeps pressing its target instead of
+     * breaking off when the fight turns.
+     */
+    aggressive: boolean;
+    /**
+     * TeamType.Suicide: the team is expendable and does not retreat.
+     */
+    suicide: boolean;
 }
 
 /**
@@ -259,6 +283,11 @@ export class AiTriggerDatabase {
                     autocreate: parseBool(section.getString("Autocreate")),
                     taskForceId,
                     scriptId: section.getString("Script"),
+                    veteranLevel: section.getNumber("VeteranLevel", 0),
+                    guardSlower: parseBool(section.getString("GuardSlower")),
+                    avoidThreats: parseBool(section.getString("AvoidThreats")),
+                    aggressive: parseBool(section.getString("Aggressive")),
+                    suicide: parseBool(section.getString("Suicide")),
                 });
             }
         }

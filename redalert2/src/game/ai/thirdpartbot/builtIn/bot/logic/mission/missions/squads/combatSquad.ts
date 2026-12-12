@@ -19,6 +19,7 @@ import { ActionBatcher, BatchableAction } from "../../actionBatcher";
 import { Squad } from "./squad";
 import { Mission, MissionAction, disbandMission, grabCombatants, noop } from "../../mission";
 import { MissionContext } from "../../../common/context";
+import { aiDisciplineMayRetreat, type AiSquadDiscipline } from "../../../ai-ini/aiTeamDiscipline";
 
 const TARGET_UPDATE_INTERVAL_TICKS = 10;
 
@@ -105,6 +106,8 @@ export class CombatSquad implements Squad {
      * @param radius
      * @param canRetreat whether the squad may break off a clearly-lost fight
      *                   (attack squads yes, base defense no)
+     * @param discipline the authored team discipline, which decides whether
+     *                   a losing squad presses on or breaks off
      */
     constructor(
         private rallyArea: Vector2,
@@ -112,6 +115,7 @@ export class CombatSquad implements Squad {
         private radius: number,
         private canRetreat: boolean = false,
         private lane: AttackLane = "center",
+        private discipline: AiSquadDiscipline = "standard",
     ) {}
 
     public getGlobalDebugText(): string | undefined {
@@ -279,8 +283,11 @@ export class CombatSquad implements Squad {
                 }
 
                 // Losing-fight check: break off before the squad evaporates.
+                // An aggressive team presses on, and a suicidal team never
+                // breaks off, per the authored team discipline.
                 if (
                     this.canRetreat &&
+                    aiDisciplineMayRetreat(this.discipline) &&
                     validCenter &&
                     currentTick > this.lastFightEvalAt + FIGHT_EVAL_INTERVAL_TICKS
                 ) {
