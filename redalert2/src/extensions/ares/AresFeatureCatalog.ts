@@ -691,7 +691,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         parserStatus: "complete",
         normalizedModelStatus: "complete",
         runtimeStatus: "partial",
-        aiStatus: "missing",
+        aiStatus: "partial",
         presentationStatus: "partial",
         saveLoadStatus: "partial",
         multiplayerStatus: "partial",
@@ -700,7 +700,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresReverseEngineer.test.ts", "AresReverseEngineerTriggers.test.ts", "AresFactoryOwnerPersistence.test.ts", "AresTriggerEvaSound.test.ts", "EvaQueue.test.ts"],
         dependencies: ["ares.effective-ini", "ares.generic-prerequisites"],
         targetModUsage: "required",
-        notes: "Grinder entry, case-insensitive ReversedAs output unlocks, production prerequisite exceptions, deterministic production-extension persistence, spy reset, and Ares trigger events 62-65 and 78-80 are wired. EMP events observe actual disable/reactivation transitions, retain the disabling house across a delayed-unload boundary, and order house-specific events before general ones. Trigger 78 queries current house access; trigger 80 checks the original source type before trigger 79's generic success event. First-unlock EVA is emitted as an owner-scoped ordered sequence; UndoReverseEngineer clears the target house and emits EVA_TechnologyStolen on effect execution. AI, full-game save/load, replay/lockstep certification, runtime EVA priority/preemption, and target-content verification remain open.",
+        notes: "Grinder entry, case-insensitive ReversedAs output unlocks, production prerequisite exceptions, deterministic production-extension persistence, spy reset, and Ares trigger events 62-65 and 78-80 are wired. EMP events observe actual disable/reactivation transitions, retain the disabling house across a delayed-unload boundary, and order house-specific events before general ones. Trigger 78 queries current house access; trigger 80 checks the original source type before trigger 79's generic success event. First-unlock EVA is emitted as an owner-scoped ordered sequence; UndoReverseEngineer clears the target house and emits EVA_TechnologyStolen on effect execution. The built-in AI now uses a grinder: it picks the most valuable readable enemy unit, finds the nearest grinder, and sends a unit into it so the technology is stolen rather than merely sold. The mission asks for a replacement unit when the one it sent is consumed and gives up on a deadline, so it cannot spin. Full-game save/load, replay/lockstep certification, runtime EVA priority/preemption, and target-content verification remain open.",
     },
     {
         id: "ares.custom-superweapons",

@@ -6,6 +6,7 @@ import { DefenceMission, DefenceMissionFactory } from "../logic/mission/missions
 import { EngineerMissionFactory } from "../logic/mission/missions/engineerMission";
 import { GarrisonMissionFactory } from "../logic/mission/missions/garrisonMission";
 import { SpyMissionFactory } from "../logic/mission/missions/spyMission";
+import { ReverseEngineerMission } from "../logic/mission/missions/reverseEngineerMission";
 import { SupabotContext } from "../logic/common/context";
 import { MissionController } from "../logic/mission/missionController";
 import { DebugLogger } from "../logic/common/utils";
@@ -246,6 +247,9 @@ export class DefaultStrategy implements Strategy {
         this.engineerFactory.maybeCreateMissions(context, missionController, logger);
         this.garrisonFactory.maybeCreateMissions(context, missionController, logger);
         this.spyFactory.maybeCreateMissions(context, missionController, logger);
+        // Ares reverse engineering: only when the content actually uses it,
+        // which the mission checks before it creates anything.
+        ReverseEngineerMission.maybeCreateMissions(context, missionController, logger, this.config);
 
         // Counterattack: the moment a defence stands down (attackers wiped or
         // driven off), punch back while the enemy army is spent. Opportunists
