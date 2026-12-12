@@ -120,6 +120,29 @@ describe("Ares Urban Combat garrison integration", () => {
         expect(bunker.owner).toBe(captured);
     });
 
+    test("a defeated previous owner does not get the raided building back", () => {
+        // Antares #838: a raided building is only returned to its previous
+        // owner if that house has not been defeated. A defeated house has no
+        // claim on the building, so it stays with the raider.
+        const defeated = owner("defeated");
+        defeated.defeated = true;
+        const raiderOwner = owner("raider");
+        const bunker = building(defeated, { bunkerRaidable: true, canBeOccupiedBy: [] });
+        const game: any = {
+            areFriendly: (left: any, right: any) => left.owner === right.owner,
+            changeObjectOwner: (target: any, nextOwner: any) => { target.owner = nextOwner; },
+        };
+
+        bunker.garrisonTrait.beginTemporaryOccupation(raiderOwner, game);
+        expect(bunker.owner).toBe(raiderOwner);
+
+        // The garrison empties, so the raid status is re-evaluated. The
+        // defeated previous owner is not restored.
+        bunker.garrisonTrait.restoreTemporaryOwnerIfEmpty(game);
+        expect(bunker.owner).toBe(raiderOwner);
+        expect(bunker.garrisonTrait.isTemporarilyOccupied()).toBe(false);
+    });
+
     test("hashes retained temporary owners by canonical PlayerList index", () => {
         const firstDefender = owner("Duplicate", false, 0);
         const secondDefender = owner("Duplicate", false, 1);

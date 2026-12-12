@@ -171,7 +171,10 @@ export class GarrisonTrait {
         const building: any = this.building;
         if (this.units.length || !this.temporaryOccupation) return false;
         const previousOwner = building.owner;
-        if (this.trueOwner && building.owner !== this.trueOwner) {
+        // Antares #838: a raided building is only returned to its previous
+        // owner if that house has not been defeated. A defeated house has no
+        // claim on the building, so it stays with the raider.
+        if (this.trueOwner && building.owner !== this.trueOwner && !this.trueOwner.defeated) {
             context.changeObjectOwner(building, this.trueOwner);
         }
         this.temporaryOccupation = false;
