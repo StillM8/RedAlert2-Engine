@@ -246,7 +246,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ra2-android
+          name: openrts-android
           path: release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -353,7 +353,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ra2-windows-x64
+          name: openrts-windows-x64
           path: redalert2/release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -492,7 +492,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ra2-macos-${{ matrix.arch }}
+          name: openrts-macos-${{ matrix.arch }}
           path: redalert2/release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -583,7 +583,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ra2-linux-x64
+          name: openrts-linux-x64
           path: redalert2/release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -596,7 +596,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: ra2-*
+          pattern: openrts-*
           path: release-assets
           merge-multiple: true
 
@@ -636,7 +636,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ra2-checksums
+          name: openrts-checksums
           path: release-assets/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -652,7 +652,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: ra2-*
+          pattern: openrts-*
           path: release-assets
           merge-multiple: true
 
