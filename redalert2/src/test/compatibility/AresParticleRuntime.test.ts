@@ -17,6 +17,50 @@ describe("Ares particle runtime", () => {
         expect(smokeStep.expired).toContain(smokeId);
         expect(smokeStep.emitted.filter(e => e.predecessorId === smokeId)).toHaveLength(2);
     });
+    test("hashes particle state so lockstep clients detect a divergence", () => {
+        const gas = { id: "Gas1", behavesLike: "Gas", maxEC: 10 };
+        const types = new Map([["gas1", gas]]);
+
+        const first = new AresParticleRuntime(types);
+        const second = new AresParticleRuntime(types);
+        first.spawn(gas, { position: [1, 2, 3] });
+        second.spawn(gas, { position: [1, 2, 3] });
+
+        // Two clients that agree on the particle state agree on the hash.
+        expect(first.getHash()).toBe(second.getHash());
+
+        // A client that has run one more tick than the other does not.
+        first.advance();
+        expect(first.getHash()).not.toBe(second.getHash());
+
+        // And a client that spawned a different particle does not either.
+        const third = new AresParticleRuntime(types);
+        third.spawn(gas, { position: [9, 9, 9] });
+        expect(third.getHash()).not.toBe(second.getHash());
+    });
+
+    test("hashes the damage cloud schedule that decides when damage lands", () => {
+        const gas = { id: "Gas1", behavesLike: "Gas", maxEC: 10 };
+        const types = new Map([["gas1", gas]]);
+
+        const firstRuntime = new AresParticleRuntime(types);
+        const first = new AresParticleDamageRuntime(firstRuntime);
+        const id = firstRuntime.spawn(gas);
+        first.attach(id, { pulseEveryFrames: 5, nextPulseFrame: 20, warheadName: "GasWH" });
+
+        const secondRuntime = new AresParticleRuntime(types);
+        const second = new AresParticleDamageRuntime(secondRuntime);
+        const otherId = secondRuntime.spawn(gas);
+        second.attach(otherId, { pulseEveryFrames: 5, nextPulseFrame: 25, warheadName: "GasWH" });
+
+        expect(first.getHash()).not.toBe(second.getHash());
+
+        // A cloud that is not scheduled at all differs too.
+        const thirdRuntime = new AresParticleRuntime(types);
+        const third = new AresParticleDamageRuntime(thirdRuntime);
+        expect(first.getHash()).not.toBe(third.getHash());
+    });
+
     test("does not emit successors for spark", () => {
         const spark = { id: "Spark", behavesLike: "Spark", maxEC: 1, nextParticle: "Other" };
         const runtime = new AresParticleRuntime(new Map([["other", { id: "Other", behavesLike: "Spark" }]]));

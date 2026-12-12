@@ -1660,6 +1660,8 @@ export class Game {
             // Standalone Ares animation damage keeps its own frame clock and
             // pending-damage accumulators outside the object graph.
             this.aresAnimationDamageRuntime.getHash(),
+            this.aresParticleRuntime.getHash(),
+            this.aresParticleDamageRuntime.getHash(),
             this.aresLaserFenceRuntime.getHash(),
             this.aresMakeInfantryService.getHash(),
             this.aresSecretLabService?.getHash?.() ?? 0,

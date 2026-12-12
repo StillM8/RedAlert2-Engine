@@ -4,6 +4,7 @@ import {
     type AresParticleLifecycleState,
 } from "./AresParticleLifecycle";
 import type { AresParticleTypeRules } from "./AresParticleSystems";
+import { fnv32aStrings } from "@/util/math";
 
 /** CPU-side deterministic coordinator for Ares particle state and succession. */
 export interface AresRuntimeParticle {
@@ -84,6 +85,33 @@ export class AresParticleRuntime {
     get size(): number { return this.particles.size; }
     has(id: number): boolean { return this.particles.has(id); }
     snapshot(): AresRuntimeParticle[] { return [...this.particles.values()].map(p => ({ ...p, state: { ...p.state } })); }
+
+    /**
+     * The particle runtime's contribution to the canonical world hash.
+     *
+     * Particles live outside the object graph, so without this the two lockstep
+     * clients would not notice a particle state divergence.
+     */
+    getHash(): number {
+        const parts: (string | number)[] = ["AresParticleRuntime", this.nextId];
+        for (const particle of [...this.particles.values()].sort((a, b) => a.id - b.id)) {
+            parts.push(
+                particle.id,
+                particle.state.particleType.id,
+                particle.state.state,
+                particle.state.stateFrame,
+                particle.state.ageFrames,
+                particle.state.translucencySteps ?? 0,
+                particle.position?.[0] ?? 0,
+                particle.position?.[1] ?? 0,
+                particle.position?.[2] ?? 0,
+                particle.velocity?.[0] ?? 0,
+                particle.velocity?.[1] ?? 0,
+                particle.velocity?.[2] ?? 0,
+            );
+        }
+        return fnv32aStrings(parts);
+    }
     serialize(): AresParticleRuntimeSnapshot {
         return {
             version: 1,
@@ -204,6 +232,25 @@ export class AresParticleDamageRuntime {
     }
     detach(particleId: number): void { this.clouds.delete(particleId); }
     serialize(): AresParticleDamageCloud[] { return [...this.clouds.values()].map(cloud => ({ ...cloud })); }
+
+    /**
+     * The damage cloud scheduler's contribution to the canonical world hash.
+     *
+     * The clouds decide when and how much damage a particle applies, so a
+     * divergence here is a divergence in the outcome of the match.
+     */
+    getHash(): number {
+        const parts: (string | number)[] = ["AresParticleDamageRuntime"];
+        for (const cloud of [...this.clouds.values()].sort((a, b) => a.particleId - b.particleId)) {
+            parts.push(
+                cloud.particleId,
+                cloud.pulseEveryFrames,
+                cloud.nextPulseFrame,
+                cloud.warheadName ?? "",
+            );
+        }
+        return fnv32aStrings(parts);
+    }
     restore(clouds: unknown): void {
         validateAresParticleDamageCloudSnapshot(clouds);
         const restored = new Map<number, AresParticleDamageCloud>();
