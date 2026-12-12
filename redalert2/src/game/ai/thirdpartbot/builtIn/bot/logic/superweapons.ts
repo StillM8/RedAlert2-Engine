@@ -20,6 +20,11 @@ import { isAresSuperWeaponLaunchAllowed } from "@/extensions/ares/AresSuperWeapo
 import { selectAresEmpulseLaunchSites } from "@/game/superweapon/EMPulseEffect";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { hasAresSuperWeaponProvider } from "@/extensions/ares/AresSuperWeaponProviders";
+import {
+    aresChronosphereRulesFromSuperweapon,
+    evaluateAresChronoshiftSquad,
+    type AresChronoshiftSquadCategory,
+} from "@/extensions/ares/AresChronoshiftAiEligibility";
 
 // How often the officer polls superweapon state.
 const SW_CHECK_INTERVAL_TICKS = 75;
@@ -99,6 +104,18 @@ type ClusterScoring = "ion" | "threat";
 function superWeaponIndex(superWeapon: { index?: unknown; type?: unknown }): number {
     const index = Number(superWeapon.index);
     return Number.isFinite(index) ? index : Number(superWeapon.type);
+}
+
+/** Map an AI unit onto the generic Chronoshift object category. */
+function chronoCategoryOf(unit: UnitData): AresChronoshiftSquadCategory {
+    switch (unit.type as any) {
+        case ObjectType.Infantry:
+            return "infantry";
+        case ObjectType.Building:
+            return "building";
+        default:
+            return "unit";
+    }
 }
 
 /**
@@ -279,7 +296,12 @@ export class SuperweaponOfficer {
                 // Teleport our armored push right onto its target. Requires a
                 // vehicle-heavy squad (organics die in transit) and a safe
                 // landing tile (water sinks vehicles).
-                const push = this.findChronoCandidate(game, missionController);
+                //
+                // Ares content may additionally author per-TechnoType
+                // Chronoshift eligibility and a Chronosphere target mask. The
+                // AI must honour both, otherwise it would chronoshift a push
+                // the rules forbid, or skip one the rules allow.
+                const push = this.findChronoCandidate(game, missionController, superWeaponData);
                 if (!push) {
                     return false;
                 }
@@ -1109,7 +1131,11 @@ export class SuperweaponOfficer {
     private findChronoCandidate(
         game: GameApi,
         missionController: MissionController,
+        superWeapon?: any,
     ): { source: Vector2; destination: Vector2 } | null {
+        // The Chronosphere's own authored target mask, when Ares content
+        // supplies one. Undefined means "use the documented default".
+        const aresChronosphere = aresChronosphereRulesFromSuperweapon(superWeapon?.ares);
         for (const mission of missionController.getMissions()) {
             if (!(mission instanceof AttackMission) || mission.getState() !== AttackMissionState.Attacking) {
                 continue;
@@ -1122,12 +1148,28 @@ export class SuperweaponOfficer {
             const units = mission.getUnitIds().map((id) => game.getUnitData(id)).filter((u): u is UnitData => !!u);
             const vehicles = units.filter((u) => (u.type as any) === ObjectType.Vehicle).length;
             // Majority-vehicle squads only: chrono kills organic passengers.
-            if (vehicles >= 4 && vehicles * 2 >= units.length && center.distanceTo(target) > 20) {
-                return {
-                    source: new Vector2(Math.round(center.x), Math.round(center.y)),
-                    destination: target,
-                };
+            if (!(vehicles >= 4 && vehicles * 2 >= units.length && center.distanceTo(target) > 20)) {
+                continue;
             }
+            // Ares content can further restrict which of our own units may be
+            // chronoshifted. Evaluate the squad against the authored rules and
+            // skip the push entirely when any member is ineligible: a
+            // chronoshift moves the squad as one unit, so a single ineligible
+            // member would be left behind.
+            const evaluation = evaluateAresChronoshiftSquad(
+                units.map((unit) => ({
+                    chronoshift: (unit.rules as any)?.aresChronoshift ?? null,
+                    category: chronoCategoryOf(unit),
+                })),
+                aresChronosphere,
+            );
+            if (!evaluation.eligible) {
+                continue;
+            }
+            return {
+                source: new Vector2(Math.round(center.x), Math.round(center.y)),
+                destination: target,
+            };
         }
         return null;
     }
