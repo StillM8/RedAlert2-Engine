@@ -1,6 +1,10 @@
 import { AttackState, MovementZone, ObjectType, OrderType, StanceType, UnitData, Vector2, ZoneType } from "../../../../../game-api";
 import { getDistanceBetweenPoints, getDistanceBetweenUnits } from "../../../map/map";
 import { BatchableAction } from "../../actionBatcher";
+import {
+    evaluateAresAbductionTarget,
+    type AresAbductorWeapon,
+} from "@/extensions/ares/AresChronoPrisonAiEligibility";
 
 const NONCE_GI_DEPLOY = 0;
 const NONCE_GI_UNDEPLOY = 1;
@@ -134,6 +138,39 @@ export function getAttackWeight(attacker: UnitData, target: UnitData, squadHasAi
     if (target.rules.harvester) {
         bonus += 6;
     }
+    // Ares abduction: a weapon with Abductor=yes captures the target instead
+    // of killing it. When the authored rules allow it, prefer an abductable
+    // target over a plain kill, because a prisoner is worth more than a corpse.
+    // This only applies when the content actually authors the Ares payload.
+    const abduction = evaluateAresAbductionTarget(aresAbductorWeaponOf(attacker), {
+        chronoPrison: (target.rules as any)?.aresChronoPrison ?? null,
+        maxHitPoints: target.maxHitPoints,
+        hitPoints: target.hitPoints,
+    });
+    if (abduction.eligible) {
+        bonus += 10;
+    }
 
     return 1000000 - distance + bonus;
+}
+
+/**
+ * The authored Ares Abductor payload of a unit's weapon, when it has one.
+ *
+ * The AI reaches weapon rules through `UnitData.primaryWeapon.rules`, which
+ * the API exposes alongside the parsed `aresChronoPrison` payload.
+ */
+export function aresAbductorWeaponOf(attacker: UnitData): AresAbductorWeapon | null {
+    const weaponRules: any = attacker.primaryWeapon?.rules;
+    const chronoPrison = weaponRules?.aresChronoPrison;
+    if (!chronoPrison?.abductor) {
+        return null;
+    }
+    return {
+        abductor: true,
+        temporal: chronoPrison.temporal,
+        changeOwner: chronoPrison.changeOwner,
+        abductBelowPercent: chronoPrison.abductBelowPercent,
+        maxHealth: chronoPrison.maxHealth,
+    };
 }
