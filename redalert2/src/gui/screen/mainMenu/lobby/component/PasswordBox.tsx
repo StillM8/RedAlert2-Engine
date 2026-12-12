@@ -12,7 +12,6 @@ export const PasswordBox: React.FC<PasswordBoxProps> = ({ strings, viewport, onS
     const inputRef = useRef<HTMLInputElement>(null);
     const [hidden, setHidden] = useState(false);
     useEffect(() => {
-    useEffect(() => {
         const frameId = requestAnimationFrame(() => {
             const input = inputRef.current;
             if (input && document.activeElement !== input) {

@@ -64,6 +64,34 @@ const syncFfmpegCore = (): Plugin => ({
 const manualHttpsConfig = fs.existsSync('./certs/server.key') && fs.existsSync('./certs/server.crt')
     ? { key: fs.readFileSync('./certs/server.key'), cert: fs.readFileSync('./certs/server.crt') }
     : undefined;
+// Retail string tables (general.csf / generalmd.csf) are extracted from the
+// player's legally-owned installation into redalert2/public/ by
+// scripts/prepare-gameres.ts. Vite copies everything in public/ into dist/,
+// so a local build would otherwise ship Westwood's string table inside the
+// distributable. The engine does not need them at runtime: the retail CSF
+// layers are merged from the mounted game archives once the player imports
+// their own content, and the committed JSON locale under
+// public/res/locale/ already covers the pre-import UI.
+//
+// Strip them from the build output so a release artifact can never contain
+// retail-derived strings, without deleting the developer's local files.
+const RETAIL_STRING_TABLES = ['general.csf', 'generalmd.csf'];
+const stripRetailStringTables = (): Plugin => ({
+    name: 'strip-retail-string-tables',
+    apply: 'build',
+    // `closeBundle` runs after Vite has copied public/ into outDir, so the
+    // copied tables are removed from the artifact rather than from the
+    // developer's source directory.
+    closeBundle() {
+        for (const table of RETAIL_STRING_TABLES) {
+            const copied = path.resolve(__dirname, 'dist', table);
+            if (fs.existsSync(copied)) {
+                fs.rmSync(copied);
+                console.log(`[vite] Removed retail string table from build output: ${table}`);
+            }
+        }
+    },
+});
 // http://localhost is still a secure context, so SharedArrayBuffer keeps working
 // with the COOP/COEP headers below. Used for embedded-browser dev and the iOS shell.
 // Tauri's development webview must connect to the same fixed HTTP URL as its
@@ -79,7 +107,7 @@ export default defineConfig({
     define: {
         __RA2_TAURI_BUILD__: JSON.stringify(isTauriBuild),
     },
-    plugins: [react(), serveGameResDev(), syncSevenZipWasm(), syncFfmpegCore(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
+    plugins: [react(), serveGameResDev(), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
     server: {
         host: tauriDevHost || '0.0.0.0',
         port: devPort,

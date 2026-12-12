@@ -13,7 +13,7 @@
         android:icon="@drawable/app_icon_ra2"
         android:roundIcon="@drawable/app_icon_ra2"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RA2"
+        android:theme="@style/Theme.OpenRTSEngine"
         android:usesCleartextTraffic="${allowCleartext}">
         <activity
             android:name=".MainActivity"

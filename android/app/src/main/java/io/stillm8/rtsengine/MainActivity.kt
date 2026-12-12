@@ -488,7 +488,7 @@ class MainActivity : Activity() {
                     connectTimeout = 20_000
                     readTimeout = 45_000
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "RedAlert2Engine-Android/0.1")
+                    setRequestProperty("User-Agent", "OpenRTSEngine-Android/${BuildConfig.VERSION_NAME}")
                     setRequestProperty("Accept", "application/octet-stream,*/*")
                 }
                 job.connection = connection
@@ -1390,7 +1390,7 @@ class MainActivity : Activity() {
         (view.parent as? android.view.ViewGroup)?.removeView(view)
         view.destroy()
         if (rendererRecoveryCount > MAX_RENDERER_RECOVERIES) {
-            showFatalMessage("${gameDisplayName()} ran out of memory and could not recover.\n\nClose other apps and launch again.")
+            showFatalMessage("Open RTS Engine ran out of memory and could not recover.\n\nClose other apps and launch again.")
             return
         }
 

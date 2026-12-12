@@ -249,7 +249,7 @@ jobs:
     timeout-minutes: 30
     env:
       RA2_APP_NAME: Open RTS Engine
-      RA2_BUNDLE_ID: io.stillm8.openrtsengine.ci
+      RA2_BUNDLE_ID: io.stillm8.rtsengine.ci
       RA2_TEAM_ID: ""
     steps:
       - name: Check out source

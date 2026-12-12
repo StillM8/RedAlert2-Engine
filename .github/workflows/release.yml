@@ -1,4 +1,4 @@
-name: Build Red Alert 2 all platforms
+name: Build Open RTS Engine all platforms
 
 on:
   workflow_dispatch:
@@ -216,9 +216,9 @@ jobs:
           BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           if [[ "$SIGNING_MODE" == "production" ]]; then
-            OUTPUT="release-assets/Red-Alert-2-${RELEASE_VERSION}-android.apk"
+            OUTPUT="release-assets/Open-RTS-Engine-${RELEASE_VERSION}-android.apk"
           else
-            OUTPUT="release-assets/Red-Alert-2-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk"
+            OUTPUT="release-assets/Open-RTS-Engine-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk"
           fi
 
           if [[ "$SIGNING_MODE" == "production" ]]; then
@@ -231,7 +231,7 @@ jobs:
           elif [[ -f "$UNSIGNED" ]]; then
             echo "Development APK: unsuitable for the production update line."
             KEYSTORE="$RUNNER_TEMP/ra2-temporary-dev.keystore"
-            keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias ra2-dev -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Red Alert 2 Development Build,O=StillM8,C=PK"
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias ra2-dev -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Open RTS Engine Development Build,O=StillM8,C=PK"
             ALIGNED="$RUNNER_TEMP/ra2-temp-aligned.apk"
             "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
             "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias ra2-dev --ks-pass pass:android --key-pass pass:android --out "$OUTPUT" "$ALIGNED"
@@ -330,7 +330,7 @@ jobs:
           WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
           WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
         run: |
-          $portable = "src-tauri/target/x86_64-pc-windows-msvc/release/redalert2-desktop.exe"
+          $portable = "src-tauri/target/x86_64-pc-windows-msvc/release/open-rts-engine-desktop.exe"
           $installer = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter *.exe -File | Select-Object -First 1
           if (-not (Test-Path $portable)) { throw "Portable Windows executable missing" }
           if (-not $installer) { throw "NSIS setup executable missing" }
@@ -348,8 +348,8 @@ jobs:
             }
           }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Copy-Item $portable "release-assets/Red-Alert-2-$env:RELEASE_VERSION-windows-x64-portable.exe"
-          Copy-Item $installer.FullName "release-assets/Red-Alert-2-$env:RELEASE_VERSION-windows-x64-setup.exe"
+          Copy-Item $portable "release-assets/Open-RTS-Engine-$env:RELEASE_VERSION-windows-x64-portable.exe"
+          Copy-Item $installer.FullName "release-assets/Open-RTS-Engine-$env:RELEASE_VERSION-windows-x64-setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -480,15 +480,15 @@ jobs:
           [[ -f "$DMG" ]] || { echo "::error::macOS DMG missing"; exit 1; }
           [[ -d "$APP" ]] || { echo "::error::macOS app bundle missing"; exit 1; }
           codesign --verify --deep --strict "$APP"
-          BINARY="$APP/Contents/MacOS/redalert2-desktop"
+          BINARY="$APP/Contents/MacOS/open-rts-engine-desktop"
           [[ -x "$BINARY" ]] || { echo "::error::macOS app executable missing"; exit 1; }
           ARCHES="$(lipo -archs "$BINARY")"
           grep -qw "$ARCH" <<< "$ARCHES" || { echo "::error::Expected $ARCH executable, got $ARCHES"; exit 1; }
           [[ "$MACOS_SIGNING_MODE" != "production" || "$(codesign -dv --verbose=4 "$APP" 2>&1 | grep -c 'Authority=Developer ID Application' || true)" -gt 0 ]] || { echo "::error::Production macOS app is not Developer ID signed"; exit 1; }
-          cp "$DMG" "release-assets/Red-Alert-2-${RELEASE_VERSION}-macOS-${ARCH}.dmg"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "release-assets/Red-Alert-2-${RELEASE_VERSION}-macOS-${ARCH}.app.zip"
-          [[ -s "release-assets/Red-Alert-2-${RELEASE_VERSION}-macOS-${ARCH}.dmg" ]] || { echo "::error::macOS DMG is empty"; exit 1; }
-          [[ -s "release-assets/Red-Alert-2-${RELEASE_VERSION}-macOS-${ARCH}.app.zip" ]] || { echo "::error::macOS app zip is empty"; exit 1; }
+          cp "$DMG" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-macOS-${ARCH}.dmg"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-macOS-${ARCH}.app.zip"
+          [[ -s "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-macOS-${ARCH}.dmg" ]] || { echo "::error::macOS DMG is empty"; exit 1; }
+          [[ -s "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-macOS-${ARCH}.app.zip" ]] || { echo "::error::macOS app zip is empty"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -569,17 +569,17 @@ jobs:
           file "$APPIMAGE" | grep -Eiq 'x86-64|amd64' || { echo "::error::AppImage is not x86-64"; exit 1; }
           dpkg-deb --info "$DEB" >/dev/null
           rpm -qip "$RPM" >/dev/null
-          cp "$APPIMAGE" "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64.AppImage"
-          cp "$DEB" "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64.deb"
-          cp "$RPM" "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64.rpm"
-          BINARY="src-tauri/target/release/redalert2-desktop"
+          cp "$APPIMAGE" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.AppImage"
+          cp "$DEB" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.deb"
+          cp "$RPM" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.rpm"
+          BINARY="src-tauri/target/release/open-rts-engine-desktop"
           [[ -x "$BINARY" ]] || { echo "::error::Linux binary missing"; exit 1; }
           file "$BINARY" | grep -Eiq 'ELF 64-bit.*x86-64' || { echo "::error::Linux binary is not x86-64"; exit 1; }
-          cp "$BINARY" "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64"
-          chmod +x "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64"
-          tar -C release-assets -czf "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64.tar.gz" "Red-Alert-2-${RELEASE_VERSION}-linux-x64"
-          rm "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64"
-          tar -tzf "release-assets/Red-Alert-2-${RELEASE_VERSION}-linux-x64.tar.gz" | grep -Fq "Red-Alert-2-${RELEASE_VERSION}-linux-x64"
+          cp "$BINARY" "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64"
+          chmod +x "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64"
+          tar -C release-assets -czf "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.tar.gz" "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64"
+          rm "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64"
+          tar -tzf "release-assets/Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.tar.gz" | grep -Fq "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -609,22 +609,22 @@ jobs:
           set -euo pipefail
           cd release-assets
           if [[ "$PUBLISH_RELEASE" == "true" ]]; then
-            ANDROID_ARTIFACT="Red-Alert-2-${RELEASE_VERSION}-android.apk"
+            ANDROID_ARTIFACT="Open-RTS-Engine-${RELEASE_VERSION}-android.apk"
           else
-            ANDROID_ARTIFACT="Red-Alert-2-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk"
+            ANDROID_ARTIFACT="Open-RTS-Engine-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk"
           fi
           required=(
             "$ANDROID_ARTIFACT"
-            "Red-Alert-2-${RELEASE_VERSION}-windows-x64-portable.exe"
-            "Red-Alert-2-${RELEASE_VERSION}-windows-x64-setup.exe"
-            "Red-Alert-2-${RELEASE_VERSION}-macOS-arm64.dmg"
-            "Red-Alert-2-${RELEASE_VERSION}-macOS-arm64.app.zip"
-            "Red-Alert-2-${RELEASE_VERSION}-macOS-x86_64.dmg"
-            "Red-Alert-2-${RELEASE_VERSION}-macOS-x86_64.app.zip"
-            "Red-Alert-2-${RELEASE_VERSION}-linux-x64.AppImage"
-            "Red-Alert-2-${RELEASE_VERSION}-linux-x64.deb"
-            "Red-Alert-2-${RELEASE_VERSION}-linux-x64.rpm"
-            "Red-Alert-2-${RELEASE_VERSION}-linux-x64.tar.gz"
+            "Open-RTS-Engine-${RELEASE_VERSION}-windows-x64-portable.exe"
+            "Open-RTS-Engine-${RELEASE_VERSION}-windows-x64-setup.exe"
+            "Open-RTS-Engine-${RELEASE_VERSION}-macOS-arm64.dmg"
+            "Open-RTS-Engine-${RELEASE_VERSION}-macOS-arm64.app.zip"
+            "Open-RTS-Engine-${RELEASE_VERSION}-macOS-x86_64.dmg"
+            "Open-RTS-Engine-${RELEASE_VERSION}-macOS-x86_64.app.zip"
+            "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.AppImage"
+            "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.deb"
+            "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.rpm"
+            "Open-RTS-Engine-${RELEASE_VERSION}-linux-x64.tar.gz"
           )
           for artifact in "${required[@]}"; do
             [[ -s "$artifact" ]] || { echo "::error::Missing release artifact $artifact"; exit 1; }
@@ -668,17 +668,17 @@ jobs:
           set -euo pipefail
           NOTES="$RUNNER_TEMP/notes.md"
           cat > "$NOTES" <<'NOTES'
-          Cross-platform Red Alert 2 / Yuri's Revenge engine build.
+          Open RTS Engine build — a cross-platform engine for user-provided Red Alert 2, Yuri's Revenge and compatible mod content.
 
           Includes Android APK, Windows portable/setup EXEs, Linux AppImage/DEB/RPM/portable archive, Intel and Apple Silicon macOS DMGs/app zips, and SHA-256 checksums.
           NOTES
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            args=(release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Red Alert 2 $VERSION" --notes-file "$NOTES")
+            args=(release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Open RTS Engine $VERSION" --notes-file "$NOTES")
             [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
             gh "${args[@]}"
           else
-            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Red Alert 2 $VERSION" --notes-file "$NOTES")
+            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Open RTS Engine $VERSION" --notes-file "$NOTES")
             [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
             gh "${args[@]}"
           fi

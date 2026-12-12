@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Open RTS Engine">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12161e"/>
+      <stop offset="1" stop-color="#0a0c12"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Command-range rings -->
+  <g fill="none" stroke-linecap="butt">
+    <path d="M 256 64 A 192 192 0 1 1 96.6 128.2" stroke="#2c6876" stroke-width="26"/>
+    <path d="M 256 112 A 144 144 0 1 1 131.2 155" stroke="#56b6c2" stroke-width="16"/>
+  </g>
+  <!-- Radial ticks -->
+  <g stroke="#2c6876" stroke-width="19">
+    <line x1="256" y1="46" x2="256" y2="78"/>
+    <line x1="432" y1="256" x2="464" y2="256"/>
+    <line x1="256" y1="466" x2="256" y2="434"/>
+    <line x1="80" y1="256" x2="48" y2="256"/>
+    <line x1="138" y1="138" x2="118" y2="118"/>
+    <line x1="374" y1="374" x2="394" y2="394"/>
+  </g>
+  <!-- Advance chevron -->
+  <g stroke-linecap="butt" fill="none">
+    <path d="M 200 292 L 256 200 L 312 292" stroke="#d6e8ec" stroke-width="32"/>
+    <line x1="256" y1="228" x2="256" y2="330" stroke="#56b6c2" stroke-width="23"/>
+  </g>
+</svg>

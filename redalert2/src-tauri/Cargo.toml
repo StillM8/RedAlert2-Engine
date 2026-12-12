@@ -1,7 +1,7 @@
 [package]
-name = "redalert2-desktop"
+name = "open-rts-engine-desktop"
 version = "0.1.0-beta.1"
-description = "Red Alert 2 and Yuri's Revenge desktop engine shell"
+description = "Open RTS Engine desktop shell"
 authors = ["StillM8"]
 license = ""
 repository = ""
@@ -11,7 +11,7 @@ rust-version = "1.77.2"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "redalert2_desktop_lib"
+name = "open_rts_engine_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

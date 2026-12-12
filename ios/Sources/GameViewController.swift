@@ -55,9 +55,12 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKScript
         // thermalState is the only ground truth the page has for "is this device
         // getting hot" — JavaScript cannot see the SoC's power state, and timing
         // heuristics cannot tell throttling apart from a heavy frame.
+        // The version is read from the bundle so it cannot drift from the
+        // shipped CFBundleShortVersionString.
+        let shellVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
         let bootstrap = WKUserScript(
             source: """
-            window.__RA2_SHELL__ = { platform: 'ios', version: '0.1.0', \
+            window.__RA2_SHELL__ = { platform: 'ios', version: '\(shellVersion)', \
             menuVideoRoot: '/native-media/ios/menu-video', \
             thermalState: '\(Self.thermalStateName(ProcessInfo.processInfo.thermalState))' };
             """,
@@ -269,7 +272,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKScript
         label.textColor = .white
         label.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         label.text = """
-        Red Alert 2 ran out of memory and could not recover.
+        Open RTS Engine ran out of memory and could not recover.
 
         Close other apps, restart the device, and launch again.
         """

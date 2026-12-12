@@ -311,7 +311,7 @@ module.exports = {
     id: "example-bot",
     displayName: "Example Bot",
     version: "1.0.0",
-    author: "RedAlert2 Web",
+    author: "Open RTS Engine",
     description: "A simple example AI that builds a base, trains units, and attacks enemies. Supports both Allied and Soviet factions.",
     createBot: createExampleBot,
 };

@@ -92,9 +92,9 @@ export class CreditsScreen implements Screen {
         this.onEnter();
     }
     private getFallbackCreditsContent(): string {
-        return `RA2 Web Team\t\n\n` +
+        return `Open RTS Engine Team\t\n\n` +
             `Original Project Development\tChronodivide\n` +
-            `React Migration\tRA2 Web Team\n` +
+            `React Migration\tOpen RTS Engine Team\n` +
             `Technical Support\tSee the project page\n\n` +
             `{TS:Disclaimer}\n\n` +
             `{TXT_Copyright}`;

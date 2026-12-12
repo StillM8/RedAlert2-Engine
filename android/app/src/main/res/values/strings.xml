@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Red Alert 2</string>
+    <!-- The application name. "Red Alert 2" and "Yuri's Revenge" name the
+         user's own imported game content, not this application. -->
+    <string name="app_name">Open RTS Engine</string>
+    <!-- Launcher alias for the Yuri's Revenge content profile. This names the
+         imported game the player selected, so it keeps the original title. -->
     <string name="app_name_yr">Yuri\'s Revenge</string>
 </resources>

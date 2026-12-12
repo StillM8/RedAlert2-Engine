@@ -121,5 +121,5 @@ export async function decodeLanQrPacket(payloadText: string): Promise<LanQrPacke
         return parsePacket(normalized.slice(JSON_PREFIX.length));
     }
 
-    throw new Error('This is not a redalert2 LAN multiplayer QR code.');
+    throw new Error('This is not an Open RTS Engine LAN multiplayer QR code.');
 }

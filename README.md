@@ -7,12 +7,13 @@ This repository contains the engine, platform integrations, import pipeline,
 and development tools. It does **not** include retail MIX archives or full game
 resource packs. Players provide their own game files through the platform's
 import flow. Local setup can also extract English `.csf` string tables into
-`redalert2/public/`; these generated, gitignored files are copied by the web
-build when present, so remove or review them before packaging a distributable.
+`redalert2/public/`; these generated, gitignored files are **stripped from
+every production build** by the `strip-retail-string-tables` Vite plugin, so a
+distributable never embeds Westwood's string tables. The committed JSON
+locale under `redalert2/public/res/locale/` supplies the pre-import UI text.
 
-**Open RTS Engine** is the intended neutral project name; current Android
-and Tauri package labels still say **Red Alert 2** and need alignment before
-release. References to
+**Open RTS Engine** is the neutral project name, and the Android, iOS, web,
+and Tauri shells all ship under it. References to
 Red Alert 2, Yuri's Revenge, Mental Omega, and other projects identify
 compatibility targets only; they are not the application's name and do not
 imply affiliation or endorsement.
