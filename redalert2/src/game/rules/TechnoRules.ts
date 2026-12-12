@@ -246,7 +246,7 @@ export class TechnoRules extends ObjectRules {
     /** Ares per-Aircraft custom missile and missile-presentation settings. */
     declare aresCustomMissile?: AresCustomMissileRules;
     /** Generic Ares Chrono Prison eligibility and turret behavior. */
-    declare aresChronoPrison: AresChronoPrisonTechnoRules;
+    declare aresChronoPrison?: AresChronoPrisonTechnoRules;
     /** Optional Ares damage-particle precedence resolved from this TechnoType. */
     declare aresDamageParticles?: AresDamageParticleSelection;
     /** Resolved vanilla DamageParticleSystems with their Ares definitions. */

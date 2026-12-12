@@ -12,7 +12,27 @@ export interface AresSpotlightRules {
     disableColor: boolean;
 }
 
-export function parseAresSpotlightRules(ini: IniSection): AresSpotlightRules {
+/**
+ * Parse the spotlight configuration.
+ *
+ * Returns undefined when the section authors none of the spotlight keys, so
+ * that content without the feature carries no spotlight payload. Vanilla
+ * rules must stay free of it.
+ */
+export function parseAresSpotlightRules(ini: IniSection): AresSpotlightRules | undefined {
+    const authored = [
+        "HasSpotlight",
+        "Spotlight.AttachedTo",
+        "Spotlight.StartHeight",
+        "Spotlight.Distance",
+        "Spotlight.DisableRed",
+        "Spotlight.DisableGreen",
+        "Spotlight.DisableBlue",
+        "Spotlight.DisableColor",
+    ].some((key) => ini.has(key));
+    if (!authored) {
+        return undefined;
+    }
     const attachedTo = ini.getString("Spotlight.AttachedTo", "body").trim().toLowerCase();
     if (attachedTo !== "body" && attachedTo !== "turret") {
         console.warn(`Invalid Spotlight.AttachedTo on ${ini.name}; using body.`);

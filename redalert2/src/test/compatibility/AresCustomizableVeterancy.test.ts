@@ -116,8 +116,14 @@ function target(owner: any): any {
 
 describe("Ares customizable veterancy", () => {
     test("parses the MO-authored fields and preserves documented defaults", () => {
-        const omitted = parseAresVeterancyRules(new IniSection("Vanilla"));
-        expect(omitted).toEqual({
+        // Content that authors none of the Experience.* keys carries no Ares
+        // veterancy payload at all, so vanilla rules stay free of it.
+        expect(parseAresVeterancyRules(new IniSection("Vanilla"))).toBeUndefined();
+
+        // Once one key is authored, the documented defaults apply to the rest.
+        const partial = new IniSection("Partial");
+        partial.set("Experience.FromPassengers", "yes");
+        expect(parseAresVeterancyRules(partial)).toEqual({
             fromPassengers: true,
             fromAirstrike: false,
             promotePassengers: false,

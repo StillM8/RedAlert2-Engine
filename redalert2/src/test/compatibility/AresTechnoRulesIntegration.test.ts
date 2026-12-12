@@ -56,10 +56,9 @@ describe("Ares TechnoRules integration", () => {
     });
 
     test("loads documented spotlight configuration without implying runtime support", () => {
-        expect(techno(new IniSection("Default")).aresSpotlight).toEqual({
-            enabled: false, startHeight: 430, distance: 1024, attachedTo: "body",
-            disableRed: false, disableGreen: false, disableBlue: false, disableColor: false,
-        });
+        // Content that authors no spotlight key carries no spotlight payload,
+        // so vanilla rules stay free of the Ares extension.
+        expect(techno(new IniSection("Default")).aresSpotlight).toBeUndefined();
         const ini = new IniSection("Spotlight");
         for (const [key, value] of Object.entries({
             HasSpotlight: "yes", "Spotlight.StartHeight": "400", "Spotlight.Distance": "900",

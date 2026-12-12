@@ -115,7 +115,21 @@ function parseNonNegativeInteger(
  */
 export function parseAresChronoPrisonWeapon(
     section: AresChronoPrisonSection,
-): AresChronoPrisonWeaponRules {
+): AresChronoPrisonWeaponRules | undefined {
+    // A weapon that authors none of the Chrono Prison keys carries no
+    // Chrono Prison payload, so vanilla weapons stay distinguishable from
+    // Ares content that merely left the flags at their defaults.
+    const authored = [
+        "Abductor",
+        "Abductor.Temporal",
+        "Abductor.Anim",
+        "Abductor.ChangeOwner",
+        "Abductor.AbductBelowPercent",
+        "Abductor.MaxHealth",
+    ].some((key) => getEntry(section, key) !== undefined);
+    if (!authored) {
+        return undefined;
+    }
     return {
         abductor: parseBoolean(section, "Abductor", DEFAULT_WEAPON_RULES.abductor),
         temporal: parseBoolean(section, "Abductor.Temporal", DEFAULT_WEAPON_RULES.temporal),
@@ -133,10 +147,20 @@ export function parseAresChronoPrisonWeapon(
 /**
  * Parse the documented [TechnoType] settings which participate in the
  * Chrono Prison data contract. Both flags default to no.
+ *
+ * Returns undefined when the section authors neither Chrono Prison flag, so
+ * that content without the Ares feature carries no Ares payload at all.
+ * Vanilla Red Alert 2 and Yuri's Revenge rules must not be indistinguishable
+ * from Ares content that merely left the flags at their defaults.
  */
 export function parseAresChronoPrisonTechno(
     section: AresChronoPrisonSection,
-): AresChronoPrisonTechnoRules {
+): AresChronoPrisonTechnoRules | undefined {
+    const hasPassengerTurret = getEntry(section, "PassengerTurret") !== undefined;
+    const hasImmuneToAbduction = getEntry(section, "ImmuneToAbduction") !== undefined;
+    if (!hasPassengerTurret && !hasImmuneToAbduction) {
+        return undefined;
+    }
     return {
         passengerTurret: parseBoolean(section, "PassengerTurret", DEFAULT_TECHNO_RULES.passengerTurret),
         immuneToAbduction: parseBoolean(section, "ImmuneToAbduction", DEFAULT_TECHNO_RULES.immuneToAbduction),

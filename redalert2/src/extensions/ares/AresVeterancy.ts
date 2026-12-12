@@ -30,7 +30,24 @@ interface IniSectionLike {
 }
 
 /** Parse the documented customizable-veterancy fields with Ares defaults. */
-export function parseAresVeterancyRules(section: IniSectionLike): AresVeterancyRules {
+export function parseAresVeterancyRules(section: IniSectionLike): AresVeterancyRules | undefined {
+    // Content that authors none of the Experience.* keys carries no
+    // Ares veterancy payload. Vanilla rules must stay free of it, so a
+    // payload of default values cannot be mistaken for authored content.
+    const authored = [
+        "Experience.FromPassengers",
+        "Experience.FromAirstrike",
+        "Experience.PromotePassengers",
+        "Experience.PassengerModifier",
+        "Experience.AirstrikeModifier",
+        "Experience.SpawnOwnerModifier",
+        "Experience.SpawnModifier",
+        "Experience.MindControlSelfModifier",
+        "Experience.MindControlVictimModifier",
+    ].some((key) => section.has(key));
+    if (!authored) {
+        return undefined;
+    }
     return {
         fromPassengers: readBoolean(section, "Experience.FromPassengers", true),
         fromAirstrike: readBoolean(section, "Experience.FromAirstrike"),

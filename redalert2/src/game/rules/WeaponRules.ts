@@ -56,7 +56,7 @@ export class WeaponRules {
     public useSparkParticles!: boolean;
     public warhead!: string;
     /** Generic Ares Abductor/Chrono Prison behavior for this weapon. */
-    public aresChronoPrison!: AresChronoPrisonWeaponRules;
+    public aresChronoPrison?: AresChronoPrisonWeaponRules;
     /** Ares beam, electric-bolt, and wave presentation settings. */
     public aresWeaponVisuals!: AresWeaponVisualRules;
     /** Ares weapon-local Ivan Bomb settings, resolved when a charge is planted. */
