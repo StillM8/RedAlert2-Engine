@@ -96,6 +96,70 @@ describe("Ares veterancy AI awareness", () => {
         expect(selfHealingWeight).toBeGreaterThan(plainWeight);
     });
 
+    test("a target whose AttachEffect weakens it is worth more attention", () => {
+        // Ares AttachEffect: an effect that lowers a target's armour or
+        // firepower makes it a cheaper kill, so it is worth more attention.
+        const attacker = unit();
+        const plain = unit({ id: 2, name: "PLAIN" });
+        const weakened = unit({
+            id: 3,
+            name: "WEAKENED",
+            rules: {
+                cost: 500,
+                harvester: false,
+                isBaseDefense: false,
+                aresAttachEffect: {
+                duration: 120,
+                speedMultiplier: 1,
+                armorMultiplier: 0.5,
+                firepowerMultiplier: 1,
+                rofMultiplier: 1,
+                cloakable: false,
+                forceDecloak: false,
+                discardOnEntry: false,
+                penetratesIronCurtain: false,
+                delay: 0,
+                initialDelay: 0,
+                    cumulative: false,
+                },
+            },
+        });
+
+        expect(getAttackWeight(attacker, weakened)!).toBeGreaterThan(
+            getAttackWeight(attacker, plain)!,
+        );
+    });
+
+    test("a target with a neutral AttachEffect is weighted the same as a plain one", () => {
+        const attacker = unit();
+        const plain = unit({ id: 2, name: "PLAIN" });
+        const neutral = unit({
+            id: 3,
+            name: "NEUTRAL",
+            rules: {
+                cost: 500,
+                harvester: false,
+                isBaseDefense: false,
+                aresAttachEffect: {
+                duration: 120,
+                speedMultiplier: 1,
+                armorMultiplier: 1,
+                firepowerMultiplier: 1,
+                rofMultiplier: 1,
+                cloakable: false,
+                forceDecloak: false,
+                discardOnEntry: false,
+                penetratesIronCurtain: false,
+                delay: 0,
+                initialDelay: 0,
+                    cumulative: false,
+                },
+            },
+        });
+
+        expect(getAttackWeight(attacker, neutral)!).toBe(getAttackWeight(attacker, plain)!);
+    });
+
     test("a vanilla unit with no Ares payload keeps its plain target weighting", () => {
         const attacker = unit();
         const target = unit({ id: 2, hitPoints: 50, maxHitPoints: 100 });

@@ -138,6 +138,18 @@ export function getAttackWeight(attacker: UnitData, target: UnitData, squadHasAi
     if (hasAresSelfHealingVeterancy(target)) {
         bonus += 5;
     }
+    // Ares AttachEffect: a target carrying an effect that weakens its armour
+    // or its firepower is a cheaper kill, so it is worth more attention. The
+    // multipliers come from the authored definition on the target's rules.
+    const attachEffect = (target.rules as any)?.aresAttachEffect;
+    if (attachEffect) {
+        const weakens = (attachEffect.armorMultiplier ?? 1) < 1 ||
+            (attachEffect.firepowerMultiplier ?? 1) < 1 ||
+            (attachEffect.rofMultiplier ?? 1) < 1;
+        if (weakens) {
+            bonus += 4;
+        }
+    }
     // Armed targets shoot back; silence them before chewing on walls.
     if (target.primaryWeapon) {
         bonus += 3;

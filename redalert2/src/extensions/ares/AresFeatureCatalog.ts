@@ -926,7 +926,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         parserStatus: "complete",
         normalizedModelStatus: "complete",
         runtimeStatus: "partial",
-        aiStatus: "missing",
+        aiStatus: "partial",
         presentationStatus: "partial",
         saveLoadStatus: "partial",
         multiplayerStatus: "partial",
@@ -935,7 +935,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresAttachEffect.test.ts", "AresAttachEffectCombat.test.ts", "AresAttachEffectRuntime.test.ts", "AresAttachEffectTraitBridge.test.ts", "AresAttachEffectPresentation.test.ts", "AresAttachEffectLifecycleSeams.test.ts", "AresAttachEffectRestoreDeterminism.test.ts", "WarheadAttachEffectIntegration.test.ts"],
         dependencies: ["ares.effective-ini", "ares.warhead-effects"],
         targetModUsage: "required",
-        notes: "TechnoType/Warhead AttachEffect fields are normalized; a generic trait covers automatic timing, renewal, protection retry, instances, reapplication/stacking, expiry, explicit container-entry discard, and combat/animation/Cloakable delivery. Container-entry signals cover transports, garrisons, bunkers, hospitals, and aircraft carriers, while unrelated limbo-launch and ChronoSphere transitions preserve the effect. Active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. The versioned subsystem codec restores instances, automatic phase/delay, attribution, and origins with strict identity checks. Broader transport/temporal replay, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
+        notes: "TechnoType/Warhead AttachEffect fields are normalized; a generic trait covers automatic timing, renewal, protection retry, instances, reapplication/stacking, expiry, explicit container-entry discard, and combat/animation/Cloakable delivery. Container-entry signals cover transports, garrisons, bunkers, hospitals, and aircraft carriers, while unrelated limbo-launch and ChronoSphere transitions preserve the effect. Active duration, automatic delay, and animation damage pause during temporal warp. EMP, missing-operator, Ares power-off, and robot-control deactivation suppress initial application/renewal of the automatic TechnoType-owned effect, expire an active automatic instance, and leave Warhead-applied effects active. The versioned subsystem codec restores instances, automatic phase/delay, attribution, and origins with strict identity checks. The built-in AI now weighs an AttachEffect target by its authored multipliers, so a target whose armour or firepower is reduced is preferred as a cheaper kill. Broader transport/temporal replay, the remaining presentation and AI breadth, target-content verification, and live multiplayer remain open. The owning objects participate in the world snapshot.",
     },
     {
         id: "ares.urban-combat",
