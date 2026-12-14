@@ -197,6 +197,10 @@ export class Application {
             this.config = new Config();
             this.config.load(iniFileInstance);
             console.log('[Application] config.ini loaded and parsed successfully.');
+            // The configuration is exposed so the content registry can see
+            // where a game installation is served from before it has been
+            // mounted.
+            ((window as any).__ra2debug ??= {}).config = this.config;
             console.log('[Application] Config object dump:', this.config);
             console.log('[Application] Verification: Default Locale from config:', this.config.defaultLocale);
             console.log('[Application] Verification: Viewport Width from config:', this.config.viewport.width);

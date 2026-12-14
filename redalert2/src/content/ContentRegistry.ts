@@ -394,7 +394,51 @@ export class ContentRegistry {
         }
     }
 
+    /**
+     * The profile of a game installation that is served over HTTP.
+     *
+     * The manifest names the files of the installation, so the profile is
+     * recognised the same way as for a local one.
+     */
+    private async detectServedProfile(): Promise<GameProfileId | undefined> {
+        const baseUrl = this.getGameResHttpBaseUrl();
+        if (!baseUrl) {
+            return undefined;
+        }
+        try {
+            const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/manifest.json`);
+            if (!response.ok) {
+                return undefined;
+            }
+            const manifest = await response.json() as { files?: string[] };
+            if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+                return undefined;
+            }
+            return detectContentProfile(manifest.files);
+        }
+        catch {
+            return undefined;
+        }
+    }
+
+    /** The address a game installation is served from, if one is configured. */
+    private getGameResHttpBaseUrl(): string | undefined {
+        try {
+            const url = (window as any).__ra2debug?.config?.gameResHttpBaseUrl;
+            if (typeof url === "string" && url) {
+                return url;
+            }
+        }
+        catch {
+        }
+        return undefined;
+    }
+
     private async detectImportedProfile(): Promise<GameProfileId> {
+        const servedProfile = await this.detectServedProfile();
+        if (servedProfile) {
+            return servedProfile;
+        }
         if (typeof navigator.storage?.getDirectory !== "function") {
             return "ra2";
         }

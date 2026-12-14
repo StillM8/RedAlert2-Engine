@@ -656,6 +656,9 @@ export class Gui {
             const debugRoot = ((window as any).__ra2debug ??= {});
             debugRoot.audioSystem = this.audioSystem;
             debugRoot.mixer = this.mixer;
+            // The screen router is exposed so the menus can be driven from
+            // the browser's console and from the automated playtests.
+            debugRoot.rootController = this.rootController;
             if (Engine.vfs) {
                 // Profile sound indexes extend the engine sound index. The
                 // engine helper layers the profile file over soundmd.ini for

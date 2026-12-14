@@ -184,7 +184,8 @@ page.on("requestfailed", (request) => {
 
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
 // Start from an empty storage, so a run is not affected by the remains of an
-// earlier one.
+// earlier one. The served installation is mounted afterwards, so the
+// storage stays empty in that mode.
 await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     for await (const name of root.keys()) {
@@ -200,7 +201,8 @@ await page.evaluate(async () => {
 await page.waitForTimeout(3000);
 
 console.log("\nimporting MO through the engine's own import path...");
-const importResult = await page.evaluate(async (args: { files: { path: string; size: number }[]; base: string }) => {
+const SERVE_ONLY = process.env.PLAYTEST_SERVE_ONLY === "1";
+const importResult = SERVE_ONLY ? { ok: true, result: "served" } : await page.evaluate(async (args: { files: { path: string; size: number }[]; base: string }) => {
     const importer = await import("/src/content/InstalledContentImporter.ts");
 
     const source: any = {
@@ -435,6 +437,32 @@ const clickIfPresent = async (label: string, timeout = 8000): Promise<boolean> =
     return false;
 };
 
+// A modal dialog blocks the canvas, so any open dialog is answered first.
+const dismissDialogs = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const open = await page.locator(".message-box").count();
+        if (open === 0) return;
+        const ok = page.locator(".message-box-footer button, .message-box input[type=button]").first();
+        if (await ok.count() > 0) {
+            await ok.click().catch(() => { });
+            console.log("  dismissed a dialog");
+            await page.waitForTimeout(1200);
+        }
+        else {
+            return;
+        }
+    }
+};
+
+await dismissDialogs();
+// The menu takes a while to appear when the content is served over the
+// network, so the click waits for it.
+const menuReady = await page.waitForFunction(() => {
+    const controller = (window as any).__ra2debug?.mainMenuController;
+    return controller?.getCurrentScreen?.()?.constructor?.name === "HomeScreen";
+}, undefined, { timeout: 120_000 }).then(() => true).catch(() => false);
+console.log(`  the main menu is showing: ${menuReady}`);
+await dismissDialogs();
 await clickIfPresent("Skirmish");
 await page.waitForTimeout(4000);
 await page.screenshot({ path: "/tmp/playtest-skirmish.png" });
@@ -442,11 +470,75 @@ console.log("  skirmish screenshot: /tmp/playtest-skirmish.png");
 const skirmishText = await page.evaluate(() => document.body.innerText.slice(0, 600));
 console.log(`  skirmish screen text: ${JSON.stringify(skirmishText.slice(0, 300))}`);
 
-await clickIfPresent("Start Game");
-await page.waitForTimeout(6000);
-await clickIfPresent("Start");
+await dismissDialogs();
+await page.screenshot({ path: "/tmp/playtest-lobby.png" });
+console.log("  lobby screenshot: /tmp/playtest-lobby.png");
+
+/**
+ * Click a sidebar entry.
+ *
+ * The entries are drawn into the canvas, but each one carries a tooltip
+ * attribute, so the position is found by looking for the entry whose
+ * tooltip mentions the wanted label.
+ */
+const clickSidebarEntry = async (label: string, timeout = 12000): Promise<boolean> => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        const position = await page.evaluate((wanted: string) => {
+            const candidates = [...document.querySelectorAll("[data-r-tooltip]")];
+            for (const candidate of candidates) {
+                const tooltip = candidate.getAttribute("data-r-tooltip") ?? "";
+                if (tooltip.toLowerCase().includes(wanted.toLowerCase())) {
+                    const rect = candidate.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                    }
+                }
+            }
+            return null;
+        }, label);
+        if (position) {
+            await page.mouse.click(position.x, position.y);
+            console.log(`  clicked "${label}" at ${Math.round(position.x)},${Math.round(position.y)}`);
+            return true;
+        }
+        await page.waitForTimeout(500);
+    }
+    console.log(`  "${label}" was not found`);
+    return false;
+};
+
+// The lobby's entries are drawn into the canvas, so the screen is reached
+// through the menu controller and the match is started through the
+// lobby's own handler.
+const started = await page.evaluate(async () => {
+    const debug = (window as any).__ra2debug ?? {};
+    const controller = debug.mainMenuController;
+    const screen = controller?.getCurrentScreen?.();
+    const name = screen?.constructor?.name ?? "none";
+    if (!screen) return `no screen (${name})`;
+    // The lobby screen keeps the start handler on the debug root.
+    const lobby = debug.skirmishLobby;
+    if (!lobby?.startGame) {
+        return `no lobby on screen ${name}`;
+    }
+    lobby.startGame();
+    return `started from ${name}`;
+});
+console.log(`  the match was started: ${started}`);
+await dismissDialogs();
+await page.waitForTimeout(8000);
+const lobbyText = await page.evaluate(() => document.body.innerText.slice(0, 300));
+console.log(`  lobby text: ${JSON.stringify(lobbyText.slice(0, 160))}`);
 // The match loads the whole content graph, which takes a while.
-await page.waitForTimeout(45_000);
+// The map and the whole content graph are loaded over the network, which
+// takes a while.
+await page.waitForFunction(() => {
+    const text = document.body.innerText;
+    return text.includes("Power") || text.includes("Credits") || text.includes("Options") ||
+        text.length === 0 && !!document.querySelector("canvas");
+}, undefined, { timeout: 180_000 }).catch(() => { });
+await page.waitForTimeout(20_000);
 await page.screenshot({ path: "/tmp/playtest-battle.png" });
 console.log("  battle screenshot: /tmp/playtest-battle.png");
 const battleText = await page.evaluate(() => document.body.innerText.slice(0, 500));
