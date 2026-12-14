@@ -79,6 +79,8 @@ const SKIP_ARCHIVES = new Set([
     "mapsmd03.mix", "mapsmo03.mix", "multimo.mix",
     // MO's string tables; the retail language archives cover the UI text.
     "expandmo97.mix",
+    // The theme archives carry the menu art, so they are needed to see
+    // anything but a black screen.
 ]);
 const files = collectFiles(MO_INSTALL);
 /**
@@ -152,9 +154,25 @@ page.on("requestfailed", (request) => {
     if (failure.includes("CERT")) {
         console.log(`  CERT FAILURE: ${request.url().slice(0, 140)} -> ${failure}`);
     }
+    else if (failure.includes("ERR_FAILED")) {
+        const failedUrls = (globalThis as any).__failedUrls ?? [];
+        if (failedUrls.length < 3) {
+            failedUrls.push(request.url().slice(0, 140));
+            (globalThis as any).__failedUrls = failedUrls;
+            console.log(`  OTHER FAILURE: ${request.url().slice(0, 140)} -> ${failure}`);
+        }
+    }
 });
 
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
+// Start from an empty storage, so a run is not affected by the remains of an
+// earlier one.
+await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    for await (const name of root.keys()) {
+        await root.removeEntry(name, { recursive: true }).catch(() => { });
+    }
+});
 // The browser remembers the certificate verifier from an earlier run, so
 // the stored decisions are cleared before anything else is loaded.
 await page.evaluate(async () => {
@@ -251,21 +269,28 @@ console.log("base import:", JSON.stringify(baseResult));
 // Now load the game with the imported content selected.
 console.log("\nstarting the game with the imported content...");
 await page.goto(`${URL}?content=mod:ra2-mo`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-await page.waitForTimeout(25_000);
-
-// Dismiss the browser's audio-permission prompt if it appears.
-for (const label of ["Ok", "OK"]) {
-    const button = page.locator(`button:has-text("${label}"), input[value="${label}"]`).first();
+// The GUI waits for a user gesture before it resumes the audio system, so
+// the prompt is answered while the boot is still running.
+for (let attempt = 0; attempt < 20; attempt++) {
+    const button = page.locator('button:has-text("Ok"), input[value="Ok"], button:has-text("OK")').first();
     if (await button.count() > 0 && await button.isVisible().catch(() => false)) {
         await button.click().catch(() => { });
-        console.log(`clicked the audio prompt (${label})`);
-        await page.waitForTimeout(1500);
+        console.log("clicked the audio prompt");
         break;
     }
+    await page.waitForTimeout(1000);
 }
-await page.waitForTimeout(3000);
-await page.screenshot({ path: "/tmp/playtest-mo-menu.png" });
-console.log("menu screenshot: /tmp/playtest-mo-menu.png");
+await page.waitForTimeout(20_000);
+// Report which GUI step the boot stopped at.
+const guiStep = await page.evaluate(() => {
+    const debug = (window as any).__ra2debug ?? {};
+    return {
+        hasContentSelection: debug.contentSelection !== undefined,
+        audioSystem: debug.audioSystem ? Object.keys(debug.audioSystem) : undefined,
+        keyBinds: debug.keyBinds !== undefined,
+    };
+});
+console.log(`gui step: ${JSON.stringify(guiStep)}`);
 
 const state = await page.evaluate(async () => {
     const debug = (window as any).__ra2debug ?? {};
@@ -320,14 +345,23 @@ console.log(`debug state: ${JSON.stringify(guiState).slice(0, 1200)}`);
 
 const canvasState = await page.evaluate(() => {
     const canvases = [...document.querySelectorAll("canvas")];
-    return canvases.map((canvas) => ({
-        id: canvas.id,
-        width: canvas.width,
-        height: canvas.height,
-        clientWidth: canvas.clientWidth,
-        clientHeight: canvas.clientHeight,
-        visible: canvas.offsetParent !== null || canvas.getClientRects().length > 0,
-    }));
+    return canvases.map((canvas) => {
+        let context = "none";
+        try {
+            const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+            context = gl
+                ? `${gl.constructor.name} lost=${gl.isContextLost()} err=${gl.getError()}`
+                : "none";
+        }
+        catch (error) {
+            context = `failed: ${String(error).slice(0, 60)}`;
+        }
+        return {
+            width: canvas.width,
+            height: canvas.height,
+            context,
+        };
+    });
 });
 console.log(`canvases: ${JSON.stringify(canvasState)}`);
 await page.screenshot({ path: "/tmp/playtest-mo.png" });
