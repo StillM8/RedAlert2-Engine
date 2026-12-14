@@ -41,12 +41,20 @@ function collectFiles(
     for (const name of readdirSync(root).sort()) {
         const full = join(root, name);
         if (statSync(full).isDirectory()) {
-            // The map editor's own archive is not needed for a skirmish.
-            if (/^map editor$/i.test(name)) continue;
+            // The map editor's own archive is not needed for a skirmish, and
+            // the client directory holds the player's own settings rather
+            // than content.
+            if (/^(map editor|client)$/i.test(name)) continue;
             out.push(...collectFiles(full, `${prefix}${name}/`, mode));
         }
-        else if (/\.mix$/i.test(name)) {
+        else if (/\.(mix|ini|map)$/i.test(name)) {
             const size = statSync(full).size;
+            // The loose files matter: Mental Omega ships its map list and its
+            // maps as loose files beside the archives.
+            if (/\.(ini|map)$/i.test(name)) {
+                out.push({ path: `${prefix}${name}`, size });
+                continue;
+            }
             // The browser's origin private file system holds roughly 900 MiB in
             // total, so only the archives a match actually needs are imported.
             // The theme and movie archives are the bulk of the install and
@@ -76,7 +84,7 @@ const SKIP_ARCHIVES = new Set([
     "thememo.mix", "movies01.mix", "movies02.mix", "movmd03.mix", "movmo03.mix",
     "expandmo94.mix", "expandmo95.mix", "expandmo96.mix", "theme.mix", "thememd.mix",
     "expandmd06.mix", "expandmd01.mix", "wdt.mix", "maps01.mix", "maps02.mix",
-    "mapsmd03.mix", "mapsmo03.mix", "multimo.mix",
+    "mapsmo03.mix", "multimo.mix",
     // MO's string tables; the retail language archives cover the UI text.
     "expandmo97.mix",
     // The theme archives carry the menu art, so they are needed to see
@@ -87,7 +95,12 @@ const files = collectFiles(MO_INSTALL);
  * The retail base archives. They go into the storage root, because the engine
  * looks there for the base game before a mod is mounted on top.
  */
-const baseFiles = collectFiles(MO_INSTALL, "", "base");
+/**
+ * The base game archives. The loose files stay in the mod, because the
+ * storage root only has room for the base game itself.
+ */
+const baseFiles = collectFiles(MO_INSTALL, "", "base").filter((file) =>
+    /\.mix$/i.test(file.path));
 console.log(`MO archives to import: ${files.length}`);
 for (const file of files) {
     console.log(`  ${file.path} (${Math.round(file.size / 1024)} KiB)`);
@@ -249,13 +262,30 @@ const baseResult = await page.evaluate(async (args: { files: { path: string; siz
         const root = await navigator.storage.getDirectory();
         const written: string[] = [];
         for (const file of args.files) {
+            // The base game lives at the root of the storage, so a file in a
+            // subdirectory keeps only its own name there.
             const name = file.path.split("/").pop()!;
             const handle = await root.getFileHandle(name, { create: true });
             const writable = await handle.createWritable();
-            const response = await fetch(`${args.base}/${encodeURIComponent(name)}`);
+            const source = file.path.split("/").map(encodeURIComponent).join("/");
+            const response = await fetch(`${args.base}/${source}`);
             if (!response.ok) throw new Error(`fetch failed for ${name}: ${response.status}`);
-            await writable.write(await response.arrayBuffer());
+            // The bytes go in piece by piece: a browser refuses a single
+            // write past its own size limit, which is what a whole archive
+            // in one call would be.
+            const reader = response.body!.getReader();
+            while (true) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                if (chunk.value?.byteLength) {
+                    await writable.write(chunk.value);
+                }
+            }
             await writable.close();
+            const stored = (await handle.getFile()).size;
+            if (stored !== file.size) {
+                throw new Error(`"${name}" stored ${stored} bytes instead of ${file.size}`);
+            }
             written.push(name);
         }
         return { ok: true, written };
@@ -330,6 +360,20 @@ const state = await page.evaluate(async () => {
 console.log(`selection: ${JSON.stringify(state.selection)}`);
 console.log(`mods directory: ${JSON.stringify(state.mods)}`);
 console.log(`storage root: ${JSON.stringify(state.rootFiles)}`);
+// The stored size of every base archive, compared with the original.
+const sizes = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const out: string[] = [];
+    for await (const name of root.keys()) {
+        try {
+            const handle = await root.getFileHandle(name);
+            out.push(`${name}:${(await handle.getFile()).size}`);
+        }
+        catch { out.push(`${name}:<directory>`); }
+    }
+    return out;
+});
+console.log(`stored sizes: ${sizes.join(" ")}`);
 console.log(`\nvisible text:\n${state.bodyText}\n`);
 
 const guiState = await page.evaluate(() => {
@@ -342,6 +386,69 @@ const guiState = await page.evaluate(() => {
     return out;
 });
 console.log(`debug state: ${JSON.stringify(guiState).slice(0, 1200)}`);
+
+// Drive the menu into a skirmish and start a match.
+console.log("\ndriving the menu into a skirmish...");
+/**
+ * Click a menu entry.
+ *
+ * The sidebar entries are drawn into the WebGL canvas rather than the DOM,
+ * so the click is placed at the entry's screen position. The positions are
+ * read from the rendered text, which the engine exposes as accessible
+ * content next to the canvas.
+ */
+const clickIfPresent = async (label: string, timeout = 8000): Promise<boolean> => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        // The engine mirrors the menu labels into the DOM for the
+        // accessible-name tree, so a hit test against the canvas can be
+        // resolved from the label's own element.
+        const handle = await page.evaluateHandle((text: string) => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let node = walker.nextNode();
+            while (node) {
+                if (node.textContent?.trim() === text) {
+                    return node.parentElement;
+                }
+                node = walker.nextNode();
+            }
+            return null;
+        }, label);
+        const element = handle.asElement();
+        if (element) {
+            const box = await element.boundingBox();
+            if (box) {
+                await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+                console.log(`  clicked "${label}" at ${Math.round(box.x)},${Math.round(box.y)}`);
+                await page.waitForTimeout(2500);
+                return true;
+            }
+        }
+        await page.waitForTimeout(500);
+    }
+    console.log(`  "${label}" not found`);
+    return false;
+};
+
+await clickIfPresent("Skirmish");
+await page.waitForTimeout(4000);
+await page.screenshot({ path: "/tmp/playtest-skirmish.png" });
+console.log("  skirmish screenshot: /tmp/playtest-skirmish.png");
+const skirmishText = await page.evaluate(() => document.body.innerText.slice(0, 600));
+console.log(`  skirmish screen text: ${JSON.stringify(skirmishText.slice(0, 300))}`);
+
+await clickIfPresent("Start Game");
+await page.waitForTimeout(6000);
+await clickIfPresent("Start");
+await page.waitForTimeout(12_000);
+console.log("\n--- log around the game load ---");
+for (const line of logs.slice(-60)) {
+    console.log(`  ${line.slice(0, 240)}`);
+}
+await page.screenshot({ path: "/tmp/playtest-game.png" });
+console.log("  game screenshot: /tmp/playtest-game.png");
+const gameText = await page.evaluate(() => document.body.innerText.slice(0, 600));
+console.log(`  in-game text: ${JSON.stringify(gameText.slice(0, 300))}`);
 
 const canvasState = await page.evaluate(() => {
     const canvases = [...document.querySelectorAll("canvas")];
@@ -371,7 +478,7 @@ console.log(`final visible text:\n${finalText}`);
 
 const interesting = logs.filter((line) =>
     !/CERT_VERIFIER_CHANGED|ERR_FAILED/.test(line) &&
-    /GameRes|Profile|profile|Mental|mental|Ares|ares|Import|import|Gui|Splash|Error|error|Failed|Loading|Map/i.test(line));
+    /GameRes|Profile|profile|Mental|mental|Ares|ares|Import|import|Gui|Splash|Error|error|Failed|Loading|Map|Game|game|Theater|theater/i.test(line));
 console.log(`\ninteresting console lines (${interesting.length}):`);
 for (const line of interesting.slice(0, 40)) console.log(`  ${line.slice(0, 240)}`);
 

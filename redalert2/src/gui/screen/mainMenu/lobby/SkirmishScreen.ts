@@ -149,6 +149,9 @@ export class SkirmishScreen extends MainMenuScreen {
             await controller.initialize();
         }
         catch (error) {
+            // The reason belongs in the log: the message the player sees is a
+            // generic string, and the cause is what has to be fixed.
+            console.error('[SkirmishScreen] The game could not be created:', error);
             this.handleError(
                 error,
                 (error as any)?.name === 'DownloadError'
