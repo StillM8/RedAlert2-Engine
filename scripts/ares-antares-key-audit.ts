@@ -128,29 +128,23 @@ function walk(dir: string, out: string[] = []): string[] {
     return out;
 }
 
-const mentioned = new Set<string>();
-const prefixes = new Set<string>();
-for (const file of walk("src")) {
-    const text = readFileSync(file, "utf8").toLowerCase();
-    for (const match of text.matchAll(/['"]([a-z0-9_.%*]+)['"]/g)) {
-        mentioned.add(match[1]);
-        const dot = match[1].indexOf(".");
-        if (dot > 0) prefixes.add(match[1].slice(0, dot + 1));
-    }
-}
+// The engine's own source text, searched for the literal key. This is
+// accurate for every spelling, including the ones built by a helper such as
+// findEntry(section, "Cloakable.Powered").
+const SOURCE_ROOT = join(import.meta.dir, "..", "redalert2", "src");
+const sourceText = walk(SOURCE_ROOT)
+    .map((file) => readFileSync(file, "utf8").toLowerCase())
+    .join("\n");
 
 const isRead = (key: string): boolean => {
     const lower = key.toLowerCase();
-    if (mentioned.has(lower)) return true;
+    if (sourceText.includes(lower)) return true;
+    // A placeholder key like "Versus.%s" is covered when the engine mentions
+    // the prefix with any tail.
     const dot = lower.indexOf(".");
     if (dot > 0) {
-        if (prefixes.has(lower.slice(0, dot + 1))) return true;
-        // A placeholder key like "Versus.%s" is covered when the engine
-        // mentions the prefix with any tail.
         const head = lower.slice(0, dot + 1);
-        for (const prefix of prefixes) {
-            if (prefix.startsWith(head) && prefix.length > head.length) return true;
-        }
+        if (sourceText.includes(head)) return true;
     }
     return false;
 };

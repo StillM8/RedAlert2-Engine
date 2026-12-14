@@ -61,6 +61,12 @@ export class Player {
     public readonly isNeutral: boolean;
     public aiDifficulty?: any;
     public customBotId?: string;
+    /**
+     * Antares `Refinery.UseStorage`: tiberium a refinery sends to storage
+     * instead of straight to the bank. Stored tiberium is worth nothing until
+     * a Silo converts it, so it is kept separate from the credits.
+     */
+    public tiberiumStorage: number = 0;
     /** Ares Firestorm handler state; kept on the owner for deterministic wall queries. */
     public aresFirestormActive: boolean = false;
     /** Source flags let action 93 clear trigger activation without stopping an SW activation. */
@@ -321,6 +327,9 @@ export class Player {
             this.aresFirestormActive ? 1 : 0,
             this.aresFirestormSuperWeaponActive ? 1 : 0,
             this.aresFirestormTriggerActive ? 1 : 0,
+            // Stored tiberium changes what a Silo can convert, so it is
+            // canonical state.
+            this.tiberiumStorage,
             ...negativeBuildLimitHistory,
             this.production?.getHash?.() ?? 0,
             // Superweapon readiness/charge timers change future simulation
@@ -338,6 +347,7 @@ export class Player {
             aresFirestormActive: this.aresFirestormActive,
             aresFirestormSuperWeaponActive: this.aresFirestormSuperWeaponActive,
             aresFirestormTriggerActive: this.aresFirestormTriggerActive,
+            tiberiumStorage: this.tiberiumStorage,
             buildLimitState: this.captureBuildLimitState(),
             production: this.production?.debugGetState?.(),
             traits: this.traits.getAll().reduce((acc, trait) => {

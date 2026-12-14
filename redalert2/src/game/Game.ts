@@ -2,6 +2,7 @@ import { ConstructionWorker } from "./ConstructionWorker";
 import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
 import type { CampaignSession } from "./gameopts/GameOpts";
 import { ObjectType } from "../engine/type/ObjectType";
+import { TiberiumType } from "@/engine/type/TiberiumType";
 import { EventDispatcher } from "../util/event";
 import { OreSpread } from "./map/OreSpread";
 import { Infantry } from "./gameobject/Infantry";
@@ -170,6 +171,43 @@ export class Game {
         const id = this.aresParticleRuntime.spawn(type, { position });
         this.aresParticleDamageRuntime.attach(id, { source, sourcePlayer: source?.owner, warheadName: type.warhead });
         return id;
+    }
+
+    /**
+     * Convert a house's stored tiberium into credits.
+     *
+     * Antares `Refinery.UseStorage=yes` sends harvested tiberium to storage
+     * instead of straight to the bank, where a Silo converts it over time.
+     * The conversion rate follows the general rules' silo settings.
+     */
+    private updatePlayerTiberiumStorage(player: any): void {
+        if (!player?.tiberiumStorage || player.tiberiumStorage <= 0) {
+            return;
+        }
+        const silos = [...(player.buildings ?? [])].filter((building: any) =>
+            building?.rules?.silos === true &&
+            !building.isDestroyed &&
+            (building.poweredTrait === undefined || !building.poweredTrait.isDisabled?.()));
+        if (silos.length === 0) {
+            return;
+        }
+        const general = this.rules.general;
+        const rate = Number(general.siloConversionRate ?? 0);
+        if (!Number.isFinite(rate) || rate <= 0) {
+            return;
+        }
+        // One silo converts a fixed amount per tick; more silos convert
+        // faster, exactly like the retail rules.
+        const converted = Math.min(
+            player.tiberiumStorage,
+            rate * silos.length * (this.speed?.value > 0 ? this.speed.value : 1),
+        );
+        if (converted <= 0) {
+            return;
+        }
+        player.tiberiumStorage -= converted;
+        const value = converted * this.rules.getTiberium(TiberiumType.Ore).value;
+        player.credits += Math.trunc(value);
     }
 
     private updateAresParticleDamage(): void {
@@ -1388,6 +1426,7 @@ export class Game {
         this.updateAresAnimationDamage();
         this.playerList.getCombatants().forEach((player: any) => {
             player.cheerCooldownTicks = Math.max(0, player.cheerCooldownTicks - 1);
+            this.updatePlayerTiberiumStorage(player);
         });
         this.traits.filter(NotifyTick).forEach((trait: NotifyTick) => {
             trait[NotifyTick.onTick](this);

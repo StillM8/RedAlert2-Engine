@@ -226,6 +226,11 @@ export class TechnoRules extends ObjectRules {
     declare cloning: boolean;
     declare grinding: boolean;
     declare nukeSilo: boolean;
+    /**
+     * The building is a Silo: it converts the house's stored tiberium into
+     * credits. Antares `Refinery.UseStorage=yes` fills that storage.
+     */
+    declare silos: boolean;
     declare repairable: boolean;
     declare clickRepairable: boolean;
     declare unsellable: boolean;
@@ -376,6 +381,11 @@ export class TechnoRules extends ObjectRules {
     declare immuneToEMP: boolean;
     declare empModifier: number;
     declare ironCurtainModifier: number;
+    /**
+     * Antares `ForceShield.Modifier`: scales how long a Force Shield protects
+     * this unit. Defaults to 1.
+     */
+    declare forceShieldModifier: number;
     /** Ares EMP.Threshold; destruction handling is integrated separately. */
     declare empThreshold: number;
     /** Ares BuildingType flag for the default EMPulse launch-site path. */
@@ -714,6 +724,7 @@ export class TechnoRules extends ObjectRules {
         this.cloning = this.ini.getBool("Cloning");
         this.grinding = this.ini.getBool("Grinding");
         this.nukeSilo = this.ini.getBool("NukeSilo");
+        this.silos = this.ini.getBool("Silos");
         this.repairable = this.ini.getBool("Repairable", this.type === ObjectType.Building);
         this.clickRepairable = this.ini.getBool("ClickRepairable", this.type === ObjectType.Building);
         this.unsellable = this.ini.getBool("Unsellable", this.type !== ObjectType.Building && this.generalRules.unitsUnsellable);
@@ -1093,6 +1104,7 @@ export class TechnoRules extends ObjectRules {
             : defaultImmuneToEMP;
         this.empModifier = this.ini.getFixed("EMP.Modifier", 1);
         this.ironCurtainModifier = this.ini.getFixed("IronCurtain.Modifier", 1);
+        this.forceShieldModifier = this.ini.getFixed("ForceShield.Modifier", 1);
         this.empThreshold = parseAresEmpThreshold(this.ini.getString("EMP.Threshold"));
         this.empulseCannon = this.ini.getBool("EMPulseCannon");
         this.selectable = !(this.type === ObjectType.Aircraft && !landable) && this.ini.getBool("Selectable", true);

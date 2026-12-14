@@ -2,6 +2,7 @@ import { DamageSmokeFx } from "@/engine/renderable/fx/DamageSmokeFx";
 import { SparkFx } from "@/engine/renderable/fx/SparkFx";
 import { ObjectType } from "@/engine/type/ObjectType";
 import type { AresParticleSystemRules } from "@/extensions/ares/AresParticleSystems";
+import type { AresTypeSmokeRules } from "@/extensions/ares/AresAntaresTypeRules";
 import * as THREE from "three";
 
 interface Art {
@@ -48,6 +49,8 @@ export class DamageSmokePlugin {
     private sparkNextTime?: number;
     private sparkLifetimeMillis?: number;
     private randomState = 0x9e3779b9;
+    /** Antares `Smoke.*`: the authored smoke animation and its chances. */
+    private smokeRules?: AresTypeSmokeRules;
 
     constructor(
         gameObject: any,
@@ -59,6 +62,7 @@ export class DamageSmokePlugin {
         conditionYellow = 0.5,
         damageSparkParticleSystems?: readonly (AresParticleSystemRules | string)[],
         damageSparksEnabled = false,
+        smokeRules?: AresTypeSmokeRules,
     ) {
         this.gameObject = gameObject;
         this.art = art;
@@ -68,6 +72,7 @@ export class DamageSmokePlugin {
         this.damageParticleSystems = damageParticleSystems ?? [];
         this.damageSparkParticleSystems = damageSparkParticleSystems ?? [];
         this.damageSparksEnabled = damageSparksEnabled;
+        this.smokeRules = smokeRules;
         this.conditionYellow = conditionYellow > 0 && conditionYellow <= 1
             ? conditionYellow
             : 0.5;
@@ -93,7 +98,13 @@ export class DamageSmokePlugin {
         if (isDamagedChanged || isDestroyed) {
             this.lastDamaged = isDamaged;
             if (isDamaged && !isDestroyed) {
-                this.createSmokeFx(time);
+                // Antares `Smoke.ChanceRed`: the chance that a damaged unit
+                // shows smoke at all. Undefined means always.
+                const chanceRed = this.smokeRules?.chanceRed;
+                if (chanceRed === undefined || chanceRed >= 1 ||
+                    this.nextRandom() < chanceRed) {
+                    this.createSmokeFx(time);
+                }
                 this.sparkNextTime = time;
             }
             else {
@@ -269,6 +280,19 @@ export class DamageSmokePlugin {
         system?: AresParticleSystemRules;
         animation: any;
     } | undefined {
+        // Antares `Smoke.Anim` names the smoke animation outright. When the
+        // type authors one, it replaces the retail grey smoke even if the
+        // type also lists a damage smoke particle system.
+        const authoredAnim = this.smokeRules?.anim;
+        if (authoredAnim) {
+            if (this.art.hasObject && !this.art.hasObject(authoredAnim, ObjectType.Animation)) {
+                return undefined;
+            }
+            const animation = this.art.getAnimation(authoredAnim);
+            if (animation) {
+                return { system: undefined, animation };
+            }
+        }
         if (!this.damageParticleSystems.length) return undefined;
         const selected = this.damageParticleSystems[
             Math.floor(this.nextRandom() * this.damageParticleSystems.length)

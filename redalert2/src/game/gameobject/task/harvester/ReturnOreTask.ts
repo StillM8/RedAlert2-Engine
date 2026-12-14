@@ -160,9 +160,20 @@ export class ReturnOreTask extends Task {
         }
         if (harvesterTrait.status !== HarvesterStatus.Unloading)
             return false;
-        const oreValue = harvesterTrait.ore * this.game.rules.getTiberium(TiberiumType.Ore).value +
-            harvesterTrait.gems * this.game.rules.getTiberium(TiberiumType.Gems).value;
-        this.target.owner.credits += oreValue;
+        const oreAmount = harvesterTrait.ore;
+        const gemAmount = harvesterTrait.gems;
+        const oreValue = oreAmount * this.game.rules.getTiberium(TiberiumType.Ore).value +
+            gemAmount * this.game.rules.getTiberium(TiberiumType.Gems).value;
+        // Antares `Refinery.UseStorage=yes` sends the raw tiberium to the
+        // house's storage, where a Silo converts it, instead of straight to
+        // the bank. The purifier bonus always goes to the bank.
+        const useStorage = (this.target.rules as any)?.aresAntaresType?.refinery?.useStorage === true;
+        if (useStorage) {
+            this.target.owner.tiberiumStorage += oreAmount + gemAmount;
+        }
+        else {
+            this.target.owner.credits += oreValue;
+        }
         let purifierCount = [...this.target.owner.buildings].filter((building: any) => building.rules.orePurifier &&
             (!building.poweredTrait || !this.target.owner.powerTrait?.isLowPower())).length;
         // Retail AIVirtualPurifiers=4,2,0: AI houses refine ore as if they

@@ -31,6 +31,7 @@ import { ObjectCloakPlugin } from "@/engine/renderable/entity/plugin/ObjectCloak
 import { Debris } from "@/engine/renderable/entity/Debris";
 import { ShpAggregator } from "@/engine/renderable/builder/ShpAggregator";
 import type { AresParticleSystemRules } from "@/extensions/ares/AresParticleSystems";
+import type { AresTypeSmokeRules } from "@/extensions/ares/AresAntaresTypeRules";
 interface Position {
     x: number;
     y: number;
@@ -47,6 +48,8 @@ interface GameEntity {
         damageSmokeParticleSystemDefinitions?: AresParticleSystemRules[];
         damageSparksParticleSystemDefinitions?: AresParticleSystemRules[];
         damageSparksEnabled?: boolean;
+        /** Antares per-TechnoType rules, including the smoke settings. */
+        aresAntaresType?: { smoke?: AresTypeSmokeRules };
         aresDamageParticles?: AresDamageParticleSelection;
         locomotor: LocomotorType;
     };
@@ -305,6 +308,7 @@ export class RenderableFactory {
                     this.rules.audioVisual.conditionYellow,
                     damageSparkParticleSystems,
                     entity.rules.damageSparksEnabled,
+                    entity.rules.aresAntaresType?.smoke,
                 ));
             }
             if (entity.tntChargeTrait) {

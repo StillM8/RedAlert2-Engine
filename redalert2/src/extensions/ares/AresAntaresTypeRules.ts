@@ -67,11 +67,30 @@ export interface AresTypeHarvesterRules {
     readonly tooFarDistance?: number;
 }
 
+export interface AresTypeSmokeRules {
+    /** Animation played as the unit's smoke. */
+    readonly anim?: string;
+    /** Chance, 0..1, that the smoke appears while the unit is damaged. */
+    readonly chanceRed?: number;
+    /** Chance, 0..1, that the smoke appears as the unit dies. */
+    readonly chanceDead?: number;
+}
+
+export interface AresTypeRefineryRules {
+    /**
+     * Whether the refinery's tiberium goes into the house's storage rather
+     * than straight to the bank.
+     */
+    readonly useStorage: boolean;
+}
+
 export interface AresTypeEditingRules {
     readonly cursor: AresTypeCursorRules;
     readonly buildTime: AresTypeBuildTimeRules;
     readonly convert: AresTypeConvertRules;
     readonly harvester: AresTypeHarvesterRules;
+    readonly smoke: AresTypeSmokeRules;
+    readonly refinery: AresTypeRefineryRules;
     /** Direction the type faces when deploying: 0 is north, 7 is north-west. */
     readonly deployDir?: number;
     /** Type whose price the health/veterancy selection commands use. */
@@ -104,6 +123,10 @@ type IniValue = string | string[] | undefined;
  * cycle, and the engine has no slave manager — slaves gather on their own.
  */
 export const ARES_TYPE_EDITING_KEYS = [
+    "Smoke.Anim",
+    "Smoke.ChanceRed",
+    "Smoke.ChanceDead",
+    "Refinery.UseStorage",
     "Cursor.Deploy",
     "Cursor.NoDeploy",
     "Cursor.Enter",
@@ -180,6 +203,27 @@ function readInteger(section: AresTypeEditingSectionLike, key: string): number |
 }
 
 /**
+ * Read a boolean key.
+ *
+ * Ares accepts the usual yes/no/true/false spellings, and also a numeric
+ * value where a non-zero number means true.
+ */
+function readBool(
+    section: AresTypeEditingSectionLike,
+    key: string,
+    defaultValue: boolean,
+): boolean {
+    const raw = readString(section, key);
+    if (raw === undefined) return defaultValue;
+    const text = raw.trim().toLocaleLowerCase("en-US");
+    if (text === "yes" || text === "true" || text === "on") return true;
+    if (text === "no" || text === "false" || text === "off") return false;
+    const numeric = Number(text);
+    if (Number.isFinite(numeric)) return numeric !== 0;
+    return defaultValue;
+}
+
+/**
  * Parse the Antares per-TechnoType editing keys.
  *
  * Returns `undefined` when the type authors none of them, so vanilla content
@@ -222,6 +266,14 @@ export function parseAresTypeEditingRules(
             longScan: readNumber(section, "Harvester.LongScan"),
             shortScan: readNumber(section, "Harvester.ShortScan"),
             tooFarDistance: readNumber(section, "Harvester.TooFarDistance"),
+        },
+        smoke: {
+            anim: readString(section, "Smoke.Anim"),
+            chanceRed: readNumber(section, "Smoke.ChanceRed"),
+            chanceDead: readNumber(section, "Smoke.ChanceDead"),
+        },
+        refinery: {
+            useStorage: readBool(section, "Refinery.UseStorage", false),
         },
         deployDir: deployDir === undefined ? undefined : clampFacing(deployDir),
         fakeOf: readString(section, "FakeOf"),

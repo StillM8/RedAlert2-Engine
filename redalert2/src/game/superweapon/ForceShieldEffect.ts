@@ -94,7 +94,13 @@ export class ForceShieldEffect extends SuperWeaponEffect {
                 continue;
             }
             shielded.add(object);
-            object.invulnerableTrait?.setActiveFor(this.duration, game.currentTick, "force-shield");
+            // Antares `ForceShield.Modifier` scales the protection each unit
+            // receives, so a heavily armoured unit keeps its shield longer.
+            const modifier = (object.rules as any)?.forceShieldModifier ?? 1;
+            const duration = modifier > 0
+                ? Math.trunc(this.duration * modifier)
+                : this.duration;
+            object.invulnerableTrait?.setActiveFor(duration, game.currentTick, "force-shield");
         }
         const blackout = normalizeFrames(
             finiteOr(

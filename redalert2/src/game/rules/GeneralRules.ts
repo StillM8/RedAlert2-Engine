@@ -180,6 +180,13 @@ export class GeneralRules {
     /** Ares default visibility for veterancy insignia on enemy units. */
     public enemyInsignia!: boolean;
     public purifierBonus!: number;
+    /**
+     * How much tiberium a single Silo converts per tick.
+     *
+     * Antares `Refinery.UseStorage=yes` sends harvested tiberium to the
+     * house's storage, and a Silo converts it into credits over time.
+     */
+    public siloConversionRate!: number;
     public maximumCheerRate!: number;
     public spyMoneyStealPercent!: number;
     public spyPowerBlackout!: number;
@@ -286,6 +293,7 @@ export class GeneralRules {
         this.paradrop = new ParadropRules().readIni(ini, sideRegistry, rootIni);
         this.prism = new PrismRules().readIni(ini);
         this.purifierBonus = ini.getNumber('PurifierBonus');
+        this.siloConversionRate = ini.getNumber('SiloConversionRate', 0);
         this.radar = new RadarRules().readIni(ini);
         this.refundPercent = clamp(ini.getNumber('RefundPercent'), 0, 1);
         this.repair = new RepairRules().readIni(ini);
