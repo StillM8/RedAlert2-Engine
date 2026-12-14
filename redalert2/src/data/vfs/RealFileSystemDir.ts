@@ -1,3 +1,4 @@
+import { isSplitPartName, orderedSplitParts, splitPartSourceName } from "@/content/largeContentFiles";
 import { StorageQuotaError } from "./StorageQuotaError";
 import { gamePathKey, normalizeGamePath } from "../../engine/GamePath";
 import { FileNotFoundError } from "./FileNotFoundError";
@@ -154,6 +155,14 @@ export class RealFileSystemDir {
             if (!resolvedName) {
                 throw new FileNotFoundError(`File \"${filename}\" not found in directory \"${this.handle.name}\"`);
             }
+            // A large archive is stored as numbered parts, because the
+            // browser refuses to store one file past its size limit. The
+            // parts are reassembled here, so the caller sees the original
+            // archive.
+            const parts = await this.findSplitParts(directoryHandle, fileName);
+            if (parts.length > 0) {
+                return await this.readSplitParts(directoryHandle, parts, fileName, type);
+            }
             fileHandle = await directoryHandle.getFileHandle(resolvedName);
         }
         catch (e: any) {
@@ -174,6 +183,39 @@ export class RealFileSystemDir {
         }
         return file;
     }
+    /**
+     * The numbered parts that make up a stored archive, in order.
+     *
+     * Returns an empty list when the file is stored whole.
+     */
+    private async findSplitParts(
+        directoryHandle: FileSystemDirectoryHandle,
+        fileName: string,
+    ): Promise<string[]> {
+        const names: string[] = [];
+        for await (const entry of directoryHandle.keys()) {
+            if (isSplitPartName(entry) && splitPartSourceName(entry).toLowerCase() === fileName.toLowerCase()) {
+                names.push(entry);
+            }
+        }
+        return orderedSplitParts(names, fileName);
+    }
+
+    /** Read the parts of a split archive back into one file. */
+    private async readSplitParts(
+        directoryHandle: FileSystemDirectoryHandle,
+        partNames: string[],
+        fileName: string,
+        type?: string,
+    ): Promise<File> {
+        const chunks: BlobPart[] = [];
+        for (const partName of partNames) {
+            const handle = await directoryHandle.getFileHandle(partName);
+            chunks.push(await handle.getFile());
+        }
+        return new File(chunks, fileName, type ? { type } : undefined);
+    }
+
     async openFile(filename: string, skipCaseFix: boolean = false): Promise<VirtualFile> {
         const normalizedFilename = normalizeGamePath(filename);
         const rawFile = await this.getRawFile(normalizedFilename, skipCaseFix);

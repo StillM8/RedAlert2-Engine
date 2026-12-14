@@ -13,6 +13,7 @@ import {
     type InstalledContentMetadata,
 } from "@/content/ContentIdentity";
 import type { ContentImportSource } from "@/content/PlatformContentProvider";
+import { isSplitPartName, MAX_STORED_FILE_BYTES, splitPartName, splitPartSourceName } from "@/content/largeContentFiles";
 import { detectContentProfile, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
 
 export interface InstalledContentImportResult {
@@ -75,6 +76,9 @@ interface DirectorySnapshot {
     directories: Set<string>;
 }
 
+interface FileMoveHandle {
+    move(destination: FileSystemDirectoryHandle, name: string): Promise<void>;
+}
 interface DirectoryMoveHandle extends FileSystemDirectoryHandle {
     move?: (destination: FileSystemDirectoryHandle, name?: string) => Promise<unknown>;
 }
@@ -415,6 +419,82 @@ async function writeFileContents(file: FileSystemFileHandle, contents: string | 
     }
 }
 
+/**
+ * Write a stream that is too large for the browser to store as one file, as a
+ * sequence of numbered parts.
+ *
+ * The parts are written beside the original name with a `.partNNN` suffix and
+ * are reassembled on read, so the original archive is restored byte for byte.
+ */
+async function writeSplitFile(
+    directory: FileSystemDirectoryHandle,
+    fileName: string,
+    stream: ReadableStream<Uint8Array>,
+): Promise<void> {
+    const reader = stream.getReader();
+    // A read can straddle a part boundary, so the remainder is carried into
+    // the next part rather than being truncated.
+    let carry: Uint8Array | undefined;
+    let index = 0;
+    try {
+        while (true) {
+            const partName = splitPartName(fileName, index);
+            const partFile = await directory.getFileHandle(partName, { create: true });
+            const writable = await partFile.createWritable();
+            let partBytes = 0;
+            let closed = false;
+            let source: Uint8Array | undefined = carry;
+            carry = undefined;
+            try {
+                while (partBytes < MAX_STORED_FILE_BYTES) {
+                    if (!source) {
+                        const result = await reader.read();
+                        if (result.done) {
+                            break;
+                        }
+                        if (!result.value.byteLength) {
+                            continue;
+                        }
+                        source = result.value;
+                    }
+                    const room = MAX_STORED_FILE_BYTES - partBytes;
+                    if (source.byteLength <= room) {
+                        await writable.write(source as unknown as FileSystemWriteChunkType);
+                        partBytes += source.byteLength;
+                        source = undefined;
+                        continue;
+                    }
+                    // The remainder belongs to the next part.
+                    await writable.write(source.subarray(0, room) as unknown as FileSystemWriteChunkType);
+                    partBytes += room;
+                    carry = source.subarray(room);
+                    source = undefined;
+                }
+                await writable.close();
+                closed = true;
+            }
+            catch (error) {
+                if (!closed) {
+                    await abortWritable(writable, error);
+                }
+                throw error;
+            }
+            if (partBytes < MAX_STORED_FILE_BYTES) {
+                // The stream ended inside this part, so the file is complete.
+                break;
+            }
+            index++;
+        }
+    }
+    finally {
+        try {
+            await reader.cancel();
+        }
+        catch {
+        }
+    }
+}
+
 async function writeReadableToFile(file: FileSystemFileHandle, stream: ReadableStream<Uint8Array>): Promise<void> {
     const writable = await file.createWritable();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -545,13 +625,30 @@ async function validateDirectory(
 ): Promise<void> {
     const snapshot = await snapshotDirectory(directory);
     const actualKeys = new Set<string>();
+    // A large archive is stored as numbered parts, so the bytes of a file are
+    // the sum of its parts.
+    const partBytesByKey = new Map<string, number>();
+    for (const file of snapshot.files.values()) {
+        if (!isSplitPartName(file.path)) continue;
+        const key = gamePathKey(splitPartSourceName(file.path));
+        const part = await file.handle.getFile();
+        partBytesByKey.set(key, (partBytesByKey.get(key) ?? 0) + part.size);
+    }
     for (const file of snapshot.files.values()) {
         if (file.path === CONTENT_IMPORT_IN_PROGRESS_FILE || file.path === INSTALLED_CONTENT_METADATA_FILE) {
             continue;
         }
-        const key = gamePathKey(file.path);
+        // A large archive is stored as numbered parts, and the parts stand in
+        // for the file they were split from.
+        const isPart = isSplitPartName(file.path);
+        const key = gamePathKey(isPart ? splitPartSourceName(file.path) : file.path);
         if (actualKeys.has(key)) {
-            throw new Error(`Staged content contains duplicate normalized path: "${file.path}"`);
+            if (!isPart) {
+                throw new Error(`Staged content contains duplicate normalized path: "${file.path}"`);
+            }
+            // Several parts of the same archive are expected, so the key is
+            // already recorded and only the byte count grows.
+            continue;
         }
         actualKeys.add(key);
         const expectedFile = expected.files.get(key);
@@ -562,7 +659,8 @@ async function validateDirectory(
             continue;
         }
         const actual = await file.handle.getFile();
-        if (expectedFile.size > 0 && actual.size !== expectedFile.size) {
+        const storedSize = partBytesByKey.get(key) ?? actual.size;
+        if (expectedFile.size > 0 && storedSize !== expectedFile.size) {
             throw new Error(`Staged content has an incomplete file: "${file.path}"`);
         }
     }
@@ -739,8 +837,15 @@ async function removeObsoleteEntries(
     const obsoleteFiles = [...snapshot.files.values()]
         .filter((file) => file.path !== CONTENT_IMPORT_IN_PROGRESS_FILE && file.path !== INSTALLED_CONTENT_METADATA_FILE)
         .filter((file) => {
-            const expectedFile = expected.files.get(gamePathKey(file.path));
-            return !expectedFile || expectedFile.normalizedPath !== file.path;
+            // A numbered part stands in for the file it was split from, so it
+            // is kept whenever that file is expected.
+            const sourceKey = isSplitPartName(file.path)
+                ? gamePathKey(splitPartSourceName(file.path))
+                : gamePathKey(file.path);
+            const expectedFile = expected.files.get(sourceKey);
+            if (!expectedFile) return true;
+            if (isSplitPartName(file.path)) return false;
+            return expectedFile.normalizedPath !== file.path;
         })
         .sort((left, right) => pathDepth(right.path) - pathDepth(left.path) || compareText(right.path, left.path));
     for (const file of obsoleteFiles) {
@@ -922,6 +1027,102 @@ async function cleanupFailedTarget(
     }
     catch (error) {
         throw new Error(`Could not clean failed content directory: ${errorMessage(error)}`, { cause: error });
+    }
+}
+
+/**
+ * Commit by moving the staged files rather than copying them.
+ *
+ * Copying needs room for both the staging tree and the committed tree at
+ * once, which doubles the storage an install needs. A browser that cannot
+ * move a whole directory can still move the individual files, and doing so
+ * keeps the peak usage at one copy of the content.
+ */
+async function commitWithFileMoves(
+    modsDirectory: FileSystemDirectoryHandle,
+    contentId: string,
+    stagingName: string,
+    stagingDirectory: FileSystemDirectoryHandle,
+    expected: ExpectedContent,
+): Promise<void> {
+    const existing = await findDirectory(modsDirectory, contentId);
+    const backupName = existing
+        ? await createUniqueTransactionName(modsDirectory, CONTENT_IMPORT_BACKUP_PREFIX, contentId)
+        : undefined;
+    if (existing && backupName) {
+        await createBackup(modsDirectory, contentId, backupName);
+    }
+    try {
+        const target = existing ?? await modsDirectory.getDirectoryHandle(contentId, { create: true });
+        await writeFileContents(
+            await target.getFileHandle(CONTENT_IMPORT_IN_PROGRESS_FILE, { create: true }),
+            importMarkerValue(contentId, expected.metadata.sourceName ?? expected.metadata.name),
+        );
+        await moveDirectoryContents(stagingDirectory, target);
+        await cleanupCommittedDirectory(target, expected);
+    }
+    catch (error) {
+        let rollbackError: unknown;
+        try {
+            if (backupName) {
+                await rollbackCopiedDirectory(modsDirectory, contentId, backupName);
+            }
+            else {
+                // There was no previous version, so the partial commit is
+                // simply removed.
+                await removeEntry(modsDirectory, contentId);
+            }
+        }
+        catch (rollbackFailure) {
+            rollbackError = rollbackFailure;
+        }
+        if (rollbackError) {
+            throw new AggregateError([error, rollbackError], "Content commit failed and the rollback failed");
+        }
+        throw error;
+    }
+    await cleanupStagingOnly(modsDirectory, stagingName);
+}
+
+/**
+ * Move every file of a staged directory into the committed directory.
+ *
+ * Files that already exist at the destination are replaced. The staged tree
+ * is left in place but empty, so a failure part-way through can still be
+ * inspected.
+ */
+async function moveDirectoryContents(
+    source: FileSystemDirectoryHandle,
+    destination: FileSystemDirectoryHandle,
+): Promise<void> {
+    const snapshot = await snapshotDirectory(source);
+    const directories = [...snapshot.directories]
+        .filter((path) => !!path)
+        .sort((left, right) => pathDepth(left) - pathDepth(right) || compareText(left, right));
+    for (const path of directories) {
+        await directoryAndFileName(destination, `${path}/placeholder`, true);
+    }
+    const files = [...snapshot.files.values()].sort((left, right) =>
+        copyOrder(left.path) - copyOrder(right.path) || compareText(left.path, right.path));
+    for (const file of files) {
+        const destinationPath = await directoryAndFileName(destination, file.path, true);
+        const destinationFile = await destinationPath.directory.getFileHandle(destinationPath.fileName, { create: true });
+        const move = (file.handle as unknown as FileMoveHandle).move;
+        if (typeof move !== "function") {
+            // The browser cannot move a single file either, so the content has
+            // to be copied after all.
+            const sourceFile = await file.handle.getFile();
+            await writeReadableToFile(destinationFile, await readableFileStream(sourceFile));
+            continue;
+        }
+        try {
+            await move.call(file.handle, destinationPath.directory, destinationPath.fileName);
+        }
+        catch {
+            // The browser refused the move, so the file is copied instead.
+            const sourceFile = await file.handle.getFile();
+            await writeReadableToFile(destinationFile, await readableFileStream(sourceFile));
+        }
     }
 }
 
@@ -1133,9 +1334,17 @@ export async function importContentSourceToOpfs(
         let copiedBytes = 0;
         for (const file of files) {
             const location = await directoryAndFileName(stagingDirectory, file.normalizedPath, true);
-            const targetFile = await location.directory.getFileHandle(location.fileName, { create: true });
             const stream = await source.readFile(file.normalizedPath);
-            await writeReadableToFile(targetFile, stream);
+            if (file.size > MAX_STORED_FILE_BYTES) {
+                // The browser refuses to store a file this large, so the
+                // archive is written as numbered parts and reassembled when it
+                // is read back.
+                await writeSplitFile(location.directory, location.fileName, stream);
+            }
+            else {
+                const targetFile = await location.directory.getFileHandle(location.fileName, { create: true });
+                await writeReadableToFile(targetFile, stream);
+            }
             copiedBytes += file.size;
             onProgress?.(`Importing content... ${(copiedBytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`);
         }
@@ -1154,7 +1363,10 @@ export async function importContentSourceToOpfs(
                 );
             }
             else {
-                await commitWithCopy(
+                // A browser that cannot move a whole directory can usually
+                // still move the individual files, and moving avoids needing
+                // room for two copies of the content at once.
+                await commitWithFileMoves(
                     modsDirectory,
                     contentId,
                     stagingName,
