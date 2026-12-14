@@ -11,6 +11,10 @@ import { MoveTask } from '../task/move/MoveTask';
 import { CallbackTask } from '../task/system/CallbackTask';
 import { TaskGroup } from '../task/system/TaskGroup';
 import { NotifyUnspawn } from './interface/NotifyUnspawn';
+import {
+    ARES_DEFAULT_DOCK_UNLOAD_FACING,
+    convertAresDockUnloadFacingToDegrees,
+} from '@/extensions/ares/AresBuildingExtensions';
 interface Building {
     name: string;
     position: {
@@ -232,6 +236,44 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
     }
     getAllDockTiles(): Tile[] {
         return [...this.dockTiles];
+    }
+    /**
+     * Antares `DockUnloadCell`: the foundation-local cell a unit is placed in
+     * when it leaves this dock. The offset is relative to the building's
+     * anchor cell, matching Antares' `pCell->X + offset.X` arithmetic.
+     * Undefined when the building does not author the key.
+     */
+    getDockUnloadCell(): { x: number; y: number } | undefined {
+        return (this.building as any)?.rules?.aresBuilding?.dockUnloadCell;
+    }
+    /**
+     * Antares `DockUnloadFacing`: the facing a unit gets when it leaves this
+     * dock, expressed in the engine's degree-based direction.
+     */
+    getDockUnloadFacing(): number {
+        const authored = (this.building as any)?.rules?.aresBuilding?.dockUnloadFacing;
+        return convertAresDockUnloadFacingToDegrees(
+            authored ?? ARES_DEFAULT_DOCK_UNLOAD_FACING,
+        );
+    }
+    /**
+     * The map cell a unit occupies when it unloads from this dock.
+     *
+     * The authored cell is resolved against the building's anchor cell. When
+     * the cell lies outside the map the dock tile is used instead, so a
+     * mis-authored offset can never strand a unit off-map.
+     */
+    getDockUnloadTile(): Tile | undefined {
+        const offset = this.getDockUnloadCell();
+        if (!offset) {
+            return undefined;
+        }
+        const anchor = (this.building as any)?.tile;
+        if (!anchor || !Number.isInteger(anchor.rx) || !Number.isInteger(anchor.ry)) {
+            return undefined;
+        }
+        const tile = this.tiles.getByMapCoords(anchor.rx + offset.x, anchor.ry + offset.y);
+        return tile ?? this.dockTiles[0];
     }
     private findDockTile(dockIndex: number): Tile | undefined {
         if (dockIndex > this.numberOfDocks - 1) {

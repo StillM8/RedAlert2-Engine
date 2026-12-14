@@ -23,7 +23,7 @@ export class TooltipHandler {
     private isTouch = false;
     private needsHoverTimeReset = false;
     private paused = false;
-    constructor(private readonly mapHoverHandler: any, private readonly tooltipTextColor: string, private readonly pointer: any, private readonly uiScene: any, private readonly renderer: any, private readonly strings: any, private readonly debugText: any) { }
+    constructor(private readonly mapHoverHandler: any, private readonly tooltipTextColor: string, private readonly pointer: any, private readonly uiScene: any, private readonly renderer: any, private readonly strings: any, private readonly debugText: any, private readonly localPlayer?: any, private readonly alliances?: any) { }
     private readonly handleUiMouseMove = (event: any): void => {
         const intersectionObject = event.intersection?.object;
         let tooltipTarget = intersectionObject;
@@ -95,7 +95,7 @@ export class TooltipHandler {
         }
     }
     private getTooltipText(hover: HoverTarget): string | undefined {
-        return resolveHoverTooltipText(hover, this.strings, this.debugText.value);
+        return resolveHoverTooltipText(hover, this.strings, this.debugText.value, this.localPlayer, this.alliances);
     }
     private destroyTooltip(): void {
         if (this.tooltip) {

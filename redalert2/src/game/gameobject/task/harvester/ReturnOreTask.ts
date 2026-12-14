@@ -91,7 +91,7 @@ export class ReturnOreTask extends Task {
             const distance = this.rangeHelper.tileDistance(unit, dockingTile);
             if (dockNumber === undefined ||
                 needsReservation ||
-                (distance > this.game.rules.general.harvesterTooFarDistance && !this.explicitOrder)) {
+                (distance > this.resolveTooFarDistance(unit) && !this.explicitOrder)) {
                 const queueingTile = this.findReachableQueueingTile(unit);
                 if (!queueingTile)
                     return true;
@@ -139,10 +139,13 @@ export class ReturnOreTask extends Task {
             return this.onTick(unit);
         }
         if (harvesterTrait.status === HarvesterStatus.Docking) {
-            // The unload facing is a vehicle animation detail; infantry
-            // slaves have no turn rate and would wait forever.
-            if (!unit.isInfantry() && unit.direction !== 270) {
-                this.children.push(new TurnTask(270));
+            // Antares `DockUnloadFacing` overrides the vanilla unload facing
+            // (270, i.e. East) for this refinery. The unload facing is a
+            // vehicle animation detail; infantry slaves have no turn rate and
+            // would wait forever.
+            const unloadFacing = this.target.dockTrait.getDockUnloadFacing();
+            if (!unit.isInfantry() && unit.direction !== unloadFacing) {
+                this.children.push(new TurnTask(unloadFacing));
                 return false;
             }
             this.target.dockTrait.dockUnitAt(unit, this.reservedDockNumber);
@@ -209,10 +212,24 @@ export class ReturnOreTask extends Task {
             (closestRefinery &&
                 rangeHelper.tileDistance(unit, availableRefinery.centerTile) -
                     rangeHelper.tileDistance(unit, closestRefinery.centerTile) >
-                    this.game.rules.general.harvesterTooFarDistance)) {
+                    this.resolveTooFarDistance(unit))) {
             return closestRefinery;
         }
         return availableRefinery;
+    }
+    /**
+     * The distance at which a refinery counts as too far to reserve.
+     *
+     * Ares' `Harvester.TooFarDistance` overrides it for one type; without
+     * that key the global `[General]` distance applies, which is the
+     * behaviour vanilla ships.
+     */
+    private resolveTooFarDistance(unit: any): number {
+        const override = unit?.rules?.aresAntaresType?.harvester?.tooFarDistance;
+        if (typeof override === "number" && Number.isFinite(override)) {
+            return override;
+        }
+        return this.game.rules.general.harvesterTooFarDistance;
     }
     private isReachableRefinery(refinery: any, unit: any, islandIdMap: any): boolean {
         const dockingTile = this.findRefineryDockingTile(refinery);
@@ -244,6 +261,13 @@ export class ReturnOreTask extends Task {
                 !tile.onBridgeLandType);
     }
     private findRefineryDockingTile(refinery: any): any {
+        // Antares `DockUnloadCell` names the foundation cell a unit unloads
+        // into. When the refinery authors one, that cell wins over the
+        // vanilla "right-most centre cell" heuristic.
+        const authoredTile = refinery.dockTrait?.getDockUnloadTile?.();
+        if (authoredTile) {
+            return authoredTile;
+        }
         const foundation = refinery.getFoundation();
         const dockingCell = getNearestFoundationCell(foundation, {
             x: foundation.width - 1,

@@ -168,7 +168,7 @@ export class CollisionHelper {
         }
         return { type: CollisionType.None };
     }
-    checkSolidBuildingCollisions(source: any, target: any): CollisionResult {
+    checkSolidBuildingCollisions(source: any, target: any, projectileSolidLevel: number = 0): CollisionResult {
         const start = target?.worldPosition as WorldPoint | undefined;
         const end = source?.worldPosition as WorldPoint | undefined;
         if (!start || !end ||
@@ -188,6 +188,17 @@ export class CollisionHelper {
                 if (!Number.isFinite(solidHeight) || solidHeight <= 0 ||
                     !basePosition || !Number.isFinite(basePosition.y) ||
                     !anchor || !Number.isInteger(anchor.rx) || !Number.isInteger(anchor.ry)) {
+                    continue;
+                }
+                // Antares `SolidLevel`: a building is penetrable when the
+                // projectile's own level is at least the building's level. The
+                // building default is 1 and a projectile without an authored
+                // level is 0, so an ordinary shot does not pierce a building
+                // that opts into the solid-building system.
+                const buildingSolidLevel = Number(
+                    (building.rules as any)?.aresBuilding?.solidLevel ?? 1);
+                if (Number.isFinite(buildingSolidLevel) &&
+                    projectileSolidLevel >= buildingSolidLevel) {
                     continue;
                 }
                 const foundation = building.getFoundation?.();

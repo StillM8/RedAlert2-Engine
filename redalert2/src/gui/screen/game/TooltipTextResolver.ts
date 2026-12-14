@@ -10,10 +10,10 @@ function resolveUiNameText(uiName: string | undefined, strings: any): string | u
     }
     return resolved;
 }
-function resolveHoverTooltipText(hover: any, strings: any, debugMode = false): string | undefined {
+function resolveHoverTooltipText(hover: any, strings: any, debugMode = false, localPlayer?: any, alliances?: any): string | undefined {
     let tooltip: string | undefined;
     if (hover?.entity) {
-        const uiName = hover.entity.getUiName?.();
+        const uiName = resolveAresEnemyUiName(hover.entity, localPlayer, alliances) ?? hover.entity.getUiName?.();
         tooltip = resolveUiNameText(uiName, strings);
         if (debugMode && tooltip !== undefined) {
             tooltip += ` (ID: ${hover.entity.gameObject.id})`;
@@ -23,6 +23,27 @@ function resolveHoverTooltipText(hover: any, strings: any, debugMode = false): s
         tooltip = hover.uiObject.userData.tooltip;
     }
     return tooltip;
+}
+
+/**
+ * Antares `EnemyUIName`: enemies see this name instead of the real one.
+ * Allies and observers always see the real name.
+ */
+function resolveAresEnemyUiName(entity: any, localPlayer?: any, alliances?: any): string | undefined {
+    const gameObject = entity?.gameObject ?? entity;
+    const enemyUiName = gameObject?.rules?.aresUnit?.other?.enemyUiName;
+    if (!enemyUiName) {
+        return undefined;
+    }
+    if (!localPlayer || localPlayer.isObserver) {
+        return undefined;
+    }
+    const owner = gameObject.owner;
+    if (!owner || owner === localPlayer) {
+        return undefined;
+    }
+    const allied = alliances?.areAllied?.(owner, localPlayer) === true;
+    return allied ? undefined : enemyUiName;
 }
 function resolveSidebarItemTooltipText(item: any, sidebarModel: any, strings: any): string | undefined {
     if (!item?.target?.rules) {

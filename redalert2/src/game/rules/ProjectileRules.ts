@@ -40,6 +40,12 @@ export class ProjectileRules extends ObjectRules {
     public shrapnelCount!: number;
     public subjectToCliffs!: boolean;
     public subjectToBuildings!: boolean;
+    /**
+     * Antares projectile `SolidLevel`: the penetration level this projectile
+     * carries. A building whose `SolidLevel` is at or below this value is
+     * pierced instead of stopping the shot. Defaults to 0.
+     */
+    public solidLevel: number = 0;
     /** Ares projectile flag; defaults to being blocked by active Firestorm walls. */
     public subjectToFirestorm!: boolean;
     /** Ares Urban Combat projectile flag; defaults to participating in trenches. */
@@ -101,6 +107,7 @@ export class ProjectileRules extends ObjectRules {
         this.shrapnelCount = this.ini.getNumber("ShrapnelCount");
         this.subjectToCliffs = this.ini.getBool("SubjectToCliffs");
         this.subjectToBuildings = this.ini.getBool("SubjectToBuildings");
+        this.solidLevel = Math.max(0, Math.floor(this.ini.getNumber("SolidLevel", 0)));
         this.subjectToFirestorm = this.ini.getBool("SubjectToFirestorm", true);
         this.subjectToTrenches = this.ini.getBool("SubjectToTrenches", true);
         this.subjectToElevation = this.ini.getBool("SubjectToElevation");

@@ -35,6 +35,7 @@ import { CloakableTrait } from "@/game/gameobject/trait/CloakableTrait";
 import { applyAresChronoPrison } from "@/extensions/ares/AresChronoPrisonIntegration";
 import { canAffectAresWarheadTarget } from "@/extensions/ares/AresWarheadEffects";
 import { resolveMakeInfantryAnimationChain } from "@/extensions/ares/AresMakeInfantry";
+import { isAresCrashableType } from "@/extensions/ares/AresTechnoUnitRules";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 interface GameObject {
     isSpawned: boolean;
@@ -474,7 +475,14 @@ export class Warhead {
                 (target as any).temporalWarpAwayOverride = this.rules.temporalWarpAway;
             }
             if (target.isUnit() && (target as TechnoObject).crashableTrait && target.zone === ZoneType.Air && !this.rules.temporal) {
-                (target as TechnoObject).crashableTrait!.crash(weaponInfo);
+                // Antares `Crashable`: a type may opt out of crashing and
+                // simply die where it is.
+                if (isAresCrashableType((target as any).rules)) {
+                    (target as TechnoObject).crashableTrait!.crash(weaponInfo);
+                }
+                else {
+                    gameWorld.destroyObject(target, weaponInfo, undefined, isDirectHit);
+                }
             }
             else {
                 gameWorld.destroyObject(target, weaponInfo, undefined, isDirectHit);
@@ -859,6 +867,8 @@ export class Warhead {
                 techno,
                 gameWorld.rules.general.cloakDelay,
                 false,
+                (techno.rules as any)?.aresUnit?.cloak,
+                (techno.rules as any)?.aresUnit?.cloak?.stages,
             );
             if (gameWorld.addObjectTrait) {
                 gameWorld.addObjectTrait(techno, techno.cloakableTrait);

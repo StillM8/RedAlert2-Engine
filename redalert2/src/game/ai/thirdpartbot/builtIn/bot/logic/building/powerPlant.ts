@@ -1,6 +1,11 @@
 import { GameApi, PlayerData, TechnoRules } from "../../../game-api";
 import { AiBuildingRules, getDefaultPlacementLocation } from "./buildingRules";
 import { GlobalThreat } from "../threat/threat";
+import { shouldAiBuildExtraPower } from "../common/aresAiRules";
+
+// Extra power plants the AI is allowed to build beyond its drain when the
+// content asks for it with AIBuildPower / AICanBuildExtraPower.
+const EXTRA_POWER_PLANT_HEADROOM = 4;
 
 export class PowerPlant implements AiBuildingRules {
     // Worst legitimate case is brutal Yuri (25 defenses + full tech,
@@ -24,8 +29,12 @@ export class PowerPlant implements AiBuildingRules {
         // drain-side accounting bug cannot walk the cap upward.
         const plantPower = Math.max(50, technoRules.power);
         const numOwned = game.getVisibleUnits(playerData.name, "self", (r) => r.name === technoRules.name).length;
+        // Antares' AIBuildPower / AICanBuildExtraPower let the AI build power
+        // beyond what its drain requires. The headroom below only applies
+        // when the content asks for it; vanilla keeps the drain-sized cap.
+        const extraPower = shouldAiBuildExtraPower(game);
         const cap = Math.min(
-            Math.ceil(playerData.power.drain / plantPower) + 2,
+            Math.ceil(playerData.power.drain / plantPower) + (extraPower ? EXTRA_POWER_PLANT_HEADROOM : 2),
             PowerPlant.ABSOLUTE_MAX_PLANTS,
         );
         if (numOwned >= cap) {

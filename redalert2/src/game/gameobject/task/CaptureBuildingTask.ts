@@ -31,6 +31,7 @@ export class CaptureBuildingTask extends EnterBuildingTask {
             }
         }
         t.owner.buildingsCaptured++;
+        const previousOwner = this.target.owner;
         this.game.changeObjectOwner(this.target, t.owner);
         // A conventional engineer capture establishes a new true owner. This
         // is distinct from Ares Bunker.Raidable's temporary garrison ownership.
@@ -38,6 +39,6 @@ export class CaptureBuildingTask extends EnterBuildingTask {
         if (this.target.rules.factoryOwnersPermanent) {
             t.owner.production?.addPermanentFactoryOwnerPlans(this.target.initialFactoryOwnerId);
         }
-        this.game.events.dispatch(new BuildingCaptureEvent(this.target));
+        this.game.events.dispatch(new BuildingCaptureEvent(this.target, previousOwner));
     }
 }

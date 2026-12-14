@@ -4,6 +4,7 @@ import { QueueType, QueueStatus } from '../player/production/ProductionQueue';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { ActionType } from './ActionType';
 import { Game } from '../Game';
+import { resolveAresFactoryPlantCost } from '@/extensions/ares/AresTechnoUnitRules';
 export enum UpdateType {
     Add = 0,
     Cancel = 1,
@@ -102,11 +103,12 @@ export class UpdateQueueAction extends Action {
                     const maxQuantity = Math.min(queue.maxSize - queue.currentSize, queue.maxItemQuantity - queuedQuantity, buildLimit);
                     const quantity = Math.min(this.quantity!, maxQuantity);
                     if (quantity > 0) {
+                        const unitCost = resolveAresFactoryPlantCost(item, player);
                         if (this.updateType === UpdateType.AddNext) {
-                            queue.insertAfterFirst(item, quantity, item.cost);
+                            queue.insertAfterFirst(item, quantity, unitCost);
                         }
                         else {
-                            queue.push(item, quantity, item.cost);
+                            queue.push(item, quantity, unitCost);
                         }
                     }
                 }

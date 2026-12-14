@@ -82,5 +82,6 @@ export enum EventType {
     TriggerCameraTo = 80,
     TriggerTalkBubble = 81,
     TriggerParticleAnim = 82,
-    TriggerFlashCameo = 83
+    TriggerFlashCameo = 83,
+    AresProduceCash = 84
 }

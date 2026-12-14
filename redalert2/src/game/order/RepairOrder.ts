@@ -48,7 +48,14 @@ export class RepairOrder extends Order {
         if (target.cabHutTrait) {
             return target.cabHutTrait.canRepairBridge();
         }
-        return !!(target.rules.repairable && target.healthTrait.health < 100);
+        // Antares `EngineerRepairable` overrides the building's `Repairable`
+        // flag for engineers: an explicit no keeps an engineer away even from
+        // a building that would otherwise be repairable.
+        const engineerRepairable = target.rules.aresBuilding?.engineerRepairable;
+        const repairable = engineerRepairable !== undefined
+            ? engineerRepairable
+            : target.rules.repairable;
+        return !!(repairable && target.healthTrait.health < 100);
     }
     process() {
         const target = this.target.obj;

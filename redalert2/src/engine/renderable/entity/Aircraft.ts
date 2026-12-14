@@ -314,7 +314,16 @@ export class Aircraft {
             this.updateBaseLight();
             this.extraLight.copy(this.baseExtraLight);
         }
-        this.vxlBuilders.forEach((builder: any) => builder.updateHvaAnimation?.(performance.now(), this.rotorSectionNames ??= new Set((this.objectArt.rotors ?? []).map((rotor: any) => rotor.name))));
+        // Antares `AirRate`: when the type authors it, the airborne
+        // animation frame is owned by the simulation so every lockstep peer
+        // shows the same frame.
+        const airRateTrait = (this.gameObject as any).aresAirRateTrait;
+        const airRateFrame = airRateTrait ? airRateTrait.getFrame() : undefined;
+        this.vxlBuilders.forEach((builder: any) => builder.updateHvaAnimation?.(
+            performance.now(),
+            this.rotorSectionNames ??= new Set((this.objectArt.rotors ?? []).map((rotor: any) => rotor.name)),
+            airRateFrame,
+        ));
         const isWarpedOut = this.gameObject.warpedOutTrait.isActive();
         const warpedOutChanged = isWarpedOut !== this.lastWarpedOut;
         this.lastWarpedOut = isWarpedOut;

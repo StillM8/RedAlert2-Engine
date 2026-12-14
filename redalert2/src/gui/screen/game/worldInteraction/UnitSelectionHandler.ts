@@ -4,6 +4,7 @@ import { rectContainsPoint } from '@/util/geometry';
 import { clamp } from '@/util/math';
 import { EventDispatcher } from '@/util/event';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
+import { resolveAresSelectionGroupId } from '@/extensions/ares/AresTechnoUnitRules';
 enum QueryType {
     None = 0,
     OnScreen = 1,
@@ -178,7 +179,10 @@ export class UnitSelectionHandler {
         if (!units?.length) {
             return false;
         }
-        const selection = units.length === 1 ? [units[0]] : units.filter((unit: any) => !unit.isBuilding?.());
+        const selection = units.length === 1 ? [units[0]] : units.filter((unit: any) =>
+            // Antares `MassSelectable`: a building normally cannot join a
+            // multi-selection, but an explicit yes lets it.
+            !unit.isBuilding?.() || unit.rules?.aresBuilding?.massSelectable === true);
         if (!selection.length) {
             return false;
         }
@@ -224,19 +228,21 @@ export class UnitSelectionHandler {
         if (!owner) {
             return;
         }
-        const selectedNames = this.getSelectedUnits().reduce((set, unit) => set.add(unit.name), new Set<string>());
+        // Antares `GroupAs`: the selection group a type belongs to. Types
+        // without an authored group use their own ID, exactly like retail.
+        const selectedNames = this.getSelectedUnits().reduce((set, unit) => set.add(resolveAresSelectionGroupId(unit)), new Set<string>());
         let candidates: any[] = [];
         let matching: any[] = [];
         if (!this.shouldSelectByTypeOnMap) {
             candidates = this.getOwnedObjectsOnScreen(owner);
-            matching = candidates.filter((unit) => selectedNames.has(unit.name));
+            matching = candidates.filter((unit) => selectedNames.has(resolveAresSelectionGroupId(unit)));
             if (matching.every((unit) => this.unitSelection.isSelected(unit))) {
                 this.shouldSelectByTypeOnMap = true;
             }
         }
         if (this.shouldSelectByTypeOnMap) {
             candidates = owner.getOwnedObjects();
-            matching = candidates.filter((unit: any) => selectedNames.has(unit.name));
+            matching = candidates.filter((unit: any) => selectedNames.has(resolveAresSelectionGroupId(unit)));
         }
         const queryType = this.shouldSelectByTypeOnMap ? QueryType.OnMap : QueryType.OnScreen;
         if (matching.length) {

@@ -84,6 +84,10 @@ interface GameObject {
     openToppedTrait?: {
         getArmedPassengerCount(): number;
     };
+    /** Antares `Berserk.ROFMultiplier`: the berserk state of the unit. */
+    berserkTrait?: {
+        isActive(): boolean;
+    };
     veteranTrait?: {
         getVeteranRofMultiplier(): number;
     };
@@ -130,6 +134,8 @@ interface WeaponRules {
     limboLaunch?: boolean;
     revealOnFire?: boolean;
     decloakToFire?: boolean;
+    /** Antares `[CombatDamage] BerserkROFMultiplier` global fallback. */
+    combatDamage?: { berserkRofMultiplier?: number };
 }
 interface ProjectileRules {
     name: string;
@@ -318,6 +324,18 @@ export class Weapon {
         }
         if (this.gameObject.veteranTrait) {
             rateOfFire *= this.gameObject.veteranTrait.getVeteranRofMultiplier();
+        }
+        // Antares `Berserk.ROFMultiplier`: a berserk unit fires at a
+        // different rate. The global `[CombatDamage] BerserkROFMultiplier`
+        // applies when the type does not author its own value.
+        if (this.gameObject.berserkTrait?.isActive?.() === true) {
+            const authored = this.gameObject.rules?.aresUnit?.berserk?.rofMultiplier;
+            const multiplier = authored !== undefined
+                ? authored
+                : this.rules.combatDamage?.berserkRofMultiplier;
+            if (typeof multiplier === "number" && Number.isFinite(multiplier) && multiplier > 0) {
+                rateOfFire *= multiplier;
+            }
         }
         return Math.floor(resolveAresAttachEffectCombat(
             { rof: rateOfFire },

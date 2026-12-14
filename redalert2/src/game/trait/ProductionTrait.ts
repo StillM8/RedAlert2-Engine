@@ -128,6 +128,48 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
         const penaltyModifier = (0.3 * generalRules.lowPowerPenaltyModifier * powerRatio) / 0.15;
         return clamp(1 - penaltyModifier, generalRules.minLowPowerProductionSpeed, generalRules.maxLowPowerProductionSpeed);
     }
+    /**
+     * The build speed implied by an Ares `BuildTime.Speed` value.
+     *
+     * Ares expresses that key as the number of minutes it takes to produce
+     * an object costing 1000 credits; the engine's own base speed is the
+     * same quantity derived from `[General]` BuildSpeed.
+     */
+    private buildSpeedForSpeed(minutes: number): number {
+        const buildSpeedTicks = 60 * minutes * GameSpeed.BASE_TICKS_PER_SECOND;
+        return 1 / (buildSpeedTicks / 1000);
+    }
+    /**
+     * Apply Ares' per-type low-power build-time settings.
+     *
+     * The player-wide modifier already carries the global penalty and the
+     * global clamps. A type that overrides them gets the penalty re-scaled
+     * against its own multiplier and re-clamped against its own bounds.
+     */
+    private applyPerTypeLowPower(
+        modifier: number,
+        aresBuildTime: { lowPowerPenalty?: number; minLowPower?: number; maxLowPower?: number },
+    ): number {
+        const generalRules = this.rules.general;
+        const penaltyOverride = aresBuildTime.lowPowerPenalty;
+        const minOverride = aresBuildTime.minLowPower;
+        const maxOverride = aresBuildTime.maxLowPower;
+        if (penaltyOverride === undefined && minOverride === undefined && maxOverride === undefined) {
+            return modifier;
+        }
+        // A modifier of 1 means the player has full power, so there is no
+        // penalty to re-scale.
+        if (modifier === 1) {
+            return 1;
+        }
+        const globalPenalty = generalRules.lowPowerPenaltyModifier;
+        const penaltyRatio = penaltyOverride === undefined || globalPenalty === 0
+            ? 1
+            : penaltyOverride / globalPenalty;
+        const min = minOverride ?? generalRules.minLowPowerProductionSpeed;
+        const max = maxOverride ?? generalRules.maxLowPowerProductionSpeed;
+        return clamp(modifier * penaltyRatio, min, max);
+    }
     private updateAircraftQueueMaxSize(player: any, gameState: any): void {
         if (!player.production)
             return;
@@ -157,14 +199,36 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
         }
         const factoryCount = player.production.getFactoryCount(factoryType);
         const buildSpeedModifier = player.production.buildSpeedModifier;
-        const multipleFactoryPenalty = 1 / GameMath.pow(this.rules.general.multipleFactory, factoryCount - 1);
+        const itemRules = currentItem.rules;
+        const aresBuildTime = itemRules?.aresAntaresType?.buildTime;
+        // Antares' per-type build-time overrides. Each one falls back to the
+        // [General] value the engine already used, so content that authors
+        // none of them behaves exactly like vanilla.
+        const multipleFactoryFactor = aresBuildTime?.multipleFactory ?? this.rules.general.multipleFactory;
+        const multipleFactoryPenalty = 1 / GameMath.pow(multipleFactoryFactor, factoryCount - 1);
         const wallSpeedModifier = currentItem.rules.wall
             ? 1 / this.rules.general.wallBuildSpeedCoefficient
             : 1;
-        const effectiveBuildSpeed = this.baseBuildSpeed * buildSpeedModifier * multipleFactoryPenalty * wallSpeedModifier;
+        // BuildTime.Speed is the time in minutes to produce an object which
+        // costs 1000 credits. It replaces the global build speed for this
+        // type, and it is a FINAL value: Ares drops the wall speed
+        // coefficient for a type that sets it.
+        const perTypeSpeed = aresBuildTime?.speed;
+        // BuildTime.LowPowerPenalty, BuildTime.MinLowPower and
+        // BuildTime.MaxLowPower re-scale the low-power penalty for this type.
+        // The player-wide modifier already carries the global values, so the
+        // per-type values are applied on top of it.
+        const effectiveBuildSpeedModifier = aresBuildTime
+            ? this.applyPerTypeLowPower(buildSpeedModifier, aresBuildTime)
+            : buildSpeedModifier;
+        const effectiveBuildSpeed = perTypeSpeed !== undefined
+            ? this.buildSpeedForSpeed(perTypeSpeed)
+            : this.baseBuildSpeed * effectiveBuildSpeedModifier * multipleFactoryPenalty * wallSpeedModifier;
         const itemCost = currentItem.creditsEach;
-        const buildTime = itemCost && !this.speedCheat.value
-            ? floorTo((itemCost / effectiveBuildSpeed) * currentItem.rules.buildTimeMultiplier, 54)
+        // BuildTime.Cost makes the build time as if the item cost this much.
+        const effectiveCost = aresBuildTime?.cost ?? itemCost;
+        const buildTime = effectiveCost && !this.speedCheat.value
+            ? floorTo((effectiveCost / effectiveBuildSpeed) * currentItem.rules.buildTimeMultiplier, 54)
             : 54;
         const finalBuildTime = Math.max(54, buildTime);
         const playerCredits = player.credits;

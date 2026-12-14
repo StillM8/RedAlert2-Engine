@@ -474,6 +474,10 @@ export class Terrain {
                 return false;
             if (obj.rules.gate)
                 return false;
+            // Antares `IsPassable`: the building does not block movement at
+            // all. Walls and decorative buildings use it to stay walkable.
+            if ((obj.rules as any).aresBuilding?.isPassable)
+                return false;
             const foundation = obj.art.foundation;
             let impassableColumns = obj.rules.numberImpassableRows;
             if (isInfantry) {

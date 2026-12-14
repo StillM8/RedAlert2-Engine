@@ -42,6 +42,11 @@ import { AresLaserFenceTrait } from "@/game/gameobject/trait/AresLaserFenceTrait
 import { AresSpyEffectTrait } from "@/extensions/ares/AresSpyBehavior";
 import { PrismSupportTrait } from "@/game/gameobject/trait/PrismSupportTrait";
 import { canPrismAttack, canPrismForward } from "@/extensions/ares/AresPrismForwarding";
+import { resolveAresBuildingBuildupTime } from "@/extensions/ares/AresBuildingExtensions";
+import { AresFakeBuildingTrait } from "@/game/gameobject/trait/AresFakeBuildingTrait";
+import { AresGateTrait } from "@/game/gameobject/trait/AresGateTrait";
+import { AresTunnelTrait } from "@/game/gameobject/trait/AresTunnelTrait";
+import { AresSelfHealGrantTrait } from "@/game/gameobject/trait/AresSelfHealGrantTrait";
 export enum BuildStatus {
     BuildUp = 0,
     Ready = 1,
@@ -55,6 +60,8 @@ export class Building extends Techno {
     private _buildStatus: BuildStatus;
     public lastBuildStatus: BuildStatus;
     public garrisonTrait?: GarrisonTrait;
+    /** Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal` grant. */
+    public aresSelfHealGrantTrait?: AresSelfHealGrantTrait;
     /** Shared passenger state for InfantryAbsorb/UnitAbsorb building hosts. */
     public transportTrait?: TransportTrait;
     public c4ChargeTrait?: C4ChargeTrait;
@@ -83,11 +90,19 @@ export class Building extends Techno {
     public tankBunkerTrait?: TankBunkerTrait;
     public aresAdvancedRubbleTrait?: AresAdvancedRubbleTrait;
     public laserFenceTrait?: AresLaserFenceTrait;
+    /** Antares tunnel network membership for a tunnel building. */
+    public tunnelTrait?: AresTunnelTrait;
     static factory(owner: any, rules: TechnoRules, gameRules: any, art: any, world: any, coords: any): Building {
         const building = new this(owner, rules, art);
         if (rules.canBeOccupied) {
             building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants);
             building.traits.add(building.garrisonTrait);
+        }
+        // Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: a building that
+        // grants self-heal heals the units garrisoned in it.
+        if (rules.aresSelfHealGrant) {
+            building.aresSelfHealGrantTrait = new AresSelfHealGrantTrait(building);
+            building.traits.add(building.aresSelfHealGrantTrait);
         }
         const passengerRules = getAresPassengerRules(rules);
         // Ares Operator can use ordinary YR absorb flags as a building passenger
@@ -198,6 +213,20 @@ export class Building extends Techno {
             building.wallTrait = new WallTrait();
             building.traits.add(building.wallTrait);
         }
+        // Antares `Fake`: a decoy building that vanishes once an enemy sees it.
+        if (rules.aresBuilding?.fake) {
+            building.traits.add(new AresFakeBuildingTrait(building as any, gameRules as any));
+        }
+        // Antares gate sounds: a gate building opens and closes while a
+        // friendly unit walks through it.
+        if (rules.gate) {
+            building.traits.add(new AresGateTrait(building as any));
+        }
+        // Antares `Tunnel`: the building is an entrance to a tunnel network.
+        if (rules.aresBuilding?.tunnel) {
+            building.tunnelTrait = new AresTunnelTrait(building as any);
+            building.traits.add(building.tunnelTrait);
+        }
         if (rules.firestormWall) {
             building.firestormWallTrait = new AresFirestormWallTrait();
             building.traits.add(building.firestormWallTrait);
@@ -207,7 +236,12 @@ export class Building extends Techno {
             building.traits.add(building.laserFenceTrait);
         }
         if (rules.gapGenerator) {
-            building.gapGeneratorTrait = new GapGeneratorTrait(rules.gapRadiusInCells);
+            // Antares' GapRadiusInCells and SuperGapRadiusInCells override
+            // the radius for this type; without them the retail key applies,
+            // which is the behaviour vanilla ships.
+            const gapRadius = rules.aresAntaresType?.gapRadiusInCells ?? rules.gapRadiusInCells;
+            const superGapRadius = rules.aresAntaresType?.superGapRadiusInCells;
+            building.gapGeneratorTrait = new GapGeneratorTrait(gapRadius, superGapRadius);
             building.traits.add(building.gapGeneratorTrait);
         }
         if (rules.psychicDetectionRadius) {
@@ -238,7 +272,13 @@ export class Building extends Techno {
     update(context: any): void {
         if (this.buildStatus === BuildStatus.BuildUp &&
             !this.unitOrderTrait.hasTasks()) {
-            this.unitOrderTrait.addTask(new WaitForBuildUpTask(context.rules.general.buildupTime, context));
+            // Antares `BuildupTime` overrides the global build-up duration for
+            // this building.
+            const buildupTime = resolveAresBuildingBuildupTime(
+                this.rules as any,
+                context.rules.general.buildupTime,
+            );
+            this.unitOrderTrait.addTask(new WaitForBuildUpTask(buildupTime, context));
         }
         this.attackTrait?.setDisabled(this.buildStatus !== BuildStatus.Ready ||
             (!!this.poweredTrait && !this.poweredTrait.isPoweredOn()));

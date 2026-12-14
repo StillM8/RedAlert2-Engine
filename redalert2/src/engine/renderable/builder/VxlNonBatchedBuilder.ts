@@ -80,11 +80,18 @@ export class VxlNonBatchedBuilder extends VxlBuilder {
     // Multi-frame HVA animations (retail plays them continuously — e.g. the
     // spy plane's propeller alternates two frames). Sections driven by the
     // Rotors= smooth-spin system are excluded so the two don't fight.
-    updateHvaAnimation(timeMs: number, excludeSections?: Set<string>): void {
+    //
+    // `frameOverride` lets a deterministic simulation source drive the frame
+    // instead of the wall clock. Antares' `AirRate` TechnoType key advances
+    // the airborne animation only every N frames, so the simulation owns
+    // the counter and hands the frame in.
+    updateHvaAnimation(timeMs: number, excludeSections?: Set<string>, frameOverride?: number): void {
         if (!this.hvaAnimated?.length) {
             return;
         }
-        const frame = Math.floor(timeMs / 125);
+        const frame = frameOverride !== undefined
+            ? frameOverride
+            : Math.floor(timeMs / 125);
         if (frame === this.lastHvaFrame) {
             return;
         }

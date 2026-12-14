@@ -16,6 +16,7 @@ import {
     getAresPassengerRules,
     isAresBuildingPassengerClassAllowed,
 } from "@/extensions/ares/AresPassengers";
+import { resolveAresSpyCursor } from "@/extensions/ares/AresSpyCursor";
 export class OccupyOrder extends Order {
     private game: any;
     constructor(game: any) {
@@ -26,6 +27,13 @@ export class OccupyOrder extends Order {
         this.feedbackType = OrderFeedbackType.Capture;
     }
     getPointerType(mini: boolean): PointerType {
+        // Antares `Cursor.Spy`: a building may name the cursor shown when it
+        // is spied. The pointer is only used for the spy action, so the
+        // ordinary occupy cursor is kept for every other case.
+        const spyCursor = this.getAresSpyPointerType();
+        if (spyCursor !== undefined) {
+            return spyCursor;
+        }
         return mini
             ? this.isAllowed()
                 ? PointerType.OccupyMini
@@ -33,6 +41,28 @@ export class OccupyOrder extends Order {
             : this.isAllowed()
                 ? PointerType.Occupy
                 : PointerType.NoOccupy;
+    }
+    /**
+     * Resolve the Antares `Cursor.Spy` pointer for the current target.
+     *
+     * Antares sets the spy cursor for the capture action on a building that
+     * names one. The engine has no separate spy cursor set, so the authored
+     * name is mapped onto the closest pointer the engine has.
+     */
+    private getAresSpyPointerType(): PointerType | undefined {
+        const target = this.target.obj;
+        const cursor = target?.rules?.aresBuilding?.cursorSpy;
+        if (!cursor) {
+            return undefined;
+        }
+        if (!this.isAllowed()) {
+            return undefined;
+        }
+        // Only a spy (an infiltrating agent or saboteur) shows the cursor.
+        if (!this.sourceObject?.rules?.infiltrate && !this.sourceObject?.rules?.saboteur) {
+            return undefined;
+        }
+        return resolveAresSpyCursor(cursor);
     }
     private isTrenchTraversal(source: any, target: any): boolean {
         return source?.isBuilding?.() === true &&

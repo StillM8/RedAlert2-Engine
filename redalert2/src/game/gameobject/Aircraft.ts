@@ -15,6 +15,8 @@ import {
     getAresSurvivorPilotCount,
     isAresSurvivorRuntimeEnabled,
 } from '@/extensions/ares/AresSurvivors';
+import { AresAirRateTrait } from '@/game/gameobject/trait/AresAirRateTrait';
+import { getAresAirRate } from '@/extensions/ares/AresTechnoUnitRules';
 export class Aircraft extends Techno {
     pitch: number;
     yaw: number;
@@ -29,6 +31,7 @@ export class Aircraft extends Techno {
     missileSpawnTrait?: MissileSpawnTrait;
     spawnLinkTrait?: SpawnLinkTrait;
     parasiteableTrait?: ParasiteableTrait;
+    aresAirRateTrait?: AresAirRateTrait;
     get direction() {
         return this.yaw;
     }
@@ -47,6 +50,12 @@ export class Aircraft extends Techno {
         if (!aircraft.rules.missileSpawn) {
             aircraft.crashableTrait = new CrashableTrait(aircraft);
             aircraft.traits.add(aircraft.crashableTrait);
+        }
+        // Antares `AirRate`: the airborne animation advances only every
+        // `AirRate` frames.
+        if (getAresAirRate(aircraft.rules) !== undefined) {
+            aircraft.aresAirRateTrait = new AresAirRateTrait(aircraft);
+            aircraft.traits.add(aircraft.aresAirRateTrait);
         }
         const aresSurvivorsEnabled = isAresSurvivorRuntimeEnabled(rules);
         // Ares restores aircraft pilots and allows PilotCount to opt an

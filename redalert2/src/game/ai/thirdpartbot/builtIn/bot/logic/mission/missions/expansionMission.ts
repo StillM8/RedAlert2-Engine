@@ -29,6 +29,7 @@ import { ActionBatcher } from "../actionBatcher";
 import { getCachedTechnoRules } from "../../common/rulesCache";
 import { canBuildOnTile } from "../../common/tileUtils";
 import { MissionContext, SupabotContext } from "../../common/context";
+import { shouldAiUseNormalBase } from "../../common/aresAiRules";
 
 const ORDER_COOLDOWN_TICKS = 60;
 
@@ -362,6 +363,14 @@ export class ExpansionMissionFactory {
             return;
         }
         // TODO: do not pack up if currently producing something from the conyard
+
+        // Antares' AIBaseNormal makes the AI use the normal (non-inner) base
+        // layout: it keeps its buildings together around one construction
+        // yard instead of spreading them out over separate bases. Without
+        // the flag the AI expands as it always has.
+        if (shouldAiUseNormalBase(game)) {
+            return;
+        }
 
         // if we have a war factory and at least 1 refinery, try expand
         const conYards = game.getVisibleUnits(player.name, "self", (r) => r.constructionYard);

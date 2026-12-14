@@ -282,10 +282,36 @@ export class Production {
     getAvailableObjects(): any[] {
         return this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
     }
+    /**
+     * Antares `Factory.ExplicitOnly`: a factory that opts in only produces the
+     * types that name it in their `BuiltAt` list.
+     *
+     * Antares' `TechnoTypeExt::CanBeBuiltAt` allows a type when either the
+     * type lists the factory in `BuiltAt`, or the factory does not opt into
+     * explicit-only mode and the type does not name any factory at all.
+     */
+    private isAresExplicitOnlyFactoryAllowed(building: any, builtAt: string[]): boolean {
+        const explicitOnly = building?.rules?.aresBuilding?.factoryExplicitOnly;
+        if (!explicitOnly) {
+            return true;
+        }
+        if (builtAt.length === 0) {
+            // The type names no factory at all, so an explicit-only factory
+            // never builds it.
+            return false;
+        }
+        return builtAt.includes(building.name.trim().toLocaleLowerCase("en-US"));
+    }
     hasFactoryFor(object: any): boolean {
         const objectOwners = object.owner ?? [];
         const factoryOwners = object.factoryOwners ?? [];
         const factoryOwnersForbidden = object.factoryOwnersForbidden ?? [];
+        // Antares `Factory.ExplicitOnly`: a factory that opts in only builds
+        // the types that name it in their `BuiltAt` list. Every other factory
+        // of the same category still builds the type, so the check only
+        // rejects a candidate factory, never the whole category.
+        const builtAt = (object.builtAt ?? []).map((name: string) =>
+            name.trim().toLocaleLowerCase("en-US"));
         if (objectOwners.length || factoryOwners.length || factoryOwnersForbidden.length) {
             const factoryType = this.getFactoryTypeFor(object);
             const ownedBuildings = Array.from(this.player.buildings);
@@ -301,7 +327,8 @@ export class Production {
                     (objectOwners.length === 0 ||
                         !!(building.rules.owner ?? []).find((owner: string) =>
                             objectOwners.some((objectOwner: string) => owner.toLowerCase() === objectOwner.toLowerCase()))) &&
-                    isFactoryOwnerAllowed(ownerId, factoryOwners, factoryOwnersForbidden);
+                    isFactoryOwnerAllowed(ownerId, factoryOwners, factoryOwnersForbidden) &&
+                    this.isAresExplicitOnlyFactoryAllowed(building, builtAt);
             });
             if (hasFactory) return true;
 
@@ -318,7 +345,21 @@ export class Production {
                 canUseObjectOwner(ownerId) &&
                 isFactoryOwnerAllowed(ownerId, factoryOwners, factoryOwnersForbidden));
         }
-        return true;
+        // Without an owner restriction the category itself provides the
+        // factory, but an explicit-only factory still refuses a type that
+        // does not name it.
+        const factoryType = this.getFactoryTypeFor(object);
+        const ownedBuildings = Array.from(this.player.buildings ?? []);
+        const hasCategoryFactory = ownedBuildings.some((building: any) =>
+            (building.factoryTrait?.type === factoryType || building.rules?.factory === factoryType) &&
+            (factoryType !== FactoryType.UnitType || building.rules.naval === object.naval) &&
+            this.isAresExplicitOnlyFactoryAllowed(building, builtAt));
+        if (hasCategoryFactory) {
+            return true;
+        }
+        return !ownedBuildings.some((building: any) =>
+            building?.rules?.aresBuilding?.factoryExplicitOnly &&
+            (building.factoryTrait?.type === factoryType || building.rules?.factory === factoryType));
     }
     meetsStolenTech(object: any): boolean {
         // stolenTech stores raw AIBasePlanningSide indices from the infiltrated
@@ -344,6 +385,29 @@ export class Production {
         const ownedObjects = typeof this.player.getOwnedObjects === "function"
             ? this.player.getOwnedObjects()
             : Array.from(this.player.buildings);
+        // Antares `PrerequisiteOverride`: an alternative prerequisite list
+        // that replaces the normal one for this type. When the house owns any
+        // of the listed items, the type's normal prerequisites are satisfied.
+        const override = object.prerequisiteOverride;
+        if (override !== undefined) {
+            const overrideSatisfied = evaluateAresPrerequisiteRules({
+                alternativeLists: [override],
+                negative: [],
+                requiredTheaters: [],
+                stolenTechs: [],
+                factoryOwners: [],
+                factoryOwnersForbidden: [],
+            }, {
+                ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
+                genericGroups: this.rules.general.genericPrerequisites,
+                genericAlternates: this.rules.general.genericPrerequisiteAlternates,
+                stolenTechs: this.stolenTech,
+                theater: this.theater,
+            });
+            if (overrideSatisfied) {
+                return true;
+            }
+        }
         const alternativeLists = object.prerequisiteLists ?? [object.prerequisite ?? []];
         return evaluateAresPrerequisiteRules({
             alternativeLists,

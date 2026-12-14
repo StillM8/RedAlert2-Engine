@@ -58,6 +58,8 @@ interface Game {
     changeObjectOwner(object: Building, player: Player): void;
     spawnObject(object: Building, tile: Tile): void;
     unspawnObject(object: Building): void;
+    /** Antares academy: grants the house's academy veterancy to a new object. */
+    applyAresAcademyVeterancy(object: any, player: Player): void;
     sellTrait: {
         computePurchaseValue(rules: any, player: Player): number;
     };
@@ -319,6 +321,9 @@ export class ConstructionWorker {
         const building = this.game.createObject(ObjectType.Building, buildingRules.name);
         this.game.changeObjectOwner(building, this.player);
         building.purchaseValue = this.game.sellTrait.computePurchaseValue(buildingRules, this.player);
+        // Antares academy: a building created by a house that owns an academy
+        // starts at the veteran rank the academy grants for buildings.
+        this.game.applyAresAcademyVeterancy(building, this.player);
         this.game.spawnObject(building, tile);
         return building;
     }

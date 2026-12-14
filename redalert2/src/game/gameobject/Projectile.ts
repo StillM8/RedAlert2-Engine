@@ -48,6 +48,7 @@ import {
     resolveAresUrbanCombatHit,
 } from '@/extensions/ares/AresUrbanCombatRuntime';
 import { resolveAresIvanBombRules } from '@/extensions/ares/AresIvanBombs';
+import { isAresImmuneToBerserk } from '@/extensions/ares/AresTechnoUnitRules';
 import { composePrismProjectileDamage } from '@/extensions/ares/AresPrismForwarding';
 export enum ProjectileState {
     Travel = 0,
@@ -732,7 +733,11 @@ export class Projectile extends GameObject {
             return { type: CollisionType.None };
         }
         if (this.rules.subjectToBuildings) {
-            const buildingCollision = this.collisionHelper.checkSolidBuildingCollisions(this.position, oldPosition);
+            const buildingCollision = this.collisionHelper.checkSolidBuildingCollisions(
+                this.position,
+                oldPosition,
+                this.rules.solidLevel ?? 0,
+            );
             if (buildingCollision.type) return buildingCollision;
         }
         return this.collisionHelper.checkCollisions(this.position, oldPosition, {
@@ -1036,6 +1041,10 @@ export class Projectile extends GameObject {
                         continue;
                     if (!obj.berserkTrait)
                         continue;
+                    // Antares `ImmuneToBerserk`: the type cannot be berserked.
+                    if (isAresImmuneToBerserk(obj.rules)) {
+                        continue;
+                    }
                     if (!warhead.canDamage(obj, gasTile, detonationZone))
                         continue;
                     const distance = rangeHelper.distance3(obj, this.position.worldPosition) / Coords.LEPTONS_PER_TILE;

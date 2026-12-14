@@ -1,6 +1,7 @@
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
+import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { DeployIntoTask } from "@/game/gameobject/task/morph/DeployIntoTask";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
@@ -32,7 +33,13 @@ export class DeployOrder extends Order {
         this.singleSelectionRequired = this.targeted;
     }
     getPointerType = (): PointerType => {
-        return this.isAllowed() ? PointerType.Deploy : PointerType.NoDeploy;
+        // Ares' Cursor.Deploy / Cursor.NoDeploy let a type show its own
+        // cursor for the deploy action. Without them the vanilla deploy
+        // cursors are used.
+        const cursor = this.sourceObject?.rules?.aresAntaresType?.cursor;
+        const deployType = resolveAresCursorPointerTypeOr(cursor?.deploy, PointerType.Deploy);
+        const noDeployType = resolveAresCursorPointerTypeOr(cursor?.noDeploy, PointerType.NoDeploy);
+        return this.isAllowed() ? deployType : noDeployType;
     };
     isValid(): boolean {
         if (this.targeted &&

@@ -6,6 +6,10 @@ export class VeteranRules {
     private veteranArmor: number = 1;
     private veteranROF: number = 1;
     private veteranCap: number = 2;
+    /** Antares academy bonuses are capped by this value. */
+    public getVeteranCap(): number {
+        return this.veteranCap;
+    }
     public initialVeteran: boolean = false;
     readIni(ini: any): VeteranRules {
         this.veteranRatio = ini.getNumber("VeteranRatio", 3);

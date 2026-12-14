@@ -1,4 +1,5 @@
 import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
+import { parseAresTypeEditingRules, type AresTypeEditingRules } from "@/extensions/ares/AresAntaresTypeRules";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { SideType } from "@/game/SideType";
 import { SpeedType } from "@/game/type/SpeedType";
@@ -46,6 +47,23 @@ import {
     parsePrismForwardingRules,
     type PrismForwardingRules,
 } from "@/extensions/ares/AresPrismForwarding";
+import {
+    parseAresBuildingExtensions,
+    parseAresDesolatorRadDependant,
+    type AresAcademyRules,
+    type AresBuildingExtensions,
+    type AresDegradeRules,
+    type AresDockUnloadCell,
+} from "@/extensions/ares/AresBuildingExtensions";
+import {
+    hasAresTechnoUnitFields,
+    parseAresTechnoUnitRules,
+    type AresTechnoUnitRules,
+} from "@/extensions/ares/AresTechnoUnitRules";
+import {
+    parseAresSelfHealGrantRules,
+    type AresSelfHealGrantRules,
+} from "@/extensions/ares/AresSelfHeal";
 interface House {
     name: string;
 }
@@ -82,6 +100,14 @@ export class TechnoRules extends ObjectRules {
     declare requiresStolenThirdTech: boolean;
     declare techLevel: number;
     declare cost: number;
+    /**
+     * The price the game treats this type as having.
+     *
+     * Antares' `FakeOf` names another type whose price stands in for this
+     * one, so a decoy does not reveal itself through the price-driven
+     * commands. Equal to `cost` unless the type authors the key.
+     */
+    declare effectiveCost: number;
     declare points: number;
     declare power: number;
     declare powered: boolean;
@@ -249,6 +275,51 @@ export class TechnoRules extends ObjectRules {
     declare aresChronoPrison?: AresChronoPrisonTechnoRules;
     /** Optional Ares damage-particle precedence resolved from this TechnoType. */
     declare aresDamageParticles?: AresDamageParticleSelection;
+    /** Antares BuildingType extension rules; absent for non-building types. */
+    declare aresBuilding?: AresBuildingExtensions;
+    /** Antares BuildingType academy training rules. */
+    declare aresAcademy?: AresAcademyRules;
+    /** Antares BuildingType low-power degradation rules. */
+    declare aresDegrade?: AresDegradeRules;
+    /** Antares `PrerequisiteOverride` list replacing the normal prerequisites. */
+    declare prerequisiteOverride?: string[];
+    /**
+     * Antares 3.0p1 TechnoType extension rules (self-healing, cloak, fall
+     * rates, tiberium, carryall, cloning, crash/air, passive acquisition,
+     * reload/ammo, crush, berserk, assaulter level and the misc group).
+     * Absent when the section authors none of those keys, so ordinary retail
+     * types keep the vanilla path.
+     */
+    declare aresUnit?: AresTechnoUnitRules;
+    /**
+     * Antares per-TechnoType editing keys: cursor overrides, build-time
+     * overrides, type conversion, harvester tuning, deploy direction, decoys
+     * and radius overrides. Absent when the section authors none of them, so
+     * ordinary retail types keep the vanilla path.
+     */
+    declare aresAntaresType?: AresTypeEditingRules;
+    /** Antares `BuiltAt`: factory BuildingType IDs this type may be built at. */
+    declare builtAt: string[];
+    /** Antares `Cloneable`: whether a cloning facility may clone this type. */
+    declare cloneable: boolean;
+    /** Antares `ClonedAt`: cloning facility BuildingType IDs that clone this type. */
+    declare clonedAt: string[];
+    /** Antares `ClonedAs`: the type a clone becomes; undefined means itself. */
+    declare clonedAs?: string;
+    /** Antares `Saboteur`: this infantry sabotages the building it infiltrates. */
+    declare saboteur: boolean;
+    /**
+     * Antares `GlobalVeteranRatio`: the global veterancy ratio that
+     * overrides the `[General] VeteranRatio`. Undefined when the content
+     * does not author it.
+     */
+    declare aresGeneralVeteranRatio?: number;
+    /**
+     * Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: this building
+     * heals the units garrisoned in it. Absent when the building grants no
+     * self-heal.
+     */
+    declare aresSelfHealGrant?: AresSelfHealGrantRules;
     /** Resolved vanilla DamageParticleSystems with their Ares definitions. */
     declare damageParticleSystemDefinitions: AresParticleSystemRules[];
     /** Smoke candidates after the retail/Ares BehavesLike filter. */
@@ -347,6 +418,8 @@ export class TechnoRules extends ObjectRules {
     declare fraidycat: boolean;
     declare isCow: boolean;
     declare isDesolator: boolean;
+    /** Antares `IsDesolator.RadDependant`; defaults to the IsDesolator value. */
+    declare isDesolatorRadDependant: boolean;
     declare isHuman: boolean;
     declare deathAnims: string[];
     declare organic: boolean;
@@ -532,6 +605,9 @@ export class TechnoRules extends ObjectRules {
         this.requiresStolenThirdTech = this.ini.getBool("RequiresStolenThirdTech");
         this.techLevel = this.ini.getNumber("TechLevel", -1);
         this.cost = this.ini.getNumber("Cost");
+        // Antares FakeOf substitutes another type's price; until the rules
+        // registry resolves the cross-reference, the type keeps its own.
+        this.effectiveCost = this.cost;
         this.points = this.ini.getNumber("Points");
         this.power = this.ini.getNumber("Power");
         this.powered = this.ini.getBool("Powered");
@@ -750,6 +826,51 @@ export class TechnoRules extends ObjectRules {
         this.aresChronoshift = hasAresChronoshiftFields
             ? parseAresChronoshiftRules(this.ini)
             : undefined;
+        // Antares BuildingType extension keys. They are inert when the content
+        // does not author them, so a vanilla ruleset keeps the Antares
+        // defaults without gaining any behaviour.
+        if (this.type === ObjectType.Building) {
+            this.aresBuilding = parseAresBuildingExtensions(this.ini);
+            this.aresAcademy = this.aresBuilding.academy;
+            this.aresDegrade = this.aresBuilding.degrade;
+        }
+        // Antares `PrerequisiteOverride` replaces the normal prerequisite list
+        // of a type with an alternative one.
+        const prerequisiteOverrideEntry = findAresEntryKey("PrerequisiteOverride");
+        this.prerequisiteOverride = prerequisiteOverrideEntry === undefined
+            ? undefined
+            : this.ini.getArray(prerequisiteOverrideEntry);
+        // Antares 3.0p1 TechnoType extension keys. They are inert when the
+        // content does not author them, so a vanilla ruleset keeps the
+        // Antares defaults without gaining any behaviour.
+        this.aresUnit = hasAresTechnoUnitFields(this.ini)
+            ? parseAresTechnoUnitRules(this.ini)
+            : undefined;
+        // Antares `BuiltAt` lists the factories that may build this type.
+        const builtAtEntry = findAresEntryKey("BuiltAt");
+        this.builtAt = builtAtEntry === undefined ? [] : this.ini.getArray(builtAtEntry);
+        // Antares `Cloneable` defaults to yes; `ClonedAt` lists the cloning
+        // facilities that clone this type and `ClonedAs` overrides the type
+        // a clone becomes.
+        this.cloneable = this.aresUnit?.clone.cloneable ?? true;
+        this.clonedAt = this.aresUnit?.clone.clonedAt ?? [];
+        this.clonedAs = this.aresUnit?.clone.clonedAs;
+        // Antares `Saboteur` marks an infantry that sabotages the building
+        // it infiltrates.
+        this.saboteur = this.aresUnit?.other.saboteur ?? false;
+        // Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: a building
+        // that grants self-heal to the units garrisoned in it.
+        this.aresSelfHealGrant = this.type === ObjectType.Building
+            ? parseAresSelfHealGrantRules(this.ini)
+            : undefined;
+        // Antares `GlobalVeteranRatio` overrides the global veterancy ratio.
+        this.aresGeneralVeteranRatio = this.generalRules?.aresGeneral?.globalVeteranRatio;
+        // <AresTypeEditingInsertionPoint>
+        // Antares per-TechnoType editing keys: cursor overrides, build-time
+        // overrides, type conversion, harvester tuning, deploy direction,
+        // decoys and radius overrides. Inert when the type authors none of
+        // them, so a vanilla ruleset keeps exactly the behaviour it has.
+        this.aresAntaresType = parseAresTypeEditingRules(this.ini);
         this.turret = this.ini.getBool("Turret");
         this.turretCount = this.ini.getNumber("TurretCount", this.turret ? 1 : 0);
         this.turretAnim = this.ini.getString("TurretAnim");
@@ -881,6 +1002,11 @@ export class TechnoRules extends ObjectRules {
             this.ini.getBool("IsCow", infantryId === "cow");
         this.isDesolator = this.type === ObjectType.Infantry &&
             this.ini.getBool("IsDesolator", infantryId === "deso");
+        // Antares `IsDesolator.RadDependant` decides whether a Desolator's
+        // radiation field depends on the tile it stands on. It defaults to the
+        // type's own IsDesolator value, exactly like Antares does.
+        this.isDesolatorRadDependant = this.type === ObjectType.Infantry &&
+            parseAresDesolatorRadDependant(this.ini, this.isDesolator);
         this.isHuman = !this.ini.getBool("NotHuman");
         this.deathAnims = this.ini.getArray("DeathAnims");
         this.organic = this.type === ObjectType.Infantry || this.ini.getBool("Organic");

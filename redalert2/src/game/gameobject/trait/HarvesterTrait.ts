@@ -144,6 +144,13 @@ export class HarvesterTrait {
     isFull(): boolean {
         return this.ore + this.gems >= this.storage;
     }
+    /**
+     * Total tiberium currently stored. Antares `TiberiumSpill` uses this to
+     * decide how much tiberium a destroyed unit spills.
+     */
+    getStoredTiberium(): number {
+        return this.ore + this.gems;
+    }
     isEmpty(): boolean {
         return !this.ore && !this.gems;
     }

@@ -65,7 +65,36 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
             unit.rules.size > this.obj.rules.sizeLimit) {
             return false;
         }
+        if (!this.carryallCanLift(unit)) {
+            return false;
+        }
         return this.getPassengerCapacityCost(unit) <= this.getAvailableCapacity();
+    }
+    /**
+     * Antares `Carryall.Allowed` and `Carryall.SizeLimit`
+     * (src/Ext/TechnoType/Body.cpp, CarryallCanLift):
+     *
+     *  - `Carryall.Allowed` on the *carried* type says whether a carryall may
+     *    lift it at all. When it is absent the retail default applies: a
+     *    carryall may lift anything that is neither organic nor a
+     *    non-vehicle.
+     *  - `Carryall.SizeLimit` on the *carried* type caps the size a carryall
+     *    may lift. A limit of -1 means no limit.
+     */
+    private carryallCanLift(unit: GameObject): boolean {
+        const carryallRules = (this.obj.rules as any)?.aresUnit?.carryall;
+        const carriedRules = (unit.rules as any)?.aresUnit?.carryall;
+        // The gate is authored on the carried type; the carryall's own
+        // settings only matter when it names the type explicitly.
+        const allowed = carriedRules?.allowed ?? carryallRules?.allowed;
+        if (allowed !== undefined && !allowed) {
+            return false;
+        }
+        const sizeLimit = carriedRules?.sizeLimit ?? carryallRules?.sizeLimit;
+        if (sizeLimit !== undefined && sizeLimit !== -1) {
+            return sizeLimit >= (unit.rules?.size ?? 0);
+        }
+        return true;
     }
     /** NoManualEnter only suppresses player-issued entry. Script/AI/Abductor
      * code may still manipulate the hold directly. Hidden Ares passenger holds

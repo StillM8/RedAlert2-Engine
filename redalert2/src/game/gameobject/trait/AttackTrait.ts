@@ -18,6 +18,7 @@ import { VhpScan } from "@/game/type/VhpScan";
 import { LosHelper } from "@/game/gameobject/unit/LosHelper";
 import { Vector2 } from "@/game/math/Vector2";
 import { Box2 } from "@/game/math/Box2";
+import { isAresCivilianEnemy } from "@/extensions/ares/AresTechnoUnitRules";
 import { canUseArmorVersus } from "@/extensions/ares/AresArmor";
 import { canPrismAttack } from "@/extensions/ares/AresPrismForwarding";
 import { fnv32aStrings } from "@/util/math";
@@ -77,6 +78,13 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
     }
     selectDefaultWeapon(e: any): any {
         let i;
+        // Antares `NoAmmoWeapon`: a type that runs out of ammo falls back
+        // to another weapon. `NoAmmoAmount` is the ammo level at or below
+        // which the fallback applies; -1 means no fallback.
+        const fallback = this.resolveAresNoAmmoWeapon(e);
+        if (fallback) {
+            return fallback;
+        }
         if ((e.isInfantry() || e.isVehicle()) && (e.rules.deployFire || e.rules.isDesolator)) {
             const t = e.armedTrait?.getDeployFireWeapon();
             i = e.deployerTrait?.isDeployed()
@@ -98,6 +106,33 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                         : e.primaryWeapon;
         }
         return i;
+    }
+    /**
+     * Antares `NoAmmoWeapon` / `NoAmmoAmount`: the weapon a type falls back
+     * to when it has no ammo left. The weapon index is the retail weapon
+     * slot (0 = primary, 1 = secondary). A negative index means no
+     * fallback.
+     */
+    private resolveAresNoAmmoWeapon(e: any): any {
+        const rules = e.rules?.aresUnit?.reload;
+        if (!rules || rules.noAmmoWeapon < 0) {
+            return undefined;
+        }
+        const ammoTrait = e.ammoTrait;
+        if (!ammoTrait) {
+            return undefined;
+        }
+        if (ammoTrait.ammo > rules.noAmmoAmount) {
+            return undefined;
+        }
+        const index = rules.noAmmoWeapon;
+        if (index === 0) {
+            return e.primaryWeapon;
+        }
+        if (index === 1) {
+            return e.secondaryWeapon;
+        }
+        return undefined;
     }
     selectWeaponVersus(e: any, t: any, i: any, r: boolean = false, s: boolean = false, retaliate: boolean = false): any {
         const a = t.tile;
@@ -304,7 +339,12 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                     }
                 }
             }
-            if (!this.opportunityFireTask && this.shouldPassiveAcquire(a)) {
+            if (!this.opportunityFireTask &&
+                this.shouldPassiveAcquire(a) &&
+                // Antares `CanPassiveAquire.Guard` / `CanPassiveAquire.Cloak`
+                // suppress the passive acquisition of a human-controlled unit
+                // on Guard.
+                this.canAresPassivelyAcquire(a)) {
                 if (this.passiveScanCooldownTicks > 0) {
                     this.passiveScanCooldownTicks--;
                 }
@@ -493,13 +533,48 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         return i.map.technosByTile.queryRange(box);
     }
     canPassiveAcquire(e: any, t: any): boolean {
+        // Antares `CivilianEnemy`: a civilian the AI treats as an enemy may
+        // be acquired like any other hostile.
+        const civilian = e.rules.civilian && !isAresCivilianEnemy(e.rules);
         return (!e.owner.isNeutral &&
-            !e.rules.civilian &&
+            !civilian &&
             !e.rules.insignificant &&
             (e.rules.threatPosed > 1 ||
                 (e.rules.specialThreatValue > 0 && !e.isBuilding()) ||
                 e.rules.harvester ||
                 e.name === t.rules.general.paradrop.paradropPlane));
+    }
+    /**
+     * Antares `CanPassiveAquire.Guard` and `CanPassiveAquire.Cloak`
+     * (src/Ext/Techno/Hooks.cpp, FootClass_SelectAutoTarget_Cloaked):
+     *
+     *  - with `CanPassiveAquire.Guard=no` a human-controlled unit on Guard
+     *    does not acquire a target at all,
+     *  - with `CanPassiveAquire.Cloak=no` it does not acquire a target while
+     *    it is able to cloak.
+     *
+     * The gate only applies to human-controlled units on Guard; the AI and
+     * units on other missions are unaffected.
+     */
+    canAresPassivelyAcquire(e: any): boolean {
+        const rules = e.rules?.aresUnit?.passiveAcquire;
+        if (!rules) {
+            return true;
+        }
+        const isHumanControlled = e.owner?.isControlledByHuman?.() === true;
+        const isGuarding = e.guardMode === true;
+        if (!isHumanControlled || !isGuarding) {
+            return true;
+        }
+        if (!rules.guard) {
+            return false;
+        }
+        if (!rules.cloak) {
+            if (e.cloakableTrait?.isCloakable?.() === true) {
+                return false;
+            }
+        }
+        return true;
     }
     computeThreat(e: any, t: any, i: any, r: number, s: any): number {
         let n = [e.primaryWeapon, e.secondaryWeapon]

@@ -18,6 +18,7 @@ import { ArtilleryUnit } from "./artilleryUnit";
 import { SupabotContext } from "../common/context";
 import { UnitRequest } from "../mission/missionController";
 import { EffectiveBotConfig } from "../../../botProfiles";
+import { canAiRepair } from "../common/aresAiRules";
 
 export const QUEUES = [
     QueueType.Structures,
@@ -230,9 +231,12 @@ export class QueueController {
         this.updateBackgroundProduction(context, threatCache, logger);
 
         // Repair with retail economics: $100 floor (conyard exempt) and a
-        // per-difficulty cadence.
+        // per-difficulty cadence. Antares' AICanRepair gates the AI's
+        // building repair; without the flag the AI leaves its buildings
+        // damaged, which is the behaviour vanilla ships.
         const repairInterval = REPAIR_CHECK_INTERVAL_BY_DIFFICULTY[this.config?.difficultyId ?? "normal"] ?? 30;
-        if (playerData.credits > 0 && game.getCurrentTick() > this.lastRepairCheckAt + repairInterval) {
+        const aiCanRepair = canAiRepair(game);
+        if (aiCanRepair && playerData.credits > 0 && game.getCurrentTick() > this.lastRepairCheckAt + repairInterval) {
             game.getVisibleUnits(playerData.name, "self", (r) => r.repairable).forEach((unitId) => {
                 const unit = game.getUnitData(unitId);
                 if (!unit || !unit.hitPoints || !unit.maxHitPoints || unit.hasWrenchRepair) {

@@ -171,12 +171,80 @@ export class BaseBuildingMission extends Mission {
         return 0;
     }
 
+    /**
+     * The Antares `AIBuildCounts` / `AIExtraCounts` cap for a building type.
+     *
+     * Antares indexes both lists by the house's AI difficulty index. The
+     * engine's `AiDifficulty` enum uses the same ordering (Brutal = 0,
+     * Medium = 1, Easy = 2, MediumSea = 3, Normal = 4), so the bot's
+     * difficulty id is mapped onto it.
+     *
+     * Undefined means the building type does not author the keys and the
+     * bot's own counting applies.
+     */
+    private getAresAuthoredBuildingCount(
+        option: TechnoRules,
+        playerStatus: PlayerData,
+    ): number | undefined {
+        const ares = (option as any).aresBuilding;
+        if (!ares) {
+            return undefined;
+        }
+        const difficultyIndex = this.getAresDifficultyIndex(playerStatus);
+        if (difficultyIndex === undefined) {
+            return undefined;
+        }
+        const buildCounts = ares.aiBuildCounts ?? [];
+        if (difficultyIndex >= buildCounts.length) {
+            return undefined;
+        }
+        // Antares treats the fixed count as a minimum of one and adds a
+        // random number of extra copies from `AIExtraCounts`.
+        let count = Math.max(buildCounts[difficultyIndex], 1);
+        const extraCounts = ares.aiExtraCounts ?? [];
+        if (difficultyIndex < extraCounts.length) {
+            count += Math.max(extraCounts[difficultyIndex], 0);
+        }
+        return count;
+    }
+    /**
+     * Map the bot's difficulty id onto Antares' AI difficulty index.
+     */
+    private getAresDifficultyIndex(playerStatus: PlayerData): number | undefined {
+        const difficultyId = this.config?.difficultyId;
+        switch (difficultyId) {
+            case "brutal":
+                return 0;
+            case "normal":
+                return 4;
+            case "easy":
+                return 2;
+            default:
+                return undefined;
+        }
+    }
     private getPriorityForBuildingOption(
         option: TechnoRules,
         game: GameApi,
         playerStatus: PlayerData,
         threatCache: GlobalThreat | null,
     ) {
+        // Antares `AIBuildCounts` and `AIExtraCounts`: the author decides how
+        // many of a building type the AI wants. The count is indexed by the
+        // AI difficulty, and the extra counts add a random number of copies
+        // on top of the fixed count.
+        const authoredCount = this.getAresAuthoredBuildingCount(option, playerStatus);
+        if (authoredCount !== undefined) {
+            const owned = game.getVisibleUnits(playerStatus.name, "self", (r) => r.name === option.name).length;
+            if (owned >= authoredCount) {
+                return -1;
+            }
+            if (owned > 0) {
+                // The AI already has the authored copies; do not ask for more.
+                return -1;
+            }
+            return 1;
+        }
         if (BUILDING_NAME_TO_RULES.has(option.name)) {
             let logic = BUILDING_NAME_TO_RULES.get(option.name)!;
             let priority = logic.getPriority(game, playerStatus, option, threatCache);

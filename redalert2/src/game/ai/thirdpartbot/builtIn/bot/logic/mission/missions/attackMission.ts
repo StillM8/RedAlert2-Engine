@@ -11,6 +11,7 @@ import { UnitComposition } from "../../../strategy/strategy";
 import { SideComposition } from "../../../strategy/compositionUtils";
 import { AiTriggerDatabase, AiTriggerEntry, TargetIntent } from "../../ai-ini/aiTriggerDb";
 import { resolveAiTeamDiscipline, type AiSquadDiscipline } from "../../ai-ini/aiTeamDiscipline";
+import { getAiAttackDelay, shouldAiTreatyForWar } from "../../common/aresAiRules";
 import { EffectiveBotConfig, TargetPreference } from "../../../../botProfiles";
 import { isTriggerMasked } from "../../../strategy/doctrines";
 import type { AttackLane } from "./squads/combatSquad";
@@ -43,6 +44,10 @@ const ATTACK_MISSION_PRIORITY_RAMP = 1.01;
 const ATTACK_MISSION_MAX_PRIORITY = 50;
 // While preparing the squad, how many ticks to wait before dropping one unit from the desired squad size. If the squad size drops below the minimum, the attack mission is aborted.
 const REQUESTED_UNIT_COUNT_DECAY_TICKS = 120;
+
+// Antares' AIPreatyForWar: the number of structures the AI must own before
+// it opens a war instead of attacking with whatever it happens to have.
+const TREATY_FOR_WAR_BUILDING_COUNT = 8;
 
 /**
  * A mission that tries to attack a certain area.
@@ -670,7 +675,18 @@ export class AttackMissionFactory {
         }
         const counterattacking = game.getCurrentTick() < this.counterattackUntilTick;
 
-        if (game.getCurrentTick() < this.firstAttackAllowedTick) {
+        // Antares' AIAttackDelay holds the first attack back by an authored
+        // number of ticks. It only ever DELAYS the opening: the bot's own
+        // first-attack gate still applies, and a zero delay changes nothing.
+        const aresAttackDelay = getAiAttackDelay(game);
+        const firstAttackTick = this.firstAttackAllowedTick + aresAttackDelay;
+        if (game.getCurrentTick() < firstAttackTick) {
+            return;
+        }
+        // Antares' AIPreatyForWar makes the AI build up before it attacks: it
+        // holds the first wave back until its base carries a minimum number
+        // of structures. Without the flag the AI attacks as soon as it can.
+        if (shouldAiTreatyForWar(game) && !this.hasBuiltUp(game, playerData)) {
             return;
         }
         // Cooldown counts from the previous LAUNCH: assembly happens during
@@ -769,5 +785,20 @@ export class AttackMissionFactory {
         if (tryAttack) {
             this.lastAttackAt = game.getCurrentTick();
         }
+    }
+
+    /**
+     * Whether the AI's base carries enough structures to open a war.
+     *
+     * Used by Antares' AIPreatyForWar: the AI builds up first instead of
+     * attacking with whatever it happens to own.
+     */
+    private hasBuiltUp(game: GameApi, playerData: PlayerData): boolean {
+        const buildings = game.getVisibleUnits(
+            playerData.name,
+            "self",
+            (r) => r.type === ObjectType.Building,
+        ).length;
+        return buildings >= TREATY_FOR_WAR_BUILDING_COUNT;
     }
 }

@@ -49,6 +49,13 @@ export class HealthTrait {
     getHitPoints(): number {
         return this.hitPoints;
     }
+    /**
+     * Maximum hit points of this object. Ares' self-healing cap is a
+     * fraction of the unit's strength, so the cap needs the maximum.
+     */
+    getMaxHitPoints(): number {
+        return this.maxHitPoints;
+    }
     getProjectedHitPoints(): number {
         return this.projectedHitPoints;
     }

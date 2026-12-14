@@ -15,6 +15,11 @@ import {
 import { parseAresRgb, type AresRgb } from '@/extensions/ares/AresWeaponVisuals';
 export class WeaponRules {
     private rules: any;
+    /**
+     * Antares `[CombatDamage] BerserkROFMultiplier`: the global fallback for
+     * the per-type `Berserk.ROFMultiplier`.
+     */
+    public combatDamage?: { berserkRofMultiplier?: number };
     public ambientDamage!: number;
     public anim!: string[];
     public areaFire!: boolean;
@@ -61,8 +66,9 @@ export class WeaponRules {
     public aresWeaponVisuals!: AresWeaponVisualRules;
     /** Ares weapon-local Ivan Bomb settings, resolved when a charge is planted. */
     public aresIvanBomb!: AresIvanBombRules;
-    constructor(rules: any) {
+    constructor(rules: any, combatDamage?: { berserkRofMultiplier?: number }) {
         this.rules = rules;
+        this.combatDamage = combatDamage;
         this.parse();
     }
     private parse(): void {

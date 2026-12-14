@@ -23,6 +23,7 @@ import { MapRadiationTrait } from './trait/MapRadiationTrait';
 import { ActionFactory } from './action/ActionFactory';
 import { ActionFactoryReg } from './action/ActionFactoryReg';
 import { SuperWeaponsTrait } from './trait/SuperWeaponsTrait';
+import { AresDegradeTrait } from './trait/AresDegradeTrait';
 import { SharedDetectDisguiseTrait } from './trait/SharedDetectDisguiseTrait';
 import { SharedDetectCloakTrait } from './trait/SharedDetectCloakTrait';
 import { CrateGeneratorTrait } from './trait/CrateGeneratorTrait';
@@ -364,6 +365,13 @@ export class GameFactory {
         game.traits.add(new SuperWeaponsTrait());
         game.traits.add(new SharedDetectDisguiseTrait());
         game.traits.add(new SharedDetectCloakTrait());
+        // Antares degradation: buildings of a low-power house lose health.
+        // The trait is inert unless `[General]Degrade.Enabled` is yes.
+        game.traits.add(new AresDegradeTrait(
+            game,
+            rules.general.degradeRules,
+            rules.audioVisual.conditionYellow,
+        ));
         const crateGeneratorTrait: CrateGeneratorTrait = new CrateGeneratorTrait(gameOpts.cratesAppear);
         game.crateGeneratorTrait = crateGeneratorTrait;
         game.traits.add(crateGeneratorTrait);

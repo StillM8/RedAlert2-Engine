@@ -139,6 +139,7 @@ import {
     resolveAresAttachEffectCombat,
     type AresAttachEffectAggregateInput,
 } from "@/extensions/ares/AresAttachEffectCombat";
+import { applyAresCrushDamage } from "@/extensions/ares/AresCrush";
 interface GameObject {
     rules: any;
     veteranTrait?: any;
@@ -574,6 +575,11 @@ export class MoveTrait {
                     obj.rules.crushable &&
                     !(obj.isInfantry() && obj.stance === StanceType.Paradrop) &&
                     (!(obj.isTechno() && !teleporting) || !gameState.areFriendly(obj, gameObject)));
+                // Antares `OmniCrusher.Aggressive`: a crusher that is not
+                // aggressive stops crushing when it moves onto its target,
+                // so the victim is only crushed when the crusher attacks it
+                // directly.
+                const aggressive = gameObject.rules?.aresUnit?.crush?.aggressive !== false;
                 for (const crushable of crushableObjects) {
                     if (!crushable.isDestroyed) {
                         if (crushable.isInfantry()) {
@@ -584,6 +590,10 @@ export class MoveTrait {
                             crushable.rules.wall) {
                             gameObject.applyRocking(0, 0.5);
                         }
+                        if (!aggressive) {
+                            continue;
+                        }
+                        applyAresCrushDamage(crushable, gameObject, gameState);
                         crushable.deathType = DeathType.Crush;
                         gameState.destroyObject(crushable, { player: gameObject.owner, obj: gameObject });
                     }

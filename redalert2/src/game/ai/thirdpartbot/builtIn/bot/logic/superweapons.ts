@@ -25,6 +25,7 @@ import {
     evaluateAresChronoshiftSquad,
     type AresChronoshiftSquadCategory,
 } from "@/extensions/ares/AresChronoshiftAiEligibility";
+import { shouldAiAlwaysUseShield } from "./common/aresAiRules";
 
 // How often the officer polls superweapon state.
 const SW_CHECK_INTERVAL_TICKS = 75;
@@ -778,7 +779,12 @@ export class SuperweaponOfficer {
         if (!shield) {
             return;
         }
-        const probability = FORCE_SHIELD_PROBABILITY[this.config.difficultyId] ?? 50;
+        // Antares' AIAlwaysUsesShield removes the dice roll: the AI raises its force
+        // shield on every detected enemy superweapon launch.
+        const alwaysUsesShield = shouldAiAlwaysUseShield(game);
+        const probability = alwaysUsesShield
+            ? 100
+            : (FORCE_SHIELD_PROBABILITY[this.config.difficultyId] ?? 50);
         if (game.generateRandomInt(0, 99) >= probability) {
             logger(`Enemy superweapon launch detected — force shield held (roll failed).`);
             return;

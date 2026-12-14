@@ -908,8 +908,15 @@ export class Building {
         }
         if (this.gameObject.primaryWeapon ||
             this.gameObject.rules.hasRadialIndicator) {
+            // Antares' RadialIndicatorRadius overrides the radius the game
+            // picks automatically; without it the automatic radius applies,
+            // which is the behaviour vanilla ships.
+            const authoredRadius = this.gameObject.rules.aresAntaresType?.radialIndicatorRadius;
             a =
-                this.gameObject.psychicDetectorTrait?.radiusTiles ??
+                (typeof authoredRadius === "number" && Number.isFinite(authoredRadius)
+                    ? authoredRadius
+                    : undefined) ??
+                    this.gameObject.psychicDetectorTrait?.radiusTiles ??
                     this.gameObject.gapGeneratorTrait?.radiusTiles ??
                     this.gameObject.primaryWeapon?.range;
             if (a) {

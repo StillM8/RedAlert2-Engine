@@ -30,7 +30,15 @@ export class MorphIntoTask extends Task {
         }
         if (unit.isVehicle() &&
             this.morphInto.type === ObjectType.Building) {
-            this.children.push(new TurnTask(180));
+            // Ares' DeployDir gives the direction the type faces when it
+            // deploys: 0 is north, 7 is north-west, scaled to the engine's
+            // degree-based facing. Without the key the vehicle turns south
+            // (180), which is the behaviour vanilla ships.
+            const deployDir = unit.rules?.aresAntaresType?.deployDir;
+            const facing = typeof deployDir === "number" && Number.isFinite(deployDir)
+                ? (deployDir * 45) % 360
+                : 180;
+            this.children.push(new TurnTask(facing));
         }
     }
     onTick(unit: any): boolean {

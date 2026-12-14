@@ -2,6 +2,7 @@ import { FacingUtil } from '@/game/gameobject/unit/FacingUtil';
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifySpawn } from './interface/NotifySpawn';
 import { fnv32aStrings } from '@/util/math';
+import { resolveAresTurretRot } from '@/extensions/ares/AresTechnoUnitRules';
 import type { DeterministicStateOwner } from './DeterministicStateOwner';
 
 export interface TurretTraitState {
@@ -45,7 +46,8 @@ export class TurretTrait implements DeterministicStateOwner<TurretTraitState> {
     }
     [NotifyTick.onTick](gameObject: any): void {
         if (this.desiredFacing !== this.facing) {
-            const rotationSpeed = gameObject.rules.rot;
+            // Antares `TurretROT` overrides the type's ROT for the turret.
+            const rotationSpeed = resolveAresTurretRot(gameObject.rules) ?? gameObject.rules.rot;
             this.facing = FacingUtil.tick(this.facing, this.desiredFacing, rotationSpeed || Number.POSITIVE_INFINITY).facing;
         }
     }

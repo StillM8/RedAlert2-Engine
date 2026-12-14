@@ -13,6 +13,22 @@ import {
     type AresKillAttribution,
 } from '@/extensions/ares/AresVeterancy';
 import { getAresPassengerRules } from '@/extensions/ares/AresPassengers';
+import { getAresEffectiveCost } from '@/extensions/ares/AresAntaresTypeRules';
+
+/**
+ * The price the game treats a type as having.
+ *
+ * Antares' `FakeOf` substitutes another type's price; a type without the
+ * key keeps its own.
+ */
+function getEffectiveCost(rules: any): number {
+    const effective = rules?.effectiveCost;
+    if (typeof effective === "number" && Number.isFinite(effective)) {
+        return effective;
+    }
+    const cost = rules?.cost;
+    return typeof cost === "number" && Number.isFinite(cost) ? cost : 0;
+}
 interface GameObject {
     rules: {
         cost: number;
@@ -83,7 +99,13 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.veteranRules = veteranRules;
         this.veteranLevel = VeteranLevel.None;
         this.xp = 0;
-        this.promotionThresh = gameObject.rules.cost * veteranRules.veteranRatio + 1;
+        // Antares FakeOf substitutes another type's price, and the promotion
+        // threshold is derived from the price.
+        // Antares `GlobalVeteranRatio` overrides the global `VeteranRatio`
+        // when it is authored.
+        const veteranRatio = (gameObject.rules as any)?.aresGeneralVeteranRatio ??
+            veteranRules.veteranRatio;
+        this.promotionThresh = getEffectiveCost(gameObject.rules) * veteranRatio + 1;
     }
     /**
      * Canonical state: rank selects weapons/abilities now, accumulated XP
@@ -127,7 +149,7 @@ export class VeteranTrait implements NotifyTargetDestroy {
             .find(candidate => candidate.object === this.gameObject);
         if (!recipient || this.veteranLevel >= this.veteranRules.veteranCap)
             return;
-        const xpGain = target.rules.cost * (target.veteranLevel + 1) * recipient.multiplier;
+        const xpGain = getEffectiveCost(target.rules) * (target.veteranLevel + 1) * recipient.multiplier;
         if (this.gainXP(xpGain) && gameManager) {
             this.handlePromotion(this.gameObject, gameManager);
         }
@@ -193,7 +215,13 @@ export class VeteranTrait implements NotifyTargetDestroy {
         }
         if (this.hasVeteranAbility(VeteranAbility.CLOAK)) {
             if (!gameObject.cloakableTrait) {
-                gameObject.cloakableTrait = new CloakableTrait(gameObject, gameManager.rules.general.cloakDelay);
+                gameObject.cloakableTrait = new CloakableTrait(
+                    gameObject,
+                    gameManager.rules.general.cloakDelay,
+                    true,
+                    (gameObject.rules as any)?.aresUnit?.cloak,
+                    (gameObject.rules as any)?.aresUnit?.cloak?.stages,
+                );
                 gameManager.addObjectTrait(gameObject, gameObject.cloakableTrait);
             }
         }

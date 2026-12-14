@@ -1,6 +1,7 @@
 import { Order } from "@/game/order/Order";
 import { OrderType } from "@/game/order/OrderType";
 import { PointerType } from "@/engine/type/PointerType";
+import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { UndeployIntoTask } from "@/game/gameobject/task/morph/UndeployIntoTask";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { OrderFeedbackType } from "@/game/order/OrderFeedbackType";
@@ -70,7 +71,13 @@ export class MoveOrder extends Order {
             return canMove ? PointerType.MoveMini : PointerType.NoActionMini;
         }
         else {
-            return canMove ? PointerType.Move : PointerType.NoMove;
+            // Ares' Cursor.Move / Cursor.NoMove let a type show its own
+            // cursor for the move action. Without them the vanilla move
+            // cursors are used.
+            const cursor = this.sourceObject.rules?.aresAntaresType?.cursor;
+            const moveType = resolveAresCursorPointerTypeOr(cursor?.move, PointerType.Move);
+            const noMoveType = resolveAresCursorPointerTypeOr(cursor?.noMove, PointerType.NoMove);
+            return canMove ? moveType : noMoveType;
         }
     }
     isValid(): boolean {

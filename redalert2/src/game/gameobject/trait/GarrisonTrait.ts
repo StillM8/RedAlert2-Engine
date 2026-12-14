@@ -96,6 +96,13 @@ export class GarrisonTrait {
         if (this.units.length && (this.units[0] as any).owner !== unit.owner) {
             return false;
         }
+        // Antares `Assaulter.Level`: the minimum infantry tech level that
+        // may assault a garrisoned building. A building with a negative
+        // level is not assaultable at all; otherwise the infantry must have
+        // the same level or a higher one.
+        if (!this.canAresAssault(unit, context)) {
+            return false;
+        }
         const urban = building.rules.aresUrbanCombat ?? {
             bunkerRaidable: false,
             canBeOccupiedBy: [],
@@ -116,6 +123,36 @@ export class GarrisonTrait {
                     !!unit.mindControllerTrait?.isActive?.(),
             },
         );
+    }
+    /**
+     * Antares `Assaulter.Level`
+     * (src/Ext/Building/Hooks.Trenches.cpp, BuildingClass_CanBeOccupied_SpecificAssaulters):
+     *
+     *  - the building's own `Assaulter.Level` is the minimum level an
+     *    infantry needs to assault it; a negative value makes the building
+     *    not assaultable at all,
+     *  - the infantry's own `Assaulter.Level` is the level it offers.
+     *
+     * The check only applies when the building is garrisoned and the
+     * infantry is hostile.
+     */
+    private canAresAssault(unit: any, context: any): boolean {
+        const buildingRules = (this.building as any)?.rules;
+        const buildingLevel = buildingRules?.aresUnit?.assaulterLevel;
+        if (buildingLevel === undefined) {
+            return true;
+        }
+        if (buildingLevel < 0) {
+            return false;
+        }
+        const isHostile = !buildingRules?.owner?.isNeutral &&
+            !context.areFriendly(unit, this.building);
+        const isGarrisoned = this.units.length > 0;
+        if (!isHostile || !isGarrisoned) {
+            return true;
+        }
+        const infantryLevel = unit?.rules?.aresUnit?.assaulterLevel ?? 0;
+        return buildingLevel <= infantryLevel;
     }
     /** Exact Ares #666 legality predicate for clicking from this occupied
      * building into an adjacent same-ID trench segment. */

@@ -32,7 +32,7 @@ export class WorldInteractionFactory {
         const keyboardHandler = new KeyboardHandler(this.keyBinds, this.devMode);
         const mapHoverHandler = new MapHoverHandler(entityIntersectHelper, mapTileIntersectHelper, map, shroud, renderer);
         const mapScrollHandler = new MapScrollHandler(renderer.getCanvas(), worldScene.cameraPan, pointer, this.generalOptions.scrollRate, worldScene);
-        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText);
+        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText, this.localPlayer, this.game.alliances);
         const arrowScrollHandler = new ArrowScrollHandler(mapScrollHandler);
         const customScrollHandler = new CustomScrollHandler(mapScrollHandler);
         const minimapHandler = new MinimapHandler(this.minimap, map, shroud, worldScene, new MapPanningHelper(map));

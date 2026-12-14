@@ -162,6 +162,9 @@ export class SoundHandler {
             case EventType.InflictDamage:
                 this.handleDamageSound(event);
                 break;
+            case EventType.ObjectCloakChange:
+                this.handleObjectCloakChangeSound(event);
+                break;
             case EventType.RadarEvent:
                 this.handleRadarEventSound(event);
                 break;
@@ -210,6 +213,9 @@ export class SoundHandler {
                 if (event.unit?.owner === this.player) {
                     this.eva.play('EVA_UnitReady');
                 }
+                break;
+            case EventType.BuildingCapture:
+                this.handleBuildingCaptureEvent(event);
                 break;
             case EventType.PowerLow:
                 if (event.target === this.player) {
@@ -293,6 +299,39 @@ export class SoundHandler {
             this.weaponLoopHandles.set(gameObject, { handle, soundName });
         }
     }
+    /**
+     * Antares `Message.Capture` and `LostEvaEvent`: when a building changes
+     * hands, the losing side hears the authored EVA event and the capturing
+     * side sees the authored message.
+     *
+     * Antares plays the EVA for the house that lost the building and prints
+     * the capture message for the house that took it.
+     */
+    private handleBuildingCaptureEvent(event: any): void {
+        const building = event?.target;
+        if (!building?.isBuilding?.()) {
+            return;
+        }
+        const newOwner = building.owner;
+        const oldOwner = event?.oldOwner;
+        const rules = building.rules?.aresBuilding;
+        if (!rules) {
+            return;
+        }
+        if (oldOwner && oldOwner === this.player) {
+            if (rules.lostEvaEvent) {
+                this.eva.play(rules.lostEvaEvent);
+            }
+            if (rules.messageLost) {
+                this.messageList.addSystemMessage(rules.messageLost, this.player);
+            }
+        }
+        if (newOwner && newOwner === this.player) {
+            if (rules.messageCapture) {
+                this.messageList.addSystemMessage(rules.messageCapture, this.player);
+            }
+        }
+    }
     private handleAresBountyAwardEvent(event: any): void {
         // Ares Bounty.Display surfaces the signed credit award as a combat
         // message. Retail shows floating text at the victim; the shared HUD
@@ -357,6 +396,25 @@ export class SoundHandler {
                 this.worldSound.playEffect(SoundKey.BuildingDamageSound, event.target, event.target.owner);
             }
         }
+    }
+    private handleObjectCloakChangeSound(event: any): void {
+        const target = event.target;
+        if (!target || !target.cloakableTrait) {
+            return;
+        }
+        const trait = target.cloakableTrait;
+        const isCloaked = trait.isCloaked?.() === true;
+        // Antares plays the cloak sound when the unit cloaks and the decloak
+        // sound when it decloaks. The per-type CloakSound/DecloakSound
+        // override the global [AudioVisual] values.
+        const audioVisual = this.game.rules.audioVisual;
+        const cloakSound = trait.getCloakSound?.() || audioVisual.cloakSound;
+        const decloakSound = trait.getDecloakSound?.() || audioVisual.decloakSound || audioVisual.cloakSound;
+        const sound = isCloaked ? cloakSound : decloakSound;
+        if (!sound) {
+            return;
+        }
+        this.worldSound.playEffect(sound, target, target.owner);
     }
     private handleRadarEventSound(event: any): void {
         if (event.radarEventType === RadarEventType.BaseUnderAttack || event.radarEventType === 'BaseUnderAttack') {

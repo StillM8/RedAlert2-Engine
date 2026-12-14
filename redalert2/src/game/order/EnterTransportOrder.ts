@@ -1,6 +1,7 @@
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
+import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { OrderFeedbackType } from "./OrderFeedbackType";
 import { EnterTransportTask } from "@/game/gameobject/task/EnterTransportTask";
@@ -21,7 +22,13 @@ export class EnterTransportOrder extends Order {
         if (isMini) {
             return this.isAllowed() ? PointerType.OccupyMini : PointerType.NoActionMini;
         }
-        return this.isAllowed() ? PointerType.Occupy : PointerType.NoOccupy;
+        // Ares' Cursor.Enter / Cursor.NoEnter are the cursor of the object
+        // the mouse hovers over, so they come from the TARGET type here.
+        // Without them the vanilla enter cursors are used.
+        const cursor = this.target?.obj?.rules?.aresAntaresType?.cursor;
+        const enterType = resolveAresCursorPointerTypeOr(cursor?.enter, PointerType.Occupy);
+        const noEnterType = resolveAresCursorPointerTypeOr(cursor?.noEnter, PointerType.NoOccupy);
+        return this.isAllowed() ? enterType : noEnterType;
     }
     isValid(): boolean {
         return !(!this.target.obj?.isVehicle() ||

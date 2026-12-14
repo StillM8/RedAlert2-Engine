@@ -11,10 +11,21 @@ import { NotifyUnspawn } from './interface/NotifyUnspawn';
 import { NotifyWarpChange } from './interface/NotifyWarpChange';
 export class GapGeneratorTrait {
     private radiusTiles: number;
+    /**
+     * Antares' SuperGapRadiusInCells: the radius of the super gap this
+     * generator also maintains. Undefined means the generator maintains no
+     * super gap, which is the behaviour vanilla ships.
+     */
+    private superRadiusTiles?: number;
     private refreshTicks: number;
-    constructor(radiusTiles: number) {
+    constructor(radiusTiles: number, superRadiusTiles?: number) {
         this.radiusTiles = radiusTiles;
+        this.superRadiusTiles = superRadiusTiles;
         this.refreshTicks = 0;
+    }
+    /** The radius of the super gap this generator maintains, if any. */
+    getSuperRadiusTiles(): number | undefined {
+        return this.superRadiusTiles;
     }
     [NotifyTick.onTick](building: Building, context: GameContext): void {
         if (this.refreshTicks > 0) {

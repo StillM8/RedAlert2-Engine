@@ -23,6 +23,23 @@ export class SellObjectAction extends Action {
     print(): string {
         return `Sell object ${this.objectId}`;
     }
+    /**
+     * Antares `UnitSell`: a unit docked inside a building is sold together
+     * with it. The building's `UnitSell` overrides the vanilla `UnitRepair`
+     * default, so a building can explicitly refuse or permit selling its
+     * docked units.
+     */
+    private isUnitSellable(object: any): boolean {
+        const dock = object.traits.find(DockableTrait)?.dock;
+        if (!dock) {
+            return false;
+        }
+        const authored = dock.rules.aresBuilding?.unitSell;
+        if (authored !== undefined) {
+            return authored;
+        }
+        return !!dock.rules.unitSell;
+    }
     process(): void {
         const player = this.player;
         if (this.game.getWorld().hasObjectId(this.objectId)) {
@@ -32,7 +49,7 @@ export class SellObjectAction extends Action {
                 object.isSpawned) {
                 const canSell = object.isBuilding()
                     ? object.buildStatus === BuildStatus.Ready && !object.warpedOutTrait.isActive()
-                    : object.traits.find(DockableTrait)?.dock?.rules.unitSell;
+                    : this.isUnitSellable(object);
                 if (canSell) {
                     this.game.sellTrait.sell(object);
                 }

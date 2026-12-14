@@ -9,22 +9,35 @@ export class UnitReloadTrait {
         if (gameObject.dockTrait &&
             gameObject.dockTrait.hasDockedUnits() &&
             !gameObject.dockTrait.getDockedUnits().every((unit) => !this.canReloadUnit(unit))) {
+            // Antares `ReloadRate`: the docked unit's own rate overrides the
+            // global `[General] ReloadRate`.
+            const rate = this.resolveReloadRate(gameObject, world);
             if (this.cooldownTicks === undefined) {
                 this.cooldownTicks =
                     GameSpeed.BASE_TICKS_PER_SECOND *
-                        world.rules.general.repair.reloadRate *
+                        rate *
                         60;
             }
             if (this.cooldownTicks <= 0) {
                 this.cooldownTicks =
                     GameSpeed.BASE_TICKS_PER_SECOND *
-                        world.rules.general.repair.reloadRate *
+                        rate *
                         60;
                 const dockedUnits = gameObject.dockTrait.getDockedUnits();
                 const unitsToReload = dockedUnits[0].ammo === 0 ? dockedUnits.slice(0, 1) : dockedUnits;
                 for (const unit of unitsToReload) {
                     if (this.canReloadUnit(unit)) {
-                        unit.ammoTrait.ammo++;
+                        // Antares `ReloadAmount` / `EmptyReloadAmount`: the
+                        // number of ammo points restored per reload step. The
+                        // empty variant applies while the unit has no ammo
+                        // left at all.
+                        const rules = unit.rules?.aresUnit?.reload;
+                        const amount = rules
+                            ? (unit.ammoTrait.ammo === 0
+                                ? (rules.emptyReloadAmount ?? rules.reloadAmount)
+                                : rules.reloadAmount)
+                            : 1;
+                        unit.ammoTrait.ammo += Math.max(1, amount);
                     }
                 }
             }
@@ -32,6 +45,21 @@ export class UnitReloadTrait {
                 this.cooldownTicks--;
             }
         }
+    }
+    /**
+     * Antares `ReloadRate` (src/Ext/TechnoType/Body.h): the reload rate in
+     * minutes of the docked unit, overriding the global `ReloadRate`. The
+     * unit that is docked supplies the value, not the facility.
+     */
+    private resolveReloadRate(gameObject: GameObject, world: World): number {
+        const docked = gameObject.dockTrait?.getDockedUnits?.() ?? [];
+        for (const unit of docked) {
+            const authored = unit.rules?.aresUnit?.reload?.rate;
+            if (authored !== undefined && Number.isFinite(authored)) {
+                return authored;
+            }
+        }
+        return world.rules.general.repair.reloadRate;
     }
     canReloadUnit(unit: GameObject): boolean {
         return !(!unit.ammoTrait ||

@@ -413,7 +413,7 @@ export class Rules {
             if (!section) {
                 throw new Error(`Weapon ${name} is missing ini section`);
             }
-            rules = new WeaponRules(section);
+            rules = new WeaponRules(section, this.combatDamage);
             this.cachedWeaponRules.set(name, rules);
         }
         return rules;
@@ -618,7 +618,41 @@ export class Rules {
         this.readTiberiums();
         this.readSuperWeapons();
         this.buildWeaponsList();
+        this.resolveAresFakeOf();
     }
+    /**
+     * Antares' `FakeOf`: a type that names another type whose price stands
+     * in for its own, so a decoy does not reveal itself through the
+     * price-driven commands.
+     *
+     * The substitution is resolved here, after every type is known, and
+     * stored as the type's `effectiveCost`. Types without the key keep
+     * their own price.
+     */
+    private resolveAresFakeOf(): void {
+        const allObjectRules = [
+            ...this.buildingRules.values(),
+            ...this.infantryRules.values(),
+            ...this.vehicleRules.values(),
+            ...this.aircraftRules.values(),
+        ];
+        const byName = new Map<string, any>();
+        for (const rules of allObjectRules) {
+            byName.set((rules as any).name, rules);
+        }
+        for (const rules of allObjectRules) {
+            const fakeOf = (rules as any).aresAntaresType?.fakeOf;
+            if (typeof fakeOf !== "string" || !fakeOf) {
+                continue;
+            }
+            const fake = byName.get(fakeOf);
+            if (!fake || typeof fake.cost !== "number") {
+                continue;
+            }
+            (rules as any).effectiveCost = fake.cost;
+        }
+    }
+
     private readAudioVisual(): void {
         const section = this.ini.getSection("AudioVisual");
         if (!section) {

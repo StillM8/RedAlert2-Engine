@@ -15,6 +15,13 @@ import type { AresSideRegistry } from '@/extensions/ares/AresSides';
 import { parseAresBountyGeneralRules } from '@/extensions/ares/AresBounty';
 import { parseAresSecretLabRules } from '@/extensions/ares/AresSecretLabs';
 import { parseAresWallTower } from '@/extensions/ares/AresLaserFences';
+import {
+    hasAresGeneralFields,
+    parseAresGeneralRules,
+    type AresGeneralRules,
+} from '@/extensions/ares/AresGeneralRules';
+import { parseAresAIGeneralRules, type AresAIGeneralRules } from '@/extensions/ares/AresAIGeneralRules';
+import { parseAresDegradeGeneralRules, type AresDegradeGeneralRules } from '@/extensions/ares/AresDegrade';
 export enum PrereqCategory {
     Power = 0,
     Factory = 1,
@@ -50,8 +57,22 @@ const prereqCategoryMap = new Map<PrereqCategory, string>([
 export class GeneralRules {
     /** Ares global bounty enablers; empty means bounty is always enabled. */
     public bountyEnablers: string[] = [];
+    /**
+     * Antares `[General]` AI behaviour flags. Undefined when the content
+     * authors none of them, so the built-in AI keeps its own behaviour.
+     */
+    public aresAI?: AresAIGeneralRules;
     /** Ares SecretLab payout authoring from `[General]`. */
     public secretLabRules: any;
+    /**
+     * Antares 3.0p1 `[General]` extension rules (self-heal grants and
+     * rates, special-unit reveal, civilian-vehicle behaviour and the
+     * global veterancy ratio). Absent when the section authors none of
+     * those keys, so a vanilla ruleset is unaffected.
+     */
+    public aresGeneral?: AresGeneralRules;
+    /** Antares degradation switches from `[General]`. */
+    public degradeRules?: AresDegradeGeneralRules;
     public prereqCategories = new Map<PrereqCategory, string[]>();
     /**
      * Normalized prerequisite groups, including the six vanilla groups and
@@ -119,6 +140,21 @@ export class GeneralRules {
     public padAircraft!: string[];
     public parachuteMaxFallRate!: number;
     public noParachuteMaxFallRate!: number;
+    /**
+     * Retail `[General] SmallVisceroid`: the infantry a unit turns into when
+     * it is killed by tiberium (the Ares `TiberiumTransmogrify` behaviour).
+     */
+    public smallVisceroid!: string;
+    /**
+     * Retail `[General] LargeVisceroid`: the unit two small visceroids
+     * combine into.
+     */
+    public largeVisceroid!: string;
+    /**
+     * Retail `[General] TiberiumTransmogrify`: the percentage chance that a
+     * unit killed by tiberium turns into the small visceroid.
+     */
+    public tiberiumTransmogrify!: number;
     public dropPodWeapon!: string;
     /** Ares global fallback list for Type=DropPod superweapons. */
     public dropPodTypes!: string[];
@@ -163,6 +199,18 @@ export class GeneralRules {
     public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader): void {
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
         this.secretLabRules = parseAresSecretLabRules(ini);
+        // Ares `[General]` extension keys (self-heal defaults, special-unit
+        // revelation, civilian vehicle behaviour, global veterancy ratio).
+        // Undefined when the section authors none of them, so a vanilla
+        // ruleset carries no Ares payload at all.
+        this.aresGeneral = hasAresGeneralFields(ini as any)
+            ? parseAresGeneralRules(ini as any)
+            : undefined;
+        // Antares `[General]` AI behaviour flags. Undefined when the section
+        // authors none of them, so vanilla Red Alert 2 and Yuri's Revenge
+        // keep exactly the AI behaviour they have today.
+        this.aresAI = parseAresAIGeneralRules(ini as any);
+        this.degradeRules = parseAresDegradeGeneralRules(ini as any);
         this.aircraftFogReveal = ini.getNumber('AircraftFogReveal');
         this.alliedDisguise = ini.getString('AlliedDisguise');
         this.thirdDisguise = ini.getString('ThirdDisguise');
@@ -232,6 +280,9 @@ export class GeneralRules {
         this.padAircraft = ini.getArray('PadAircraft');
         this.parachuteMaxFallRate = ini.getNumber('ParachuteMaxFallRate');
         this.noParachuteMaxFallRate = ini.getNumber('NoParachuteMaxFallRate');
+        this.smallVisceroid = ini.getString('SmallVisceroid');
+        this.largeVisceroid = ini.getString('LargeVisceroid');
+        this.tiberiumTransmogrify = ini.getNumber('TiberiumTransmogrify');
         this.paradrop = new ParadropRules().readIni(ini, sideRegistry, rootIni);
         this.prism = new PrismRules().readIni(ini);
         this.purifierBonus = ini.getNumber('PurifierBonus');

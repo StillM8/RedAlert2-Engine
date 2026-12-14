@@ -3,6 +3,7 @@ import { GameSpeed } from "@/game/GameSpeed";
 import { NotifyDamage } from "@/game/gameobject/trait/interface/NotifyDamage";
 import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
+import type { AresCloakRules } from "@/extensions/ares/AresTechnoUnitRules";
 export class CloakableTrait {
     private gameObject: any;
     private cloakDelayMinutes: number;
@@ -16,10 +17,28 @@ export class CloakableTrait {
      * detection effects cannot accidentally shorten an existing suppression.
      */
     private cloakSkipTicks: number;
-    constructor(gameObject: any, cloakDelayMinutes: number, initiallyCloakable = true) {
+    /**
+     * Antares `Cloakable.*` rules. Absent when the type authors none of
+     * them, in which case the retail behaviour applies unchanged.
+     */
+    private aresRules?: AresCloakRules;
+    /**
+     * Number of cloak stages this unit uses. Antares `Cloakable.Stages`
+     * overrides the global `CloakingStages` value.
+     */
+    private aresStages?: number;
+    constructor(
+        gameObject: any,
+        cloakDelayMinutes: number,
+        initiallyCloakable = true,
+        aresRules?: AresCloakRules,
+        aresStages?: number,
+    ) {
         this.gameObject = gameObject;
         this.cloakDelayMinutes = cloakDelayMinutes;
         this.initiallyCloakable = initiallyCloakable;
+        this.aresRules = aresRules;
+        this.aresStages = aresStages;
         this.isActive = false;
         this.cloakSkipTicks = 0;
         this.resetCloakCooldown();
@@ -29,7 +48,57 @@ export class CloakableTrait {
     }
     /** Whether the object currently has any source that grants cloaking. */
     isCloakable(): boolean {
+        // Antares `Cloakable.Allowed=no` removes the type's own ability to
+        // cloak entirely, but it does not remove a temporary cloaking source
+        // such as an AttachEffect.
+        if (this.aresRules && !this.aresRules.allowed && !this.aresAttachEffectSource) {
+            return false;
+        }
         return this.initiallyCloakable || this.aresAttachEffectSource;
+    }
+    /**
+     * Antares `Cloakable.Stages` overrides the number of discrete stages the
+     * cloaking animation uses. Undefined means the global value applies.
+     */
+    getCloakStages(fallback: number): number {
+        if (this.aresStages !== undefined && Number.isFinite(this.aresStages) && this.aresStages > 0) {
+            return Math.trunc(this.aresStages);
+        }
+        return fallback;
+    }
+    /** Antares `CloakSound`: the sound played when the unit cloaks. */
+    getCloakSound(): string | undefined {
+        return this.aresRules?.cloakSound;
+    }
+    /** Antares `DecloakSound`: the sound played when the unit decloaks. */
+    getDecloakSound(): string | undefined {
+        return this.aresRules?.decloakSound;
+    }
+    /**
+     * Antares `CanSelfCloakNow` (src/Ext/Techno/Body.cpp):
+     *
+     *  - a building with `Cloakable.Powered=yes` may only cloak while it
+     *    has power,
+     *  - an infantry unit with `Cloakable.Deployed=yes` may only cloak while
+     *    it is deployed.
+     */
+    canSelfCloakNow(): boolean {
+        const rules = this.aresRules;
+        if (!rules) {
+            return true;
+        }
+        const target = this.gameObject;
+        if (rules.powered && target.isBuilding?.() === true) {
+            if (target.poweredTrait && !target.poweredTrait.isPoweredOn()) {
+                return false;
+            }
+        }
+        if (rules.deployed && target.isInfantry?.() === true) {
+            if (!target.deployerTrait?.isDeployed?.()) {
+                return false;
+            }
+        }
+        return true;
     }
     /**
      * Ares AttachEffect.Cloakable is a temporary capability, not a second
@@ -114,6 +183,7 @@ export class CloakableTrait {
         if (this.cooldownTicks <= 0 &&
             this.cloakSkipTicks <= 0 &&
             this.isCloakable() &&
+            this.canSelfCloakNow() &&
             !this.isActive &&
             !(target.isVehicle() &&
                 target.submergibleTrait &&

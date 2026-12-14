@@ -14,6 +14,7 @@ import { AttackTrait } from "@/game/gameobject/trait/AttackTrait";
 import { GattlingTrait } from "@/game/gameobject/trait/GattlingTrait";
 import { Projectile } from "@/game/gameobject/Projectile";
 import { DeployerTrait } from "@/game/gameobject/trait/DeployerTrait";
+import { AresConvertTrait } from "@/game/gameobject/trait/AresConvertTrait";
 import { HealthTrait } from "@/game/gameobject/trait/HealthTrait";
 import { BridgeTrait } from "@/game/gameobject/trait/BridgeTrait";
 import { BridgeOverlayTypes, OverlayBridgeType } from "@/game/map/BridgeOverlayTypes";
@@ -42,6 +43,7 @@ import { CloakableTrait } from "@/game/gameobject/trait/CloakableTrait";
 import { AirSpawnTrait } from "@/game/gameobject/trait/AirSpawnTrait";
 import { AirstrikeTrait } from "@/game/gameobject/trait/AirstrikeTrait";
 import { SpawnDebrisTrait } from "@/game/gameobject/trait/SpawnDebrisTrait";
+import { AresTiberiumTrait } from "@/game/gameobject/trait/AresTiberiumTrait";
 import { Debris } from "@/game/gameobject/Debris";
 import { DebrisRules } from "@/game/rules/DebrisRules";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -172,6 +174,14 @@ export class ObjectFactory {
                 gameObject.deployerTrait = new DeployerTrait(gameObject);
                 gameObject.traits.add(gameObject.deployerTrait);
             }
+            // Antares type conversion: a type that names Convert.Water,
+            // Convert.Land or Convert.Script turns into the other type when
+            // the condition is met.
+            if (gameObject.rules.aresAntaresType?.convert &&
+                (gameObject.isInfantry() || gameObject.isVehicle() || gameObject.isAircraft())) {
+                gameObject.aresConvertTrait = new AresConvertTrait(gameObject);
+                gameObject.traits.add(gameObject.aresConvertTrait);
+            }
             if ((gameObject.isInfantry() || gameObject.isVehicle()) && gameObject.rules.canDisguise) {
                 gameObject.disguiseTrait = new DisguiseTrait();
                 gameObject.traits.add(gameObject.disguiseTrait);
@@ -181,6 +191,8 @@ export class ObjectFactory {
                     gameObject,
                     rulesIni.general.cloakDelay,
                     gameObject.rules.cloakable === true,
+                    gameObject.rules.aresUnit?.cloak,
+                    gameObject.rules.aresUnit?.cloak.stages,
                 );
                 gameObject.traits.add(gameObject.cloakableTrait);
             }
@@ -292,6 +304,13 @@ export class ObjectFactory {
             }
             if (gameObject.rules.maxDebris) {
                 gameObject.traits.add(new SpawnDebrisTrait());
+            }
+            // Antares `Tiberium.*` rules: the unit may leave tiberium behind
+            // when it dies, spill the tiberium it stores, and be immune to
+            // tiberium damage.
+            if (gameObject.rules.aresUnit?.tiberium) {
+                gameObject.aresTiberiumTrait = new AresTiberiumTrait(gameObject);
+                gameObject.traits.add(gameObject.aresTiberiumTrait);
             }
             // Every Techno owns an EMP counter, including objects whose
             // default rules make them immune.  This preserves the state for

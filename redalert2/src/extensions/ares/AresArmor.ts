@@ -202,6 +202,15 @@ export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegis
     for (const [entryKey, rawValue] of section.entries) {
         const match = entryKey.match(/^Versus\.([^.]+)(?:\.(ForceFire|Retaliate|PassiveAcquire))?$/i);
         if (!match) continue;
+        // A Versus entry that names an armour the content never declared must
+        // not be applied to some other armour. Resolving it to ArmorType.None
+        // would overwrite the real "none" verse with the unrelated value.
+        if (!registry.has(match[1])) {
+            console.warn(
+                `[AresArmor] Warhead "${section.name}" names an unknown armour "${match[1]}" in "${entryKey}"; ignoring it.`,
+            );
+            continue;
+        }
         const armorId = registry.resolve(match[1]);
         if (match[2]) {
             const current = behavior.get(armorId) ?? defaultBehavior(verses.get(armorId) ?? 0);

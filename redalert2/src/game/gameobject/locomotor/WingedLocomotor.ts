@@ -12,6 +12,7 @@ import { Vector2 } from "@/game/math/Vector2";
 import { Vector3 } from "@/game/math/Vector3";
 import { lerp } from "@/util/math";
 import { GameMath } from "@/game/math/GameMath";
+import { isAresCrashSpinEnabled } from "@/extensions/ares/AresTechnoUnitRules";
 enum ManeuverType {
     None = 0,
     CircleStrafe = 1,
@@ -148,6 +149,12 @@ export class WingedLocomotor {
         }
     }
     static tickCrash(e: Unit, t: Game, i: CrashState): Vector3 {
+        // Antares `CrashSpin`: the crash rotation is optional. With
+        // `CrashSpin=no` the aircraft keeps its attitude while it falls.
+        if (!isAresCrashSpinEnabled(e.rules)) {
+            const straight = Coords.vecWorldToGround(e.moveTrait.velocity);
+            return new Vector3(straight.x, -30, straight.y);
+        }
         if (i.rollDelta === undefined) {
             i.rollDelta = t.generateRandomInt(-15, 15);
         }

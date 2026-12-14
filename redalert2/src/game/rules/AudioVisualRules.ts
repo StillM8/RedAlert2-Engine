@@ -59,6 +59,12 @@ export class AudioVisualRules {
     public veteranFlashTimer = 0;
     /** Retail YR elite flash duration; Ares VeteranFlashTimer mirrors it. */
     public eliteFlashTimer = 0;
+    /** Retail `[AudioVisual] CloakSound`; the sound of cloaking or decloaking. */
+    public cloakSound: string = '';
+    /** Retail `[AudioVisual] CloakingStages`; the number of cloak stages. */
+    public cloakingStages: number = 9;
+    /** Ares `[AudioVisual] DecloakSound`; overrides CloakSound when authored. */
+    public decloakSound: string = '';
     readIni(ini: any, generalIni?: any): AudioVisualRules {
         this.ini = ini;
         // YR's rulesmd.ini omits many [AudioVisual] keys that RA2's rules.ini
@@ -123,6 +129,9 @@ export class AudioVisualRules {
         this.firestormIdleAnim = str("FirestormIdleAnim", "FSIDLE");
         this.firestormGroundAnim = str("FirestormGroundAnim", "FSGRND");
         this.firestormAirAnim = str("FirestormAirAnim", "FSAIR");
+        this.cloakSound = str("CloakSound", "NavalUnitEmerge");
+        this.cloakingStages = ini.getNumber("CloakingStages", 9);
+        this.decloakSound = str("DecloakSound");
         return this;
     }
 }

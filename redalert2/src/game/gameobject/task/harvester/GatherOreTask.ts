@@ -225,9 +225,25 @@ export class GatherOreTask extends Task {
             }
             startRadius = 2;
         }
-        const maxRadius = farScan ? this.scanFarRadius : this.scanNearRadius;
+        const maxRadius = this.resolveScanRadius(unit, farScan);
         const finder = new RadialTileFinder(this.game.map.tiles, this.game.map.mapBounds, startTile, { width: 1, height: 1 }, startRadius, maxRadius, isValidTile);
         return finder.getNextTile();
+    }
+    /**
+     * The scan radius for the harvesting unit.
+     *
+     * Ares' `Harvester.LongScan` and `Harvester.ShortScan` override the
+     * global scan distances for one type; without them the global `[AI]`
+     * distances apply, which is the behaviour vanilla ships.
+     */
+    private resolveScanRadius(unit: any, farScan: boolean): number {
+        const override = farScan
+            ? unit?.rules?.aresAntaresType?.harvester?.longScan
+            : unit?.rules?.aresAntaresType?.harvester?.shortScan;
+        if (typeof override === "number" && Number.isFinite(override)) {
+            return override;
+        }
+        return farScan ? this.scanFarRadius : this.scanNearRadius;
     }
     private getRefineryOnTile(tile: any): any {
         return this.game.map

@@ -20,6 +20,7 @@ import { Squad } from "./squad";
 import { Mission, MissionAction, disbandMission, grabCombatants, noop } from "../../mission";
 import { MissionContext } from "../../../common/context";
 import { aiDisciplineMayRetreat, type AiSquadDiscipline } from "../../../ai-ini/aiTeamDiscipline";
+import { shouldAiHoldGround } from "../../../common/aresAiRules";
 
 const TARGET_UPDATE_INTERVAL_TICKS = 10;
 
@@ -284,10 +285,13 @@ export class CombatSquad implements Squad {
 
                 // Losing-fight check: break off before the squad evaporates.
                 // An aggressive team presses on, and a suicidal team never
-                // breaks off, per the authored team discipline.
+                // breaks off, per the authored team discipline. Antares'
+                // AIHoldGround additionally forbids the break-off: the squad
+                // holds its ground instead of retreating.
                 if (
                     this.canRetreat &&
                     aiDisciplineMayRetreat(this.discipline) &&
+                    !shouldAiHoldGround(game) &&
                     validCenter &&
                     currentTick > this.lastFightEvalAt + FIGHT_EVAL_INTERVAL_TICKS
                 ) {

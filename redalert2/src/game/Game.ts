@@ -29,6 +29,11 @@ import { ObjectSelectedEvent } from "./event/ObjectSelectedEvent";
 import { ObjectUnspawnEvent } from "./event/ObjectUnspawnEvent";
 import { NotifyTargetDestroy } from "./trait/interface/NotifyTargetDestroy";
 import { createAresKillAttribution, resolveAresVeterancyRecipients } from "@/extensions/ares/AresVeterancy";
+import {
+    resolveAresAcademyBonus,
+    resolveAresAcademyVeteranLevel,
+} from "@/game/gameobject/trait/AresBuildingTrait";
+import type { AresAcademyRules } from "@/extensions/ares/AresBuildingExtensions";
 import { VeteranLevel } from "./gameobject/unit/VeteranLevel";
 import { ObjectSpawnEvent } from "./event/ObjectSpawnEvent";
 import { OverlayTibType } from "../engine/type/OverlayTibType";
@@ -811,7 +816,69 @@ export class Game {
         const unit = this.createObject(unitRules.type, unitRules.name);
         this.changeObjectOwner(unit, player);
         unit.purchaseValue = this.sellTrait.computePurchaseValue(unit.rules, player);
+        this.applyAresAcademyVeterancy(unit, player);
         return unit;
+    }
+    /**
+     * Antares academy: when a house owns an academy, every unit it creates
+     * starts at the veteran rank the academy grants for that unit's class.
+     *
+     * Antares applies the best bonus over all owned academies (never their
+     * sum), honours the academy's `Academy.Types` whitelist and
+     * `Academy.Ignore` blacklist, and never promotes a type that is not
+     * trainable.
+     */
+    applyAresAcademyVeterancy(object: any, player: any): void {
+        const rules = object?.rules;
+        if (!rules || rules.trainable === false) {
+            return;
+        }
+        const academies = this.collectAresAcademies(player);
+        if (!academies.length) {
+            return;
+        }
+        const considerAs = object.isAircraft?.()
+            ? "aircraft"
+            : object.isInfantry?.()
+                ? "infantry"
+                : object.isBuilding?.()
+                    ? "building"
+                    : "vehicle";
+        const resolution = resolveAresAcademyBonus(
+            academies,
+            rules.name,
+            considerAs,
+            rules.trainable !== false,
+        );
+        if (resolution.bonus <= 0) {
+            return;
+        }
+        const veteranCap = this.rules?.general?.veteran?.getVeteranCap?.() ?? 2;
+        const level = resolveAresAcademyVeteranLevel(resolution.bonus, veteranCap);
+        if (level !== VeteranLevel.None) {
+            object.veteranTrait?.setVeteranLevel(level);
+        }
+    }
+    /**
+     * The academies a house currently owns.
+     *
+     * Antares keeps this list on the house and updates it when a building is
+     * placed, removed or changes ownership. Deriving it from the house's
+     * building set keeps the same result without a second source of truth.
+     */
+    private collectAresAcademies(player: any): { name: string; rules: AresAcademyRules }[] {
+        const buildings = player?.buildings;
+        if (!buildings) {
+            return [];
+        }
+        const academies: { name: string; rules: AresAcademyRules }[] = [];
+        for (const building of buildings as Iterable<any>) {
+            const academy = building?.rules?.aresAcademy;
+            if (academy?.isAcademy) {
+                academies.push({ name: building.name, rules: academy });
+            }
+        }
+        return academies;
     }
     createProjectile(projectileName: string, fromObject: any, weapon: any, target: any, isShrapnel: boolean) {
         const projectile = this.createObject(ObjectType.Projectile, projectileName);
