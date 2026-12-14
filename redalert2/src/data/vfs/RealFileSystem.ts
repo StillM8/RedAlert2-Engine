@@ -1,3 +1,4 @@
+import { HttpDirectory } from "./HttpDirectory";
 import { FileNotFoundError } from "./FileNotFoundError";
 import { RealFileSystemDir } from "./RealFileSystemDir";
 import type { VirtualFile } from "./VirtualFile";
@@ -19,6 +20,8 @@ export interface RFSConstructorOptions {
 }
 export class RealFileSystem {
     private directories: RealFileSystemDir[];
+    /** The directories that are served over HTTP rather than stored locally. */
+    private httpDirectories: HttpDirectory[] = [];
     private rootDirectory: RealFileSystemDir | undefined;
     private rootDirectoryHandle: FileSystemDirectoryHandle | undefined;
     private readonly excludedRootDirectoryKeys: ReadonlySet<string>;
@@ -51,6 +54,18 @@ export class RealFileSystem {
             this.directories.push(dir);
             this.preferredEntryByLeaf = undefined;
         }
+    }
+
+    /**
+     * Mount a directory that is served over HTTP.
+     *
+     * A browser cannot store a full game installation locally, so the
+     * archives stay on their host and are read over the network. The
+     * directory takes part in the layering exactly like a local one.
+     */
+    addHttpDirectory(directory: HttpDirectory): void {
+        this.httpDirectories.push(directory);
+        this.preferredEntryByLeaf = undefined;
     }
     async getDirectory(path: string): Promise<RealFileSystemDir> {
         for (const dir of [...this.directories].reverse()) {
@@ -103,6 +118,21 @@ export class RealFileSystem {
                 }
             }
         }
+        // A served installation stands in for a local one. It is the last
+        // layer, so a local copy always wins.
+        for (const httpDirectory of [...this.httpDirectories].reverse()) {
+            if (!httpDirectory.has(filename)) {
+                continue;
+            }
+            try {
+                return await httpDirectory.openFile(filename);
+            }
+            catch (e) {
+                if ((e as any)?.name !== "HttpFileNotFoundError") {
+                    throw e;
+                }
+            }
+        }
         throw new FileNotFoundError(`File "${filename}" not found in any registered real file system directories.`);
     }
 
@@ -121,8 +151,18 @@ export class RealFileSystem {
             const leaf = gamePathLeaf(entryName);
             return gamePathKey(canonicalizeFileProviderCopyPath(leaf)) === canonicalLeaf;
         };
-        for (let directoryIndex = 0; directoryIndex < this.directories.length; directoryIndex++) {
-            const directory = this.directories[directoryIndex];
+        // The HTTP directories take part in the layering after the local
+        // ones, so a locally mounted copy of an archive wins over the
+        // served one.
+        const layers: Array<{
+            getEntries(): Iterable<string> | AsyncIterable<string>;
+            openFile(name: string): Promise<VirtualFile>;
+        }> = [
+            ...this.directories,
+            ...this.httpDirectories,
+        ];
+        for (let directoryIndex = 0; directoryIndex < layers.length; directoryIndex++) {
+            const directory = layers[directoryIndex];
             const candidateNames = new Set<string>();
             for await (const entryName of directory.getEntries()) {
                 if (isVariant(entryName)) {
@@ -146,6 +186,12 @@ export class RealFileSystem {
                 }
                 catch (e) {
                     if (!(e instanceof FileNotFoundError)) {
+                        // A served file that is simply absent is not an
+                        // error; the layer just has no copy of it.
+                        if (directory instanceof HttpDirectory &&
+                            (e as any)?.name === "HttpFileNotFoundError") {
+                            break;
+                        }
                         throw e;
                     }
                 }
@@ -161,6 +207,20 @@ export class RealFileSystem {
             catch (e) {
                 if (!(e instanceof FileNotFoundError))
                     throw e;
+            }
+        }
+        // A served installation stands in for a local one.
+        for (const httpDirectory of [...this.httpDirectories].reverse()) {
+            if (!httpDirectory.has(filename)) {
+                continue;
+            }
+            try {
+                return await httpDirectory.getRawFile(filename);
+            }
+            catch (e) {
+                if ((e as any)?.name !== "HttpFileNotFoundError") {
+                    throw e;
+                }
             }
         }
         throw new FileNotFoundError(`File "${filename}" not found in real file system (getRawFile)`);
@@ -194,6 +254,18 @@ export class RealFileSystem {
                 : undefined;
             for await (const entryName of dir.getEntriesRecursive("", options)) {
                 yield { entryName, directoryIndex };
+            }
+        }
+        // The served installation is the last layer, so a local copy of an
+        // archive wins over the served one. The path inside the served
+        // installation is reported, because a loose file may live in a
+        // subdirectory.
+        for (const httpDirectory of this.httpDirectories) {
+            for (const entryName of httpDirectory.getEntryPaths()) {
+                yield {
+                    entryName,
+                    directoryIndex: this.directories.length + this.httpDirectories.indexOf(httpDirectory),
+                };
             }
         }
     }

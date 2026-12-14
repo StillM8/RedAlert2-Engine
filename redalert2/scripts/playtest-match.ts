@@ -63,6 +63,8 @@ function collectFiles(
                 continue;
             }
             const isBase = BASE_ARCHIVES.test(name);
+            // The base game lives in the storage root and the mod carries
+            // only Mental Omega's own archives, so the content is stored once.
             if (mode === "base" ? !isBase : isBase) {
                 continue;
             }
@@ -80,15 +82,18 @@ const MO_HTTP = process.env.MO_HTTP ?? "https://127.0.0.1:4000/mo-test";
  * only the archives needed to boot a match are imported. The theme and movie
  * archives are the bulk of the install and are not required for gameplay.
  */
+/**
+ * The archives the browser's storage cannot hold.
+ *
+ * The origin private file system holds roughly 900 MiB in total, so the
+ * theme and movie archives are left out: they are the bulk of the install
+ * and a skirmish does not need them.
+ */
 const SKIP_ARCHIVES = new Set([
     "thememo.mix", "movies01.mix", "movies02.mix", "movmd03.mix", "movmo03.mix",
-    "expandmo94.mix", "expandmo95.mix", "expandmo96.mix", "theme.mix", "thememd.mix",
-    "expandmd06.mix", "expandmd01.mix", "wdt.mix", "maps01.mix", "maps02.mix",
     "mapsmo03.mix", "multimo.mix",
     // MO's string tables; the retail language archives cover the UI text.
     "expandmo97.mix",
-    // The theme archives carry the menu art, so they are needed to see
-    // anything but a black screen.
 ]);
 const files = collectFiles(MO_INSTALL);
 /**
@@ -440,7 +445,12 @@ console.log(`  skirmish screen text: ${JSON.stringify(skirmishText.slice(0, 300)
 await clickIfPresent("Start Game");
 await page.waitForTimeout(6000);
 await clickIfPresent("Start");
-await page.waitForTimeout(12_000);
+// The match loads the whole content graph, which takes a while.
+await page.waitForTimeout(45_000);
+await page.screenshot({ path: "/tmp/playtest-battle.png" });
+console.log("  battle screenshot: /tmp/playtest-battle.png");
+const battleText = await page.evaluate(() => document.body.innerText.slice(0, 500));
+console.log(`  battle text: ${JSON.stringify(battleText.slice(0, 260))}`);
 console.log("\n--- log around the game load ---");
 for (const line of logs.slice(-60)) {
     console.log(`  ${line.slice(0, 240)}`);
