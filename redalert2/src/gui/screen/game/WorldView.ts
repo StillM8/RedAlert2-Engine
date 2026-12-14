@@ -19,6 +19,7 @@ import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeapon
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
 import { AresBountyFxHandler } from '@/engine/renderable/fx/handler/AresBountyFxHandler';
+import { AresPreferredCellFxHandler } from '@/engine/renderable/fx/handler/AresPreferredCellFxHandler';
 import { FirestormWallFxHandler } from '@/engine/renderable/fx/handler/FirestormWallFxHandler';
 import { PrismSupportFxHandler } from '@/engine/renderable/fx/handler/PrismSupportFxHandler';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
@@ -211,6 +212,9 @@ export class WorldView {
         const bountyFxHandler = new AresBountyFxHandler(this.game, renderableManager as any, worldScene.camera);
         bountyFxHandler.init();
         this.disposables.add(bountyFxHandler);
+        const preferredCellFxHandler = new AresPreferredCellFxHandler(this.game, renderableManager as any, worldScene.camera);
+        preferredCellFxHandler.init();
+        this.disposables.add(preferredCellFxHandler);
         const firestormWallFxHandler = new FirestormWallFxHandler(this.game, renderableManager as any);
         firestormWallFxHandler.init();
         this.disposables.add(firestormWallFxHandler);

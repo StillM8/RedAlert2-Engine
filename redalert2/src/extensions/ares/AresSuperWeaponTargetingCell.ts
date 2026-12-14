@@ -24,6 +24,24 @@ export type AresPreferredTargetingCellsState =
 
 const preferredCells = new WeakMap<object, AresPreferredTargetingCellsState>();
 
+/**
+ * The listeners that observe a change to a preferred cell.
+ *
+ * The presentation layer subscribes so it can draw the marker that shows
+ * the player where the AI will strike.
+ */
+const listeners = new Set<(player: object, kind: AresPreferredTargetingCellKind, cell: AresPreferredTargetingCell | undefined) => void>();
+
+/** Observe a change to a preferred cell. */
+export function onAresPreferredTargetingCellChanged(
+    listener: (player: object, kind: AresPreferredTargetingCellKind, cell: AresPreferredTargetingCell | undefined) => void,
+): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
 export function setAresPreferredTargetingCell(
     player: object,
     kind: AresPreferredTargetingCellKind,
@@ -37,6 +55,9 @@ export function setAresPreferredTargetingCell(
         delete entry[kind];
     }
     preferredCells.set(player, entry);
+    for (const listener of listeners) {
+        listener(player, kind, cell);
+    }
 }
 
 export function getAresPreferredTargetingCell(

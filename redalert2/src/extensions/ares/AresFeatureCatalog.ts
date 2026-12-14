@@ -734,7 +734,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         normalizedModelStatus: "partial",
         runtimeStatus: "partial",
         aiStatus: "partial",
-        presentationStatus: "missing",
+        presentationStatus: "partial",
         saveLoadStatus: "partial",
         multiplayerStatus: "partial",
         deterministic: true,
@@ -742,7 +742,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresSuperWeaponAITargeting.test.ts", "AresSuperWeaponAIHost.test.ts", "AresSuperWeaponLaunchTargeting.test.ts", "AresSuperWeaponAutoFire.test.ts", "AresSuperWeaponTargetingCell.test.ts"],
         dependencies: ["ares.effective-ini", "ares.target-filters"],
         targetModUsage: "required",
-        notes: "The built-in AI host routes SW.AutoFire, honors offensive/defensive preferred cells, ignores cloaked candidates for offensive Ares modes, filters candidates through provider-range/designator/inhibitor gates, enforces inactive LightningStorm/Dominator constraints and AI-required house/land/water/content masks, scores MultiMissile by ThreatPosed, handles no-target/LightningRandom modes, gates HunterSeeker on a target house, and covers EMPulse, UnitDelivery, and DropPod selectors. The shared planner applies non-unit land/water masks, local Dominator/Genetic clusters, ParaDrop free-area ranking, and owning-base fallback. Actions 135/140 use the shared signed/spreadsheet P7 decoder to set or clear stored preferred cells, which are included in the extension snapshot. Iron Curtain waits for team-script activation and ForceShield only responds through defense; complete selector/scheduling parity, preferred-cell behavior beyond those actions, manual UseAITargeting flow, unsupported presentation/AI breadth, target-content verification, and live multiplayer remain open.",
+        notes: "The built-in AI host routes SW.AutoFire, honors offensive/defensive preferred cells, ignores cloaked candidates for offensive Ares modes, filters candidates through provider-range/designator/inhibitor gates, enforces inactive LightningStorm/Dominator constraints and AI-required house/land/water/content masks, scores MultiMissile by ThreatPosed, handles no-target/LightningRandom modes, gates HunterSeeker on a target house, and covers EMPulse, UnitDelivery, and DropPod selectors. The shared planner applies non-unit land/water masks, local Dominator/Genetic clusters, ParaDrop free-area ranking, and owning-base fallback. Actions 135/140 use the shared signed/spreadsheet P7 decoder to set or clear stored preferred cells, which are included in the extension snapshot. Iron Curtain waits for team-script activation and ForceShield only responds through defense; complete selector/scheduling parity, preferred-cell behavior beyond those actions, manual UseAITargeting flow, the broader presentation breadth, target-content verification, and live multiplayer remain open. The cell the AI will strike at is now drawn on the map for the local player, so the preference is visible rather than hidden.",
     },
     {
         id: "ares.superweapon-post-dependent",

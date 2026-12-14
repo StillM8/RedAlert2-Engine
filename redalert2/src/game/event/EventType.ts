@@ -83,5 +83,11 @@ export enum EventType {
     TriggerTalkBubble = 81,
     TriggerParticleAnim = 82,
     TriggerFlashCameo = 83,
-    AresProduceCash = 84
+    AresProduceCash = 84,
+    /**
+     * The Ares AI preferred targeting cell changed.
+     *
+     * The payload carries the house, the kind of preference and the cell.
+     */
+    AresPreferredTargetingCell = 85
 }
