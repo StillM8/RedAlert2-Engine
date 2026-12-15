@@ -144,6 +144,44 @@ client's expectations.
 | A tunnel client | No. |
 | The retail game's peer protocol | No. |
 
+## What is already built
+
+The transport half is in the tree, under `redalert2/src/network/cncnet/`:
+
+- `CnCNetProtocol.ts` — the wire format. The integers are in network byte
+  order, a string is written with its terminator and read up to it, and
+  `net_read_size` counts the bytes that are left rather than reading a
+  length. The format was read from the C sources rather than guessed at, so
+  a message this writes is one the tunnel server and the retail clients can
+  read.
+- `CnCNetTunnelPacket.ts` — the tunnel's own header: the sender's and the
+  receiver's identifiers, followed by the command. The identifiers are
+  little-endian, because the tunnel server reads them with the platform's
+  byte order.
+- `CnCNetTunnelClient.ts` — the state of a peer on a tunnel: its own
+  identifier, the peers it has heard from, the packets waiting to be sent
+  and the packets that have arrived. It moves opaque packets and knows
+  nothing about the game's protocol, so the lockstep protocol rides on it
+  unchanged.
+- `CnCNetMasterClient.ts` — the master server client: the live tunnels and
+  the players on them.
+
+The tests cover the encoding against the byte sequences the C sources
+produce, and the tunnel client's state machine.
+
+## What is not built yet
+
+- **The UDP transport itself.** A browser cannot open a raw UDP socket, so
+  the tunnel is reached through a helper: a WebSocket to a small local
+  relay, or a WebRTC data channel to a relay that holds the UDP socket.
+  The desktop shell could hold the socket itself, but the browser and the
+  mobile shells cannot.
+- **The registration.** The master server assigns the peer's identifier,
+  and the exact call and its answer have to be confirmed against the live
+  service.
+- **The retail handshake.** This is the part that decides whether retail
+  players can join, and it is described below.
+
 ## The recommendation
 
 Build it in three steps, in this order, so that each one is useful on its
