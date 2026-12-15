@@ -11,6 +11,7 @@ import {
     aresBountyEligibleFor,
     aresBountyHunterEnabled,
     aresBountyTargetBonus,
+    aresIfvModeOf,
     aresIvanBombThreat,
     type AresBountyHunterContext,
     type AresBountyTarget,
@@ -171,6 +172,15 @@ export function getAttackWeight(
     // Armed targets shoot back; silence them before chewing on walls.
     if (target.primaryWeapon) {
         bonus += 3;
+    }
+    // Ares IFV modes: an IFV in its repair mode is not fighting, so it is a
+    // softer target than one in a firing mode. The mode comes from the
+    // authored rules, so a unit that is not an IFV is unaffected.
+    const ifvMode = aresIfvModeOf((target as any).rules, (target as any).passengers);
+    if (ifvMode && ifvMode.mode === 1) {
+        // The repair mode: the weapon is not a weapon, so the target is not
+        // shooting back.
+        bonus -= 2;
     }
     // Long-range units pick off base defenses first (they outrange them).
     if ((target.rules as any).isBaseDefense && (attacker.primaryWeapon?.maxRange ?? 0) >= 6) {

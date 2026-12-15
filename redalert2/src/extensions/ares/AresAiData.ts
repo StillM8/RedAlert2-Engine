@@ -724,3 +724,50 @@ export function aresTargetKindOf(unit: { type?: any } | null | undefined): "infa
             return undefined;
     }
 }
+
+/**
+ * The Ares IFV mode a unit is currently in.
+ *
+ * An IFV fires a different weapon depending on the mode its passenger
+ * selected, so a unit's effective weapon is not the one its type declares.
+ * The AI has to know that, or it will reason about a weapon the unit is not
+ * actually using.
+ */
+export interface AresIfvModeAwareness {
+    /** The mode the unit is in. */
+    mode: number;
+    /** The name of the weapon the mode selects, when the content names it. */
+    weaponName?: string;
+    /** The turret the mode selects, when the content names one. */
+    turretIndex?: number;
+}
+
+/**
+ * The IFV mode of a unit, read from the authored rules.
+ *
+ * Returns undefined when the unit is not an IFV, so the caller falls back
+ * to the unit's declared weapon exactly as before.
+ */
+export function aresIfvModeOf(
+    rules: any,
+    passengers: readonly any[] = [],
+): AresIfvModeAwareness | undefined {
+    const ifv = rules?.ares?.ifv;
+    if (!ifv) {
+        return undefined;
+    }
+    const passenger = passengers[0];
+    const mode = typeof passenger?.rules?.ifvMode === "number"
+        ? passenger.rules.ifvMode
+        : 0;
+    const weaponNumber = mode + 1;
+    const weaponName = ifv.weaponUiNames?.get?.(weaponNumber);
+    const turretIndex = typeof ifv.weaponTurretIndexes?.get?.(weaponNumber) === "number"
+        ? ifv.weaponTurretIndexes.get(weaponNumber)
+        : undefined;
+    return {
+        mode,
+        ...(typeof weaponName === "string" ? { weaponName } : {}),
+        ...(turretIndex === undefined ? {} : { turretIndex }),
+    };
+}

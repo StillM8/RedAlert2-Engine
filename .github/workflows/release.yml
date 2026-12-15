@@ -86,11 +86,14 @@ jobs:
           fi
 
           # A tag push publishes the release. Without the signing secrets the
-          # platform builds cannot sign, so the release is published unsigned
-          # only when that was asked for explicitly.
-          ALLOW_UNSIGNED="${MANUAL_ALLOW_UNSIGNED:-false}"
+          # platform builds cannot sign, so a tagged release is published
+          # unsigned unless the caller asked for a signed one and supplied
+          # the secrets. The release notes say which it is.
+          ALLOW_UNSIGNED="false"
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
-            ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-true}"
+            ALLOW_UNSIGNED="true"
+          elif [[ "$MANUAL_ALLOW_UNSIGNED" == "true" ]]; then
+            ALLOW_UNSIGNED="true"
           fi
 
           {
