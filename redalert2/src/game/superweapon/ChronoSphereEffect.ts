@@ -17,6 +17,7 @@ import {
     type AresChronosphereEligibilityRules,
 } from "@/extensions/ares/AresChronoshift";
 import { createAresSuperWeaponTargetFilter } from "@/extensions/ares/AresSuperWeaponFilters";
+import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 
 type AresChronosphereEffectRules = AresChronosphereEligibilityRules & {
     affectsHouse?: unknown;
@@ -30,6 +31,12 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
         vehiclePlacement?: boolean;
     }> = [];
     private delayTicks: number = 0;
+    /**
+     * Antares `Chronosphere.BlastSrc`/`Chronosphere.BlastDest`: the
+     * animations played at the source and the destination cell.
+     */
+    private readonly blastSource?: string;
+    private readonly blastDestination?: string;
     getHash(): number {
         // The destination cell, the teleport manifest, and the two-stage
         // delay are all future-affecting; objects enter by deterministic id.
@@ -54,12 +61,15 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
         r: any,
         superWeaponRange?: readonly number[],
         chronosphereRules?: AresChronosphereEffectRules,
+        blasts?: { source?: string; destination?: string },
     ) {
         super(e, t, i);
         this.tile2 = r;
         this.objectsToTeleport = [];
         this.superWeaponRange = superWeaponRange?.slice();
         this.chronosphereRules = chronosphereRules;
+        this.blastSource = blasts?.source;
+        this.blastDestination = blasts?.destination;
     }
     private readonly superWeaponRange?: readonly number[];
     private readonly chronosphereRules?: AresChronosphereEffectRules;
@@ -336,8 +346,34 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
             }
         }
     }
-    private shouldSinkJumpjet(object: any, tile: any, map: any): boolean {
-        return object?.rules?.speedType === SpeedType.Hover &&
+    /**
+     * Play the Antares chrono blast animations.
+     *
+     * The source cell gets `Chronosphere.BlastSrc` and the destination cell
+     * gets `Chronosphere.BlastDest`. The animations are presentation only, so
+     * they are dispatched as ordinary animation events.
+     */
+    private playChronoBlasts(game: any): void {
+        if (!this.blastSource && !this.blastDestination) return;
+        if (!game?.events?.dispatch) return;
+        if (this.blastSource && this.tile) {
+            game.events.dispatch(new TriggerAnimEvent(
+                this.blastSource,
+                this.tile,
+                undefined,
+                this.owner,
+            ));
+        }
+        if (this.blastDestination && this.tile2) {
+            game.events.dispatch(new TriggerAnimEvent(
+                this.blastDestination,
+                this.tile2,
+                undefined,
+                this.owner,
+            ));
+        }
+    }
+    private shouldSinkJumpjet(object: any, tile: any, map: any): boolean {        return object?.rules?.speedType === SpeedType.Hover &&
             (object?.rules?.locomotor === LocomotorType.Jumpjet ||
                 object?.rules?.jumpjet === true) &&
             map?.getTileZone?.(tile) === ZoneType.Water;
@@ -349,6 +385,10 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
         if (this.delayTicks) {
             return false;
         }
+        // Antares `Chronosphere.BlastSrc`/`Chronosphere.BlastDest`: the
+        // source and destination cells get their own blast animation when the
+        // chrono warp completes.
+        this.playChronoBlasts(l);
         for (let { obj: d, destTile: g, vehiclePlacement } of this.objectsToTeleport) {
             if (d.isSpawned) {
                 if (d.isBuilding?.() && !vehiclePlacement) {

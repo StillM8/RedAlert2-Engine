@@ -69,6 +69,8 @@ export class Projectile extends GameObject {
     private preImpactPending: boolean = false;
     private preImpactCollisionType: CollisionType = CollisionType.None;
     private preImpactAnimName?: string;
+    /** Antares `PreImpactAnim.Moves`: the projectile keeps moving. */
+    private preImpactMoves: boolean = false;
     /** Game tick the projectile spawned; used for wave expansion rendering. */
     public spawnTick?: number;
     /** Simulation-age clock for deterministic Ares projectile presentation. */
@@ -357,6 +359,11 @@ export class Projectile extends GameObject {
         if (this.state === ProjectileState.Impact) {
             if (this.detonationTimer > 0) {
                 this.detonationTimer--;
+            }
+            // Antares `PreImpactAnim.Moves`: the projectile keeps travelling
+            // towards its target while the pre-impact animation plays.
+            if (this.detonationTimer > 0 && this.preImpactMoves) {
+                this.moveTowardsTargetDuringPreImpact(game);
             }
             if (this.detonationTimer <= 0) {
                 if (this.preImpactPending) {
@@ -924,11 +931,38 @@ export class Projectile extends GameObject {
             this.preImpactAnimName = preImpactAnim;
             this.impactAnim = preImpactAnim;
             this.state = ProjectileState.Impact;
+            // Antares `PreImpactAnim.Moves`: the projectile keeps travelling
+            // towards its target while the pre-impact animation plays.
+            this.preImpactMoves = weapon?.warhead?.rules?.aresExtension?.preImpactAnimMoves === true;
             const animation = game?.art?.getAnimation?.(preImpactAnim);
             this.detonationTimer = resolveAresPreImpactDurationTicks(animation);
             return;
         }
         this.completeDetonation(game, collisionType);
+    }
+
+    /**
+     * Antares `PreImpactAnim.Moves`.
+     *
+     * While the pre-impact animation plays, the projectile keeps moving
+     * towards its target. Ares simply places the projectile at the target's
+     * coordinates, so the same effect is reproduced by moving the projectile
+     * onto the target's cell.
+     */
+    private moveTowardsTargetDuringPreImpact(game: any): void {
+        const targetObj = this.target?.obj;
+        if (!targetObj) return;
+        if (targetObj.isDestroyed || targetObj.isDisposed || !targetObj.isSpawned) return;
+        const targetTile = targetObj.tile;
+        if (!targetTile) return;
+        const currentTile = this.tile;
+        if (!currentTile || (currentTile.rx === targetTile.rx && currentTile.ry === targetTile.ry)) {
+            return;
+        }
+        this.position.moveToLeptons(targetObj.position.getMapPosition());
+        this.position.tileElevation = targetObj.position.tileElevation;
+        this.position.subCell = targetObj.position.subCell;
+        this.onBridge = targetObj.onBridge;
     }
 
     private completeDetonation(game: any, collisionType: CollisionType = CollisionType.None): void {

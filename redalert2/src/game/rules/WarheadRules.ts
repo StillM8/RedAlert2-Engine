@@ -1,6 +1,10 @@
 import { InfDeathType } from '../gameobject/infantry/InfDeathType';
 import { ArmorRegistry, parseAresWarheadVerses, type ArmorVersusBehavior } from '@/extensions/ares/AresArmor';
 import { parseAresAttachEffectDefinition, type AresAttachEffectDefinition } from '@/extensions/ares/AresAttachEffect';
+import {
+    parseAresWarheadExtensionRules,
+    type AresWarheadExtensionRules,
+} from '@/extensions/ares/AresWarheadExtensions';
 export class WarheadRules {
     private rules: any;
     private verses: Map<number, number>;
@@ -73,6 +77,11 @@ export class WarheadRules {
     public wallAbsoluteDestroyer!: boolean;
     public wall!: boolean;
     public wood!: boolean;
+    /**
+     * Antares 3.0p1 `[Warhead]` extension payload. Undefined for a vanilla
+     * warhead, so vanilla content keeps exactly the behaviour it has today.
+     */
+    public aresExtension?: AresWarheadExtensionRules;
     constructor(rules: any, armorRegistry: ArmorRegistry = new ArmorRegistry()) {
         this.rules = rules;
         this.verses = new Map();
@@ -86,6 +95,7 @@ export class WarheadRules {
         this.aresAttachEffect = hasAresAttachEffectFields
             ? parseAresAttachEffectDefinition(rules)
             : undefined;
+        this.aresExtension = parseAresWarheadExtensionRules(rules);
     }
     get name(): string {
         return this.rules.name;

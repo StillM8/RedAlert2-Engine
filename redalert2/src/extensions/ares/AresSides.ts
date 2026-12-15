@@ -1,4 +1,10 @@
 import { SideType } from "@/game/SideType";
+import {
+    parseAresCampaignScoreRules,
+    parseAresSideBaseDefenseRules,
+    type AresCampaignScoreRules,
+    type AresSideBaseDefenseRules,
+} from "@/extensions/ares/AresSideExtensions";
 
 export type SideId = string;
 export type CountryId = string;
@@ -45,6 +51,10 @@ export interface SideDescriptor {
     hunterSeeker?: string;
     /** Preserve unmodeled side fields for diagnostics and later capability parsing. */
     properties?: Readonly<Record<string, string>>;
+    /** Antares `AI.BaseDefenseCounts`: per-difficulty AI static-defense budget. */
+    baseDefense?: AresSideBaseDefenseRules;
+    /** Antares `CampaignScore.*`: the campaign score screen assets. */
+    campaignScore?: AresCampaignScoreRules;
 }
 
 export type HudLayout = "allied" | "soviet" | "yuri";
@@ -72,6 +82,21 @@ export interface MultiplayerScorePresentation {
     bars: string;
     winTheme?: string;
     loseTheme?: string;
+}
+
+/**
+ * Ares' campaign score screen assets.
+ *
+ * `CampaignScore.Background` is the image behind the campaign score table
+ * and `CampaignScore.Transition` is the transition art played while the
+ * screen appears. The themes are music names used for the under-par and
+ * over-par results.
+ */
+export interface CampaignScorePresentation {
+    background?: string;
+    transition?: string;
+    underParTheme?: string;
+    overParTheme?: string;
 }
 
 export const ARES_MULTIPLAYER_SCORE_BAR_COUNT = 10;
@@ -186,6 +211,24 @@ export function resolveSidePresentation(
         graphicalTextImage: side?.graphicalTextImage ?? "grfxtxt.shp",
         graphicalTextPalette: side?.graphicalTextPalette ?? "grfxtxt.pal",
     };
+}
+
+/**
+ * Resolves Ares' per-side campaign score assets.
+ *
+ * Antares reads `CampaignScore.Background`, `CampaignScore.Transition` and
+ * the under-par/over-par themes from the `[Sides]` section.
+ */
+export function resolveCampaignScorePresentation(
+    side: SideDescriptor | undefined,
+): CampaignScorePresentation | undefined {
+    const campaignScore = side?.campaignScore;
+    if (!campaignScore) return undefined;
+    if (!campaignScore.background && !campaignScore.transition &&
+        !campaignScore.underParTheme && !campaignScore.overParTheme) {
+        return undefined;
+    }
+    return { ...campaignScore };
 }
 
 /** Country overrides take precedence over the side default for multiplayer loading audio. */
@@ -337,6 +380,8 @@ export class AresSideRegistry {
                 defaultDisguise: sectionValue(section, "DefaultDisguise"),
                 parachuteAnim: sectionValue(section, "Parachute.Anim"),
                 hunterSeeker: sectionValue(section, "HunterSeeker"),
+                baseDefense: parseAresSideBaseDefenseRules(section as any),
+                campaignScore: parseAresCampaignScoreRules(section as any),
                 properties: sectionProperties(section),
             });
         });

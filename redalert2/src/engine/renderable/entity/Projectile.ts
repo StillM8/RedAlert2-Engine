@@ -355,16 +355,26 @@ export class Projectile {
     private getWaveColor(weaponRules: any): THREE.Color {
         const visuals = weaponRules.aresWeaponVisuals;
         const ownerColor = this.gameObject.fromPlayer?.color?.asHex?.();
+        let color: THREE.Color;
         if (visuals?.waveIsHouseColor && ownerColor !== undefined) {
-            return new THREE.Color(ownerColor);
+            color = new THREE.Color(ownerColor);
         }
-        if (visuals?.waveColor) {
+        else if (visuals?.waveColor) {
             const [r, g, b] = visuals.waveColor;
-            return new THREE.Color(r / 255, g / 255, b / 255);
+            color = new THREE.Color(r / 255, g / 255, b / 255);
         }
-        // This retains the existing YR sonic tint. Ares' enabled laser waves
-        // use the documented purple default when no Wave.Color is authored.
-        return new THREE.Color(weaponRules.isSonic || weaponRules.isMagBeam ? 0xbcbc : 0x400060);
+        else {
+            // This retains the existing YR sonic tint. Ares' enabled laser waves
+            // use the documented purple default when no Wave.Color is authored.
+            color = new THREE.Color(weaponRules.isSonic || weaponRules.isMagBeam ? 0xbcbc : 0x400060);
+        }
+        // Antares `Wave.Intensity`: the per-channel brightness of the wave.
+        const intensity = visuals?.waveIntensity;
+        if (intensity) {
+            const [r, g, b] = intensity;
+            color.multiply(new THREE.Color(r / 255, g / 255, b / 255));
+        }
+        return color;
     }
     private shouldReverseWave(weaponRules: any): boolean {
         const visuals = weaponRules.aresWeaponVisuals;

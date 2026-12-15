@@ -36,6 +36,8 @@ import { applyAresChronoPrison } from "@/extensions/ares/AresChronoPrisonIntegra
 import { canAffectAresWarheadTarget } from "@/extensions/ares/AresWarheadEffects";
 import { resolveMakeInfantryAnimationChain } from "@/extensions/ares/AresMakeInfantry";
 import { isAresCrashableType } from "@/extensions/ares/AresTechnoUnitRules";
+import { shouldApplyAresCulling } from "@/extensions/ares/AresWarheadExtensions";
+import type { AresWarheadExtensionRules } from "@/extensions/ares/AresWarheadExtensions";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 interface GameObject {
     isSpawned: boolean;
@@ -114,6 +116,7 @@ interface InfantryObject extends UnitObject {
 interface HealthTrait {
     health: number;
     getHitPoints(): number;
+    getMaxHitPoints?(): number;
     inflictDamage(amount: number, weaponInfo?: WeaponInfo, gameWorld?: GameWorld): void;
     healBy(amount: number, healer: GameObject, gameWorld: GameWorld): void;
 }
@@ -182,6 +185,10 @@ interface WarheadRules {
     cellSpread: number;
     percentAtMax: number;
     radLevel: number;
+    /** Antares `Culling=yes`: the warhead may cull the victim outright. */
+    culling: boolean;
+    /** Antares 3.0p1 `[Warhead]` extension payload. */
+    aresExtension?: AresWarheadExtensionRules;
 }
 interface WeaponInfo {
     minRange: number;
@@ -451,6 +458,16 @@ export class Warhead {
         if (damage === Number.POSITIVE_INFINITY) {
             damage = healthTrait.getHitPoints();
         }
+        else if (damage > 0) {
+            // Antares `Culling`: a warhead may cull the victim outright, but
+            // only inside the health band its rank-specific
+            // `Culling.BelowHealth` allows, and only after the
+            // `Culling.Chance` roll succeeds.
+            const culled = this.resolveAresCullingDamage(target, weaponInfo, gameWorld, damage);
+            if (culled !== undefined) {
+                damage = culled;
+            }
+        }
         healthTrait.inflictDamage(damage, weaponInfo, gameWorld);
         gameWorld.traits.filter(NotifyAttack).forEach((trait: any) => {
             trait[NotifyAttack.onAttack](target, weaponInfo?.obj, gameWorld, this.rules);
@@ -490,6 +507,106 @@ export class Warhead {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Antares `Culling` resolution.
+     *
+     * Returns the damage that should be applied (the victim's remaining hit
+     * points, which kills it) when the cull applies, or undefined when the
+     * cull does not apply and the ordinary damage must be used.
+     *
+     * Antares only culls when the warhead itself is marked `Culling=yes`, the
+     * attacker exists, and the damage is positive. The health band is
+     * selected by the attacker's rank: a positive `Culling.BelowHealth` is a
+     * health percentage the victim must be at or below, a non-positive one is
+     * the negated damage state the victim may be in at most.
+     */
+    private resolveAresCullingDamage(
+        target: GameObject,
+        weaponInfo: WeaponInfo | undefined,
+        gameWorld: GameWorld,
+        damage: number,
+    ): number | undefined {
+        const culling = this.rules.aresExtension?.culling;
+        if (!culling || !this.rules.culling) {
+            return undefined;
+        }
+        const attacker = weaponInfo?.obj;
+        if (!attacker || !attacker.isTechno?.()) {
+            return undefined;
+        }
+        const healthTrait = target.healthTrait!;
+        const maxHitPoints = healthTrait.getMaxHitPoints?.() ?? 0;
+        const healthPercent = maxHitPoints > 0
+            ? (healthTrait.getHitPoints() / maxHitPoints) * 100
+            : 0;
+        // The retail damage state runs from 0 (destroyed) to 5 (untouched);
+        // Ares compares it against the negated `Culling.BelowHealth` value.
+        const damageState = maxHitPoints > 0
+            ? Math.round((healthTrait.getHitPoints() / maxHitPoints) * 5)
+            : 0;
+        const veteranLevel = (attacker as any).veteranLevel ?? 0;
+        const randomPercent = gameWorld.generateRandomInt(0, 99);
+        if (!shouldApplyAresCulling(culling, veteranLevel, healthPercent, damageState, randomPercent)) {
+            return undefined;
+        }
+        return healthTrait.getHitPoints();
+    }
+
+    /**
+     * Antares `CellSpread.MaxAffect`.
+     *
+     * A cell spread may hit the same object several times, once per cell it
+     * covers. Ares limits how many of those hits actually land: the closest
+     * ones are kept and the farther ones are dropped. A negative value means
+     * no limit.
+     */
+    private selectAresMaxAffectDistances(
+        obj: GameObject,
+        distances: readonly number[],
+    ): readonly number[] {
+        const maxAffect = this.rules.aresExtension?.cellSpreadMaxAffect;
+        if (maxAffect === undefined || maxAffect < 0 || distances.length <= maxAffect) {
+            return distances;
+        }
+        // Ares sorts the hits by distance and keeps the closest ones. The
+        // sort is stable so equal distances keep their authored order.
+        return [...distances]
+            .map((distance, index) => ({ distance, index }))
+            .sort((a, b) => a.distance - b.distance || a.index - b.index)
+            .slice(0, maxAffect)
+            .map(entry => entry.distance);
+    }
+
+    /**
+     * Antares `IonCannon.Blast`/`IonCannon.Beam`.
+     *
+     * A warhead that authors these plays the blast animation at the impact
+     * point and the beam animation above it. Both are presentation only, so
+     * they are dispatched as ordinary animation events.
+     */
+    private playAresIonCannonBlast(gameWorld: GameWorld, centerTile: any, centerCoords: Vector3): void {
+        const extension = this.rules.aresExtension;
+        if (!extension?.ionCannonBlast && !extension?.ionCannonBeam) {
+            return;
+        }
+        const dispatch = gameWorld.events?.dispatch;
+        if (!dispatch) return;
+        if (extension.ionCannonBlast) {
+            dispatch(new TriggerAnimEvent(
+                extension.ionCannonBlast,
+                centerTile,
+                centerCoords?.clone?.() ?? centerCoords,
+            ));
+        }
+        if (extension.ionCannonBeam) {
+            dispatch(new TriggerAnimEvent(
+                extension.ionCannonBeam,
+                centerTile,
+                centerCoords?.clone?.() ?? centerCoords,
+            ));
+        }
     }
 
     private handleInfDeathAnimation(
@@ -711,7 +828,10 @@ export class Warhead {
             if (!damage && !empApplied && !attachEffectApplied && !this.rules.allowZeroDamage &&
                 !this.rules.ironCurtainDuration)
                 continue;
-            for (const distance of damage ? objectDistances.get(obj)! : []) {
+            for (const distance of this.selectAresMaxAffectDistances(
+                obj,
+                damage ? objectDistances.get(obj)! : [],
+            )) {
                 let finalDamage = damage;
                 if (cellSpread > 0 && Number.isFinite(finalDamage)) {
                     finalDamage = MathUtils.lerp(finalDamage, percentAtMax * finalDamage, distance / cellSpread);
@@ -796,6 +916,7 @@ export class Warhead {
              sourceObj,
              this.rules.rippleRadius,
          ));
+        this.playAresIonCannonBlast(gameWorld, centerTile, centerCoords);
 
     }
 
@@ -829,6 +950,12 @@ export class Warhead {
             modifier,
             gameWorld.currentTick,
         );
+        // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+        // flash of the iron curtain protection it applies.
+        const flash = this.rules.aresExtension?.ironCurtainFlash;
+        if (flash !== undefined && (protection as any)) {
+            (protection as any).aresFlashEnabled = flash;
+        }
     }
 
     private applyAresAttachEffect(

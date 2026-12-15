@@ -27,6 +27,7 @@ interface GameObject {
     veteranLevel: VeteranLevel;
     invulnerableTrait: {
         isActive(): boolean;
+        isFlashEnabled?(): boolean;
     };
     warpedOutTrait: {
         isActive(): boolean;
@@ -287,8 +288,11 @@ export class Aircraft {
         const shouldUpdateHighlight = this.highlightAnimRunner.shouldUpdate();
         const isInvulnerable = this.gameObject.invulnerableTrait.isActive();
         const invulnChanged = isInvulnerable !== this.lastInvulnerable;
+        // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+        // flash of the protection it applies.
+        const flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
         this.lastInvulnerable = isInvulnerable;
-        if (isInvulnerable && invulnChanged) {
+        if (isInvulnerable && invulnChanged && flashEnabled) {
             this.invulnAnimRunner.animate();
         }
         if (this.invulnAnimRunner.shouldUpdate()) {

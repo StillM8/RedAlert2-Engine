@@ -92,6 +92,7 @@ interface GameObjectInterface {
     };
     invulnerableTrait: {
         isActive(): boolean;
+        isFlashEnabled?(): boolean;
     };
     warpedOutTrait: {
         isActive(): boolean;
@@ -400,13 +401,16 @@ export class Vehicle {
                 this.updateBaseLight(),
                 this.updateClippingPlanes(this.gameObject.tile.z));
         var s = this.gameObject.invulnerableTrait.isActive(), a = s !== this.lastInvulnerable;
+        // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+        // flash of the protection it applies.
+        var flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
         this.lastInvulnerable = s;
         var bk = !!this.gameObject.berserkTrait?.isActive(), bkChanged = bk !== this.lastBerserk;
         this.lastBerserk = bk;
         var ro = !!this.gameObject.robotControlTrait?.isOffline() || !!this.gameObject.aresPoweredByTrait?.isOffline(), roChanged = ro !== this.lastRobotOffline;
         (this.lastRobotOffline = ro), roChanged && this.updateBaseLight();
         var n = this.highlightAnimRunner.shouldUpdate();
-        s && a && this.invulnAnimRunner.animate(),
+        s && a && flashEnabled && this.invulnAnimRunner.animate(),
             this.invulnAnimRunner.shouldUpdate() &&
                 this.invulnAnimRunner.tick(i);
         var o = this.gameObject.warpedOutTrait.isActive(), l = o !== this.lastWarpedOut;

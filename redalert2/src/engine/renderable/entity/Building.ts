@@ -450,8 +450,12 @@ export class Building {
                 t &&
                 ((this.lastHasC4Charge = t), this.highlight());
             var r = this.highlightAnimRunner.shouldUpdate(), s = this.gameObject.invulnerableTrait.isActive(), t = (s !== this.lastInvulnerable) as any;
+            // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+            // flash of the protection it applies.
+            var flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
             (this.lastInvulnerable = s) &&
                 t &&
+                flashEnabled &&
                 this.invulnAnimRunner.animate(),
                 this.invulnAnimRunner.shouldUpdate() &&
                     this.invulnAnimRunner.tick(i),

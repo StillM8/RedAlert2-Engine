@@ -47,24 +47,36 @@ export function parseAresInsigniaRules(
     ini: IniSection | IniReader,
     defaultShowEnemy = true,
 ): AresInsigniaRules | undefined {
+    // Antares reads the insignia family with its `Promotable<T>` template:
+    // the base key `Insignia` names the default file for every rank, and the
+    // rank key `Insignia.Rookie`/`Veteran`/`Elite` overrides one rank. The
+    // frame family behaves the same way with `InsigniaFrame`.
+    const baseFile = getString(ini, "Insignia") || undefined;
+    const baseFrame = findKey(ini, "InsigniaFrame") === undefined
+        ? undefined
+        : getNumber(ini, "InsigniaFrame", -1);
     const values = {
-        rookie: getString(ini, "Insignia.Rookie") || undefined,
-        veteran: getString(ini, "Insignia.Veteran") || undefined,
-        elite: getString(ini, "Insignia.Elite") || undefined,
+        rookie: getString(ini, "Insignia.Rookie") || baseFile,
+        veteran: getString(ini, "Insignia.Veteran") || baseFile,
+        elite: getString(ini, "Insignia.Elite") || baseFile,
     };
     const hasFrame = ["Rookie", "Veteran", "Elite"].some((rank) =>
         findKey(ini, `InsigniaFrame.${rank}`) !== undefined,
-    );
+    ) || baseFrame !== undefined;
     if (!values.rookie && !values.veteran && !values.elite && !hasFrame) {
         return undefined;
     }
+    const frameFor = (rank: string): number => {
+        const authored = getNumber(ini, `InsigniaFrame.${rank}`, -1);
+        return authored >= 0 ? authored : (baseFrame ?? -1);
+    };
 
     const showEnemyKey = findKey(ini, "Insignia.ShowEnemy");
     return {
         ...values,
-        rookieFrame: getNumber(ini, "InsigniaFrame.Rookie", -1),
-        veteranFrame: getNumber(ini, "InsigniaFrame.Veteran", -1),
-        eliteFrame: getNumber(ini, "InsigniaFrame.Elite", -1),
+        rookieFrame: frameFor("Rookie"),
+        veteranFrame: frameFor("Veteran"),
+        eliteFrame: frameFor("Elite"),
         showEnemy: showEnemyKey === undefined
             ? defaultShowEnemy
             : ini.getBool(showEnemyKey, defaultShowEnemy),

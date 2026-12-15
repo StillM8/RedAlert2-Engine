@@ -135,6 +135,9 @@ export class SoundHandler {
             case EventType.AresBountyAward:
                 this.handleAresBountyAwardEvent(event);
                 break;
+            case EventType.AresSilosNeeded:
+                this.handleAresSilosNeededMessage(event);
+                break;
             case EventType.TriggerEva:
                 // Trigger/script "play speech" actions (including Ares
                 // restored triggers) reference an EVA dialog name; route it
@@ -348,8 +351,20 @@ export class SoundHandler {
             : `${amount > 0 ? '+' : ''}${amount}`;
         this.messageList.addSystemMessage(text, killerColor);
     }
-    private handleAresIvanBombAttachSound(event: any): void {
-        if (!event.soundName || !event.target?.position?.worldPosition) return;
+    /**
+     * Antares `Message.SilosNeeded`.
+     *
+     * The house is told about its missing Silo through the shared HUD
+     * message channel and the standard EVA line.
+     */
+    private handleAresSilosNeededMessage(event: any): void {
+        if (event.owner !== this.player) return;
+        if (event.message) {
+            this.messageList.addSystemMessage(event.message, this.player ?? 'grey');
+        }
+        this.eva.play('EVA_SilosNeeded');
+    }
+    private handleAresIvanBombAttachSound(event: any): void {        if (!event.soundName || !event.target?.position?.worldPosition) return;
         this.worldSound.playEffect(
             event.soundName,
             event.target.position.worldPosition,
@@ -569,9 +584,19 @@ export class SoundHandler {
     }
     private handleObjectDestroySound(event: any): void {
         const target = event.target;
+        // Antares `DieSound.Override`/`VoiceDie.Override`: the warhead that
+        // killed the object may replace its death sound and its death voice.
+        // The killing weapon is carried either as the weapon object or as the
+        // weapon rules, depending on the call path.
+        const killingWeapon = event.attackerInfo?.weapon as any;
+        const killingWarhead = killingWeapon?.warhead ?? killingWeapon;
+        const extension = killingWarhead?.rules?.aresExtension;
+        const dieSoundOverride = extension?.dieSoundOverride;
+        const voiceDieOverride = extension?.voiceDieOverride;
+        const unitLostSuppress = extension?.unitLostSuppress === true;
         let sound: string | undefined;
         if (target.isTechno()) {
-            sound = target.rules.dieSound;
+            sound = dieSoundOverride ?? target.rules.dieSound;
             if (!sound && target.isBuilding()) {
                 sound = SoundKey.BuildingDieSound as any;
             }
@@ -579,7 +604,11 @@ export class SoundHandler {
         if (sound) {
             this.worldSound.playEffect(sound, target.position.worldPosition, target.owner);
         }
-        if (target.isUnit() && !target.rules.spawned && target.owner === this.player) {
+        if (voiceDieOverride) {
+            this.eva.play(voiceDieOverride);
+        }
+        // Antares `UnitLost.Suppress`: the "unit lost" line stays silent.
+        if (!unitLostSuppress && target.isUnit() && !target.rules.spawned && target.owner === this.player) {
             this.eva.play('EVA_UnitLost');
         }
     }

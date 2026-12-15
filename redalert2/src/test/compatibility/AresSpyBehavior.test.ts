@@ -111,6 +111,9 @@ describe("Ares spy behavior parser", () => {
             custom: false,
             resetRadar: false,
             revealRadar: false,
+            keepRadar: false,
+            displayProduction: false,
+            legacyRadar: false,
             powerOutageDuration: 0,
             stolenMoneyAmount: 0,
             stolenMoneyPercentage: 0,
@@ -120,6 +123,14 @@ describe("Ares spy behavior parser", () => {
             unitVeterancy: false,
             revealProduction: false,
             undoReverseEngineer: false,
+            infantryVeterancy: false,
+            vehicleVeterancy: false,
+            navalVeterancy: false,
+            aircraftVeterancy: false,
+            buildingVeterancy: false,
+            sabotageDelay: 0,
+            superWeapon: undefined,
+            superWeaponPermanent: false,
         });
         expect(defaults.spyEffectStolenTechIndex).toBe(0);
 
@@ -140,6 +151,9 @@ describe("Ares spy behavior parser", () => {
             custom: true,
             resetRadar: true,
             revealRadar: true,
+            keepRadar: false,
+            displayProduction: false,
+            legacyRadar: false,
             powerOutageDuration: 37,
             stolenMoneyAmount: 500,
             stolenMoneyPercentage: 0.25,
@@ -149,6 +163,14 @@ describe("Ares spy behavior parser", () => {
             unitVeterancy: true,
             revealProduction: true,
             undoReverseEngineer: true,
+            infantryVeterancy: false,
+            vehicleVeterancy: false,
+            navalVeterancy: false,
+            aircraftVeterancy: false,
+            buildingVeterancy: false,
+            sabotageDelay: 0,
+            superWeapon: undefined,
+            superWeaponPermanent: false,
         });
     });
 
@@ -168,6 +190,9 @@ describe("Ares spy behavior parser", () => {
             custom: false,
             resetRadar: false,
             revealRadar: false,
+            keepRadar: false,
+            displayProduction: false,
+            legacyRadar: false,
             powerOutageDuration: 0,
             stolenMoneyAmount: 0,
             stolenMoneyPercentage: 0,
@@ -177,6 +202,14 @@ describe("Ares spy behavior parser", () => {
             unitVeterancy: false,
             revealProduction: false,
             undoReverseEngineer: false,
+            infantryVeterancy: false,
+            vehicleVeterancy: false,
+            navalVeterancy: false,
+            aircraftVeterancy: false,
+            buildingVeterancy: false,
+            sabotageDelay: 0,
+            superWeapon: undefined,
+            superWeaponPermanent: false,
         });
     });
 });

@@ -62,6 +62,7 @@ import { AresParticleDamageRuntime, AresParticleRuntime, type AresRuntimeParticl
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
 import { AresBountyAwardEvent } from "./event/AresBountyAwardEvent";
+import { AresSilosNeededEvent } from "./event/AresSilosNeededEvent";
 import { applyAresBountyAward, resolveAresBountyAward } from "@/extensions/ares/AresBounty";
 import { EventType } from "./event/EventType";
 import { Coords } from "./Coords";
@@ -93,6 +94,14 @@ type PendingCampaignOutcome = {
     kind: CampaignOutcomeKind;
     house?: any;
 };
+/**
+ * How often the Antares `Message.SilosNeeded` message may repeat, in ticks.
+ *
+ * Antares plays the message "every now and then"; the retail damage delay is
+ * a minute, so the message repeats roughly that often.
+ */
+const ARES_SILOS_NEEDED_INTERVAL_TICKS = 60 * 60;
+
 export class Game {
     public updatableObjects = new Set<any>();
     /**
@@ -109,6 +118,12 @@ export class Game {
     public _onEnd = new EventDispatcher<Game, void>();
     public afterTickCallbacks: Array<() => void> = [];
     public events = new GameEventBus();
+    /**
+     * The tick at which each house was last told about its missing Silo.
+     * Antares plays the message "every now and then", so it is throttled
+     * instead of repeating on every tick.
+     */
+    private readonly aresSilosNeededNotifiedAt = new Map<any, number>();
     public readonly aresMakeInfantryService: AresMakeInfantryService;
     private readonly aresAnimationDamageRuntime = new AresAnimationDamageRuntime({
         getPlayerIndex: (player: any) => {
@@ -189,6 +204,9 @@ export class Game {
             !building.isDestroyed &&
             (building.poweredTrait === undefined || !building.poweredTrait.isDisabled?.()));
         if (silos.length === 0) {
+            // Antares `Message.SilosNeeded`: a house with tiberium in storage
+            // but no Silo to convert it is told about the missing Silo.
+            this.notifyAresSilosNeeded(player);
             return;
         }
         const general = this.rules.general;
@@ -208,6 +226,24 @@ export class Game {
         player.tiberiumStorage -= converted;
         const value = converted * this.rules.getTiberium(TiberiumType.Ore).value;
         player.credits += Math.trunc(value);
+    }
+
+    /**
+     * Antares `Message.SilosNeeded`.
+     *
+     * The message is only shown once per house per interval, because
+     * Antares plays it "every now and then" rather than on every tick.
+     */
+    private notifyAresSilosNeeded(player: any): void {
+        const message = this.rules.general?.messageSilosNeeded;
+        if (!message || !player) return;
+        const now = this.currentTick;
+        const last = this.aresSilosNeededNotifiedAt.get(player);
+        if (last !== undefined && now - last < ARES_SILOS_NEEDED_INTERVAL_TICKS) {
+            return;
+        }
+        this.aresSilosNeededNotifiedAt.set(player, now);
+        this.events.dispatch(new AresSilosNeededEvent(player, message));
     }
 
     private updateAresParticleDamage(): void {
@@ -720,26 +756,44 @@ export class Game {
             return;
         }
         const countries = this.playerList.getCombatants().map((player: any) => player.country);
-        const availableUnits = [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()].filter((unit: any) => unit.allowedToStartInMultiplayer &&
+        const allStartableUnits = [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()].filter((unit: any) => unit.allowedToStartInMultiplayer &&
             !unit.naval &&
             unit.techLevel !== -1 &&
             unit.techLevel <= this.rules.mpDialogSettings.techLevel &&
             !this.rules.general.baseUnit.includes(unit.name) &&
             countries.some((country: any) => unit.isAvailableTo(country) && unit.hasOwner(country)));
+        // Antares `StartInMultiplayer.Types`: a country that names its own
+        // starting units starts with those and nothing else.
+        const countriesWithOwnStartTypes = countries.filter((country: any) =>
+            (country?.aresStartInMultiplayer?.types?.length ?? 0) > 0);
+        const availableUnits = countriesWithOwnStartTypes.length > 0
+            ? allStartableUnits.filter((unit: any) => countriesWithOwnStartTypes.some((country: any) =>
+                country.aresStartInMultiplayer.types.some((name: string) =>
+                    name.trim().toLocaleLowerCase("en-US") === unit.name.trim().toLocaleLowerCase("en-US"))))
+            : allStartableUnits;
         for (const player of this.playerList.getCombatants()) {
             const startLoc = this.map.getStartingLocation?.(player.startLocation) ?? player.startLocationPoint;
             if (!startLoc) {
                 throw new Error(`No starting location found for player ${player.name}`);
             }
             const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
-            const mcvName = this.rules.general.baseUnit.find((unitName: string) => {
+            // Antares `StartInMultiplayer.WithConst`: the country starts with
+            // the first buildable `[General] BuildConst` type instead of a
+            // base unit.
+            const buildConstName = player.country?.aresStartInMultiplayer?.withConst
+                ? this.rules.general.buildConst.find((unitName: string) => {
+                    const unit = this.rules.getObject(unitName, ObjectType.Building);
+                    return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
+                })
+                : undefined;
+            const mcvName = buildConstName ?? this.rules.general.baseUnit.find((unitName: string) => {
                 const unit = this.rules.getObject(unitName, ObjectType.Vehicle);
                 return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
             });
             if (!mcvName) {
                 throw new Error("No suitable MCV found for player country " + player.country?.name);
             }
-            const mcvRules = this.rules.getObject(mcvName, ObjectType.Vehicle);
+            const mcvRules = this.rules.getObject(mcvName, ObjectType.Building);
             const mcv = this.createUnitForPlayer(mcvRules, player);
             this.spawnObject(mcv, startTile);
             const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()], availableUnits, player.country);

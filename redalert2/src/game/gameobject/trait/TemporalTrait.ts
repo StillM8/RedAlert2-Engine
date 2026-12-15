@@ -6,6 +6,7 @@ import { NotifyTick } from './interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { applyAresChronoPrison } from '@/extensions/ares/AresChronoPrisonIntegration';
+import { resolveAresTemporalEraseTicks } from '@/extensions/ares/AresTemporalHealthFactor';
 export class TemporalTrait {
     private gameObject: GameObject;
     private ticksWhenWarpedOut: boolean = true;
@@ -123,8 +124,12 @@ export class TemporalTrait {
                     currentTask instanceof MoveTask) {
                     currentTask.cancel();
                 }
-                target.temporalTrait.eraseTicks = 10 * target.healthTrait.maxHitPoints;
-            }
+                target.temporalTrait.eraseTicks = resolveAresTemporalEraseTicks(
+                    10 * target.healthTrait.maxHitPoints,
+                    weapon.warhead?.rules?.aresExtension?.temporalHealthFactor,
+                    target.healthTrait.getHitPoints?.() ?? target.healthTrait.maxHitPoints,
+                    target.healthTrait.maxHitPoints,
+                );            }
         }
     }
     releaseCurrentTarget(world: World): void {

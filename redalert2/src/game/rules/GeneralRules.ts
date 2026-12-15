@@ -90,6 +90,12 @@ export class GeneralRules {
     public cloakDelay!: number;
     public infantryBlinkDisguiseTime!: number;
     public baseUnit!: string[];
+    /**
+     * Antares `[General] BuildConst`: the construction-yard types a country
+     * may start with instead of a base unit. Empty when the content authors
+     * none of them.
+     */
+    public buildConst!: string[];
     public animToInfantry!: string[];
     public wallTower?: string;
     public buildSpeed!: number;
@@ -187,8 +193,25 @@ export class GeneralRules {
      * house's storage, and a Silo converts it into credits over time.
      */
     public siloConversionRate!: number;
+    /**
+     * Antares `Message.SilosNeeded`: the message printed when a house has
+     * tiberium in storage but no Silo to convert it. Undefined when the
+     * content authors none of it.
+     */
+    public messageSilosNeeded?: string;
     public maximumCheerRate!: number;
     public spyMoneyStealPercent!: number;
+    /**
+     * The voice an aircraft plays when it calls in an air strike.
+     *
+     * A type may name its own voice; this is the fallback.
+     */
+    public airstrikeAttackVoice?: string;
+    /**
+     * The voice an aircraft plays when the strike it called in is called
+     * off.
+     */
+    public airstrikeAbortSound?: string;
     public spyPowerBlackout!: number;
     public shipSinkingWeight!: number;
     public treeStrength!: number;
@@ -229,6 +252,7 @@ export class GeneralRules {
         this.alliedDisguise = ini.getString('AlliedDisguise');
         this.thirdDisguise = ini.getString('ThirdDisguise');
         this.baseUnit = ini.getArray('BaseUnit');
+        this.buildConst = ini.getArray('BuildConst');
         this.wallTower = parseAresWallTower(ini.getString('WallTower'));
         this.animToInfantry = ini.getArray('AnimToInfantry');
         this.bridgeVoxelMax = ini.getNumber('BridgeVoxelMax');
@@ -301,6 +325,8 @@ export class GeneralRules {
         this.prism = new PrismRules().readIni(ini);
         this.purifierBonus = ini.getNumber('PurifierBonus');
         this.siloConversionRate = ini.getNumber('SiloConversionRate', 0);
+        const silosNeeded = (ini.getString('Message.SilosNeeded') ?? '').trim();
+        this.messageSilosNeeded = silosNeeded || undefined;
         this.radar = new RadarRules().readIni(ini);
         this.refundPercent = clamp(ini.getNumber('RefundPercent'), 0, 1);
         this.repair = new RepairRules().readIni(ini);
@@ -314,6 +340,8 @@ export class GeneralRules {
         this.threat = new ThreatRules().readIni(ini);
         this.treeStrength = ini.getNumber('TreeStrength');
         this.unitsUnsellable = ini.getBool('UnitsUnsellable');
+        this.airstrikeAttackVoice = ini.getString('AirstrikeAttackVoice');
+        this.airstrikeAbortSound = ini.getString('AirstrikeAbortSound');
         this.empulseSparkles = ini.getString('EMPulseSparkles');
         this.v3Rocket = new V3RocketRules().readIni(ini);
         this.veteran = new VeteranRules().readIni(ini);

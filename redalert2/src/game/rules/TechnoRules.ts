@@ -64,6 +64,18 @@ import {
     parseAresSelfHealGrantRules,
     type AresSelfHealGrantRules,
 } from "@/extensions/ares/AresSelfHeal";
+import {
+    parseAresDrainRules,
+    parseAresHarvesterExtensionRules,
+    parseAresInsigniaExtensionRules,
+    parseAresPromotionTypeRules,
+    parseAresSurvivorRules,
+    type AresDrainRules,
+    type AresHarvesterExtensionRules,
+    type AresInsigniaExtensionRules,
+    type AresPromotionTypeRules,
+    type AresSurvivorRules,
+} from "@/extensions/ares/AresTechnoTypeExtensions";
 interface House {
     name: string;
 }
@@ -156,6 +168,22 @@ export class TechnoRules extends ObjectRules {
     declare evaVeteranPromoted?: string;
     /** Ares promotion: EVA override, default EVA_UnitPromoted. */
     declare evaElitePromoted?: string;
+    /**
+     * Antares `Promote.VeteranType`/`Promote.EliteType` and the matching
+     * experience grants. Undefined when the type authors none of them.
+     */
+    declare aresPromotionType?: AresPromotionTypeRules;
+    /**
+     * Antares `Insignia.%s`/`InsigniaFrame.%s` with the `Promotable` base
+     * key. Undefined when the type authors none of them.
+     */
+    declare aresInsigniaExtension?: AresInsigniaExtensionRules;
+    /** Antares `Drain.Amount`: the power this type drains from its house. */
+    declare aresDrain?: AresDrainRules;
+    /** Antares `Harvester.KickDelay`/`Harvester.ScanCorrection`. */
+    declare aresHarvesterExtension?: AresHarvesterExtensionRules;
+    /** Antares `Survivor.*` keys of this TechnoType. */
+    declare aresSurvivor?: AresSurvivorRules;
     declare prerequisite: string[];
     /** Ares alternative prerequisite lists; list entries are ANDed. */
     declare prerequisiteLists: string[][];
@@ -472,6 +500,21 @@ export class TechnoRules extends ObjectRules {
     declare cloakable: boolean;
     declare sensors: boolean;
     declare sensorArray: boolean;
+    /**
+     * Antares `SensorArray.Warn`: whether the sensor array announces the
+     * units it detects.
+     */
+    declare sensorArrayWarn: boolean;
+    /**
+     * Antares `VoiceAirstrikeAttack`: the voice an aircraft plays when it
+     * calls in an air strike.
+     */
+    declare voiceAirstrikeAttack?: string;
+    /**
+     * Antares `VoiceAirstrikeAbort`: the voice an aircraft plays when the
+     * strike it called in is called off.
+     */
+    declare voiceAirstrikeAbort?: string;
     declare sensorsSight: number;
     declare burstDelay: (number | undefined)[];
     declare vhpScan: VhpScan;
@@ -658,6 +701,11 @@ export class TechnoRules extends ObjectRules {
             : undefined;
         this.evaVeteranPromoted = this.ini.getString("EVA.VeteranPromoted") || undefined;
         this.evaElitePromoted = this.ini.getString("EVA.ElitePromoted") || undefined;
+        this.aresPromotionType = parseAresPromotionTypeRules(this.ini);
+        this.aresInsigniaExtension = parseAresInsigniaExtensionRules(this.ini);
+        this.aresDrain = parseAresDrainRules(this.ini);
+        this.aresHarvesterExtension = parseAresHarvesterExtensionRules(this.ini);
+        this.aresSurvivor = parseAresSurvivorRules(this.ini);
         this.aresBounty = parseAresBountyTechnoRules(this.ini);
         this.aresVeterancy = parseAresVeterancyRules(this.ini);
         this.aresChronoPrison = parseAresChronoPrisonTechno(this.ini);
@@ -1060,6 +1108,10 @@ export class TechnoRules extends ObjectRules {
         this.cloakable = this.ini.getBool("Cloakable");
         this.sensors = this.ini.getBool("Sensors");
         this.sensorArray = this.ini.getBool("SensorArray");
+        // The announcement is on unless the content turns it off.
+        this.sensorArrayWarn = this.ini.getBool("SensorArray.Warn", true);
+        this.voiceAirstrikeAttack = this.ini.getString("VoiceAirstrikeAttack");
+        this.voiceAirstrikeAbort = this.ini.getString("VoiceAirstrikeAbort");
         this.sensorsSight = this.ini.getNumber("SensorsSight");
         this.burstDelay = this.parseBurstDelay();
         this.vhpScan = this.ini.getEnum("VHPScan", VhpScan, VhpScan.None, true);

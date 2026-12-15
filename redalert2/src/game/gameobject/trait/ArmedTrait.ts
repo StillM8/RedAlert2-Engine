@@ -5,6 +5,7 @@ import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
+import { shouldSuppressAresDeathWeapon } from "@/extensions/ares/AresWarheadExtensions";
 interface GameObject {
     veteranLevel: VeteranLevel;
     rules: GameObjectRules;
@@ -50,6 +51,13 @@ interface DestroyContext {
         warhead: {
             rules: {
                 temporal: boolean;
+                aresExtension?: {
+                    deathWeaponSuppression?: {
+                        vehicles: boolean;
+                        infantry: boolean;
+                        types: string[];
+                    };
+                };
             };
         };
         rules: {
@@ -263,6 +271,16 @@ export class ArmedTrait implements NotifyTick, NotifyDestroy {
             context.weapon?.rules.suicide &&
             context.obj.transportTrait?.units.find(unit => unit === gameObject))
             return;
+        // Antares `DeathWeapon.Suppress*`: the killing warhead may stop the
+        // victim from firing its own death weapon. The killing weapon is
+        // carried either as the weapon object or as the weapon rules,
+        // depending on the call path.
+        const killingWeapon = context?.weapon as any;
+        const killingWarhead = killingWeapon?.warhead ?? killingWeapon;
+        const suppression = killingWarhead?.rules?.aresExtension?.deathWeaponSuppression;
+        if (shouldSuppressAresDeathWeapon(suppression, gameObject as any)) {
+            return;
+        }
         this.deathWeapon.fire(target.createTarget(gameObject, gameObject.tile), target as any);
     }
     public dispose(): void {

@@ -32,6 +32,7 @@ import {
     type AresParticleSystemRules,
     type AresParticleTypeRules,
 } from "@/extensions/ares/AresParticleSystems";
+import { parseAresParaDropRules } from "@/extensions/ares/AresTechnoTypeExtensions";
 import { parseAresWeaponTypeNames } from "@/extensions/ares/AresWeaponVisuals";
 import { fnv32aStrings } from "@/util/math";
 interface IniFile {
@@ -839,6 +840,17 @@ export class Rules {
                 networkIndex: this.countryNetworkIndices.get(name.toLocaleLowerCase("en-US")) ?? descriptor.order ?? -1,
             });
             this.countryRules.set(name.toLocaleLowerCase("en-US"), rules);
+            // Antares `ParaDrop.Types`/`ParaDrop.Num`/`ParaDrop.Aircraft`:
+            // the country's own paradrop squad and its delivery aircraft.
+            const paraDrop = parseAresParaDropRules(section as any);
+            if (paraDrop) {
+                this.general.paradrop.registerCountryParaDrop(
+                    name,
+                    paraDrop.types,
+                    paraDrop.num,
+                    paraDrop.aircraft,
+                );
+            }
         }
     }
     private readWarheads(): void {

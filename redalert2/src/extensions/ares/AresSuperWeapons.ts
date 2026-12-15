@@ -280,6 +280,41 @@ export interface AresSuperWeaponDefinition {
     chronosphereBlowUnplaceable?: boolean;
     /** Chronosphere.KillCargo; absent means the Ares default. */
     chronosphereKillCargo?: boolean;
+    /**
+     * `Chronosphere.BlastSrc`: the animation played at the source cell when
+     * the chrono warp completes.
+     */
+    chronosphereBlastSrc?: string;
+    /**
+     * `Chronosphere.BlastDest`: the animation played at the destination cell
+     * when the chrono warp completes.
+     */
+    chronosphereBlastDest?: string;
+    /**
+     * `Mutate.IgnoreCyborg`: cyborg infantry are not mutated.
+     */
+    mutateIgnoreCyborg?: boolean;
+    /**
+     * `Mutate.IgnoreNotHuman`: non-human infantry are not mutated.
+     */
+    mutateIgnoreNotHuman?: boolean;
+    /**
+     * `Mutate.KillNatural`: natural infantry are killed instead of mutated.
+     */
+    mutateKillNatural?: boolean;
+    /**
+     * `ParaDrop.Aircraft`: the aircraft that delivers this country's
+     * paradrop squad.
+     */
+    paraDropAircraft?: string;
+    /**
+     * `ParaDrop.Types`: the infantry types this country's paradrop delivers.
+     */
+    paraDropTypes?: string[];
+    /**
+     * `ParaDrop.Num`: how many of each paradrop type are delivered.
+     */
+    paraDropNum?: number;
 
     dominatorFirstAnim?: string;
     dominatorFirstAnimHeight?: number;
@@ -581,6 +616,14 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         chronosphereAffectsUndeployable: getBool(section, "Chronosphere.AffectsUndeployable"),
         chronosphereBlowUnplaceable: getBool(section, "Chronosphere.BlowUnplaceable"),
         chronosphereKillCargo: getBool(section, "Chronosphere.KillCargo"),
+        chronosphereBlastSrc: getString(section, "Chronosphere.BlastSrc"),
+        chronosphereBlastDest: getString(section, "Chronosphere.BlastDest"),
+        mutateIgnoreCyborg: getBool(section, "Mutate.IgnoreCyborg"),
+        mutateIgnoreNotHuman: getBool(section, "Mutate.IgnoreNotHuman"),
+        mutateKillNatural: getBool(section, "Mutate.KillNatural"),
+        paraDropAircraft: getString(section, "ParaDrop.Aircraft"),
+        paraDropTypes: getArray(section, "ParaDrop.Types"),
+        paraDropNum: getNumber(section, "ParaDrop.Num"),
         dominatorFirstAnim: getString(section, "Dominator.FirstAnim"),
         dominatorFirstAnimHeight: getNumber(section, "Dominator.FirstAnimHeight"),
         dominatorSecondAnim: getString(section, "Dominator.SecondAnim"),

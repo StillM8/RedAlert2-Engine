@@ -19,6 +19,12 @@ export interface InvulnerableTraitState {
 export class InvulnerableTrait {
     private timer: Timer;
     private source: ProtectionSource;
+    /**
+     * Antares `IronCurtain.Flash`: whether the protection shows its visual
+     * flash. Undefined means the flash is shown, which is the retail
+     * behaviour.
+     */
+    public aresFlashEnabled: boolean | undefined;
 
     constructor() {
         this.timer = new Timer();
@@ -31,6 +37,16 @@ export class InvulnerableTrait {
 
     isIronCurtained(): boolean {
         return this.isActive() && this.source === 'iron-curtain';
+    }
+
+    /**
+     * Whether the protection shows its visual flash.
+     *
+     * Antares `IronCurtain.Flash=no` suppresses the flash of the iron
+     * curtain the warhead applies.
+     */
+    isFlashEnabled(): boolean {
+        return this.aresFlashEnabled !== false;
     }
 
     getRemainingFrames(): number {

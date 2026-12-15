@@ -7,6 +7,11 @@ import {
     isAresSuperWeaponInRange,
     resolveAresSuperWeaponRange,
 } from "@/game/superweapon/AresSuperWeaponRange";
+import {
+    doesAresMutateKill,
+    isAresMutateAffected,
+    type AresMutateRules,
+} from "@/extensions/ares/AresMutate";
 
 // Retail hardcodes the mutation product in the exe: every infantry in the
 // area becomes a Brute owned by the player who fired.
@@ -17,6 +22,8 @@ const DEFAULT_RANGE = 4;
 export class GeneticConverterEffect extends SuperWeaponEffect {
     private readonly range: number;
     private readonly superWeaponRange?: readonly number[];
+    /** Antares `Mutate.*`: the mutator's target selection switches. */
+    private readonly mutateRules?: AresMutateRules;
 
     constructor(
         type: any,
@@ -24,10 +31,12 @@ export class GeneticConverterEffect extends SuperWeaponEffect {
         tile: TileCoord,
         range?: number,
         superWeaponRange?: readonly number[],
+        mutateRules?: AresMutateRules,
     ) {
         super(type, owner, tile);
         this.range = range && range > 0 ? range : DEFAULT_RANGE;
         this.superWeaponRange = superWeaponRange?.slice();
+        this.mutateRules = mutateRules;
     }
 
     onStart(game: Game): void {
@@ -69,6 +78,17 @@ export class GeneticConverterEffect extends SuperWeaponEffect {
         }
         for (const victim of victims) {
             const homeTile = victim.tile;
+            // Antares `Mutate.IgnoreCyborg`/`Mutate.IgnoreNotHuman` decide
+            // whether the mutator affects this infantry at all.
+            if (!isAresMutateAffected(this.mutateRules, victim.rules)) {
+                continue;
+            }
+            // Antares `Mutate.KillNatural`: natural infantry are killed
+            // instead of mutated, so they leave no mutation product behind.
+            if (doesAresMutateKill(this.mutateRules, victim.rules)) {
+                game.destroyObject(victim, { player: this.owner }, true);
+                continue;
+            }
             // Immediate destroy: mutation vaporizes the body without death
             // weapons or chain explosions.
             game.destroyObject(victim, { player: this.owner }, true);

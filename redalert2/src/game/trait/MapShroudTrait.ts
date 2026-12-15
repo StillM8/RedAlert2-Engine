@@ -26,6 +26,8 @@ export interface MapShroudTraitState {
     }[];
     revealedToAllIds: number[];
     gapGeneratorIds: number[];
+    /** Ares `SpyEffect.KeepRadar` reveals, as (revealer index, spied index). */
+    persistentRadarReveals?: [number, number][];
 }
 
 export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAllianceChange, NotifySpawn, NotifyUnspawn, NotifyPower, NotifyElevationChange {
@@ -34,6 +36,14 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
     private shroudByPlayer: Map<any, any>;
     private revealedToAll: Set<any>;
     private gapGenerators: Set<any>;
+    /**
+     * Ares `SpyEffect.KeepRadar`: the radar reveal a spy earned stays in
+     * effect after the spied building is destroyed.
+     *
+     * The entries are (revealing house -> spied house) pairs, stored by the
+     * house's canonical player-list index so the state survives a rebuild.
+     */
+    private persistentRadarReveals: Map<number, number>;
     private visibleObjectsByPlayer: Map<any, Set<any>>;
     private discoveredHousesByPlayer: Map<any, Set<any>>;
     /** Last effective SpySat state, including Ares RadarJamRadius. */
@@ -49,6 +59,7 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
         this.shroudByPlayer = new Map();
         this.revealedToAll = new Set();
         this.gapGenerators = new Set();
+        this.persistentRadarReveals = new Map();
         this.visibleObjectsByPlayer = new Map();
         this.discoveredHousesByPlayer = new Map();
         this.spySatOnline = new Map();
@@ -95,6 +106,10 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
         }
         values.push("revealed", ...[...this.revealedToAll].map(object => object.id).sort((a, b) => a - b));
         values.push("gaps", ...[...this.gapGenerators].map(object => object.id).sort((a, b) => a - b));
+        for (const [revealer, spied] of [...this.persistentRadarReveals.entries()].sort((a, b) =>
+            a[0] - b[0])) {
+            values.push("radar-reveal", revealer, spied);
+        }
         return fnv32aStrings(values);
     }
     captureState(): MapShroudTraitState {
@@ -118,6 +133,8 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
                 .sort((a: any, b: any) => a.index - b.index),
             revealedToAllIds: [...this.revealedToAll].map(resolveObjectId).filter((id: any) => Number.isSafeInteger(id)).sort((a: any, b: any) => a - b),
             gapGeneratorIds: [...this.gapGenerators].map(resolveObjectId).filter((id: any) => Number.isSafeInteger(id)).sort((a: any, b: any) => a - b),
+            persistentRadarReveals: [...this.persistentRadarReveals.entries()]
+                .sort((a, b) => a[0] - b[0]),
         };
     }
     validateState(state: unknown): MapShroudTraitState {
@@ -189,6 +206,15 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
         this.spySatOnline = spySat;
         this.revealedToAll = revealed;
         this.gapGenerators = gaps;
+        const persistentRadarReveals = new Map<number, number>();
+        for (const entry of parsed.persistentRadarReveals ?? []) {
+            if (!Array.isArray(entry) || entry.length !== 2 ||
+                !Number.isSafeInteger(entry[0]) || !Number.isSafeInteger(entry[1])) {
+                throw new Error("Invalid map shroud persistent radar reveal state");
+            }
+            persistentRadarReveals.set(entry[0], entry[1]);
+        }
+        this.persistentRadarReveals = persistentRadarReveals;
     }
     [NotifyElevationChange.onElevationChange](object: any, gameState: any, previousElevation: number) {
         if (Math.floor(object.tileElevation) !== Math.floor(previousElevation)) {
@@ -333,6 +359,34 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
             this.markOwnGapTiles(gameState, player);
             this.revealObjects(shroud, player, gameState);
         }
+    }
+    /**
+     * Record an Ares `SpyEffect.KeepRadar` reveal.
+     *
+     * The revealing house keeps seeing the spied house's radar even after the
+     * spied building is destroyed. The pairing is stored by the canonical
+     * player-list index so the state survives a rebuild.
+     */
+    addPersistentRadarReveal(revealer: any, spied: any): void {
+        const revealerIndex = revealer?.playerListIndex;
+        const spiedIndex = spied?.playerListIndex;
+        if (!Number.isSafeInteger(revealerIndex) || !Number.isSafeInteger(spiedIndex)) {
+            return;
+        }
+        this.persistentRadarReveals.set(revealerIndex, spiedIndex);
+    }
+    /** The spied house whose radar stays revealed to this house, if any. */
+    getPersistentRadarReveal(revealer: any): any | undefined {
+        const revealerIndex = revealer?.playerListIndex;
+        if (!Number.isSafeInteger(revealerIndex)) return undefined;
+        const spiedIndex = this.persistentRadarReveals.get(revealerIndex);
+        if (spiedIndex === undefined) return undefined;
+        const players = this.gameState?.playerList?.getAll?.() ?? [];
+        return players.find((player: any) => player?.playerListIndex === spiedIndex);
+    }
+    /** Whether this house's radar reveal survives the spied building's loss. */
+    hasPersistentRadarReveal(revealer: any): boolean {
+        return this.getPersistentRadarReveal(revealer) !== undefined;
     }
     revealObjects(shroud: any, player: any, gameState: any) {
         const objectsToReveal = [

@@ -226,10 +226,16 @@ export class GatherOreTask extends Task {
             startRadius = 2;
         }
         const maxRadius = this.resolveScanRadius(unit, farScan);
-        const finder = new RadialTileFinder(this.game.map.tiles, this.game.map.mapBounds, startTile, { width: 1, height: 1 }, startRadius, maxRadius, isValidTile);
+        // Antares `Harvester.ScanCorrection` corrects the scan distance by an
+        // authored amount of leptons. The correction is expressed in cells,
+        // like the scan distances it corrects.
+        const correction = this.resolveScanCorrection(unit);
+        const correctedRadius = correction === 0
+            ? maxRadius
+            : Math.max(0, maxRadius + Math.trunc(correction));
+        const finder = new RadialTileFinder(this.game.map.tiles, this.game.map.mapBounds, startTile, { width: 1, height: 1 }, startRadius, correctedRadius, isValidTile);
         return finder.getNextTile();
-    }
-    /**
+    }    /**
      * The scan radius for the harvesting unit.
      *
      * Ares' `Harvester.LongScan` and `Harvester.ShortScan` override the
@@ -244,6 +250,21 @@ export class GatherOreTask extends Task {
             return override;
         }
         return farScan ? this.scanFarRadius : this.scanNearRadius;
+    }
+    /**
+     * Antares `Harvester.ScanCorrection`.
+     *
+     * Ares corrects the ore scan distance of one harvester type by an
+     * authored amount of leptons. The correction is applied to the resolved
+     * scan radius, so it composes with the global and per-type scan
+     * distances.
+     */
+    private resolveScanCorrection(unit: any): number {
+        const correction = unit?.rules?.aresHarvesterExtension?.scanCorrection;
+        if (typeof correction === "number" && Number.isFinite(correction)) {
+            return correction;
+        }
+        return 0;
     }
     private getRefineryOnTile(tile: any): any {
         return this.game.map

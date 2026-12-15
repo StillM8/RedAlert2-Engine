@@ -89,5 +89,10 @@ export enum EventType {
      *
      * The payload carries the house, the kind of preference and the cell.
      */
-    AresPreferredTargetingCell = 85
+    AresPreferredTargetingCell = 85,
+    /**
+     * Antares `Message.SilosNeeded`: the house has tiberium in storage but no
+     * Silo to convert it, so the message is shown.
+     */
+    AresSilosNeeded = 86
 }

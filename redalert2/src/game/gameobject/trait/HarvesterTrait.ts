@@ -71,7 +71,15 @@ export class HarvesterTrait {
             }
         }
         else if (this.status === HarvesterStatus.LookingForOreSite) {
-            if (this.ticksSinceLastOreCheck++ > 20 * GameSpeed.BASE_TICKS_PER_SECOND) {
+            // Antares `Harvester.KickDelay`: the delay before the harvester
+            // looks for ore again. A negative delay never wakes the harvester
+            // up, which is how Ares stops a harvester from looking for ore.
+            const kickDelay = unit?.rules?.aresHarvesterExtension?.kickDelay;
+            const oreCheckDelay = typeof kickDelay === "number" && Number.isFinite(kickDelay)
+                ? kickDelay
+                : 20 * GameSpeed.BASE_TICKS_PER_SECOND;
+            if (oreCheckDelay >= 0 &&
+                this.ticksSinceLastOreCheck++ > oreCheckDelay) {
                 this.ticksSinceLastOreCheck = 0;
                 if (!unit.unitOrderTrait.hasTasks()) {
                     unit.unitOrderTrait.addTask(new GatherOreTask(world, undefined));

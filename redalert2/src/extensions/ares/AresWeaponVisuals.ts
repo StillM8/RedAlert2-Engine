@@ -34,6 +34,11 @@ export interface AresWeaponVisualRules {
     waveIsLaser: boolean;
     waveIsBigLaser: boolean;
     waveColor?: AresRgb;
+    /**
+     * Antares `Wave.Intensity`: the per-channel brightness of the wave, as
+     * an `(R,G,B)` triple. Undefined means the default intensity applies.
+     */
+    waveIntensity?: AresRgb;
     waveIsHouseColor: boolean;
     waveReverseAgainstVehicles: boolean;
     waveReverseAgainstAircraft: boolean;
@@ -103,6 +108,7 @@ export function parseAresWeaponVisualRules(
         waveIsLaser: section.getBool("Wave.IsLaser"),
         waveIsBigLaser: section.getBool("Wave.IsBigLaser"),
         waveColor: optionalRgb(section, "Wave.Color"),
+        waveIntensity: optionalRgb(section, "Wave.Intensity"),
         waveIsHouseColor: section.getBool("Wave.IsHouseColor"),
         waveReverseAgainstVehicles: section.has("Wave.ReverseAgainstVehicles")
             ? section.getBool("Wave.ReverseAgainstVehicles")

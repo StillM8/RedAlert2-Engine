@@ -103,7 +103,9 @@ export class ParadropEffect extends SuperWeaponEffect {
                 return true;
             const targetCoords = new Vector2(targetTile.rx, targetTile.ry);
             const { fromTile, toTile } = this.computeFlightPath(targetCoords, spawnPoint, gameState);
-            const planeType = gameState.rules.general.paradrop.paradropPlane;
+            const planeType = gameState.rules.general.paradrop.getParadropPlaneForCountry(
+                this.owner?.country?.id,
+            );
             const planeRules = gameState.rules.getObject(planeType, ObjectType.Aircraft);
             const plane = (this.pdPlane = gameState.createUnitForPlayer(planeRules, this.owner));
             gameState.spawnObject(plane, fromTile);

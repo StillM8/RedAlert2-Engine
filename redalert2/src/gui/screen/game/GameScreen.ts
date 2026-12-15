@@ -68,6 +68,10 @@ import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
 import { inGameViewportActive } from '@/gui/inGameViewport';
 import { isNativeShell } from '@/shell/nativeShell';
+import {
+    applyAresUiColors,
+    parseAresUiColorRulesFromSection,
+} from '@/gui/AresUiColors';
 
 /** Compact on-screen crash detail for the native shell (no devtools on device). */
 function formatShellCrashDetail(error: any): string {
@@ -728,6 +732,13 @@ export class GameScreen extends RootScreen {
         this.sidebarModel = sidebarModel;
         this.disposables.add(() => this.sidebarModel = undefined);
         const uiIni = Engine.getUiIni();
+        // Antares `[UISettings]` colours: the interface colours are published
+        // as CSS custom properties. Vanilla content authors none of them, so
+        // the interface keeps the colours it has today.
+        applyAresUiColors(
+            parseAresUiColorRulesFromSection(uiIni.getSection("UISettings")),
+            typeof document !== "undefined" ? document : undefined,
+        );
         const commandBarButtonList = new CommandBarButtonList();
         if (!localPlayer.isObserver) {
             commandBarButtonList.fromIni(uiIni.getOrCreateSection(this.isSinglePlayer ? 'AdvancedCommandBar' : 'MultiplayerAdvancedCommandBar'));

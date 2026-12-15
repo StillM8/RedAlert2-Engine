@@ -828,6 +828,10 @@ export class Gui {
             this.fullScreen = new FullScreen(document);
             this.fullScreen.init();
         }
+        // Antares `[Graphics.Advanced]`: a forced renderer path overrides the
+        // player's model-quality choice. Vanilla content authors nothing, so
+        // the player's own choice stays in effect.
+        this.generalOptions.graphics.applyAresGraphicsAdvancedIni(Engine.getIni("Ares.ini"));
         const keyboardIniFileName = Engine.getFileNameVariant('keyboard.ini');
         this.keyBinds = new KeyBinds(Engine.rfs?.getRootDirectory?.(), keyboardIniFileName, Engine.getIni(keyboardIniFileName));
         await this.keyBinds.load();

@@ -7,6 +7,7 @@ import { NotifyPower } from "@/game/trait/interface/NotifyPower";
 import { NotifyTick } from "@/game/trait/interface/NotifyTick";
 import { RadarTrait } from "@/game/trait/RadarTrait";
 import { RadarEventType } from "@/game/rules/general/RadarRules";
+import { TriggerSoundFxEvent } from "@/game/event/TriggerSoundFxEvent";
 import { NotifyObjectTraitAdd } from "@/game/trait/interface/NotifyObjectTraitAdd";
 import { CloakableTrait } from "@/game/gameobject/trait/CloakableTrait";
 import { SensorsTrait } from "@/game/gameobject/trait/SensorsTrait";
@@ -114,6 +115,12 @@ export class SharedDetectCloakTrait {
                 if (!(detector.isBuilding() && detector.poweredTrait && !detector.poweredTrait.isPoweredOn()) &&
                     rangeHelper.tileDistance(object, detector.tile) <= sightRange) {
                     const wasCloaked = object.cloakableTrait?.isCloaked();
+                    // Antares `SensorArray.Warn`: the sensor array announces
+                    // what it detects, and the announcement is on unless the
+                    // content turns it off.
+                    if (detector.rules.sensorArrayWarn !== false) {
+                        this.announceDetection(detector, object, game);
+                    }
                     object.cloakableTrait.uncloak(game);
                     if (wasCloaked) {
                         for (const player of [detector.owner, ...game.alliances.getAllies(detector.owner)]) {
@@ -127,6 +134,27 @@ export class SharedDetectCloakTrait {
             }
         }
     }
+    /**
+     * Announce that the sensor array detected something.
+     *
+     * Ares plays a voice and puts the detection on the radar. The voice
+     * differs for a cloaked unit and for a unit that is under the ground.
+     */
+    private announceDetection(detector: any, object: any, game: any): void {
+        const radarTrait = game.traits?.get?.(RadarTrait);
+        if (!radarTrait) {
+            return;
+        }
+        const wasCloaked = object.cloakableTrait?.isCloaked() === true;
+        const voice = wasCloaked
+            ? "EVA_CloakedUnitDetected"
+            : "EVA_SubterraneanUnitDetected";
+        game.events?.dispatch?.(new TriggerSoundFxEvent(voice, object.tile));
+        for (const player of [detector.owner, ...game.alliances.getAllies(detector.owner)]) {
+            radarTrait.addEventForPlayer(RadarEventType.EnemyObjectSensed, player, object.tile, game);
+        }
+    }
+
     private isGlobalDetector(object: any): boolean {
         return !(!object.isTechno() ||
             (!object.sensorsTrait && !object.rules.sensorArray) ||

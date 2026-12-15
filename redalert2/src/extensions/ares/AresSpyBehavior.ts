@@ -24,6 +24,22 @@ export interface AresSpyEffectRules {
     custom: boolean;
     resetRadar: boolean;
     revealRadar: boolean;
+    /**
+     * `SpyEffect.KeepRadar`: the radar reveal persists after the spied
+     * building is destroyed.
+     */
+    keepRadar: boolean;
+    /**
+     * `SpyEffect.DisplayProduction`: the spied building's production and
+     * radar view is shown to the infiltrating house.
+     */
+    displayProduction: boolean;
+    /**
+     * `SpyEffect.LegacyRadar`: the original Red Alert "reveal radar to the
+     * spy" behaviour is used in addition to the Yuri's Revenge "disrupt the
+     * victim's radar" behaviour. Requires `DisplayProduction`.
+     */
+    legacyRadar: boolean;
     powerOutageDuration: number;
     stolenMoneyAmount: number;
     stolenMoneyPercentage: number;
@@ -33,6 +49,46 @@ export interface AresSpyEffectRules {
     unitVeterancy: boolean;
     revealProduction: boolean;
     undoReverseEngineer: boolean;
+    /**
+     * `SpyEffect.InfantryVeterancy`: the infiltrating house learns the
+     * infantry production branch.
+     */
+    infantryVeterancy: boolean;
+    /**
+     * `SpyEffect.VehicleVeterancy`: the infiltrating house learns the vehicle
+     * production branch.
+     */
+    vehicleVeterancy: boolean;
+    /**
+     * `SpyEffect.NavalVeterancy`: the infiltrating house learns the naval
+     * production branch.
+     */
+    navalVeterancy: boolean;
+    /**
+     * `SpyEffect.AircraftVeterancy`: the infiltrating house learns the
+     * aircraft production branch.
+     */
+    aircraftVeterancy: boolean;
+    /**
+     * `SpyEffect.BuildingVeterancy`: the infiltrating house learns the
+     * building production branch.
+     */
+    buildingVeterancy: boolean;
+    /**
+     * `SpyEffect.SabotageDelay`: the building is armed like a planted C4
+     * charge. A negative value falls back to the global C4 delay.
+     */
+    sabotageDelay: number;
+    /**
+     * `SpyEffect.SuperWeapon`: the superweapon granted to the infiltrating
+     * house.
+     */
+    superWeapon?: string;
+    /**
+     * `SpyEffect.SuperWeaponPermanent`: the granted superweapon cannot be
+     * put on hold.
+     */
+    superWeaponPermanent: boolean;
 }
 
 function authoredValue(section: IniSection, key: string): string | undefined {
@@ -78,6 +134,9 @@ export function createDefaultAresSpyEffectRules(): AresSpyEffectRules {
         custom: false,
         resetRadar: false,
         revealRadar: false,
+        keepRadar: false,
+        displayProduction: false,
+        legacyRadar: false,
         powerOutageDuration: 0,
         stolenMoneyAmount: 0,
         stolenMoneyPercentage: 0,
@@ -87,6 +146,13 @@ export function createDefaultAresSpyEffectRules(): AresSpyEffectRules {
         unitVeterancy: false,
         revealProduction: false,
         undoReverseEngineer: false,
+        infantryVeterancy: false,
+        vehicleVeterancy: false,
+        navalVeterancy: false,
+        aircraftVeterancy: false,
+        buildingVeterancy: false,
+        sabotageDelay: 0,
+        superWeaponPermanent: false,
     };
 }
 
@@ -103,10 +169,15 @@ export function parseAresSpyEffectRules(section: IniSection): AresSpyEffectRules
         stolenTechIndexValue >= 0 &&
         stolenTechIndexValue < 32;
     const stolenTechIndex = stolenTechIndexSet ? stolenTechIndexValue : 0;
+    const sabotageDelay = parseNumber(section, "SpyEffect.SabotageDelay");
+    const superWeapon = authoredValue(section, "SpyEffect.SuperWeapon");
     return {
         custom: parseBoolean(section, "SpyEffect.Custom"),
         resetRadar: parseBoolean(section, "SpyEffect.ResetRadar"),
         revealRadar: parseBoolean(section, "SpyEffect.RevealRadar"),
+        keepRadar: parseBoolean(section, "SpyEffect.KeepRadar"),
+        displayProduction: parseBoolean(section, "SpyEffect.DisplayProduction"),
+        legacyRadar: parseBoolean(section, "SpyEffect.LegacyRadar"),
         powerOutageDuration,
         stolenMoneyAmount,
         stolenMoneyPercentage,
@@ -116,27 +187,49 @@ export function parseAresSpyEffectRules(section: IniSection): AresSpyEffectRules
         unitVeterancy: parseBoolean(section, "SpyEffect.UnitVeterancy"),
         revealProduction: parseBoolean(section, "SpyEffect.RevealProduction"),
         undoReverseEngineer: parseBoolean(section, "SpyEffect.UndoReverseEngineer"),
+        infantryVeterancy: parseBoolean(section, "SpyEffect.InfantryVeterancy"),
+        vehicleVeterancy: parseBoolean(section, "SpyEffect.VehicleVeterancy"),
+        navalVeterancy: parseBoolean(section, "SpyEffect.NavalVeterancy"),
+        aircraftVeterancy: parseBoolean(section, "SpyEffect.AircraftVeterancy"),
+        buildingVeterancy: parseBoolean(section, "SpyEffect.BuildingVeterancy"),
+        sabotageDelay: sabotageDelay === undefined ? 0 : Math.trunc(sabotageDelay),
+        superWeapon: superWeapon && superWeapon.toLocaleLowerCase("en-US") !== "none"
+            ? superWeapon
+            : undefined,
+        superWeaponPermanent: parseBoolean(section, "SpyEffect.SuperWeaponPermanent"),
     };
 }
 
 export function resolveAresSpyEffectRules(rules: any): AresSpyEffectRules {
+    const defaults = createDefaultAresSpyEffectRules();
     const parsed = rules?.spyEffect ?? rules?.aresSpyEffect;
     const stolenTechIndex = parsed?.stolenTechIndex ?? rules?.spyEffectStolenTechIndex ?? 0;
     return {
-        custom: parsed?.custom ?? rules?.spyEffectCustom ?? false,
-        resetRadar: parsed?.resetRadar ?? rules?.spyEffectResetRadar ?? false,
-        revealRadar: parsed?.revealRadar ?? rules?.spyEffectRevealRadar ?? false,
-        powerOutageDuration: parsed?.powerOutageDuration ?? rules?.spyEffectPowerOutageDuration ?? 0,
-        stolenMoneyAmount: parsed?.stolenMoneyAmount ?? rules?.spyEffectStolenMoneyAmount ?? 0,
-        stolenMoneyPercentage: parsed?.stolenMoneyPercentage ?? rules?.spyEffectStolenMoneyPercentage ?? 0,
-        resetSuperweapons: parsed?.resetSuperweapons ?? rules?.spyEffectResetSuperweapons ?? false,
+        custom: parsed?.custom ?? rules?.spyEffectCustom ?? defaults.custom,
+        resetRadar: parsed?.resetRadar ?? rules?.spyEffectResetRadar ?? defaults.resetRadar,
+        revealRadar: parsed?.revealRadar ?? rules?.spyEffectRevealRadar ?? defaults.revealRadar,
+        keepRadar: parsed?.keepRadar ?? rules?.spyEffectKeepRadar ?? defaults.keepRadar,
+        displayProduction: parsed?.displayProduction ?? rules?.spyEffectDisplayProduction ?? defaults.displayProduction,
+        legacyRadar: parsed?.legacyRadar ?? rules?.spyEffectLegacyRadar ?? defaults.legacyRadar,
+        powerOutageDuration: parsed?.powerOutageDuration ?? rules?.spyEffectPowerOutageDuration ?? defaults.powerOutageDuration,
+        stolenMoneyAmount: parsed?.stolenMoneyAmount ?? rules?.spyEffectStolenMoneyAmount ?? defaults.stolenMoneyAmount,
+        stolenMoneyPercentage: parsed?.stolenMoneyPercentage ?? rules?.spyEffectStolenMoneyPercentage ?? defaults.stolenMoneyPercentage,
+        resetSuperweapons: parsed?.resetSuperweapons ?? rules?.spyEffectResetSuperweapons ?? defaults.resetSuperweapons,
         stolenTechIndex,
         stolenTechIndexSet: parsed?.stolenTechIndexSet ??
             rules?.spyEffectStolenTechIndexSet ??
             stolenTechIndex > 0,
-        unitVeterancy: parsed?.unitVeterancy ?? rules?.spyEffectUnitVeterancy ?? false,
-        revealProduction: parsed?.revealProduction ?? rules?.spyEffectRevealProduction ?? false,
-        undoReverseEngineer: parsed?.undoReverseEngineer ?? rules?.spyEffectUndoReverseEngineer ?? false,
+        unitVeterancy: parsed?.unitVeterancy ?? rules?.spyEffectUnitVeterancy ?? defaults.unitVeterancy,
+        revealProduction: parsed?.revealProduction ?? rules?.spyEffectRevealProduction ?? defaults.revealProduction,
+        undoReverseEngineer: parsed?.undoReverseEngineer ?? rules?.spyEffectUndoReverseEngineer ?? defaults.undoReverseEngineer,
+        infantryVeterancy: parsed?.infantryVeterancy ?? rules?.spyEffectInfantryVeterancy ?? defaults.infantryVeterancy,
+        vehicleVeterancy: parsed?.vehicleVeterancy ?? rules?.spyEffectVehicleVeterancy ?? defaults.vehicleVeterancy,
+        navalVeterancy: parsed?.navalVeterancy ?? rules?.spyEffectNavalVeterancy ?? defaults.navalVeterancy,
+        aircraftVeterancy: parsed?.aircraftVeterancy ?? rules?.spyEffectAircraftVeterancy ?? defaults.aircraftVeterancy,
+        buildingVeterancy: parsed?.buildingVeterancy ?? rules?.spyEffectBuildingVeterancy ?? defaults.buildingVeterancy,
+        sabotageDelay: parsed?.sabotageDelay ?? rules?.spyEffectSabotageDelay ?? defaults.sabotageDelay,
+        superWeapon: parsed?.superWeapon ?? rules?.spyEffectSuperWeapon ?? defaults.superWeapon,
+        superWeaponPermanent: parsed?.superWeaponPermanent ?? rules?.spyEffectSuperWeaponPermanent ?? defaults.superWeaponPermanent,
     };
 }
 
@@ -271,11 +364,110 @@ export function applyCustomAresSpyInfiltration(
         (factoryType === FACTORY_TYPE.InfantryType || factoryType === FACTORY_TYPE.UnitType)) {
         agent.owner.production?.addVeteranType?.(factoryType);
     }
+    // Antares' five explicit `SpyEffect.<branch>Veterancy` flags stack on top
+    // of `SpyEffect.UnitVeterancy` and are not restricted to what the spied
+    // building actually produces.
+    applyAresSpyVeterancy(agent, effect);
     if (effect.revealProduction && Number.isSafeInteger(target.id) && target.id >= 0) {
         agent.owner.production?.addRevealedFactory?.(target.id);
     }
     if (effect.revealRadar && target.rules.radar) {
         revealAresRadar(target, agent, game);
+        // Ares `SpyEffect.KeepRadar`: the reveal survives the loss of the
+        // spied building, so it is recorded on the house pair instead of
+        // living only on the building.
+        if (effect.keepRadar) {
+            game.mapShroudTrait?.addPersistentRadarReveal?.(agent.owner, target.owner);
+        }
+    }
+    if (effect.displayProduction) {
+        // Ares `SpyEffect.DisplayProduction`: the spied building's production
+        // is shown to the infiltrating house.
+        agent.owner.production?.addRevealedFactory?.(target.id);
+    }
+    if (effect.sabotageDelay !== 0) {
+        applyAresSabotageDelay(target, effect.sabotageDelay, game);
+    }
+    if (effect.superWeapon) {
+        grantAresSpySuperWeapon(agent, effect, game);
+    }
+}
+
+/**
+ * Apply the five explicit `SpyEffect.<branch>Veterancy` flags.
+ *
+ * Antares stores the naval, aircraft and building branches on the house
+ * extension because the retail HouseClass has no flag for them.
+ */
+function applyAresSpyVeterancy(agent: any, effect: AresSpyEffectRules): void {
+    const production = agent?.owner?.production;
+    if (!production) return;
+    if (effect.infantryVeterancy) {
+        production.addVeteranType?.(FACTORY_TYPE.InfantryType);
+    }
+    if (effect.vehicleVeterancy) {
+        production.addVeteranType?.(FACTORY_TYPE.UnitType);
+    }
+    if (effect.navalVeterancy) {
+        production.addVeteranType?.(FACTORY_TYPE.NavalUnitType);
+    }
+    if (effect.aircraftVeterancy) {
+        production.addVeteranType?.(FACTORY_TYPE.AircraftType);
+    }
+    if (effect.buildingVeterancy) {
+        production.addVeteranType?.(FACTORY_TYPE.BuildingType);
+    }
+}
+
+/**
+ * Arm the spied building like a planted C4 charge.
+ *
+ * A negative `SpyEffect.SabotageDelay` falls back to the global C4 delay, in
+ * minutes. A delay of zero leaves the building unarmed.
+ */
+function applyAresSabotageDelay(target: any, sabotageDelay: number, game: any): void {
+    let delay = Math.trunc(sabotageDelay);
+    if (delay < 0) {
+        const globalDelay = game?.rules?.general?.c4Delay;
+        delay = Number.isFinite(globalDelay) ? Math.trunc(globalDelay * 900) : 0;
+    }
+    if (delay <= 0) return;
+    const trait = target.c4ChargeTrait;
+    if (trait && typeof trait.setCharge === "function") {
+        trait.setCharge(delay, game?.currentTick ?? 0, { player: target.owner });
+        return;
+    }
+    // Without a C4 charge trait the building cannot be armed; keep the
+    // authored delay observable instead of silently dropping it.
+    target.aresSabotageDelay = delay;
+}
+
+/**
+ * Grant the superweapon the spied building hands to the infiltrating house.
+ *
+ * Antares grants the superweapon as a one-shot gift: it is removed again
+ * once it has fired. `SpyEffect.SuperWeaponPermanent` additionally takes the
+ * superweapon off hold, so the infiltrating house cannot disable it.
+ */
+function grantAresSpySuperWeapon(agent: any, effect: AresSpyEffectRules, game: any): void {
+    const owner = agent?.owner;
+    if (!owner || !effect.superWeapon) return;
+    const superWeapons = owner.superWeaponsTrait;
+    if (!superWeapons) return;
+    const name = effect.superWeapon;
+    let superWeapon = superWeapons.get(name);
+    if (!superWeapon) {
+        const rules = game?.rules?.getSuperWeapon?.(name);
+        if (!rules) return;
+        superWeapon = game.createSuperWeapon(name, owner, true);
+        superWeapon.isGift = true;
+        superWeapons.add(superWeapon);
+    }
+    if (effect.superWeaponPermanent) {
+        superWeapon.aresPermanent = true;
+        if (typeof superWeapon.setCanHold === "function") {
+            superWeapon.setCanHold(false);
+        }
     }
 }
 

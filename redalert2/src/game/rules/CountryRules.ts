@@ -1,5 +1,11 @@
 import { SideType } from "@/game/SideType";
 import { AresSideRegistry, type CountryId, type SideId, type SideDescriptor } from "@/extensions/ares/AresSides";
+import {
+    parseAresCountryFileRules,
+    parseAresStartInMultiplayerRules,
+    type AresCountryFileRules,
+    type AresStartInMultiplayerRules,
+} from "@/extensions/ares/AresSideExtensions";
 const tooltipMap = new Map<string, string>([
     ["Americans", "STT:PlayerSideAmerica"],
     ["Alliance", "STT:PlayerSideKorea"],
@@ -50,6 +56,10 @@ export class CountryRules {
     private veteranUnits: string[];
     /** Ares `VeteranBuildings`: the buildings this country starts veteran. */
     private veteranBuildings: string[];
+    /** Antares `File.Observer*` / `File.Taunt`: the country's own files. */
+    public aresFiles?: AresCountryFileRules;
+    /** Antares `StartInMultiplayer.*`: this country's starting units. */
+    public aresStartInMultiplayer?: AresStartInMultiplayerRules;
     constructor(id: string) {
         this.id = id;
     }
@@ -101,6 +111,8 @@ export class CountryRules {
         this.veteranInfantry = ini.getArray("VeteranInfantry");
         this.veteranUnits = ini.getArray("VeteranUnits");
         this.veteranBuildings = ini.getArray("VeteranBuildings");
+        this.aresFiles = parseAresCountryFileRules(ini as any);
+        this.aresStartInMultiplayer = parseAresStartInMultiplayerRules(ini as any);
         return this;
     }
     get isMultiplayerPassive(): boolean {

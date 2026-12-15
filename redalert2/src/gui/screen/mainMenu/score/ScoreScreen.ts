@@ -2,7 +2,7 @@ import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { ScoreTable } from "@/gui/screen/mainMenu/score/ScoreTable";
 import { SideType } from "@/game/SideType";
-import { expandAresMultiplayerScoreBars, resolveMultiplayerScorePresentation, type MultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
+import { expandAresMultiplayerScoreBars, resolveCampaignScorePresentation, resolveMultiplayerScorePresentation, type CampaignScorePresentation, type MultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
 import { Engine } from "@/engine/Engine";
 import { MusicType } from "@/engine/sound/Music";
 import { MainMenuScreen } from "@/gui/screen/mainMenu/MainMenuScreen";
@@ -196,6 +196,45 @@ export function getScoreCampaignVictory(params: ScoreScreenParams): boolean | un
     return undefined;
 }
 
+/**
+ * Antares' mission par time, in seconds.
+ *
+ * The retail campaign INI authors a `Par` value per mission; Ares compares
+ * the elapsed mission time against it to pick the under-par or over-par
+ * score theme.
+ */
+function getCampaignParTimeSeconds(params: ScoreScreenParams): number | undefined {
+    const values = params.campaignLaunch?.campaign?.mission?.values;
+    const raw = values?.Par ?? values?.par;
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (text === undefined) return undefined;
+    const parsed = Number(String(text).trim());
+    if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+    return parsed;
+}
+
+/**
+ * Antares `CampaignScore.UnderParTheme`/`CampaignScore.OverParTheme`.
+ *
+ * The theme is selected by comparing the elapsed mission time against the
+ * mission's par time. Without an authored par time the under-par theme is
+ * used, matching Antares' behaviour when a mission has no par.
+ */
+export function resolveAresCampaignScoreTheme(
+    params: ScoreScreenParams,
+    presentation: CampaignScorePresentation | undefined,
+    elapsedSeconds: number | undefined,
+): string | undefined {
+    if (!presentation) return undefined;
+    const par = getCampaignParTimeSeconds(params);
+    if (par === undefined || elapsedSeconds === undefined) {
+        return presentation.underParTheme;
+    }
+    return elapsedSeconds > par
+        ? presentation.overParTheme
+        : presentation.underParTheme;
+}
+
 export class ScoreScreen extends MainMenuScreen {
     private strings: any;
     private jsxRenderer: any;
@@ -203,6 +242,7 @@ export class ScoreScreen extends MainMenuScreen {
     private scoreTable?: any;
     private reportUpdateTask?: Task<void>;
     private scorePresentation?: MultiplayerScorePresentation;
+    private campaignScorePresentation?: CampaignScorePresentation;
     private music?: { play(type: MusicType): Promise<void> };
     private rootController?: ScoreScreenRootController;
     private options: ScoreScreenOptions;
@@ -252,6 +292,11 @@ export class ScoreScreen extends MainMenuScreen {
         this.scorePresentation = resolveMultiplayerScorePresentation(
             params.localPlayer.country?.sideDefinition,
             params.localPlayer.country?.side ?? SideType.GDI,
+        );
+        // Antares `CampaignScore.*`: the campaign score screen uses its own
+        // background and transition art and its own score themes.
+        this.campaignScorePresentation = resolveCampaignScorePresentation(
+            params.localPlayer.country?.sideDefinition,
         );
         this.updateScoreMusic(params, undefined);
         this.initView(params, campaign, victory);
@@ -406,11 +451,26 @@ export class ScoreScreen extends MainMenuScreen {
         };
         const customAssetsAvailable = hasAssetPair(scorePresentation.image, scorePresentation.palette);
         const fallbackAssetsAvailable = hasAssetPair(fallbackPresentation.image, fallbackPresentation.palette);
-        const assets = customAssetsAvailable
-            ? { img: scorePresentation.image, pal: scorePresentation.palette }
-            : fallbackAssetsAvailable
-                ? { img: fallbackPresentation.image, pal: fallbackPresentation.palette }
-                : undefined;
+        // Antares `CampaignScore.Background`: the campaign score screen shows
+        // its own background image when the content authors one.
+        const campaignBackground = this.campaignScorePresentation?.background;
+        const campaignBackgroundAvailable = campaignBackground
+            ? (() => {
+                try {
+                    return !!Engine.vfs?.fileExists(campaignBackground);
+                }
+                catch {
+                    return false;
+                }
+            })()
+            : false;
+        const assets = campaignBackgroundAvailable
+            ? { img: campaignBackground!, pal: scorePresentation.palette }
+            : customAssetsAvailable
+                ? { img: scorePresentation.image, pal: scorePresentation.palette }
+                : fallbackAssetsAvailable
+                    ? { img: fallbackPresentation.image, pal: fallbackPresentation.palette }
+                    : undefined;
         const resolveExistingBars = (presentation: MultiplayerScorePresentation): string[] =>
             expandAresMultiplayerScoreBars(presentation.bars).filter((filename) => {
                 try {
@@ -485,7 +545,11 @@ export class ScoreScreen extends MainMenuScreen {
                 : result === WolGameReportResult.Loss
                     ? this.scorePresentation?.loseTheme
                     : undefined
-            : undefined;
+            : resolveAresCampaignScoreTheme(
+                params,
+                this.campaignScorePresentation,
+                this.resolveElapsedMissionSeconds(params),
+            );
         const nextMusicType = (theme || MusicType.Score) as MusicType;
         if (this.musicType === nextMusicType) {
             return;
@@ -494,6 +558,13 @@ export class ScoreScreen extends MainMenuScreen {
         this.music?.play(nextMusicType).catch((error) => {
             console.warn(`[ScoreScreen] Failed to play score theme "${String(nextMusicType)}"`, error);
         });
+    }
+    /** The elapsed mission time in seconds, when the game exposes it. */
+    private resolveElapsedMissionSeconds(params: ScoreScreenParams): number | undefined {
+        const currentTime = (params.game as any)?.currentTime;
+        if (!Number.isFinite(currentTime)) return undefined;
+        const speed = (params.game as any)?.speed?.value ?? 1;
+        return Math.floor(currentTime / 1000 / (speed || 1));
     }
     async onLeave(): Promise<void> {
         if (this.reportUpdateTask) {

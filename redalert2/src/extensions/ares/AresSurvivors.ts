@@ -65,18 +65,30 @@ export function isAresSurvivorRuntimeEnabled(rules?: any): boolean {
 
 export function getAresSurvivorPilotCount(object: any): number {
     const fallback = object?.rules?.crewed ? 1 : 0;
+    // Antares 3.0p1 names the key `Survivor.Pilots`; the documented Ares
+    // spelling `Survivor.PilotCount` is accepted as an alias.
+    const authored = numberValue(object?.rules, "survivorPilotCount", "Survivor.Pilots", Number.NaN);
+    if (Number.isFinite(authored)) {
+        return Math.max(0, Math.floor(authored));
+    }
     return Math.max(0, Math.floor(numberValue(object?.rules, "survivorPilotCount", "Survivor.PilotCount", fallback)));
 }
 
 export function getAresSurvivorPilotChance(object: any, crewEscapePercent: number): number {
     const prefix = rankPrefix(object?.veteranLevel);
+    // Antares reads the rank-specific chance with its `Promotable<T>`
+    // template: the base key `Survivor.PilotChance` applies to every rank
+    // and the rank key overrides it.
     const authored = percentValue(
         object?.rules,
         `survivor${prefix}PilotChance`,
         `Survivor.${prefix}PilotChance`,
         -1,
     );
-    const value = authored < 0 ? normalizePercentFallback(crewEscapePercent) : authored;
+    const base = authored < 0
+        ? percentValue(object?.rules, "survivorPilotChance", "Survivor.PilotChance", -1)
+        : authored;
+    const value = base < 0 ? normalizePercentFallback(crewEscapePercent) : base;
     return Math.max(0, Math.min(100, value));
 }
 
@@ -92,7 +104,11 @@ export function getAresSurvivorPassengerChance(object: any): number {
         `Survivor.${prefix}PassengerChance`,
         -1,
     );
-    return authored < 0 ? -1 : Math.max(0, Math.min(100, authored));
+    // The base key applies to every rank unless a rank key overrides it.
+    const base = authored < 0
+        ? percentValue(object?.rules, "survivorPassengerChance", "Survivor.PassengerChance", -1)
+        : authored;
+    return base < 0 ? -1 : Math.max(0, Math.min(100, base));
 }
 
 export function getAresTechnicianChance(object: any): number {

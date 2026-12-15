@@ -701,6 +701,10 @@ export class SuperWeaponsTrait {
                             blowUnplaceable: sourceRules.ares?.chronosphereBlowUnplaceable,
                             killCargo: sourceRules.ares?.chronosphereKillCargo,
                         },
+                        {
+                            source: sourceRules.ares?.chronosphereBlastSrc,
+                            destination: sourceRules.ares?.chronosphereBlastDest,
+                        },
                     ));
                     this.chronoSphereSources.delete(i);
                 }
@@ -717,7 +721,10 @@ export class SuperWeaponsTrait {
                     }
                     break;
                 case SuperWeaponType.ParaDrop: {
-                    const e = r.rules.general.paradrop.getParadropSquads(i.country.sideId ?? i.country.side);
+                    const e = r.rules.general.paradrop.getParadropSquadsForCountry(
+                        i.country?.id,
+                        i.country.sideId ?? i.country.side,
+                    );
                     for (const [h, u] of e.entries()) {
                         if (r.rules.hasObject(u.inf, ObjectType.Infantry)) {
                             t.push(new ParadropEffect(o, i, s, u, h));
@@ -785,13 +792,20 @@ export class SuperWeaponsTrait {
                         affectsUndeployable: e.ares?.chronosphereAffectsUndeployable,
                         blowUnplaceable: e.ares?.chronosphereBlowUnplaceable,
                         killCargo: e.ares?.chronosphereKillCargo,
+                    }, {
+                        source: e.ares?.chronosphereBlastSrc,
+                        destination: e.ares?.chronosphereBlastDest,
                     }));
                     break;
                 case SuperWeaponType.PsychicDominator:
                     t.push(new PsychicDominatorEffect(o, i, s, e.ares?.swDeferment, e.ares?.swRange, e.ares));
                     break;
                 case SuperWeaponType.GeneticConverter:
-                    t.push(new GeneticConverterEffect(o, i, s, e.range, e.ares?.swRange));
+                    t.push(new GeneticConverterEffect(o, i, s, e.range, e.ares?.swRange, {
+                        ignoreCyborg: e.ares?.mutateIgnoreCyborg ?? false,
+                        ignoreNotHuman: e.ares?.mutateIgnoreNotHuman ?? false,
+                        killNatural: e.ares?.mutateKillNatural ?? false,
+                    }));
                     break;
                 case SuperWeaponType.PsychicReveal:
                     t.push(new PsychicRevealEffect(o, i, s, e.ares?.swRange));

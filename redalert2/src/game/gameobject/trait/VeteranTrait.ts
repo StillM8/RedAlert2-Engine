@@ -14,6 +14,10 @@ import {
 } from '@/extensions/ares/AresVeterancy';
 import { getAresPassengerRules } from '@/extensions/ares/AresPassengers';
 import { getAresEffectiveCost } from '@/extensions/ares/AresAntaresTypeRules';
+import {
+    applyAresPromotionTypeConversion,
+    resolveAresPromotionTypeConversion,
+} from '@/extensions/ares/AresPromotionTypeConversion';
 
 /**
  * The price the game treats a type as having.
@@ -303,8 +307,39 @@ export class VeteranTrait implements NotifyTargetDestroy {
                 }
             }
         }
+        // Antares `Promote.VeteranType`/`Promote.EliteType`: the promoted unit
+        // turns into the named type, and then receives the authored
+        // experience on top of the experience it already had.
+        if (this.veteranLevel > VeteranLevel.None) {
+            const promotion = applyAresPromotionTypeConversion(gameObject, gameManager, this.veteranLevel);
+            if (promotion.converted && promotion.replacement) {
+                // The conversion replaced the unit: the new object carries the
+                // rank and the experience of the unit it replaces, plus the
+                // authored promotion experience.
+                const inheritedXp = this.xp + promotion.experience;
+                promotion.replacement.veteranTrait?.adoptRank(this.veteranLevel, inheritedXp, gameManager);
+                gameManager.events.dispatch(new UnitPromoteEvent(promotion.replacement, this.veteranLevel, silent, flash));
+                this.lastPromotion = { level: this.veteranLevel, flash };
+                return;
+            }
+        }
         gameManager.events.dispatch(new UnitPromoteEvent(gameObject, this.veteranLevel, silent, flash));
         this.lastPromotion = { level: this.veteranLevel, flash };
+    }
+
+    /**
+     * Take over the rank and accumulated experience of another object.
+     *
+     * Antares' `TechnoExt::UpdateType` converts the object in place and then
+     * recalculates its statistics, so the converted unit keeps the rank and
+     * the experience of the unit it replaces.
+     */
+    adoptRank(level: VeteranLevel, xp: number, gameManager: GameManager): void {
+        if (!Number.isFinite(level) || level < VeteranLevel.None) {
+            return;
+        }
+        this.setVeteranLevel(Math.min(level, this.veteranRules.veteranCap) as VeteranLevel);
+        this.xp = Number.isFinite(xp) && xp > 0 ? xp : 0;
     }
     /**
      * The presentation state of the last promotion.

@@ -208,10 +208,30 @@ export class BaseBuildingMission extends Mission {
         return count;
     }
     /**
+     * Antares `AI.BaseDefenseCounts`.
+     *
+     * The side may author its own per-difficulty static-defense budget.
+     * Undefined means the retail budget applies.
+     */
+    private getAresDefenseCap(playerStatus: PlayerData): number | undefined {
+        const side = playerStatus?.country?.sideDefinition;
+        const counts = side?.baseDefense?.counts;
+        if (!counts?.length) {
+            return undefined;
+        }
+        const difficultyIndex = this.getAresDifficultyIndex(playerStatus);
+        if (difficultyIndex === undefined) {
+            return undefined;
+        }
+        if (difficultyIndex >= counts.length) {
+            return undefined;
+        }
+        return counts[difficultyIndex];
+    }
+    /**
      * Map the bot's difficulty id onto Antares' AI difficulty index.
      */
-    private getAresDifficultyIndex(playerStatus: PlayerData): number | undefined {
-        const difficultyId = this.config?.difficultyId;
+    private getAresDifficultyIndex(playerStatus: PlayerData): number | undefined {        const difficultyId = this.config?.difficultyId;
         switch (difficultyId) {
             case "brutal":
                 return 0;
@@ -263,7 +283,8 @@ export class BaseBuildingMission extends Mission {
                 if (logic instanceof AntiGroundStaticDefence || logic instanceof AntiAirStaticDefence) {
                     priority *= this.config.defensePriorityMultiplier * (this.config.matchDoctrine?.doctrine.defensePriorityMultiplier ?? 1);
                     // Retail per-difficulty static-defense budget.
-                    const defenseCap = DEFENSE_CAP_BY_DIFFICULTY[this.config.difficultyId] ?? 20;
+                    const defenseCap = this.getAresDefenseCap(playerStatus) ??
+                        DEFENSE_CAP_BY_DIFFICULTY[this.config.difficultyId] ?? 20;
                     const owned = game.getVisibleUnits(playerStatus.name, "self", (r) => (r as any).isBaseDefense).length;
                     if (owned >= defenseCap) {
                         return -1;
