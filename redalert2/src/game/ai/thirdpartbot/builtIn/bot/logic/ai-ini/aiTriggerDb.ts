@@ -57,6 +57,52 @@ export interface AiTeamType {
      * TeamType.Suicide: the team is expendable and does not retreat.
      */
     suicide: boolean;
+    /**
+     * TeamType.Recruiter: the team calls its own stragglers back.
+     */
+    recruiter: boolean;
+    /**
+     * TeamType.LooseRecruit: the team may recruit units that are not part of
+     * the team.
+     */
+    looseRecruit: boolean;
+    /**
+     * TeamType.AreTeamMembersRecruitable: another team may take this team's
+     * members away.
+     */
+    areTeamMembersRecruitable: boolean;
+    /**
+     * TeamType.Annoyance: the team complains about the player instead of
+     * fighting.
+     */
+    annoyance: boolean;
+    /**
+     * TeamType.Whiner: the team complains when it is given an order it
+     * dislikes.
+     */
+    whiner: boolean;
+    /**
+     * TeamType.Reinforce: the team asks for replacements when it loses
+     * members.
+     */
+    reinforce: boolean;
+    /**
+     * TeamType.Prebuild: the team is built before the mission starts.
+     */
+    prebuild: boolean;
+    /**
+     * TeamType.Droppod: the team arrives by drop pod.
+     */
+    droppod: boolean;
+    /**
+     * TeamType.Loadable: the team may be loaded into a transport.
+     */
+    loadable: boolean;
+    /**
+     * TeamType.Full: the team may only be used when the player is at full
+     * strength.
+     */
+    full: boolean;
 }
 
 /**
@@ -288,6 +334,16 @@ export class AiTriggerDatabase {
                     avoidThreats: parseBool(section.getString("AvoidThreats")),
                     aggressive: parseBool(section.getString("Aggressive")),
                     suicide: parseBool(section.getString("Suicide")),
+                    recruiter: parseBool(section.getString("Recruiter")),
+                    looseRecruit: parseBool(section.getString("LooseRecruit")),
+                    areTeamMembersRecruitable: parseBool(section.getString("AreTeamMembersRecruitable")),
+                    annoyance: parseBool(section.getString("Annoyance")),
+                    whiner: parseBool(section.getString("Whiner")),
+                    reinforce: parseBool(section.getString("Reinforce")),
+                    prebuild: parseBool(section.getString("Prebuild")),
+                    droppod: parseBool(section.getString("Droppod")),
+                    loadable: parseBool(section.getString("Loadable")),
+                    full: parseBool(section.getString("Full")),
                 });
             }
         }

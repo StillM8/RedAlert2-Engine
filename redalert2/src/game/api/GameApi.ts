@@ -358,6 +358,23 @@ export class GameApi {
     getGeneralRules(): any {
         return this.game.rules.general;
     }
+    /**
+     * Raise a unit to a rank without granting it experience.
+     *
+     * The retail AI creates the members of a team authored with
+     * `TeamType.VeteranLevel=1` at veteran rank, so the bot needs a way to
+     * set the rank directly. The rank is clamped to the unit's own cap, and
+     * a unit that cannot be promoted is left alone.
+     */
+    promoteUnitToRank(objectId: any, level: number): boolean {
+        const object = this.game.getObjectById?.(objectId);
+        const trait = object?.veteranTrait;
+        if (!object || !trait || typeof trait.promoteToRank !== "function") {
+            return false;
+        }
+        trait.promoteToRank(level);
+        return true;
+    }
     getRulesIni(): string {
         return this.game.rules.getIni();
     }

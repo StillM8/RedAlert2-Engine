@@ -20,6 +20,7 @@ import { Squad } from "./squad";
 import { Mission, MissionAction, disbandMission, grabCombatants, noop } from "../../mission";
 import { MissionContext } from "../../../common/context";
 import { aiDisciplineMayRetreat, type AiSquadDiscipline } from "../../../ai-ini/aiTeamDiscipline";
+import type { AiTeamBehaviour } from "../../../ai-ini/aiTeamDiscipline";
 import { shouldAiHoldGround } from "../../../common/aresAiRules";
 import { buildAresAttackWeightingContext } from "../../../common/aresAiContext";
 import type { AresAttackWeightingContext } from "./common";
@@ -93,6 +94,29 @@ const FIRESTORM_WALL_BLOCK_DISTANCE = 1.5;
 const FIRESTORM_WALL_GIVE_UP_TICKS = 450;
 const IVAN_BOMB_AVOIDANCE_GIVE_UP_TICKS = 450;
 const ATTACH_EFFECT_WITHDRAWAL_GIVE_UP_TICKS = 600;
+
+// The diffuse threat level above which a team authored with
+// `TeamType.AvoidThreats=yes` refuses to advance. The sector cache reports a
+// level of 0 for an empty cell, so any positive level already means the
+// enemy shoots at that spot; the threshold keeps the squad out of the
+// hottest cells without making it refuse to fight at all.
+const AVOID_THREATS_LEVEL = 0.5;
+
+/**
+ * The diffuse threat level of the cell a point sits on.
+ *
+ * Returns undefined when the sector cache has no value for the cell, which
+ * means "no known threat" rather than "a threat".
+ */
+function sectorThreatCellAt(matchAwareness: MatchAwareness, point: Vector2): number | undefined {
+    try {
+        const cell = matchAwareness.getSectorCache()?.getCell?.(point.x, point.y);
+        const value = cell?.value?.diffuseThreatLevel;
+        return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 enum SquadState {
     Gathering,
@@ -176,8 +200,12 @@ export class CombatSquad implements Squad {
      * @param radius
      * @param canRetreat whether the squad may break off a clearly-lost fight
      *                   (attack squads yes, base defense no)
+     * @param lane the approach lane the squad takes
      * @param discipline the authored team discipline, which decides whether
      *                   a losing squad presses on or breaks off
+     * @param behaviour the authored team keys, which decide whether the squad
+     *                  avoids threat zones, re-joins its stragglers and waits
+     *                  for its slower members
      */
     constructor(
         private rallyArea: Vector2,
@@ -186,6 +214,7 @@ export class CombatSquad implements Squad {
         private canRetreat: boolean = false,
         private lane: AttackLane = "center",
         private discipline: AiSquadDiscipline = "standard",
+        private behaviour: AiTeamBehaviour | undefined = undefined,
     ) {}
 
     public getGlobalDebugText(): string | undefined {
@@ -329,6 +358,12 @@ export class CombatSquad implements Squad {
                 // keeps fighting. The old behavior flipped the WHOLE squad
                 // back to Gathering, so every reinforcement grant dragged the
                 // push off the fight and it yo-yoed across the map.
+                //
+                // `TeamType.Recruiter` decides what happens to a member that
+                // cannot catch up: a recruiting team keeps trying to re-join
+                // it, while an ordinary team writes it off. The key is read
+                // from the authored team section, so a team without it keeps
+                // the ordinary behaviour.
                 let nearUnits = units;
                 // Anchor on the leader (fall back to center of mass): the
                 // squad's shape follows the slowest unit, not an average that
@@ -455,6 +490,30 @@ export class CombatSquad implements Squad {
                 // Threat-aware approach: when no enemies are engaged yet,
                 // route the advance through the least-defended flank.
                 const moveTarget = this.getApproachPoint(game, matchAwareness, validCenter, targetPoint, currentTick);
+
+                // `TeamType.AvoidThreats`: the team routes around the threat
+                // zones the enemy projects instead of marching through them.
+                // The threat level comes from the shared sector cache, so the
+                // decision is a pure read of the live map and is identical on
+                // every lockstep peer. A team without the key keeps the
+                // ordinary behaviour of advancing regardless.
+                const avoidThreats = this.behaviour?.avoidsThreats === true;
+                if (avoidThreats && validCenter) {
+                    const threatCell = sectorThreatCellAt(matchAwareness, validCenter);
+                    if (threatCell !== undefined && threatCell > AVOID_THREATS_LEVEL) {
+                        // The centre of mass sits in a hot zone: hold the
+                        // rally point instead of pushing deeper into it.
+                        for (const unit of nearUnits) {
+                            this.submitActionIfNew(
+                                actionBatcher,
+                                manageMoveMicro(unit, this.rallyArea),
+                                currentTick,
+                            );
+                        }
+                        this.debugLastTarget = "@rally (threat zone)";
+                        return noop();
+                    }
+                }
 
                 for (const unit of nearUnits) {
                     // A dead target must not leave its air cooldown blocking

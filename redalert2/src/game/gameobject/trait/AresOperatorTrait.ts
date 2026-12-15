@@ -1,35 +1,55 @@
 import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "./interface/NotifyTick";
+import {
+    findAresOperatorPassenger,
+    isAresOperatorRequirementMet,
+    parseAresOperatorRequirement,
+    type AresOperatorRequirement,
+} from "@/extensions/ares/AresOperator";
 
 export interface AresOperatorRules {
     operator?: readonly string[];
     operatorAny?: boolean;
 }
 
-function normalize(value: unknown): string {
-    return String(value ?? "").trim().toLocaleLowerCase("en-US");
-}
-
-function passengersOf(object: any): readonly any[] {
-    return object?.transportTrait?.units ?? object?.garrisonTrait?.units ?? [];
-}
-
-function infantryTypeName(passenger: any): string {
-    return normalize(passenger?.name ?? passenger?.rules?.name);
+/**
+ * The operator requirement carried by a TechnoType.
+ *
+ * Returns undefined when the TechnoType authors no operator key, which is the
+ * vanilla path: the Techno is then operated regardless of its passengers.
+ */
+export function aresOperatorRequirementOf(
+    rules: AresOperatorRules | null | undefined,
+): AresOperatorRequirement | undefined {
+    if (!rules) return undefined;
+    const hasAny = rules.operatorAny === true;
+    const operators = rules.operator ?? [];
+    if (!hasAny && operators.length === 0) {
+        return undefined;
+    }
+    if (hasAny) {
+        return { operators: [], any: true };
+    }
+    return parseAresOperatorRequirement(operators);
 }
 
 /**
- * Ares Operator= is a data-defined capability, not a second power system.
- * A vehicle uses its transport passengers and an InfantryAbsorb building uses
- * its garrison passengers.  The same predicate is used by the runtime trait
- * and tests so the two host paths cannot drift apart.
+ * Whether the host currently satisfies its operator requirement.
+ *
+ * The wrapper keeps the historical call shape (a rules-plus-host object) so
+ * the existing callers and tests keep working, while the decision itself now
+ * lives in the shared Ares operator module.
  */
-export function isAresOperatorSatisfied(object: AresOperatorRules & { transportTrait?: any; garrisonTrait?: any }): boolean {
-    const passengers = passengersOf(object).filter((passenger) => passenger?.isInfantry?.() === true);
-    if (!passengers.length) return false;
-    if (object.operatorAny) return true;
-    const required = new Set((object.operator ?? []).map(normalize).filter(Boolean));
-    return passengers.some((passenger) => required.has(infantryTypeName(passenger)));
+export function isAresOperatorSatisfied(
+    object: AresOperatorRules & { transportTrait?: any; garrisonTrait?: any },
+): boolean {
+    const requirement = aresOperatorRequirementOf(object);
+    if (!requirement) {
+        // No authored requirement: the Techno is operated, exactly as in
+        // vanilla and as in Antares' `IsOperated`.
+        return true;
+    }
+    return isAresOperatorRequirementMet(requirement, object);
 }
 
 /**
@@ -44,14 +64,36 @@ export class AresOperatorTrait implements NotifyTick {
         return this.offline;
     }
 
+    /**
+     * The authored requirement of the host's TechnoType.
+     *
+     * The TechnoType keeps the parsed `Operator=` list and the `_ANY_`
+     * sentinel separately, so the requirement is rebuilt from those two
+     * fields rather than from a re-parsed string. A TechnoType that authors
+     * neither carries no requirement at all, which keeps the vanilla path.
+     */
     isOperated(object: any): boolean {
         const rules = object.rules ?? object;
-        return isAresOperatorSatisfied({
-            operator: rules.operator,
-            operatorAny: rules.operatorAny,
-            transportTrait: object.transportTrait,
-            garrisonTrait: object.garrisonTrait,
-        });
+        const requirement = aresOperatorRequirementOf(rules);
+        if (!requirement) {
+            return true;
+        }
+        return isAresOperatorRequirementMet(requirement, object);
+    }
+
+    /**
+     * The passenger that currently operates the host.
+     *
+     * The runtime needs this to remove exactly the operator when the driver
+     * is killed, so the resolution lives next to the predicate.
+     */
+    findOperatorPassenger(object: any): any | undefined {
+        const rules = object?.rules ?? object;
+        const requirement = aresOperatorRequirementOf(rules);
+        if (!requirement) {
+            return undefined;
+        }
+        return findAresOperatorPassenger(requirement, object);
     }
 
     [NotifyTick.onTick](object: any): void {

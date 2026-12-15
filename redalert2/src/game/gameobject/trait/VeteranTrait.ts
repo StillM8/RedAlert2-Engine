@@ -203,6 +203,25 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.xp = 0;
         this.gameObject.armedTrait?.toggleEliteWeapons?.(false);
     }
+    /**
+     * Raise a unit to a rank without granting it experience.
+     *
+     * The retail AI creates the members of a veteran team at veteran rank
+     * (`TeamType.VeteranLevel`), so the rank is set directly rather than
+     * earned through kills. The rank is clamped to the unit's own cap, and a
+     * request that does not raise the rank leaves the accumulated experience
+     * alone.
+     */
+    promoteToRank(level: VeteranLevel): void {
+        if (!Number.isFinite(level)) {
+            return;
+        }
+        const capped = Math.min(Math.max(level, VeteranLevel.None), this.veteranRules.veteranCap) as VeteranLevel;
+        if (capped === this.veteranLevel) {
+            return;
+        }
+        this.setVeteranLevel(capped);
+    }
     private setVeteranLevel(level: VeteranLevel): void {
         this.veteranLevel = level;
         this.gameObject.armedTrait?.toggleEliteWeapons?.(this.veteranLevel === VeteranLevel.Elite);

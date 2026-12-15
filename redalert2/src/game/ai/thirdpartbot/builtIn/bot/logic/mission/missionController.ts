@@ -391,7 +391,6 @@ export class MissionController {
         this.unitIdToMission.set(unit.id, mission);
         actionsApi.setUnitDebugText(unit.id, mission.getUniqueName() + "_" + unit.id);
     }
-
     private removeUnitFromMission(mission: Mission<any>, unitId: number, actionsApi: ActionsApi) {
         mission.removeUnit(unitId);
         this.unitIdToMission.delete(unitId);
