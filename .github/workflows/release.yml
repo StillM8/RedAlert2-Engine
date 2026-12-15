@@ -189,7 +189,10 @@ jobs:
             echo "::error::Published/tagged releases require all four ANDROID_RELEASE_* signing secrets, or allow_unsigned."
             exit 1
           fi
-          if [[ "$PUBLISH_RELEASE" == "true" ]]; then
+          # The mode follows the secrets, not the intent: an APK is signed
+          # with the release keystore when the keystore is there, and with a
+          # throwaway development key when it is not.
+          if [[ "$configured" -eq 4 ]]; then
             echo "mode=production" >> "$GITHUB_OUTPUT"
           else
             echo "mode=development" >> "$GITHUB_OUTPUT"
@@ -244,7 +247,15 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/36.0.0"
-          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          # The APK is found by searching the release output directory, because
+          # the exact file name depends on the Gradle and Android Gradle
+          # Plugin versions in use.
+          UNSIGNED=""
+          while IFS= read -r candidate; do
+            if [[ -z "$UNSIGNED" || "$candidate" < "$UNSIGNED" ]]; then
+              UNSIGNED="$candidate"
+            fi
+          done < <(find android/app/build/outputs/apk/release -maxdepth 1 -name "*.apk" -type f 2>/dev/null | sort)
           if [[ "$SIGNING_MODE" == "production" ]]; then
             OUTPUT="release-assets/Open-RTS-Engine-${RELEASE_VERSION}-android.apk"
           else
