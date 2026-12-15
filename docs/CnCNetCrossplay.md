@@ -151,6 +151,26 @@ C&C Net service. That is the strongest evidence that the pairing is
 achievable, and it is also the best available description of the retail
 client's expectations.
 
+### The client is GPL-3.0
+
+The XNA/MonoGame client that the C&C Net service is built around is
+published under the **GNU General Public License version 3**, with an
+additional permission under section 7 for work that links the Steamworks
+SDK. Its copyright is held jointly by CnCNet and Rampastring.
+
+That matters twice over:
+
+- The **protocol** may be read and reimplemented, and the client's own
+  source is the clearest description of what a retail client expects. That
+  is the reference for the handshake.
+- The client is a **native binary** that runs alongside the retail game.
+  It is not a browser, so Open RTS Engine cannot be one. Crossplay means
+  Open RTS Engine speaking the same wire protocol, not shipping the client.
+
+The client's own description says it supports Mental Omega and the Yuri's
+Revenge service, so the pairing the user wants is one the service already
+serves.
+
 ## What the engine already has
 
 | Need | The engine has it |
