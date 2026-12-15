@@ -284,6 +284,10 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUTPUT"
           "$BUILD_TOOLS/zipalign" -c -p 4 "$OUTPUT"
           test -s "$OUTPUT"
+          # The signer leaves an id-signature sidecar next to the APK. It is
+          # only useful for an incremental install from the store, so it is
+          # not part of the release.
+          rm -f "$OUTPUT.idsig"
 
       - uses: actions/upload-artifact@v5
         with:
@@ -781,5 +785,7 @@ jobs:
             gh "${args[@]}"
           fi
 
-          mapfile -d '' ASSETS < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
+          # Only the release artifacts are published; the sidecar files the
+          # platform tools leave behind are not part of the release.
+          mapfile -d '' ASSETS < <(find release-assets -maxdepth 1 -type f ! -name "*.idsig" -print0 | sort -z)
           gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
