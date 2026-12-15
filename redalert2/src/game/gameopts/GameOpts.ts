@@ -1,3 +1,4 @@
+import type { CnCNetMatchSession } from "@/network/cncnet/CnCNetSession";
 import type { CampaignLaunch as CatalogCampaignLaunch } from "@/campaign/CampaignTypes";
 
 export interface CampaignSession {
@@ -138,5 +139,10 @@ export interface GameOpts {
     session?: CampaignSession;
     campaignSession?: CampaignSession;
     isCampaign?: boolean;
+    /**
+     * The C&C Net session the match is played in, read from the
+     * `spawn.ini` the C&C Net client writes beside the game.
+     */
+    cncNetSession?: CnCNetMatchSession;
     unknown?: string;
 }

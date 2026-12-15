@@ -1,3 +1,4 @@
+import { readCnCNetSessionFromVfs } from "@/network/cncnet/CnCNetSpawnIni";
 import { DataStream } from '@/data/DataStream';
 import { Palette } from '@/data/Palette';
 import { PcxFile } from '@/data/PcxFile';
@@ -338,7 +339,15 @@ export class GameLoader {
         const theaterIni = Engine.getTheaterIni(activeEngine, mapFile.theaterType);
         const tileSets = new TileSets(theaterIni);
         tileSets.loadTileData(Engine.getTileData(), theaterSettings.extension);
-        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger);
+        // A C&C Net session is written into the `spawn.ini` beside the game
+        // by the client that launched it. The session is read here so the
+        // match knows which tunnel the peers are reached through.
+        const cncNetSession = gameOptions.cncNetSession ??
+            await readCnCNetSessionFromVfs(Engine.vfs as any);
+        const effectiveGameOptions = cncNetSession
+            ? { ...gameOptions, cncNetSession }
+            : gameOptions;
+        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, effectiveGameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger);
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {
