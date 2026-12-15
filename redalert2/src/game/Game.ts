@@ -793,7 +793,9 @@ export class Game {
             if (!mcvName) {
                 throw new Error("No suitable MCV found for player country " + player.country?.name);
             }
-            const mcvRules = this.rules.getObject(mcvName, ObjectType.Building);
+            // The base unit is a construction vehicle, so it is looked up
+            // among the vehicles rather than the buildings.
+            const mcvRules = this.rules.getObject(mcvName, ObjectType.Vehicle);
             const mcv = this.createUnitForPlayer(mcvRules, player);
             this.spawnObject(mcv, startTile);
             const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()], availableUnits, player.country);

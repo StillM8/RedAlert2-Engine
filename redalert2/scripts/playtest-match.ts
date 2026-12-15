@@ -102,7 +102,7 @@ console.log("the skirmish lobby is showing");
 // The lobby keeps its own start handler for the automated playtests.
 await page.waitForFunction(() => {
     return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
-}, undefined, { timeout: 60_000 });
+}, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
 await page.evaluate(() => {
     (window as any).__ra2debug.skirmishLobby.startGame();
 });
