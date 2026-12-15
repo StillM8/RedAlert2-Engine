@@ -296,6 +296,28 @@ produce, and the tunnel client's state machine.
 - **The retail handshake.** This is the part that decides whether retail
   players can join, and it is described below.
 
+## What is built
+
+- **The session is read.** The engine reads the `spawn.ini` the client
+  wrote and carries the tunnel address, the session identifier, the host
+  flag, the port, the protocol version, the frame send rate and the maximum
+  lead in the game options. A player who does not use the client has no
+  `spawn.ini`, and one that cannot be read is treated the same way, so the
+  game starts normally.
+- **The wire format and the tunnel packet.** The integers are in network
+  byte order, a string is written with its terminator, and the tunnel's own
+  header carries the two identifiers little-endian.
+- **The tunnel client.** It owns the peer's identifier, the peers it has
+  heard from, the packets waiting to be sent and the packets that have
+  arrived. It moves opaque packets and knows nothing about the game's
+  protocol, so the lockstep protocol rides on it unchanged.
+- **The master server client.** It reads the live tunnels and the players
+  on them.
+
+The remaining work is the transport, the registration and the handshake.
+The first two are bounded. The third is a research task, and it is where
+the risk is.
+
 ## The recommendation
 
 Build it in three steps, in this order, so that each one is useful on its
