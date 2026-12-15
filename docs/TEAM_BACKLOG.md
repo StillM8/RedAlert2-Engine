@@ -73,6 +73,16 @@ resulting diff for stale claims and proprietary information before sharing.
   distribution. A repository licence file or automated build is not proof
   that all upstream code or content may be distributed. This is the remaining
   blocker that a build cannot clear.
+- **C&C Net crossplay:** In progress. The wire format, the tunnel packet
+  header and the tunnel client are built and tested against the byte
+  sequences the C&C Net sources produce, and the master server client reads
+  the live tunnels and the players on them. What remains is the UDP
+  transport, because a browser cannot open a raw UDP socket and so the
+  tunnel has to be reached through a helper, and the retail handshake, which
+  is the part that decides whether the retail clients can join. That one is
+  a research task rather than an implementation task, because the retail
+  protocol was never published as a specification. The assessment is in
+  [C&C Net crossplay](CnCNetCrossplay.md).
 - **A whole match served over HTTP:** Done. A browser reads the archives
   and the loose files of a game installation straight from a host, so a full
   installation runs without ever being stored in the browser. The playtest
