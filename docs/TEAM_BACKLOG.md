@@ -62,11 +62,17 @@ resulting diff for stale claims and proprietary information before sharing.
   `scripts/generate-brand-assets.py`. What remains open is the rights review
   below, plus inspecting every final artifact (APK, bundles, packages)
   separately, since the guard only covers the frontend staging tree.
-- **Rights and attribution:** Resolve the source and license uncertainties in
-  [third-party notices](../THIRD-PARTY-NOTICES.md) with the appropriate rights
-  holders before public distribution. A repository license file or automated
-  build is not proof that all upstream code or content may be distributed.
-  This is the remaining blocker that a build cannot clear.
+- **Rights and attribution:** Partly resolved. The skirmish AI's upstream
+  author published an MIT licence on 4 December 2026, so the largest
+  uncertainty in the [third-party notices](../THIRD-PARTY-NOTICES.md) is
+  settled; the MIT notice is reproduced beside the code it covers. What
+  remains is the engine itself: it descends from Chrono Divide and RA2WEB,
+  whose game client was never open-sourced and whose author states that the
+  rights are someone else's, so the GPL-3.0 grant this repository relies on
+  is unverified. That has to be put to the rights holder before public
+  distribution. A repository licence file or automated build is not proof
+  that all upstream code or content may be distributed. This is the remaining
+  blocker that a build cannot clear.
 - **Branding:** Resolved. The Tauri product name and window title, the
   Android launcher label and theme, the iOS display name, the web title and
   fallback copy, and the release artifact filenames all use the neutral
