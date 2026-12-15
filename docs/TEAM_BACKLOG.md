@@ -73,6 +73,14 @@ resulting diff for stale claims and proprietary information before sharing.
   distribution. A repository licence file or automated build is not proof
   that all upstream code or content may be distributed. This is the remaining
   blocker that a build cannot clear.
+- **First published release:** Done. `engine-v0.1.0-beta.2` is published
+  with the Android APK, the Windows portable and setup executables, the
+  Linux AppImage, DEB, RPM and portable archive, the Intel and Apple Silicon
+  macOS disk images and application archives, and the SHA-256 checksums.
+  Every platform build runs in CI and the release is published from the
+  repository rather than from a machine. The artifacts are not signed,
+  because the repository has no signing secrets; the release notes say so
+  plainly, and the pipeline signs them as soon as the secrets are there.
 - **Branding:** Resolved. The Tauri product name and window title, the
   Android launcher label and theme, the iOS display name, the web title and
   fallback copy, and the release artifact filenames all use the neutral
