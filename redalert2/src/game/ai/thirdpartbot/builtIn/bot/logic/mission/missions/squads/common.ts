@@ -7,6 +7,7 @@ import {
     evaluateAresAbductionTarget,
     type AresAbductorWeapon,
 } from "@/extensions/ares/AresChronoPrisonAiEligibility";
+import { aresAbductionHoldAccepts } from "@/extensions/ares/AresChronoPrisonHold";
 import {
     aresBountyEligibleFor,
     aresBountyHunterEnabled,
@@ -198,12 +199,16 @@ export function getAttackWeight(
     // of killing it. When the authored rules allow it, prefer an abductable
     // target over a plain kill, because a prisoner is worth more than a corpse.
     // This only applies when the content actually authors the Ares payload.
+    //
+    // The transport-capacity and disposal side decides whether the shot
+    // actually captures: a hold with no room left turns the shot into a
+    // plain kill, so the bot must not treat it as a capture then.
     const abduction = evaluateAresAbductionTarget(aresAbductorWeaponOf(attacker), {
         chronoPrison: (target.rules as any)?.aresChronoPrison ?? null,
         maxHitPoints: target.maxHitPoints,
         hitPoints: target.hitPoints,
     });
-    if (abduction.eligible) {
+    if (abduction.eligible && aresAbductionCaptures(attacker, target)) {
         bonus += 10;
     }
 
@@ -238,6 +243,15 @@ export function getAttackWeight(
         bonus += poweredByBonus;
     }
 
+    // Ares PoweredBy, the other side: a unit whose providers are ALL gone is
+    // already shut down, so it is not shooting back. The AI reads the
+    // authored list and the live provider state, so a content with no
+    // `PoweredBy` list keeps the plain weighting.
+    const dependentValue = aresContext?.poweredByDependentValue?.(target) ?? 0;
+    if (dependentValue !== 0) {
+        bonus += dependentValue;
+    }
+
     return 1000000 - distance + bonus;
 }
 
@@ -264,6 +278,12 @@ export interface AresAttackWeightingContext {
      * `PoweredBy` list.
      */
     isCriticalPoweredByProvider?(target: UnitData): boolean;
+    /**
+     * Ares PoweredBy, the other side: resolves what a dependent unit is
+     * worth while its power is cut. Undefined when the content authors no
+     * `PoweredBy` list.
+     */
+    poweredByDependentValue?(target: UnitData): number;
 }
 
 /**
@@ -340,6 +360,38 @@ export function aresAbductorWeaponOf(attacker: UnitData): AresAbductorWeapon | n
         abductBelowPercent: chronoPrison.abductBelowPercent,
         maxHealth: chronoPrison.maxHealth,
     };
+}
+
+/**
+ * Whether the abduction attempt actually captures the target.
+ *
+ * Antares rejects the abduction when the victim is bigger than the
+ * transport's size limit or than the room left in the hold, and the victim
+ * is then killed by the ordinary damage path. The AI has to see that: a
+ * full hold turns the shot into a plain kill, so the bot must not pay the
+ * "prisoner" bonus for it.
+ *
+ * The hold state comes from the API snapshot, which reports it for every
+ * unit that has a transport hold.
+ */
+export function aresAbductionCaptures(attacker: UnitData, target: UnitData): boolean {
+    const hold = (attacker as any)?.abductionHold;
+    if (!hold) {
+        // Without a hold snapshot the bot cannot tell; the runtime's own
+        // eligibility gates already decided the shot is worth taking.
+        return true;
+    }
+    const victimSize = Number((target.rules as any)?.size ?? 0);
+    return aresAbductionHoldAccepts(
+        {
+            capacity: hold.capacity,
+            occupied: hold.occupied,
+            available: hold.available,
+            sizeLimit: hold.sizeLimit,
+            passengerCount: 0,
+        },
+        victimSize,
+    );
 }
 
 /**

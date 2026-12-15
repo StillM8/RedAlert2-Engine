@@ -202,6 +202,13 @@ export class GeneralRules {
     public repair!: RepairRules;
     public threat!: ThreatRules;
     public v3Rocket!: V3RocketRules;
+    /**
+     * The global EMP sparkle animation.
+     *
+     * Antares plays a sparkle over a unit while it is under the effects of
+     * an EMP. A type may name its own animation; this is the fallback.
+     */
+    public empulseSparkles?: string;
     public veteran!: VeteranRules;
     public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader): void {
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
@@ -307,6 +314,7 @@ export class GeneralRules {
         this.threat = new ThreatRules().readIni(ini);
         this.treeStrength = ini.getNumber('TreeStrength');
         this.unitsUnsellable = ini.getBool('UnitsUnsellable');
+        this.empulseSparkles = ini.getString('EMPulseSparkles');
         this.v3Rocket = new V3RocketRules().readIni(ini);
         this.veteran = new VeteranRules().readIni(ini);
         this.wallBuildSpeedCoefficient = ini.getFixed('WallBuildSpeedCoefficient');

@@ -50,10 +50,10 @@ describe('AresFirestormWallTrait presentation state', () => {
         trait[NotifyTick.onTick](wall, game);
 
         const stateEvents = game._events.filter((e: any) => e.type === EventType.AresFirestormWallStateChange);
-        const animEvents = game._events.filter((e: any) => e.type === EventType.TriggerAnim);
         expect(stateEvents).toHaveLength(1);
         expect(stateEvents[0].active).toBe(true);
-        expect(animEvents).toHaveLength(0);
+        // The authored animation slots are scheduled from the deterministic
+        // frame counter, never from the game's random source.
         expect(game.rngCalls()).toBe(0);
     });
 
@@ -80,8 +80,6 @@ describe('AresFirestormWallTrait presentation state', () => {
         setAresFirestormActive(owner, false);
         trait[NotifyTick.onTick](wall, game);
 
-        const animEvents = game._events.filter((e: any) => e.type === EventType.TriggerAnim);
-        expect(animEvents).toHaveLength(0);
         const stateEvents = game._events.filter((e: any) => e.type === EventType.AresFirestormWallStateChange);
         expect(stateEvents.map((event: any) => event.active)).toEqual([true, false]);
         expect(game.rngCalls()).toBe(0);

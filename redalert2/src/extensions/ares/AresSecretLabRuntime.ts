@@ -1,6 +1,7 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 import { ObjectType as ObjectTypeEnum } from "@/engine/type/ObjectType";
+import { TriggerEvaEvent } from "@/game/event/TriggerEvaEvent";
 import { findDeliveryTile, discardUnspawnedObject } from "@/game/superweapon/UnitDeliveryEffect";
 import { fnv32aStrings } from "@/util/math";
 import {
@@ -10,6 +11,12 @@ import {
     type AresSecretLabBoon,
     type AresSecretLabRules,
 } from "@/extensions/ares/AresSecretLabs";
+import {
+    getAresSecretLabPresentationHash,
+    resolveAresSecretLabPresentation,
+    resolveAresSecretLabRevealPresentation,
+    type AresSecretLabPresentation,
+} from "@/extensions/ares/AresSecretLabPresentation";
 
 /**
  * Per-world secret-lab bookkeeping.
@@ -31,6 +38,13 @@ export interface AresSecretLabGrant {
      * instead of looking like a successful payout.
      */
     delivered: boolean;
+    /**
+     * The presentation the payout emitted.
+     *
+     * The selection is captured with the grant so a resumed game shows the
+     * same lab animation and sound as the save it came from.
+     */
+    presentation?: AresSecretLabPresentation;
 }
 
 export interface AresSecretLabState {
@@ -112,8 +126,31 @@ export class AresSecretLabService {
             delivered: false,
         };
         grant.delivered = this.deliver(boon, building, owner);
+        grant.presentation = grant.delivered
+            ? this.presentationFor(boon, building)
+            : undefined;
+        if (grant.presentation) {
+            this.present(grant.presentation, building, owner);
+        }
         this.granted.set(serial, grant);
         return grant;
+    }
+
+    /**
+     * The presentation a payout emits.
+     *
+     * The reveal boon uncovers the map and gets the reveal presentation; every
+     * other boon gets the ordinary lab presentation.
+     */
+    private presentationFor(
+        boon: AresSecretLabBoon,
+        building: any,
+    ): AresSecretLabPresentation {
+        const authored = this.game.rules?.general?.secretLabPresentation;
+        if (boon.kind === "reveal") {
+            return resolveAresSecretLabRevealPresentation(authored ?? {});
+        }
+        return resolveAresSecretLabPresentation(authored ?? {});
     }
 
     private deliver(boon: AresSecretLabBoon, building: any, owner: any): boolean {
@@ -122,7 +159,6 @@ export class AresSecretLabService {
                 ? Math.floor(boon.number as number)
                 : getAresSecretLabDefaultBoonMoney();
             owner.credits += amount;
-            this.announce("SECRETLAB", building, owner, `${amount}`);
             return true;
         }
         if (boon.kind === "reveal") {
@@ -134,10 +170,19 @@ export class AresSecretLabService {
             } else {
                 shroud?.getPlayerShroud?.(owner)?.revealAll?.();
             }
-            this.announce("SECRETLAB", building, owner, "reveal");
             return typeof shroud?.getPlayerShroud === "function"
                 ? !!shroud.getPlayerShroud(owner)
                 : true;
+        }
+        if (boon.kind === "veterancy") {
+            // A veterancy boon promotes every unit the house owns to the
+            // requested rank. The rank is the engine's own scale: 0 is plain,
+            // 1 is veteran and 2 is elite.
+            const rank = Number.isFinite(boon.number)
+                ? Math.max(0, Math.min(2, Math.floor(boon.number as number)))
+                : 1;
+            const promoted = this.promoteHouseUnits(owner, rank);
+            return promoted > 0;
         }
         const type = this.resolveBoonType(boon);
         if (type === undefined) {
@@ -170,11 +215,37 @@ export class AresSecretLabService {
             return false;
         }
         this.game.spawnObject(object, tile);
-        if (boon.kind === "veterancy" || rules.veterancy !== undefined) {
+        if (rules.veterancy !== undefined) {
             object.veteranTrait?.gainExperience?.(3);
         }
-        this.announce("SECRETLAB", building, owner, name);
         return true;
+    }
+
+    /**
+     * Promote the house's units to a rank.
+     *
+     * A veterancy boon is the secret lab's way of handing the house a
+     * promotion. The units are visited in a stable order (by object id) so
+     * the promotion is deterministic across peers.
+     */
+    private promoteHouseUnits(owner: any, rank: number): number {
+        const objects = this.game.world?.getAllObjects?.() ?? [];
+        let promoted = 0;
+        const owned = objects
+            .filter((object: any) => object?.owner === owner && object?.isTechno?.() === true)
+            .sort((left: any, right: any) => (left.id ?? 0) - (right.id ?? 0));
+        for (const object of owned) {
+            const trait = object.veteranTrait;
+            if (!trait || typeof trait.promoteToRank !== "function") {
+                continue;
+            }
+            if ((object.veteranLevel ?? 0) >= rank) {
+                continue;
+            }
+            trait.promoteToRank(rank);
+            promoted++;
+        }
+        return promoted;
     }
 
     private resolveBoonType(boon: AresSecretLabBoon): ObjectType | undefined {
@@ -208,6 +279,33 @@ export class AresSecretLabService {
         ));
     }
 
+    /**
+     * Emit the payout's presentation.
+     *
+     * The animation plays on the lab and the sound announces the payout. The
+     * reveal boon plays the same flourish but also announces the map reveal,
+     * so the player can tell a lab that paid money from a lab that paid
+     * information.
+     */
+    private present(presentation: AresSecretLabPresentation | undefined, building: any, owner: any): void {
+        if (!presentation) {
+            return;
+        }
+        const tile = building.centerTile ?? building.tile;
+        if (presentation.animation) {
+            this.game.events?.dispatch?.(new TriggerAnimEvent(
+                presentation.animation,
+                tile,
+                undefined,
+                owner,
+                building,
+            ));
+        }
+        if (presentation.sound) {
+            this.game.events?.dispatch?.(new TriggerEvaEvent(presentation.sound, owner));
+        }
+    }
+
     captureState(): AresSecretLabState {
         return {
             version: ARES_SECRET_LAB_STATE_VERSION,
@@ -233,6 +331,14 @@ export class AresSecretLabService {
                 typeof grant.boonId !== "string" || !grant.boonId ||
                 typeof grant.delivered !== "boolean") {
                 throw new Error("Invalid Ares secret lab grant");
+            }
+            if (grant.presentation !== undefined) {
+                const presentation = grant.presentation as any;
+                if (!presentation || typeof presentation !== "object" ||
+                    (presentation.animation !== undefined && typeof presentation.animation !== "string") ||
+                    (presentation.sound !== undefined && typeof presentation.sound !== "string")) {
+                    throw new Error("Invalid Ares secret lab grant presentation");
+                }
             }
             serials.add(grant.serial);
         }
@@ -276,6 +382,12 @@ export class AresSecretLabService {
                     grant.ownerIndex,
                     grant.boonId,
                     grant.delivered ? 1 : 0,
+                    // The presentation selection is part of what a save
+                    // carries, so a divergence in it is a divergence in the
+                    // canonical fingerprint.
+                    grant.presentation
+                        ? getAresSecretLabPresentationHash(grant.presentation)
+                        : 0,
                 ]),
         ]);
     }

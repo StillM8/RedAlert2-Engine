@@ -198,6 +198,8 @@ export interface AiTeamBehaviour {
     readonly veteranLevel: number;
     /** The team calls its stragglers back. */
     readonly recruitsStragglers: boolean;
+    /** The team may recruit units that are not part of the team. */
+    readonly looseRecruit: boolean;
     /** The team's members may be taken by another team. */
     readonly membersRecruitable: boolean;
     /** The team routes around visible threat zones. */
@@ -237,6 +239,7 @@ export function resolveAiTeamBehaviour(
         veteranRank: resolveAiTeamVeteranRank(authored.veteranLevel),
         veteranLevel: aiTeamVeteranLevel(authored.veteranLevel),
         recruitsStragglers: aiTeamRecruitsStragglers(authored),
+        looseRecruit: authored.looseRecruit === true,
         membersRecruitable: aiTeamMembersRecruitable(authored),
         avoidsThreats: aiTeamAvoidsThreats(authored),
         guardsSlower: aiTeamGuardsSlower(authored),

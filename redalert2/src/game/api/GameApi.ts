@@ -1,5 +1,6 @@
 import { PowerLevel } from "@/game/player/trait/PowerTrait";
 import { getAresPreferredTargetingCell } from "@/extensions/ares/AresSuperWeaponTargetingCell";
+import { readAresAbductionHoldState } from "@/extensions/ares/AresChronoPrisonHold";
 import { MapApi } from "@/game/api/MapApi";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { GameSpeed } from "@/game/GameSpeed";
@@ -271,6 +272,29 @@ export class GameApi {
                 garrisonUnitsMax: unit.isBuilding() ? unit.garrisonTrait?.maxOccupants : undefined,
                 passengerSlotCount: unit.isVehicle() ? unit.transportTrait?.getOccupiedCapacity() : undefined,
                 passengerSlotMax: unit.isVehicle() ? unit.transportTrait?.getMaxCapacity() : undefined,
+                // The Ares Chrono Prison hold, in passenger-size units. The AI
+                // needs the room left in an abducting transport's hold to tell
+                // a capture from a kill.
+                ...(() => {
+                    if (!unit.isVehicle() || !unit.transportTrait) {
+                        return {};
+                    }
+                    const hold = readAresAbductionHoldState({
+                        transportTrait: unit.transportTrait as any,
+                        rules: unit.rules,
+                    });
+                    if (hold.capacity <= 0) {
+                        return {};
+                    }
+                    return {
+                        abductionHold: {
+                            capacity: hold.capacity,
+                            occupied: hold.occupied,
+                            available: hold.available,
+                            sizeLimit: hold.sizeLimit,
+                        },
+                    };
+                })(),
                 isIdle: !unit.unitOrderTrait.hasTasks(),
                 canMove: unit.isUnit() ? !unit.moveTrait.isDisabled() : undefined,
                 velocity: unit.isUnit() ? unit.moveTrait.velocity.clone() : undefined,

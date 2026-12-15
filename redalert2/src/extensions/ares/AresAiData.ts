@@ -442,7 +442,9 @@ export function aresSecretLabBoonValue(boon: AresSecretLabBoonLike | null | unde
             // the lab is competitive with other capture targets.
             return 500;
         case "veterancy":
-            return 300;
+            // A promotion is worth a good deal to a house that has to earn
+            // the ranks through kills, but it is not a free unit.
+            return 400;
         case "reveal":
             // A map reveal is worth a scouting mission's worth of information.
             return 200;
@@ -523,6 +525,44 @@ export function aresPoweredByIsPowered(
         return true;
     }
     return aresPoweredByOnlineProviderCount(rules, providers) > 0;
+}
+
+/**
+ * How much a dependent unit is worth to the AI while its power is cut.
+ *
+ * Ares' `PoweredBy` shuts the dependent unit down when its last provider
+ * falls. A unit that is already offline is not shooting back, so it is a
+ * cheaper kill than an ordinary one — but it is also worth less than a live
+ * one, because it contributes nothing.
+ *
+ * The value is derived from the authored rules, so a content that authors no
+ * `PoweredBy` list yields 0 and the AI's weighting is unchanged.
+ */
+export function aresPoweredByDependentValue(
+    rules: AresPoweredByRulesLike | null | undefined,
+    providers: readonly { id: string; online: boolean }[],
+): number {
+    if (!rules?.providers.length) {
+        return 0;
+    }
+    // A dependent with no provider standing is dead weight: it is not
+    // shooting back, so the AI does not need to spend much on it.
+    return aresPoweredByOnlineProviderCount(rules, providers) === 0 ? -3 : 0;
+}
+
+/**
+ * The providers of a house, as the AI sees them.
+ *
+ * The AI builds this list from the visible buildings of the house, so the
+ * decision is a pure read of live state.
+ */
+export function aresPoweredByProviderList(
+    buildings: readonly { name?: string; online?: boolean }[],
+): { id: string; online: boolean }[] {
+    return buildings
+        .filter(building => typeof building.name === "string" && building.name.length > 0)
+        .map(building => ({ id: building.name as string, online: building.online !== false }))
+        .sort((left, right) => left.id.localeCompare(right.id, "en-US"));
 }
 
 // ---------------------------------------------------------------------------

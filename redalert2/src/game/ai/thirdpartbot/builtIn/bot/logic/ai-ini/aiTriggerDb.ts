@@ -271,6 +271,15 @@ interface IniFileLike {
 
 export class AiTriggerDatabase {
     public readonly entries: AiTriggerEntry[] = [];
+    /**
+     * The parsed team sections.
+     *
+     * The team types carry the authored behavioural keys (VeteranLevel,
+     * Recruiter, AvoidThreats, ...), so they are kept available for the code
+     * that consumes them. The list is in parse order, so it never depends on
+     * a map's iteration order.
+     */
+    public readonly teamTypes: AiTeamType[] = [];
 
     /**
      * @param aiIni the parsed ai(md).ini (Engine.ai)
@@ -346,6 +355,9 @@ export class AiTriggerDatabase {
                     full: parseBool(section.getString("Full")),
                 });
             }
+            // The team types are kept in parse order so the list never
+            // depends on a map's iteration order.
+            this.teamTypes.push(...teamTypes.values());
         }
 
         // Parse each team's script for role + targeting intent. Retail scripts

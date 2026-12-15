@@ -226,6 +226,32 @@ export class CombatSquad implements Squad {
         this.waypointPickedAt = null;
     }
 
+    /**
+     * Raise the squad's members to the rank the authored team asks for.
+     *
+     * `TeamType.VeteranLevel` decides the rank the retail AI creates the
+     * team's members at. The promotion is idempotent: a unit already at the
+     * requested rank is left alone, and a team without the key promotes
+     * nobody, so the vanilla behaviour is untouched.
+     */
+    private applyVeteranRank(game: GameApi, units: readonly UnitData[]): void {
+        const level = this.behaviour?.veteranLevel ?? 0;
+        if (level <= 0) {
+            return;
+        }
+        for (const unit of units) {
+            if (unit.veteranLevel >= level) {
+                continue;
+            }
+            try {
+                game.promoteUnitToRank?.(unit.id, level);
+            } catch {
+                // A unit that cannot be promoted is left as it is; the squad
+                // still fights with the rest of its members.
+            }
+        }
+    }
+
     public onAiUpdate(context: MissionContext, mission: Mission<any>, logger: DebugLogger): MissionAction {
         const { game, actionBatcher, matchAwareness } = context;
         const playerData = game.getPlayerData(context.player.name);
@@ -250,6 +276,13 @@ export class CombatSquad implements Squad {
                     delete this.lastOrderGiven[Number(key)];
                 }
             }
+
+            // `TeamType.VeteranLevel`: the team's members are created at the
+            // rank the team section asks for. The rank is applied to the
+            // members the squad actually fields, so a team that authors the
+            // key fights with veterans and a team without it fights with
+            // rookies, exactly as before.
+            this.applyVeteranRank(game, units);
 
             // Only use ground units for center of mass.
             const groundUnits = units.filter(

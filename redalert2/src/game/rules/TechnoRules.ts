@@ -388,6 +388,11 @@ export class TechnoRules extends ObjectRules {
     declare forceShieldModifier: number;
     /** Ares EMP.Threshold; destruction handling is integrated separately. */
     declare empThreshold: number;
+    /**
+     * Antares `EMP.Sparkles`: the animation played over a unit while it is
+     * under the effects of an EMP.
+     */
+    declare empSparkles?: string;
     /** Ares BuildingType flag for the default EMPulse launch-site path. */
     declare empulseCannon: boolean;
     declare typeImmune: boolean;
@@ -1106,6 +1111,7 @@ export class TechnoRules extends ObjectRules {
         this.ironCurtainModifier = this.ini.getFixed("IronCurtain.Modifier", 1);
         this.forceShieldModifier = this.ini.getFixed("ForceShield.Modifier", 1);
         this.empThreshold = parseAresEmpThreshold(this.ini.getString("EMP.Threshold"));
+        this.empSparkles = this.ini.getString("EMP.Sparkles");
         this.empulseCannon = this.ini.getBool("EMPulseCannon");
         this.selectable = !(this.type === ObjectType.Aircraft && !landable) && this.ini.getBool("Selectable", true);
         this.isSelectableCombatant = this.ini.getBool("IsSelectableCombatant");

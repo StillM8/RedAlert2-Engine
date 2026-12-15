@@ -63,20 +63,27 @@ function splitList(value: string): string[] {
 function classify(rawKind: string): AresSecretLabBoonKind {
     switch (normalize(rawKind)) {
         case "money":
+        case "cash":
+        case "credits":
             return "money";
         case "infantry":
             return "infantry";
         case "vehicle":
             return "vehicle";
         case "aircraft":
+        case "plane":
             return "aircraft";
         case "building":
             return "building";
         case "unit":
+            // `Unit` is kind-agnostic; resolve from rules rather than guessing.
             return "unit";
         case "veterancy":
+        case "veteran":
+        case "promotion":
             return "veterancy";
         case "reveal":
+        case "map":
             return "reveal";
         default:
             return "unknown";

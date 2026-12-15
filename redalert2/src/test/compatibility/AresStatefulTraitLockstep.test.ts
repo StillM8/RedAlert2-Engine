@@ -106,7 +106,11 @@ describe("AresFirestormWallTrait lockstep state", () => {
     test("hash diverges when the activation transition latch differs", () => {
         const inactive = new AresFirestormWallTrait();
         const active = new AresFirestormWallTrait();
-        active.restoreState({ version: 3, active: true });
+        active.restoreState({
+            version: 3,
+            active: true,
+            anim: { version: 1, activeAnim: true, idleAnimUntilFrame: 0 },
+        });
         expect(active.getHash()).not.toBe(inactive.getHash());
     });
 
@@ -122,7 +126,11 @@ describe("AresFirestormWallTrait lockstep state", () => {
     test("v1 and v2 snapshots migrate by preserving only the activation latch", () => {
         const trait = new AresFirestormWallTrait();
         trait.restoreState({ version: 1, active: true, flickerCooldownTicks: 12 });
-        expect(trait.serializeState()).toEqual({ version: 3, active: true });
+        expect(trait.serializeState()).toEqual({
+            version: 3,
+            active: true,
+            anim: { version: 1, activeAnim: false, idleAnimUntilFrame: 0 },
+        });
 
         trait.restoreState({
             version: 2,
@@ -131,7 +139,11 @@ describe("AresFirestormWallTrait lockstep state", () => {
             idleFlickerCooldownTicks: 8,
         });
         const snapshot: AresFirestormWallState = JSON.parse(JSON.stringify(trait.serializeState()));
-        expect(snapshot).toEqual({ version: 3, active: false });
+        expect(snapshot).toEqual({
+            version: 3,
+            active: false,
+            anim: { version: 1, activeAnim: false, idleAnimUntilFrame: 0 },
+        });
 
         const restored = new AresFirestormWallTrait();
         restored.restoreState(snapshot);
@@ -140,7 +152,11 @@ describe("AresFirestormWallTrait lockstep state", () => {
 
     test("codec rejects malformed v1/v2/v3 payloads transactionally", () => {
         const trait = new AresFirestormWallTrait();
-        trait.restoreState({ version: 3, active: true });
+        trait.restoreState({
+            version: 3,
+            active: true,
+            anim: { version: 1, activeAnim: true, idleAnimUntilFrame: 0 },
+        });
         const before = trait.serializeState();
         expect(() => trait.restoreState({ version: 1, active: false, flickerCooldownTicks: -1 }))
             .toThrow(/flickerCooldownTicks/i);
@@ -152,6 +168,15 @@ describe("AresFirestormWallTrait lockstep state", () => {
             .toThrow(/active/i);
         expect(() => trait.restoreState({ version: 9, active: true }))
             .toThrow(/version/i);
+        // A v3 payload without the animation slots is refused too, because
+        // the slots are canonical state.
+        expect(() => trait.restoreState({ version: 3, active: true }))
+            .toThrow(/anim/i);
+        expect(() => trait.restoreState({
+            version: 3,
+            active: true,
+            anim: { version: 1, activeAnim: true, idleAnimUntilFrame: -1 },
+        })).toThrow(/anim/i);
         expect(trait.serializeState()).toEqual(before);
     });
 });

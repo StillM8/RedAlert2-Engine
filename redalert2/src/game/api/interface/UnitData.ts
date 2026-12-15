@@ -27,6 +27,24 @@ export interface UnitData extends GameObjectData {
     garrisonUnitsMax?: number;
     passengerSlotCount?: number;
     passengerSlotMax?: number;
+    /**
+     * The Ares Chrono Prison hold of the unit, in passenger-size units.
+     *
+     * The AI needs the room left in an abducting transport's hold to tell a
+     * capture from a kill: a full hold cannot take another victim, so the
+     * shot kills instead of capturing. The field is absent when the unit has
+     * no transport hold at all.
+     */
+    abductionHold?: {
+        /** The passenger-size capacity the hold has in total. */
+        capacity: number;
+        /** The passenger-size capacity already used. */
+        occupied: number;
+        /** The passenger-size capacity still free. */
+        available: number;
+        /** The largest victim the unit's own type accepts. */
+        sizeLimit: number;
+    };
     isIdle: boolean;
     canMove?: boolean;
     velocity?: any;

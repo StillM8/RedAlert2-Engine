@@ -15,6 +15,8 @@ import { Anim } from "@/engine/renderable/entity/Anim";
 import { MoveSoundFxPlugin } from "@/engine/renderable/entity/plugin/MoveSoundFxPlugin";
 import { VehicleDisguisePlugin } from "@/engine/renderable/entity/plugin/VehicleDisguisePlugin";
 import { ChronoSparkleFxPlugin } from "@/engine/renderable/entity/plugin/ChronoSparkleFxPlugin";
+import { AresEmpSparklePlugin } from "@/engine/renderable/entity/plugin/AresEmpSparklePlugin";
+import { resolveAresEmpSparkleAnimation } from "@/extensions/ares/AresEMP";
 import { TntFxPlugin } from "@/engine/renderable/entity/plugin/TntFxPlugin";
 import { DominatorControlAnimationPlugin, MindControlLinkPlugin } from "@/engine/renderable/entity/plugin/MindControlLinkPlugin";
 import { InfantryDisguisePlugin } from "@/engine/renderable/entity/plugin/InfantryDisguisePlugin";
@@ -54,6 +56,8 @@ interface GameEntity {
         locomotor: LocomotorType;
     };
     type: string;
+    /** The Ares EMP counter, when the unit has one. */
+    empTrait?: any;
     mindControllerTrait?: any;
     mindControllableTrait?: any;
     psychicDetectorTrait?: any;
@@ -251,6 +255,18 @@ export class RenderableFactory {
                 }
             }
             plugins.push(new ChronoSparkleFxPlugin(entity, this.rules.audioVisual.chronoSparkle1));
+            // Antares `EMP.Sparkles`: a sparkle plays over a unit while it is
+            // under the effects of an EMP. The type's own animation wins over
+            // the global one.
+            if (entity.empTrait) {
+                const sparkleAnimation = resolveAresEmpSparkleAnimation(
+                    (entity.rules as any).empSparkles,
+                    this.rules.general?.empulseSparkles,
+                );
+                if (sparkleAnimation) {
+                    plugins.push(new AresEmpSparklePlugin(entity, sparkleAnimation));
+                }
+            }
             if (entity.mindControllerTrait) {
                 plugins.push(new MindControlLinkPlugin(entity, selectionModel, this.alliances, this.localPlayer as any));
             }

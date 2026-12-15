@@ -12,6 +12,7 @@
 import { GameApi, UnitData } from "../../../game-api";
 import { ObjectType } from "@/engine/type/ObjectType";
 import {
+    aresPoweredByDependentValue,
     aresPoweredByProviderIsCritical,
     aresSecretLabExpectedValue,
     normalizeAresId,
@@ -100,6 +101,7 @@ export function buildAresAttackWeightingContext(
         ...(hunter ?? {}),
         ...(bounty ? { bounty } : {}),
         ...(poweredBy ? { isCriticalPoweredByProvider: poweredBy } : {}),
+        ...(poweredBy ? { poweredByDependentValue: buildAresPoweredByDependentValue(game, playerName) } : {}),
         resolveVictimBountyGates: (target: UnitData) => {
             const owner = target?.owner;
             if (!owner) {
@@ -117,6 +119,113 @@ export function buildAresAttackWeightingContext(
             return {};
         },
     };
+}
+
+/**
+ * Ares PoweredBy, the other side: what a dependent unit is worth while its
+ * power is cut.
+ *
+ * Ares shuts a dependent unit down when its last provider falls. A unit
+ * that is already offline is not shooting back, so it is worth less to the
+ * AI than a live one. The resolver reads the SAME authored `PoweredBy` list
+ * and the SAME live provider state as the critical-provider resolver, so the
+ * two can never disagree about what is powered.
+ */
+export function buildAresPoweredByDependentValue(
+    game: GameApi,
+    playerName: string,
+): ((target: UnitData) => number) | undefined {
+    const requirementsByOwner = collectAresPoweredByRequirements(game, playerName);
+    if (requirementsByOwner.size === 0) {
+        return undefined;
+    }
+    const providersByOwner = collectAresPoweredByProviders(game, playerName);
+    return (target: UnitData): number => {
+        const requirements = requirementsByOwner.get(target?.owner ?? "");
+        if (!requirements) {
+            return 0;
+        }
+        const providers = providersByOwner.get(target?.owner ?? "") ?? [];
+        let value = 0;
+        for (const requirement of requirements) {
+            value += aresPoweredByDependentValue(
+                { providers: requirement.providers, relation: "any" },
+                providers,
+            );
+        }
+        return value;
+    };
+}
+
+/**
+ * The authored `PoweredBy` requirements of every visible enemy unit.
+ *
+ * The requirements are grouped by the house that owns the unit, because only
+ * a building of that house can be its provider.
+ */
+function collectAresPoweredByRequirements(
+    game: GameApi,
+    playerName: string,
+): Map<string, { providers: string[] }[]> {
+    const requirementsByOwner = new Map<string, { providers: string[] }[]>();
+    for (const id of game.getVisibleUnits(playerName, "enemy")) {
+        const data = game.getUnitData(id);
+        const owner = data?.owner;
+        if (!owner) {
+            continue;
+        }
+        const poweredBy = (data?.rules as any)?.ares?.poweredBy;
+        if (!poweredBy?.providers?.length) {
+            continue;
+        }
+        let requirements = requirementsByOwner.get(owner);
+        if (!requirements) {
+            requirements = [];
+            requirementsByOwner.set(owner, requirements);
+        }
+        requirements.push({ providers: [...poweredBy.providers] });
+    }
+    return requirementsByOwner;
+}
+
+/**
+ * The live provider buildings of every visible enemy house.
+ *
+ * The list is sorted by building name, so it never depends on the query's
+ * iteration order.
+ */
+function collectAresPoweredByProviders(
+    game: GameApi,
+    playerName: string,
+): Map<string, { id: string; online: boolean }[]> {
+    const providersByOwner = new Map<string, { id: string; online: boolean }[]>();
+    for (const relation of ["enemy", "allied"] as const) {
+        for (const id of game.getVisibleUnits(playerName, relation, (rules: any) =>
+            rules?.type === ObjectType.Building)) {
+            const data = game.getGameObjectData(id);
+            const owner = (data as any)?.owner;
+            const name = (data as any)?.name;
+            if (!owner || !name) {
+                continue;
+            }
+            let providers = providersByOwner.get(owner);
+            if (!providers) {
+                providers = [];
+                providersByOwner.set(owner, providers);
+            }
+            providers.push({
+                id: String(name),
+                // A building is "online" while it is alive. The engine's own
+                // provider check lives in AresTechnoRuntimeAdapters; the AI
+                // uses the simpler alive test, which is a superset.
+                online: (data as any)?.hitPoints === undefined || (data as any).hitPoints > 0,
+            });
+        }
+    }
+    for (const providers of providersByOwner.values()) {
+        providers.sort((left, right) => left.id.localeCompare(right.id, "en-US"));
+    }
+    return providersByOwner;
 }
 
 /**
@@ -139,41 +248,11 @@ export function buildAresPoweredByResolver(
     // unit, grouped by the house that owns it. A content that authors no
     // `PoweredBy` list yields nothing, so the resolver is undefined and the
     // vanilla weighting is untouched.
-    const requirementsByOwner = new Map<string, { providers: string[] }[]>();
-    const buildingsByOwner = new Map<string, { id: string; online: boolean }[]>();
-    for (const id of game.getVisibleUnits(playerName, "enemy")) {
-        const data = game.getUnitData(id);
-        const owner = data?.owner;
-        if (!owner) {
-            continue;
-        }
-        let buildings = buildingsByOwner.get(owner);
-        if (!buildings) {
-            buildings = [];
-            buildingsByOwner.set(owner, buildings);
-        }
-        buildings.push({
-            id: String(data!.name),
-            // A building is "online" while it is alive. The engine's own
-            // provider check lives in AresTechnoRuntimeAdapters; the AI uses
-            // the simpler alive test, which is a superset: a suppressed
-            // provider is still a building worth destroying.
-            online: (data as any)?.hitPoints === undefined || (data as any).hitPoints > 0,
-        });
-        const poweredBy = (data?.rules as any)?.ares?.poweredBy;
-        if (!poweredBy?.providers?.length) {
-            continue;
-        }
-        let requirements = requirementsByOwner.get(owner);
-        if (!requirements) {
-            requirements = [];
-            requirementsByOwner.set(owner, requirements);
-        }
-        requirements.push({ providers: [...poweredBy.providers] });
-    }
+    const requirementsByOwner = collectAresPoweredByRequirements(game, playerName);
     if (requirementsByOwner.size === 0) {
         return undefined;
     }
+    const buildingsByOwner = collectAresPoweredByProviders(game, playerName);
     return (target: UnitData): boolean => {
         const targetId = normalizeAresId(target?.name);
         if (!targetId) {
