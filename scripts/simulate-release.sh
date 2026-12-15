@@ -13,6 +13,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$ROOT/redalert2"
+# The checks below read paths that are relative to the repository root, so
+# the script runs from there whatever directory it was invoked from.
+cd "$ROOT"
 fail=0
 note() { printf '  %s\n' "$*"; }
 ok()   { printf '  OK   %s\n' "$*"; }
