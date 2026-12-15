@@ -538,7 +538,25 @@ export class SoundHandler {
         // simulation event is still shared so non-audio hosts can consume the
         // same authored message without duplicating launch validation.
         if (event.owner !== this.player) return;
-        this.showAresSuperWeaponMessage(event.rules?.ares ?? event.rules, event.stage, event.owner, true);
+        const rules = event.rules?.ares ?? event.rules;
+        // The impatient line and the select-target prompt are EVA only: they
+        // have no CSF message of their own.
+        if (event.stage === "impatient" || event.stage === "selectTarget") {
+            const eva = resolveAresSuperWeaponEva(rules, event.stage);
+            if (eva) {
+                this.eva.play(eva);
+            }
+            return;
+        }
+        this.showAresSuperWeaponMessage(rules, event.stage, event.owner, true);
+        // Ares pairs the insufficient-funds refusal with an EVA line, so the
+        // player is told why the launch did not happen.
+        if (event.stage === "insufficientFunds") {
+            const eva = resolveAresSuperWeaponEva(rules, "insufficientFunds");
+            if (eva) {
+                this.eva.play(eva);
+            }
+        }
     }
     private handleLightningStormManifestSound(event: any): void {
         this.messageList.addSystemMessage(this.strings.get('TXT_LIGHTNING_STORM'), this.player ?? 'grey');

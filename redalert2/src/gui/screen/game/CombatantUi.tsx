@@ -23,6 +23,7 @@ import { SelectNextUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/c
 import { SetCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SetCameraLocationCmd';
 import { GoToCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/GoToCameraLocationCmd';
 import { SpecialActionMode } from '@/gui/screen/game/worldInteraction/SpecialActionMode';
+import { resolveAresSuperWeaponEva } from '@/extensions/ares/AresSuperWeaponPresentation';
 import { SuperWeaponStatus } from '@/game/SuperWeapon';
 import { CenterViewCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterViewCmd';
 import { FollowUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/FollowUnitCmd';
@@ -407,6 +408,18 @@ export class CombatantUi {
             return;
         }
         if (superWeapon.status !== SuperWeaponStatus.Ready || !isAresSuperWeaponTargetType(event.target.rules)) {
+            // Ares tells an impatient player why the superweapon did not
+            // fire. The line is authored per weapon, so a content that does
+            // not name one stays silent.
+            if (superWeapon.status === SuperWeaponStatus.Charging) {
+                const impatient = resolveAresSuperWeaponEva(
+                    event.target.rules?.ares ?? event.target.rules,
+                    "impatient",
+                );
+                if (impatient) {
+                    this.eva.play(impatient);
+                }
+            }
             return;
         }
         this.activateSuperWeaponFromSidebar(event.target.rules);
@@ -499,9 +512,39 @@ export class CombatantUi {
             Number.isFinite(tile?.rx) && Number.isFinite(tile?.ry));
     }
 
+    /**
+     * Whether a superweapon may be fired at the hovered cell.
+     *
+     * Ares refuses to fire into shroud unless the weapon says it may. The
+     * answer only picks the cursor; the simulation makes the real decision.
+     */
+    private canFireSuperWeaponAt(tile: any, superWeaponRules: any): boolean {
+        const ares = superWeaponRules?.ares;
+        if (ares?.swFireIntoShroud === true || ares?.swFireIntoShroud === "yes") {
+            return true;
+        }
+        try {
+            const shroud = this.game.mapShroudTrait?.getPlayerShroud?.(this.player);
+            if (!shroud?.isShrouded || !tile) {
+                return true;
+            }
+            return shroud.isShrouded(tile, tile.z ?? 0) !== true;
+        }
+        catch {
+            return true;
+        }
+    }
+
     private activateSpecialMode(superWeaponRules: any): void {
         this.specialMode?.dispose();
-        const specialMode = SpecialActionMode.factory(this.game.rules.superWeaponRules, superWeaponRules, this.superWeaponFxHandler, this.pointer, this.eva);
+        const specialMode = SpecialActionMode.factory(
+            this.game.rules.superWeaponRules,
+            superWeaponRules,
+            this.superWeaponFxHandler,
+            this.pointer,
+            this.eva,
+            (tile: any) => this.canFireSuperWeaponAt(tile, superWeaponRules),
+        );
         this.specialMode = specialMode;
         specialMode.onExecute.subscribe(({ tile, tile2 }) => {
             this.pushAction(ActionType.ActivateSuperWeapon, (action: any) => {

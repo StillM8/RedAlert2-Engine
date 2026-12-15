@@ -28,6 +28,15 @@ export interface SparkFxOptions {
     startColor2?: [number, number, number];
     /** Ares ColorSpeed, applied per simulation frame (renderer approximation). */
     colorSpeed?: number;
+    /**
+     * The exact burst samples, produced by the Ares spark model.
+     *
+     * When they are present the renderer writes them into the particle
+     * buffer directly, so every spark travels on the velocity and lives for
+     * the duration the model drew for it. Without them the renderer falls
+     * back to the base-velocity-plus-spread approximation.
+     */
+    samples?: readonly { velocity: readonly [number, number, number]; durationFrames: number }[];
 }
 export class SparkFx {
     private static readonly PARTICLE_LIFETIME = 1;
@@ -132,7 +141,47 @@ export class SparkFx {
                 particleCount: this.getParticleCount(),
             });
             this.particleGroup.addEmitter(this.particleEmitter);
+            this.applyExactSamples();
         }
+    }
+    /**
+     * Write the exact Ares burst samples into the particle buffer.
+     *
+     * Ares gives every spark in a burst its own velocity, drawn from the
+     * authored ranges and normalized per sample. The particle engine only
+     * offers a base velocity plus a spread, which produces the right
+     * distribution but not the right individual sparks, so the samples are
+     * written into the buffer directly when the model supplies them.
+     */
+    private applyExactSamples(): void {
+        const samples = this.options.samples;
+        if (!samples?.length || !this.particleGroup || !this.particleEmitter) {
+            return;
+        }
+        const attributes = (this.particleGroup as any).attributes;
+        const velocity = attributes?.velocity;
+        const params = attributes?.params;
+        if (!velocity?.typedArray || !params?.typedArray) {
+            return;
+        }
+        const velocityArray = velocity.typedArray as Float32Array;
+        const paramsArray = params.typedArray as Float32Array;
+        const offset = (this.particleEmitter as any).attributeOffset ?? 0;
+        const maxAge = this.options.particleLifetimeSeconds ?? SparkFx.PARTICLE_LIFETIME;
+        for (let index = 0; index < samples.length; index++) {
+            const particle = offset + index;
+            const sample = samples[index];
+            velocityArray[particle * 3 + 0] = sample.velocity[0] * Coords.ISO_WORLD_SCALE;
+            velocityArray[particle * 3 + 1] = sample.velocity[2] * Coords.ISO_WORLD_SCALE;
+            velocityArray[particle * 3 + 2] = sample.velocity[1] * Coords.ISO_WORLD_SCALE;
+            // The age the particle is born with decides how long it lives.
+            const durationSeconds = sample.durationFrames > 0
+                ? sample.durationFrames / 15
+                : maxAge;
+            paramsArray[particle * 4 + 2] = durationSeconds;
+        }
+        velocity.bufferAttribute.needsUpdate = true;
+        params.bufferAttribute.needsUpdate = true;
     }
     /**
      * SPE interpolates a value-over-lifetime array uniformly. Ares advances

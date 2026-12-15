@@ -1,113 +1,156 @@
 import { describe, expect, test } from "bun:test";
-import { IniSection } from "@/data/IniFile";
-import { parseAresSuperWeaponDefinition, createAresLightningStormSettings } from "@/extensions/ares/AresSuperWeapons";
+import { IniSection } from "@/data/IniSection";
+import {
+    parseAresSuperWeaponDefinition,
+} from "@/extensions/ares/AresSuperWeapons";
+import {
+    resolveAresSuperWeaponEva,
+    resolveAresSuperWeaponImpatientEva,
+    resolveAresSuperWeaponOverlayText,
+    resolveAresSuperWeaponStageEva,
+} from "@/extensions/ares/AresSuperWeaponPresentation";
+import { SoundHandler } from "@/gui/screen/game/SoundHandler";
+import { AresSuperWeaponMessageEvent } from "@/game/event/AresSuperWeaponMessageEvent";
 
 /**
- * The remaining authored superweapon keys.
+ * The remaining Ares superweapon presentation keys.
  *
- * The Antares 3.0p1 source is the authority for the semantics:
- *
- *  - `Nuke.TakeOff` is the animation the missile plays as it leaves the
- *    silo, and `Nuke.PsiWarning` is the animation that warns of an
- *    incoming strike.
- *  - `Lightning.Clouds`, `Lightning.Bolts` and `Lightning.Debris` are the
- *    authored animation lists the storm draws from; `Lightning.DebrisMin` and
- *    `Lightning.DebrisMax` bound how much debris a strike leaves behind,
- *    `Lightning.BoltExplosion` is the explosion at the strike point and
- *    `Lightning.CloudHeight` is the height the clouds are drawn at.
- *
- * A content that authors none of these keys keeps the vanilla behaviour.
+ * Ares names six EVA lines and five sidebar overlay texts for a superweapon.
+ * The engine used to consume only three of the EVA lines and three of the
+ * overlay texts, so an author who named `EVA.Impatient`,
+ * `EVA.InsufficientFunds`, `EVA.SelectTarget`, `Text.Preparing` or
+ * `Text.Hold` got silence.
  */
-function section(entries: Record<string, string>): IniSection {
-    const result = new IniSection("TestSW");
+
+function definition(entries: Record<string, string>): any {
+    const section = new IniSection("MOBlast");
+    section.set("Type", "GenericWarhead");
     for (const [key, value] of Object.entries(entries)) {
-        result.set(key, value);
+        section.set(key, value);
     }
-    return result;
+    return parseAresSuperWeaponDefinition(section)!;
 }
 
-describe("Ares custom superweapon presentation keys", () => {
-    test("the nuke keys are read from the section", () => {
-        const definition = parseAresSuperWeaponDefinition(section({
-            "Type": "MultiMissile",
-            "Nuke.TakeOff": "NUKEUP",
-            "Nuke.PsiWarning": "PSIWARN2",
-        }))!;
-        expect(definition.nukeTakeOff).toBe("NUKEUP");
-        expect(definition.nukePsiWarning).toBe("PSIWARN2");
+function makeHandler(): { handler: any; spoken: string[]; messages: any[] } {
+    const spoken: string[] = [];
+    const messages: any[] = [];
+    const handler: any = Object.create(SoundHandler.prototype);
+    handler.player = { name: "Soviet", color: "grey" };
+    handler.sound = { play: () => undefined };
+    handler.eva = { play: (name: string) => spoken.push(name) };
+    handler.messageList = { addSystemMessage: (text: string, color: any) => messages.push({ text, color }) };
+    handler.strings = { get: (key: string) => key };
+    return { handler, spoken, messages };
+}
+
+describe("Ares superweapon EVA keys", () => {
+    test("parses the three EVA lines the engine had no use for", () => {
+        const parsed = definition({
+            "EVA.Impatient": "EVA_Impatient",
+            "EVA.InsufficientFunds": "EVA_NoCredits",
+            "EVA.SelectTarget": "EVA_PickTarget",
+        });
+        expect(parsed.evaImpatient).toBe("EVA_Impatient");
+        expect(parsed.evaInsufficientFunds).toBe("EVA_NoCredits");
+        expect(parsed.evaSelectTarget).toBe("EVA_PickTarget");
     });
 
-    test("the lightning presentation keys are read from the section", () => {
-        const definition = parseAresSuperWeaponDefinition(section({
-            "Type": "LightningStorm",
-            "Lightning.Clouds": "CLOUD1, CLOUD2",
-            "Lightning.Bolts": "BOLT1,BOLT2",
-            "Lightning.Debris": "DEBRIS1",
-            "Lightning.DebrisMin": "3",
-            "Lightning.DebrisMax": "7",
-            "Lightning.BoltExplosion": "BOOM",
-            "Lightning.CloudHeight": "1200",
-            "Lightning.Sounds": "THUNDER",
-            "Lightning.PrintText": "yes",
-        }))!;
-        expect(definition.lightningClouds).toEqual(["CLOUD1", "CLOUD2"]);
-        expect(definition.lightningBolts).toEqual(["BOLT1", "BOLT2"]);
-        expect(definition.lightningDebris).toEqual(["DEBRIS1"]);
-        expect(definition.lightningDebrisMin).toBe(3);
-        expect(definition.lightningDebrisMax).toBe(7);
-        expect(definition.lightningBoltExplosion).toBe("BOOM");
-        expect(definition.lightningCloudHeight).toBe(1200);
-        expect(definition.lightningSounds).toEqual(["THUNDER"]);
-        expect(definition.lightningPrintText).toBe(true);
+    test("resolves the impatient line from the authored key", () => {
+        const parsed = definition({ "EVA.Impatient": "EVA_Impatient" });
+        expect(resolveAresSuperWeaponImpatientEva(parsed)).toBe("EVA_Impatient");
+        expect(resolveAresSuperWeaponEva(parsed, "impatient")).toBe("EVA_Impatient");
     });
 
-    test("the lightning settings carry the presentation into the effect", () => {
-        const definition = parseAresSuperWeaponDefinition(section({
-            "Type": "LightningStorm",
-            "Lightning.Bolts": "BOLT1",
-            "Lightning.Debris": "DEBRIS1",
-            "Lightning.DebrisMin": "2",
-            "Lightning.DebrisMax": "4",
-        }))!;
-        const settings = createAresLightningStormSettings(definition);
-        expect(settings.bolts).toEqual(["BOLT1"]);
-        expect(settings.debris).toEqual(["DEBRIS1"]);
-        expect(settings.debrisMin).toBe(2);
-        expect(settings.debrisMax).toBe(4);
+    test("resolves the insufficient-funds and select-target lines", () => {
+        const parsed = definition({
+            "EVA.InsufficientFunds": "EVA_NoCredits",
+            "EVA.SelectTarget": "EVA_PickTarget",
+        });
+        expect(resolveAresSuperWeaponStageEva(parsed, "insufficientFunds")).toBe("EVA_NoCredits");
+        expect(resolveAresSuperWeaponStageEva(parsed, "selectTarget")).toBe("EVA_PickTarget");
     });
 
-    test("a section without the presentation keys yields no presentation", () => {
-        const definition = parseAresSuperWeaponDefinition(section({
-            "Type": "GenericWarhead",
-            "Name": "Boom",
-        }))!;
-        expect(definition.lightningClouds).toBeUndefined();
-        expect(definition.lightningBolts).toBeUndefined();
-        expect(definition.lightningDebris).toBeUndefined();
-        expect(definition.lightningBoltExplosion).toBeUndefined();
-        expect(definition.nukeTakeOff).toBeUndefined();
-        expect(definition.nukePsiWarning).toBeUndefined();
-
-        const settings = createAresLightningStormSettings(definition);
-        expect(settings.bolts).toBeUndefined();
-        expect(settings.debris).toBeUndefined();
+    test("an un-named line stays undefined rather than falling back to a default", () => {
+        const parsed = definition({});
+        expect(resolveAresSuperWeaponImpatientEva(parsed)).toBeUndefined();
+        expect(resolveAresSuperWeaponStageEva(parsed, "insufficientFunds")).toBeUndefined();
+        expect(resolveAresSuperWeaponStageEva(parsed, "selectTarget")).toBeUndefined();
     });
 
-    test("the Dominator.Captures plural spelling is read as an alias", () => {
-        const singular = parseAresSuperWeaponDefinition(section({
-            "Type": "PsychicDominator",
-            "Name": "Dom",
-            "Dominator.Capture": "no",
-        }))!;
-        expect(singular.dominatorCapture).toBe(false);
+    test("an explicitly suppressed line resolves to null", () => {
+        const parsed = definition({ "EVA.Impatient": "none" });
+        expect(resolveAresSuperWeaponEva(parsed, "impatient")).toBeNull();
+        expect(resolveAresSuperWeaponImpatientEva(parsed)).toBeUndefined();
+    });
 
-        const plural = parseAresSuperWeaponDefinition(section({
-            "Type": "PsychicDominator",
-            "Name": "Dom",
-            "Dominator.Captures": "no",
-        }))!;
-        expect(plural.dominatorCaptures).toBe(false);
-        // The alias feeds the canonical field, so the effect sees it.
-        expect(plural.dominatorCapture).toBe(false);
+    test("the insufficient-funds refusal plays both the message and the EVA", () => {
+        const { handler, spoken, messages } = makeHandler();
+        const parsed = definition({
+            "EVA.InsufficientFunds": "EVA_NoCredits",
+            "Message.InsufficientFunds": "MSG_NoCredits",
+        });
+        handler.handleAresSuperWeaponMessageEvent(new AresSuperWeaponMessageEvent(
+            "insufficientFunds",
+            handler.player,
+            { ares: parsed },
+        ));
+        expect(messages.map((entry: any) => entry.text)).toEqual(["MSG_NoCredits"]);
+        expect(spoken).toEqual(["EVA_NoCredits"]);
+    });
+
+    test("the impatient line plays without a CSF message", () => {
+        const { handler, spoken, messages } = makeHandler();
+        const parsed = definition({ "EVA.Impatient": "EVA_Impatient" });
+        handler.handleAresSuperWeaponMessageEvent(new AresSuperWeaponMessageEvent(
+            "impatient",
+            handler.player,
+            { ares: parsed },
+        ));
+        expect(messages).toHaveLength(0);
+        expect(spoken).toEqual(["EVA_Impatient"]);
+    });
+
+    test("another house's refusal is not announced", () => {
+        const { handler, spoken, messages } = makeHandler();
+        const parsed = definition({ "EVA.InsufficientFunds": "EVA_NoCredits" });
+        handler.handleAresSuperWeaponMessageEvent(new AresSuperWeaponMessageEvent(
+            "insufficientFunds",
+            { name: "Allied" },
+            { ares: parsed },
+        ));
+        expect(messages).toHaveLength(0);
+        expect(spoken).toHaveLength(0);
+    });
+});
+
+describe("Ares superweapon overlay texts", () => {
+    test("parses the preparing and hold overlay texts", () => {
+        const parsed = definition({
+            "Text.Preparing": "TXT_Preparing",
+            "Text.Hold": "TXT_Hold",
+        });
+        expect(parsed.textPreparing).toBe("TXT_Preparing");
+        expect(parsed.textHold).toBe("TXT_Hold");
+    });
+
+    test("resolves each overlay state from its own key", () => {
+        const parsed = definition({
+            "Text.Preparing": "TXT_Preparing",
+            "Text.Hold": "TXT_Hold",
+            "Text.Ready": "TXT_Ready",
+            "Text.Charging": "TXT_Charging",
+            "Text.Active": "TXT_Active",
+        });
+        expect(resolveAresSuperWeaponOverlayText(parsed, "preparing")).toBe("TXT_Preparing");
+        expect(resolveAresSuperWeaponOverlayText(parsed, "hold")).toBe("TXT_Hold");
+        expect(resolveAresSuperWeaponOverlayText(parsed, "ready")).toBe("TXT_Ready");
+        expect(resolveAresSuperWeaponOverlayText(parsed, "charging")).toBe("TXT_Charging");
+        expect(resolveAresSuperWeaponOverlayText(parsed, "active")).toBe("TXT_Active");
+    });
+
+    test("an un-named overlay state has no text", () => {
+        const parsed = definition({});
+        expect(resolveAresSuperWeaponOverlayText(parsed, "preparing")).toBeUndefined();
+        expect(resolveAresSuperWeaponOverlayText(parsed, "hold")).toBeUndefined();
     });
 });

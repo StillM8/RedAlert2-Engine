@@ -45,6 +45,11 @@ function host(options: {
     const units = options.units ?? [];
     const actions: any[] = [];
     const byId = new Map(units.map((item) => [item.id, item]));
+    const plannedTargets: Array<{
+        playerName: string;
+        kind: "offensive" | "defensive";
+        cell?: { x: number; y: number };
+    }> = [];
     const game: any = {
         getCurrentTick: () => 75,
         getAllSuperWeaponData: () => [{ playerName: "AI", ...options.superWeapon }],
@@ -82,6 +87,15 @@ function host(options: {
         isSuperWeaponEffectActive: (type: number) => type === options.activeSuperWeaponType,
         getAresSuperWeaponTargetingCell: (_playerName: string, kind: "offensive" | "defensive") =>
             options.preferredCells?.[kind],
+        // The officer tells the player where the AI is aiming. The test
+        // records it so the marker can be checked.
+        setAresSuperWeaponPlannedTarget: (
+            playerName: string,
+            kind: "offensive" | "defensive",
+            cell: { x: number; y: number } | undefined,
+        ) => {
+            plannedTargets.push({ playerName, kind, cell });
+        },
     };
     const context: any = {
         game,
@@ -97,7 +111,7 @@ function host(options: {
     };
     const officer = new SuperweaponOfficer({ difficultyId: "normal" } as any);
     officer.onAiUpdate(context, { getMissions: () => [] } as any, () => undefined);
-    return { actions };
+    return { actions, plannedTargets };
 }
 
 describe("Ares custom superweapon AI host path", () => {

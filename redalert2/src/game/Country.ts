@@ -1,6 +1,7 @@
 import { ObjectType } from '@/engine/type/ObjectType';
 import { SideType } from '@/game/SideType';
 import type { CountryId, SideId, SideDescriptor } from '@/extensions/ares/AresSides';
+import type { AresCameoSelectionHouse } from '@/extensions/ares/AresCameoSelection';
 interface CountryRules {
     id: CountryId;
     side: SideType;
@@ -30,6 +31,8 @@ interface CountryRules {
     veteranAircraft: string[];
     veteranInfantry: string[];
     veteranUnits: string[];
+    /** Ares `VeteranBuildings`: the buildings this country starts veteran. */
+    veteranBuildings: string[];
 }
 interface CountryRulesLookup {
     getCountry(id: string): CountryRules;
@@ -128,9 +131,27 @@ export class Country {
             case ObjectType.Vehicle:
                 veteranUnits = this.rules.veteranUnits;
                 break;
+            case ObjectType.Building:
+                veteranUnits = this.rules.veteranBuildings ?? [];
+                break;
             default:
                 throw new Error(`Unsupported object type "${ObjectType[type]}"`);
         }
         return veteranUnits.includes(name);
+    }
+    /**
+     * The Ares cameo-selection view of this country.
+     *
+     * Ares asks the country which types it starts veteran when it picks the
+     * cameo a sidebar item shows, so the lists are exposed as one object
+     * rather than read one at a time.
+     */
+    get cameoSelection(): AresCameoSelectionHouse {
+        return {
+            veteranInfantry: this.rules.veteranInfantry ?? [],
+            veteranUnits: this.rules.veteranUnits ?? [],
+            veteranAircraft: this.rules.veteranAircraft ?? [],
+            veteranBuildings: this.rules.veteranBuildings ?? [],
+        };
     }
 }

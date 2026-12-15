@@ -17,6 +17,12 @@ import { quaternionFromVec3 } from "@/game/math/geometry";
 import { PaletteType } from "@/engine/type/PaletteType";
 import { resolveAresProjectileAnimationFrame } from "@/extensions/ares/AresProjectileExtensions";
 import {
+    advanceAresWave,
+    createAresWaveState,
+    resolveAresWaveKind,
+    type AresWaveState,
+} from "@/extensions/ares/AresWaveLifecycle";
+import {
     DEFAULT_ARES_LASER_THICKNESS,
     MAX_ARES_LASER_THICKNESS,
     resolveAresLaserThickness,
@@ -52,7 +58,8 @@ export class Projectile {
     public lastDirection?: number;
     public shpRenderable?: ShpRenderable;
     public sonicWaveMesh?: THREE.Mesh | BatchedMesh;
-    private waveAgeFrames = 0;
+    /** The native Ares wave lifecycle state, when this projectile is a wave. */
+    private waveState?: AresWaveState;
     public lastState?: any;
     public renderableManager?: any;
     public vxlBuilder?: any;
@@ -196,11 +203,15 @@ export class Projectile {
             else if (this.sonicWaveMesh) {
                 this.sonicWaveMesh.rotation.y = THREE.MathUtils.degToRad(direction + (this.waveReversed ? 180 : 0));
                 this.sonicWaveMesh.updateMatrix();
-                // Native wave lifecycle: the sonic wave expands as it
-                // travels. Scale the mesh outward over the projectile's
-                // lifetime, matching the original expanding-ring behavior.
-                this.waveAgeFrames++;
-                const expansion = 1 + Math.min(2.5, this.waveAgeFrames * 0.02);
+                // Native wave lifecycle: the wave runs on its own energy
+                // counter and dies when the counter runs out, rather than
+                // when the projectile reaches its target.
+                this.waveState = this.waveState ? advanceAresWave(this.waveState) : undefined;
+                const waveAgeFrames = this.waveState?.ageFrames ?? 0;
+                // The sonic wave expands as it travels. Scale the mesh
+                // outward over the wave's lifetime, matching the original
+                // expanding-ring behavior.
+                const expansion = 1 + Math.min(2.5, waveAgeFrames * 0.02);
                 this.sonicWaveMesh.scale.setScalar(expansion);
                 this.sonicWaveMesh.updateMatrix();
             }
@@ -240,6 +251,9 @@ export class Projectile {
             weaponVisuals?.waveIsLaser ||
             weaponVisuals?.waveIsBigLaser;
         if (isWave) {
+            // The wave has its own lifecycle: a laser wave dies on a
+            // countdown, and every other wave dies when its energy runs out.
+            this.waveState = createAresWaveState(resolveAresWaveKind(weaponRules));
             // Ares deliberately preserves the old engine's counter-intuitive
             // naming: Wave.IsLaser is the wider mesh, while Wave.IsBigLaser is
             // the narrower one (see Antares' WaveType mapping).

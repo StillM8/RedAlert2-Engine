@@ -60,6 +60,11 @@ function host(options: {
     const units = options.units ?? [];
     const actions: any[] = [];
     const byId = new Map(units.map((item) => [item.id, item]));
+    const plannedTargets: Array<{
+        playerName: string;
+        kind: "offensive" | "defensive";
+        cell?: { x: number; y: number };
+    }> = [];
     const game: any = {
         getCurrentTick: () => 1000,
         getAllSuperWeaponData: () => options.superWeapons,
@@ -89,6 +94,15 @@ function host(options: {
             getRealMapSize: () => ({ width: 64, height: 64 }),
         },
         isSuperWeaponEffectActive: () => false,
+        // The officer tells the player where the AI is aiming. The test
+        // records it so the plan can be checked.
+        setAresSuperWeaponPlannedTarget: (
+            playerName: string,
+            kind: "offensive" | "defensive",
+            cell: { x: number; y: number } | undefined,
+        ) => {
+            plannedTargets.push({ playerName, kind, cell });
+        },
     };
     const context: any = {
         game,
@@ -107,7 +121,7 @@ function host(options: {
     };
     const officer = new SuperweaponOfficer({ difficultyId: "normal" } as any);
     officer.onAiUpdate(context, missionController, () => undefined);
-    return { actions, officer };
+    return { actions, officer, plannedTargets };
 }
 
 /**

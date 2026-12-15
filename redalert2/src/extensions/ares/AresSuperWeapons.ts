@@ -329,6 +329,12 @@ export interface AresSuperWeaponDefinition {
     evaDetected?: string;
     evaReady?: string;
     evaActivated?: string;
+    /** EVA line played when the player is impatient and the weapon is not ready. */
+    evaImpatient?: string;
+    /** EVA line played when the player cannot afford the weapon. */
+    evaInsufficientFunds?: string;
+    /** EVA line played when the weapon asks the player to pick a target. */
+    evaSelectTarget?: string;
     /** Ares message labels, displayed at the corresponding lifecycle stage. */
     messageDetected?: string;
     messageReady?: string;
@@ -339,6 +345,10 @@ export interface AresSuperWeaponDefinition {
     messageCannotFire?: string;
     messageFirerColor?: boolean;
     messageColor?: string;
+    /** Sidebar overlay text while the weapon is preparing to fire. */
+    textPreparing?: string;
+    /** Sidebar overlay text while the weapon is held. */
+    textHold?: string;
     textReady?: string;
     textCharging?: string;
     textActive?: string;
@@ -603,6 +613,9 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         evaDetected: getString(section, "EVA.Detected"),
         evaReady: getString(section, "EVA.Ready"),
         evaActivated: getString(section, "EVA.Activated"),
+        evaImpatient: getString(section, "EVA.Impatient"),
+        evaInsufficientFunds: getString(section, "EVA.InsufficientFunds"),
+        evaSelectTarget: getString(section, "EVA.SelectTarget"),
         messageDetected: getString(section, "Message.Detected"),
         messageReady: getString(section, "Message.Ready"),
         messageLaunch: getString(section, "Message.Launch"),
@@ -612,6 +625,8 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         messageCannotFire: getString(section, "Message.CannotFire"),
         messageFirerColor: getBool(section, "Message.FirerColor"),
         messageColor: getString(section, "Message.Color"),
+        textPreparing: getString(section, "Text.Preparing"),
+        textHold: getString(section, "Text.Hold"),
         textReady: getString(section, "Text.Ready"),
         textCharging: getString(section, "Text.Charging"),
         textActive: getString(section, "Text.Active"),

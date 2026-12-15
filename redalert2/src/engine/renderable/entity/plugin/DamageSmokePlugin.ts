@@ -3,6 +3,10 @@ import { SparkFx } from "@/engine/renderable/fx/SparkFx";
 import { ObjectType } from "@/engine/type/ObjectType";
 import type { AresParticleSystemRules } from "@/extensions/ares/AresParticleSystems";
 import type { AresTypeSmokeRules } from "@/extensions/ares/AresAntaresTypeRules";
+import {
+    aresSparkBurstSeed,
+    createAresSparkBurst,
+} from "@/extensions/ares/AresSparkBurst";
 import * as THREE from "three";
 
 interface Art {
@@ -49,6 +53,8 @@ export class DamageSmokePlugin {
     private sparkNextTime?: number;
     private sparkLifetimeMillis?: number;
     private randomState = 0x9e3779b9;
+    /** Counts the bursts this plugin has produced, so two bursts differ. */
+    private sparkBurstIndex = 0;
     /** Antares `Smoke.*`: the authored smoke animation and its chances. */
     private smokeRules?: AresTypeSmokeRules;
 
@@ -157,6 +163,27 @@ export class DamageSmokePlugin {
             Number.isFinite(particle.maxEC) && particle.maxEC > 0
             ? particle.maxEC / 15
             : undefined;
+        // The burst is built by the Ares spark model, so every spark travels
+        // on the velocity and lives for the duration the model drew for it.
+        // The samples come from a hash of the object's identity and the
+        // frame, never from the shared random.
+        const seed = aresSparkBurstSeed(
+            this.gameObject.id ?? this.gameObject.name ?? 0,
+            this.getCurrentFrame(),
+            this.sparkBurstIndex,
+        );
+        this.sparkBurstIndex++;
+        const samples = createAresSparkBurst({
+            particleCap: system?.particleCap,
+            spawnDirection: system?.spawnDirection,
+            velocity: {
+                xVelocity: particle?.xVelocity,
+                yVelocity: particle?.yVelocity,
+                minZVelocity: particle?.minZVelocity ?? particle?.velocity,
+                zVelocityRange: particle?.zVelocityRange,
+            },
+            maxEC: particle?.maxEC,
+        }, seed);
         this.sparkStartTime = time;
         this.sparkNextTime = time + this.getSparkIntervalMillis(system);
         this.sparkLifetimeMillis =
@@ -198,9 +225,22 @@ export class DamageSmokePlugin {
                 startColor1: particle?.startColor1,
                 startColor2: particle?.startColor2,
                 colorSpeed: particle?.colorSpeed,
+                samples,
             },
         );
         this.renderableManager.addEffect(this.sparkFx);
+    }
+
+    /**
+     * The current simulation frame.
+     *
+     * The frame is what makes two bursts of the same system differ, so it
+     * has to be the simulation's own counter rather than a render counter.
+     */
+    private getCurrentFrame(): number {
+        const world = (this.gameObject as any).world ?? (this.gameObject as any).game;
+        const frame = world?.frame ?? world?.currentFrame ?? (this.gameObject as any).frame;
+        return Number.isFinite(frame) ? Math.trunc(frame) : 0;
     }
 
     private selectSparkSystem(): AresParticleSystemRules | undefined {

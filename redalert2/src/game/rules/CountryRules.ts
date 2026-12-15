@@ -48,6 +48,8 @@ export class CountryRules {
     private veteranAircraft: string[];
     private veteranInfantry: string[];
     private veteranUnits: string[];
+    /** Ares `VeteranBuildings`: the buildings this country starts veteran. */
+    private veteranBuildings: string[];
     constructor(id: string) {
         this.id = id;
     }
@@ -98,6 +100,7 @@ export class CountryRules {
         this.veteranAircraft = ini.getArray("VeteranAircraft");
         this.veteranInfantry = ini.getArray("VeteranInfantry");
         this.veteranUnits = ini.getArray("VeteranUnits");
+        this.veteranBuildings = ini.getArray("VeteranBuildings");
         return this;
     }
     get isMultiplayerPassive(): boolean {

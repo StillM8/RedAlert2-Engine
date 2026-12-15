@@ -18,6 +18,12 @@ import { MovementZone } from '@/game/type/MovementZone';
 import { StanceType } from './infantry/StanceType';
 import { MovePositionHelper } from './unit/MovePositionHelper';
 import { VeteranLevel } from './unit/VeteranLevel';
+import {
+    advanceAresWave,
+    createAresWaveState,
+    resolveAresWaveKind,
+    type AresWaveState,
+} from '@/extensions/ares/AresWaveLifecycle';
 import { ScatterTask } from './task/ScatterTask';
 import { Warhead } from '@/game/Warhead';
 import { ObjectRules } from '@/game/rules/ObjectRules';
@@ -86,6 +92,8 @@ export class Projectile extends GameObject {
     private velocity: Vector3;
     private ambientDamageVisitedObjects: Set<any>;
     private waveImpactCell?: { rx: number; ry: number };
+    /** The native Ares wave lifecycle state, when this projectile is a wave. */
+    private waveState?: AresWaveState;
     private collisionHelper: CollisionHelper;
     private initialSelfPosition?: Vector3;
     private target: any;
@@ -316,11 +324,35 @@ export class Projectile extends GameObject {
     private calculateInaccurateBallisticOvershoot(game: any): number {
         return game.generateRandom() <= 0.5 ? 2 : 0;
     }
+    /**
+     * Advance the wave's own lifecycle.
+     *
+     * A wave is not a projectile in the retail engine: it is its own object
+     * with an energy counter. A laser wave loses six points a frame and is
+     * finished below 32; every other wave loses one point a frame and is
+     * finished when it runs out. Returns true when the wave is done.
+     */
+    private advanceWaveLifecycle(): boolean {
+        if (!this.isWaveWeapon()) {
+            return false;
+        }
+        if (!this.waveState) {
+            this.waveState = createAresWaveState(resolveAresWaveKind(this.fromWeapon.rules));
+        }
+        this.waveState = advanceAresWave(this.waveState);
+        return this.waveState.finished;
+    }
     update(game: any): void {
         if (this.maxSpeed === undefined)
             return;
         super.update(game);
         this.ageTicks++;
+        // A wave runs on its own energy counter and finishes when that
+        // counter runs out, rather than when it reaches its target.
+        if (this.advanceWaveLifecycle()) {
+            game.unspawnObject(this);
+            return;
+        }
         this.waveImpactCell = undefined;
         if (this.state === ProjectileState.Impact) {
             if (this.detonationTimer > 0) {
@@ -556,6 +588,14 @@ export class Projectile extends GameObject {
         }
         this.processWaveAmbientDamage(game, oldPosition.worldPosition, this.position.worldPosition);
     }
+    /**
+     * Apply the wave's ambient damage.
+     *
+     * The wave's damage is traced along the path the wave travelled and
+     * applied once to every object it passes. The cells are ordered
+     * deterministically, so two lockstep clients apply the same damage in
+     * the same order.
+     */
     private processWaveAmbientDamage(game: any, start: any, end: any): void {
         const weaponRules = this.fromWeapon?.rules;
         const ambientDamage = weaponRules?.ambientDamage;
@@ -653,7 +693,13 @@ export class Projectile extends GameObject {
         return rules.affectsEnemies ?? true;
     }
     private isWaveWeapon(): boolean {
-        const weaponRules = this.fromWeapon.rules;
+        // A projectile can exist without the rules of the weapon that fired
+        // it, for instance when it is spawned rather than fired, so the
+        // absence of the rules is not a fault.
+        const weaponRules = this.fromWeapon?.rules;
+        if (!weaponRules) {
+            return false;
+        }
         return weaponRules.isSonic ||
             weaponRules.isMagBeam ||
             weaponRules.aresWeaponVisuals?.waveIsLaser ||

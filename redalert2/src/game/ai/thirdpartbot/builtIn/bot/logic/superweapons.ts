@@ -17,6 +17,7 @@ import {
     type AresSuperWeaponTargetUnit,
 } from "@/extensions/ares/AresSuperWeaponTargetPlanner";
 import { isAresSuperWeaponLaunchAllowed } from "@/extensions/ares/AresSuperWeaponLaunch";
+import { resolveAresAIMarkerKind } from "@/extensions/ares/AresSuperWeaponTargetPresentation";
 import { selectAresEmpulseLaunchSites } from "@/game/superweapon/EMPulseEffect";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { hasAresSuperWeaponProvider } from "@/extensions/ares/AresSuperWeaponProviders";
@@ -584,6 +585,14 @@ export class SuperweaponOfficer {
         const target = planAresSuperWeaponTarget(input);
         if (!target) return false;
         logger(`Firing Ares superweapon ${superWeaponData?.name ?? type} at (${target.x},${target.y}) using ${profile.mode}`);
+        // The player can see where the AI is aiming. The marker's colour
+        // follows the weapon's targeting preference, so an offensive strike
+        // and a defensive one are told apart.
+        game.setAresSuperWeaponPlannedTarget(
+            player.name,
+            resolveAresAIMarkerKind(profile),
+            { x: target.x, y: target.y },
+        );
         player.actions.activateSuperWeapon(superWeaponData?.name ?? type, { rx: target.x, ry: target.y });
         return true;
     }

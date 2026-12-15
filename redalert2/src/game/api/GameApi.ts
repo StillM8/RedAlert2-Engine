@@ -1,5 +1,6 @@
 import { PowerLevel } from "@/game/player/trait/PowerTrait";
 import { getAresPreferredTargetingCell } from "@/extensions/ares/AresSuperWeaponTargetingCell";
+import { setAresPlannedTarget } from "@/extensions/ares/AresSuperWeaponPlannedTarget";
 import { readAresAbductionHoldState } from "@/extensions/ares/AresChronoPrisonHold";
 import { MapApi } from "@/game/api/MapApi";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -372,6 +373,23 @@ export class GameApi {
     ): { x: number; y: number } | undefined {
         const player = this.game.getPlayerByName(playerName);
         return player ? getAresPreferredTargetingCell(player, kind) : undefined;
+    }
+    /**
+     * Record the cell the built-in AI has picked for its next superweapon
+     * strike, so the presentation layer can show it on the map.
+     *
+     * The stored preference and the planned cell are usually the same and
+     * sometimes not; the plan is what the weapon will land on, so it is the
+     * one the player needs to see.
+     */
+    setAresSuperWeaponPlannedTarget(
+        playerName: string,
+        kind: "offensive" | "defensive",
+        cell: { x: number; y: number } | undefined,
+    ): void {
+        const player = this.game.getPlayerByName(playerName);
+        if (!player) return;
+        setAresPlannedTarget(player, cell ? { kind, cell } : undefined);
     }
     /** Whether any combatant currently has a running effect of this SW type. */
     isSuperWeaponEffectActive(type: any): boolean {

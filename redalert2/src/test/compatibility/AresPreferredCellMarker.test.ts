@@ -5,6 +5,7 @@ import {
     setAresPreferredTargetingCell,
 } from "@/extensions/ares/AresSuperWeaponTargetingCell";
 import { AresPreferredCellMarkerFx } from "@/engine/renderable/fx/AresPreferredCellMarkerFx";
+import { setAresPlannedTarget } from "@/extensions/ares/AresSuperWeaponPlannedTarget";
 import { AresPreferredCellFxHandler } from "@/engine/renderable/fx/handler/AresPreferredCellFxHandler";
 
 /**
@@ -110,8 +111,35 @@ describe("Ares preferred targeting cell marker", () => {
             setAresPreferredTargetingCell(localPlayer, "offensive", { x: 1, y: 1 });
             setAresPreferredTargetingCell(localPlayer, "defensive", { x: 9, y: 9 });
             expect(effects.length).toBe(2);
-            // The two kinds are drawn in different colours.
-            expect(effects[0].markerColor).not.toBe(effects[1].markerColor);
+            // The two kinds are drawn in different colours, so the player can
+            // tell an offensive strike from a defensive one.
+            const colors = effects.map((effect) => effect.markerColor);
+            expect(new Set(colors).size).toBe(2);
+        }
+        finally {
+            handler.dispose();
+        }
+    });
+
+    test("the cell the AI has planned to strike wins over the stored one", () => {
+        // The plan is what the weapon will land on, so it is the cell the
+        // player needs to see. The stored preference is the fallback.
+        const localPlayer = {};
+        const effects: any[] = [];
+        const handler = new AresPreferredCellFxHandler(
+            { localPlayer },
+            { addEffect: (effect: any) => effects.push(effect) },
+            {} as any,
+        );
+        handler.init();
+        try {
+            setAresPreferredTargetingCell(localPlayer, "offensive", { x: 1, y: 1 });
+            expect(effects.length).toBe(1);
+
+            setAresPlannedTarget(localPlayer, { kind: "offensive", cell: { x: 7, y: 8 } });
+            // The marker is replaced rather than stacked.
+            expect(effects.length).toBe(2);
+            expect(effects[0]["removed"]).toBe(true);
         }
         finally {
             handler.dispose();

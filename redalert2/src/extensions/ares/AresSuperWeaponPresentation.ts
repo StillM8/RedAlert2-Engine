@@ -16,8 +16,19 @@ export type AresSuperWeaponMessageStage =
     | "abort"
     | "insufficientFunds"
     | "cannotFire";
-export type AresSuperWeaponEvaStage = "detected" | "ready" | "activated";
-export type AresSuperWeaponOverlayStage = "ready" | "charging" | "active";
+export type AresSuperWeaponEvaStage =
+    | "detected"
+    | "ready"
+    | "activated"
+    | "impatient"
+    | "insufficientFunds"
+    | "selectTarget";
+export type AresSuperWeaponOverlayStage =
+    | "ready"
+    | "charging"
+    | "active"
+    | "preparing"
+    | "hold";
 
 /** Resolve the relation used by the documented timer-visibility rules. */
 export function resolveAresSuperWeaponViewerRelation(
@@ -46,6 +57,9 @@ export interface AresSuperWeaponPresentationRules {
     evaDetected?: string;
     evaReady?: string;
     evaActivated?: string;
+    evaImpatient?: string;
+    evaInsufficientFunds?: string;
+    evaSelectTarget?: string;
     messageDetected?: string;
     messageReady?: string;
     messageLaunch?: string;
@@ -55,6 +69,11 @@ export interface AresSuperWeaponPresentationRules {
     messageCannotFire?: string;
     messageFirerColor?: boolean | string;
     messageColor?: string;
+    textPreparing?: string;
+    textHold?: string;
+    textReady?: string;
+    textCharging?: string;
+    textActive?: string;
     extensionEntries?: ReadonlyMap<string, string | string[]>;
 }
 
@@ -125,16 +144,42 @@ function optionalLabel(value: string | undefined): string | null | undefined {
     return normalized === "" || normalized === "none" ? null : value.trim();
 }
 
-/** Resolve a documented Ares EVA label without making custom SW types numeric. */
+/**
+ * Resolve a documented Ares EVA label without making custom SW types numeric.
+ *
+ * Ares names six EVA events for a superweapon: `EVA.Detected`, `EVA.Ready`,
+ * `EVA.Activated`, `EVA.Impatient`, `EVA.InsufficientFunds` and
+ * `EVA.SelectTarget`. The last three are the ones a player notices most:
+ * the impatient line when the weapon is not ready yet, the refusal when the
+ * credits are not there, and the prompt that asks for a target cell.
+ */
 export function resolveAresSuperWeaponEva(
     rules: AresSuperWeaponPresentationRules,
     stage: AresSuperWeaponEvaStage,
 ): string | null | undefined {
     const typed = stage === "detected"
         ? rules.evaDetected
-        : stage === "ready" ? rules.evaReady : rules.evaActivated;
-    return optionalLabel(typed ?? rawEntry(rules, `EVA.${stage === "activated" ? "Activated" : stage[0].toUpperCase() + stage.slice(1)}`));
+        : stage === "ready"
+            ? rules.evaReady
+            : stage === "activated"
+                ? rules.evaActivated
+                : stage === "impatient"
+                    ? rules.evaImpatient
+                    : stage === "insufficientFunds"
+                        ? rules.evaInsufficientFunds
+                        : rules.evaSelectTarget;
+    return optionalLabel(typed ?? rawEntry(rules, `EVA.${EVA_KEYS[stage]}`));
 }
+
+/** The authored key for each EVA stage. */
+const EVA_KEYS: Record<AresSuperWeaponEvaStage, string> = {
+    detected: "Detected",
+    ready: "Ready",
+    activated: "Activated",
+    impatient: "Impatient",
+    insufficientFunds: "InsufficientFunds",
+    selectTarget: "SelectTarget",
+};
 
 /** Resolve a documented Ares CSF message label for one lifecycle stage. */
 export function resolveAresSuperWeaponMessage(
@@ -184,19 +229,39 @@ export function resolveAresSuperWeaponMessageColor(
     return color ?? fallback;
 }
 
-/** Resolve a documented cameo overlay label for a live superweapon state. */
+/**
+ * Resolve a documented cameo overlay label for a live superweapon state.
+ *
+ * Ares names five overlay texts: `Text.Preparing`, `Text.Hold`,
+ * `Text.Ready`, `Text.Charging` and `Text.Active`. The engine's sidebar has
+ * five matching states, so each one gets its own key rather than sharing
+ * the "charging" text with the "preparing" one.
+ */
 export function resolveAresSuperWeaponOverlayText(
     rules: AresSuperWeaponPresentationRules,
     stage: AresSuperWeaponOverlayStage,
 ): string | null | undefined {
     const typed = stage === "ready"
-        ? (rules as any).textReady
+        ? rules.textReady
         : stage === "charging"
-            ? (rules as any).textCharging
-            : (rules as any).textActive;
-    const key = stage[0].toUpperCase() + stage.slice(1);
+            ? rules.textCharging
+            : stage === "active"
+                ? rules.textActive
+                : stage === "preparing"
+                    ? rules.textPreparing
+                    : rules.textHold;
+    const key = OVERLAY_KEYS[stage];
     return optionalLabel(typed ?? rawEntry(rules, `Text.${key}`));
 }
+
+/** The authored key for each overlay stage. */
+const OVERLAY_KEYS: Record<AresSuperWeaponOverlayStage, string> = {
+    ready: "Ready",
+    charging: "Charging",
+    active: "Active",
+    preparing: "Preparing",
+    hold: "Hold",
+};
 
 /** Normalize common Ares presentation fields using documented defaults. */
 export function normalizeAresSuperWeaponPresentation(
@@ -291,4 +356,33 @@ export function getAresSuperWeaponPresentationGroup(
     rules: AresSuperWeaponPresentationRules,
 ): number {
     return normalizeAresSuperWeaponPresentation(rules).group;
+}
+
+/**
+ * The EVA line a superweapon plays at a given stage, or undefined when the
+ * stage has no authored line.
+ *
+ * The stages map onto the message stages the simulation publishes, so a
+ * single lookup covers the launch announcements and the failure lines.
+ */
+export function resolveAresSuperWeaponStageEva(
+    rules: AresSuperWeaponPresentationRules,
+    stage: "detected" | "ready" | "activated" | "insufficientFunds" | "selectTarget",
+): string | undefined {
+    const resolved = resolveAresSuperWeaponEva(rules, stage);
+    return resolved === null ? undefined : resolved;
+}
+
+/**
+ * The EVA line for a player who pokes a superweapon that is not ready.
+ *
+ * Ares names this one `EVA.Impatient`. There is no vanilla equivalent, so
+ * an author who does not name one gets no line at all rather than the
+ * generic "not ready" message.
+ */
+export function resolveAresSuperWeaponImpatientEva(
+    rules: AresSuperWeaponPresentationRules,
+): string | undefined {
+    const resolved = resolveAresSuperWeaponEva(rules, "impatient");
+    return resolved === null ? undefined : resolved;
 }

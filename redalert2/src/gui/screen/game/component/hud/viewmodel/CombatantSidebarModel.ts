@@ -6,6 +6,12 @@ import { SidebarModel, SidebarItemTargetType, SidebarItemStatus, SidebarCategory
 import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
 import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresPcxCameos, resolveAresSidebarCameo, resolveAresTechnoCameo } from "@/extensions/ares/AresPcxCameos";
 import {
+    isAresCameoElite,
+    resolveAresCameoPcxName,
+    resolveAresLegacyCameo,
+    type AresCameoCategory,
+} from "@/extensions/ares/AresCameoSelection";
+import {
     isAresSuperWeaponCameoVisible,
     resolveAresSuperWeaponOverlayText,
 } from "@/extensions/ares/AresSuperWeaponPresentation";
@@ -72,20 +78,26 @@ export class CombatantSidebarModel extends SidebarModel {
             const tab = this.tabs[this.getSidebarCategoryForQueueType(this.player.production.getQueueTypeForObject(obj))];
             const queue = this.player.production.getQueueForObject(obj);
             const factoryType = this.player.production.getFactoryTypeForQueueType(queue.type);
-            const promoted = this.player.production.hasVeteranType(factoryType) && obj.trainable;
-            const cameoResolution = resolveAresTechnoCameo(normalizeAresPcxCameos({
+            // Ares picks the cameo by asking whether the house builds the
+            // type veteran, which is the country's veteran list plus the
+            // factory infiltration state. The per-factory veteran flag is
+            // only a fallback for a content that names neither.
+            const promoted = this.isCameoElite(obj, objRules) ||
+                (this.player.production.hasVeteranType(factoryType) && obj.trainable);
+            const pcx = normalizeAresPcxCameos({
                 cameoPcx: objRules.art?.getString?.("CameoPCX"),
                 altCameoPcx: objRules.art?.getString?.("AltCameoPCX"),
                 cameo: objRules.cameo,
                 altCameo: objRules.altCameo,
-            }), promoted);
+            });
+            const cameoResolution = resolveAresTechnoCameo(pcx, promoted);
             const item: SidebarTechnoItem = {
                 target: {
                     type: SidebarItemTargetType.Techno,
                     rules: obj,
                 },
-                cameo: promoted ? objRules.altCameo : objRules.cameo,
-                cameoPcx: cameoResolution.source === "pcx" ? cameoResolution.assetName : undefined,
+                cameo: resolveAresLegacyCameo(pcx, promoted),
+                cameoPcx: resolveAresCameoPcxName(pcx, promoted),
                 cameoPalette: objRules.cameoPalette ?? ARES_DEFAULT_CAMEO_PALETTE,
                 disabled: false,
                 progress: 0,
@@ -178,7 +190,9 @@ export class CombatantSidebarModel extends SidebarModel {
                                 ? "ready"
                                 : sw.status === SuperWeaponStatus.Draining
                                     ? "active"
-                                    : "charging",
+                                    : sw.status === SuperWeaponStatus.Paused
+                                        ? "hold"
+                                        : "charging",
                         )
                         : undefined,
                 };
@@ -229,6 +243,54 @@ export class CombatantSidebarModel extends SidebarModel {
                 buildLimitReached ||
                 (!availableFactories.length &&
                     (!queue.currentSize || found[0] !== queue.getFirst()));
+    }
+    /**
+     * Whether the house shows the veteran cameo for this type.
+     *
+     * Ares decides this from the country's veteran lists and the factory
+     * infiltration state, not from the factory the unit happens to come
+     * out of.
+     */
+    private isCameoElite(obj: any, objRules: any): boolean {
+        const house = this.player?.country?.cameoSelection;
+        if (!house) {
+            return false;
+        }
+        const category = this.cameoCategoryOf(obj, objRules);
+        if (!category) {
+            return false;
+        }
+        const undeploysInto = objRules?.undeploysInto ?? objRules?.undeploysIntoType;
+        return isAresCameoElite({
+            category,
+            name: obj?.name ?? objRules?.name,
+            trainable: obj?.trainable ?? objRules?.trainable,
+            naval: obj?.naval ?? objRules?.naval,
+            ...(undeploysInto ? {
+                undeploysInto: {
+                    category: this.cameoCategoryOf(undeploysInto, undeploysInto) ?? "unit",
+                    name: undeploysInto?.name,
+                    trainable: undeploysInto?.trainable,
+                    naval: undeploysInto?.naval,
+                },
+            } : {}),
+        }, house);
+    }
+    /** The cameo category of a type, or undefined when it has none. */
+    private cameoCategoryOf(obj: any, objRules: any): AresCameoCategory | undefined {
+        const type = obj?.type ?? objRules?.type;
+        switch (type) {
+            case ObjectType.Infantry:
+                return "infantry";
+            case ObjectType.Vehicle:
+                return "unit";
+            case ObjectType.Aircraft:
+                return "aircraft";
+            case ObjectType.Building:
+                return "building";
+            default:
+                return undefined;
+        }
     }
     getTabForQueueType(type: QueueType) {
         return this.tabs[this.getSidebarCategoryForQueueType(type)];

@@ -106,6 +106,8 @@ export interface AresBountyObject {
     mindControllableTrait?: { getOriginalOwner?(): AresBountyPlayer | undefined };
     /** The unit that spawned this one, used for the missile-spawn display. */
     spawnOwner?: AresBountyObject;
+    /** The world position, used to place the bounty string. */
+    position?: { worldPosition?: any; clone?(): any };
 }
 
 interface BountyGame {
