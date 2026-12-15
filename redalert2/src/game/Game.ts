@@ -948,9 +948,31 @@ export class Game {
         projectile.target = target;
         return projectile;
     }
+    /**
+     * Whether the bounty string over this victim would be under shroud.
+     *
+     * Antares refuses to show the amount when the victim is hidden from the
+     * player, so a kill the player cannot see does not leak its value.
+     */
+    private isAresBountyLocationShrouded(obj: any): boolean {
+        const localPlayer = this.localPlayer;
+        if (!localPlayer) {
+            return false;
+        }
+        try {
+            const shroud = this.mapShroudTrait?.getPlayerShroud?.(localPlayer);
+            if (!shroud?.isShrouded) {
+                return false;
+            }
+            return shroud.isShrouded(obj.tile, obj.tileElevation ?? 0) === true;
+        }
+        catch {
+            return false;
+        }
+    }
+
     /** Register a renderer-facing animation event with the deterministic runtime. */
-    private registerAresAnimationDamage(event: any): void {
-        const name = event?.name;
+    private registerAresAnimationDamage(event: any): void {        const name = event?.name;
         const tile = event?.tile ?? event?.centerTile;
         if (!name || !tile) return;
 
@@ -1305,13 +1327,25 @@ export class Game {
             // Keep those two values distinct when a negative bounty exceeds
             // the killer's available credits.
             if (bountyTransaction.display && bountyTransaction.amount !== 0) {
-                const position = obj.position?.worldPosition?.clone?.() ?? obj.position?.worldPosition;
+                const recipient = bountyTransaction.displayRecipient;
+                const position = recipient?.position?.worldPosition?.clone?.() ??
+                    recipient?.position?.worldPosition ??
+                    obj.position?.worldPosition?.clone?.() ??
+                    obj.position?.worldPosition;
+                const isBuilding = obj.isBuilding?.() === true;
+                const buildingHeight = isBuilding
+                    ? (obj.rules?.height ?? 0)
+                    : 0;
                 this.events.dispatch(new AresBountyAwardEvent(
                     bountyTransaction.player,
                     bountyTransaction.source,
                     bountyTransaction.target,
                     bountyTransaction.amount,
                     position,
+                    recipient,
+                    buildingHeight,
+                    isBuilding,
+                    this.isAresBountyLocationShrouded(obj),
                 ));
             }
         }

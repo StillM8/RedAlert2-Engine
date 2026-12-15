@@ -5,8 +5,17 @@ import {
     startAresPromotionFlash,
     type AresPromotionFlashState,
 } from "@/extensions/ares/AresPromotionFlashRuntime";
+import { resolveAresPromotionFlourish } from "@/extensions/ares/AresPromotionFlourish";
 
-/** Bridges deterministic promotion flash timing to whichever renderer is active. */
+/**
+ * Bridges deterministic promotion flash timing to whichever renderer is active.
+ *
+ * Antares flashes the promoted unit for `Promote.VeteranFlash`/
+ * `Promote.EliteFlash` frames, falling back to the `[AudioVisual]`
+ * `VeteranFlashTimer`/`EliteFlashTimer`. The rules live in the shared
+ * `AresPromotionFlourish` module, so the renderer and the audio path decide
+ * the same flourish.
+ */
 export class AresPromotionFlashPlugin {
     private renderableManager?: any;
     private lastLevel: VeteranLevel = VeteranLevel.None;
@@ -16,14 +25,24 @@ export class AresPromotionFlashPlugin {
     update(): void {
         const level = this.gameObject.veteranTrait?.veteranLevel ?? VeteranLevel.None;
         if (level > this.lastLevel) {
-            this.state = startAresPromotionFlash(this.state, level, {
+            const promotion = this.gameObject.veteranTrait?.getPromotionPresentation?.();
+            // Ares promotes the passengers of a transport without the
+            // flourish: they change rank, but they do not flash.
+            const mayFlash = promotion?.flash !== false;
+            const flourish = resolveAresPromotionFlourish(level, {
                 veteranFlash: this.gameObject.rules?.promoteVeteranFlash,
                 eliteFlash: this.gameObject.rules?.promoteEliteFlash,
                 veteranFlashTimer: this.audioVisualRules?.veteranFlashTimer,
                 eliteFlashTimer: this.audioVisualRules?.eliteFlashTimer,
+            }, { flash: mayFlash });
+            this.state = startAresPromotionFlash(this.state, level, {
+                veteranFlash: flourish.flashFrames,
+                eliteFlash: flourish.flashFrames,
             });
             this.gameObject.aresPromotionFlashState = this.state;
-            this.renderableManager?.flashPromotion?.(this.gameObject, this.state.ticksRemaining, level);
+            if (flourish.flash) {
+                this.renderableManager?.flashPromotion?.(this.gameObject, this.state.ticksRemaining, level);
+            }
         }
         if (isAresPromotionFlashActive(this.state)) {
             this.renderableManager?.flashPromotion?.(this.gameObject, this.state.ticksRemaining, this.state.level);

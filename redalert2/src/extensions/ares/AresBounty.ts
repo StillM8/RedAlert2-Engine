@@ -1,5 +1,9 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import {
+    resolveAresBountyVictimHouse,
+    resolveAresBountyVictimLevel,
+} from "@/extensions/ares/AresBountyPresentation";
 
 export interface AresBountyTechnoRules {
     enabled: boolean;
@@ -83,6 +87,10 @@ export interface AresBountyPlayer {
     country?: { givesBounty?: boolean };
     credits: number;
     getOwnedObjectsByType?(type: ObjectType, includeLimbo?: boolean): Array<{ name?: string; rules?: { name?: string } }>;
+    /** The house's allies, by house index. */
+    allies?: number[];
+    /** The house's own index, used to look the victim up in the ally list. */
+    arrayIndex?: number;
 }
 
 export interface AresBountyObject {
@@ -90,10 +98,14 @@ export interface AresBountyObject {
     rules?: {
         aresBounty?: AresBountyTechnoRules;
         name?: string;
+        /** Ares MissileSpawn: a missile shows its carrier's bounty instead. */
+        missileSpawn?: boolean;
     };
     veteranLevel?: VeteranLevel | number;
     isTechno?(): boolean;
     mindControllableTrait?: { getOriginalOwner?(): AresBountyPlayer | undefined };
+    /** The unit that spawned this one, used for the missile-spawn display. */
+    spawnOwner?: AresBountyObject;
 }
 
 interface BountyGame {
@@ -110,6 +122,12 @@ export interface AresBountyAward {
     target: AresBountyObject;
     amount: number;
     display: boolean;
+    /**
+     * The object that shows the amount. Ares redirects the display to the
+     * spawn owner when the killer is a missile, because a missile is not
+     * around long enough to show anything.
+     */
+    displayRecipient: AresBountyObject;
 }
 
 export interface AresBountyTransaction extends AresBountyAward {
@@ -138,6 +156,11 @@ function hasBountyEnabler(player: AresBountyPlayer, game: BountyGame): boolean {
  * Resolve an eligible bounty without mutating credits. Keeping resolution
  * separate lets the simulation apply the award and publish the presentation
  * event from the same deterministic decision.
+ *
+ * The victim house is the victim's *current* owner, which is what Antares
+ * reads. A mind-controlled victim therefore belongs to the house that
+ * controls it: that house's `GivesBounty` decides whether the kill is worth
+ * anything, and it is the house the killer has to be hostile to.
  */
 export function resolveAresBountyAward(game: BountyGame, killer: any, target: AresBountyObject): AresBountyAward | undefined {
     const source = killer?.obj as AresBountyObject | undefined;
@@ -151,7 +174,7 @@ export function resolveAresBountyAward(game: BountyGame, killer: any, target: Ar
         return undefined;
     }
 
-    const victimOwner = target.mindControllableTrait?.getOriginalOwner?.() ?? target.owner;
+    const victimOwner = resolveAresBountyVictimHouse(target);
     if (!victimOwner || victimOwner === player || victimOwner.country?.givesBounty === false) {
         return undefined;
     }
@@ -165,14 +188,29 @@ export function resolveAresBountyAward(game: BountyGame, killer: any, target: Ar
         rookieValue: 0,
         veteranValue: 0,
         eliteValue: 0,
-    }, target.veteranLevel ?? VeteranLevel.None);
+    }, resolveAresBountyVictimLevel(target));
     return {
         player,
         source,
         target,
         amount: value,
         display: hunterRules.display ?? game.rules?.audioVisual?.bountyDisplay ?? false,
+        displayRecipient: resolveAresBountyDisplayRecipient(source),
     };
+}
+
+/**
+ * The object that shows the bounty amount.
+ *
+ * Ares shows the amount on the killer, unless the killer is a missile: a
+ * missile is not around long enough to show anything, so its carrier shows
+ * the amount instead.
+ */
+export function resolveAresBountyDisplayRecipient(source: AresBountyObject): AresBountyObject {
+    if (source?.rules?.missileSpawn === true && source.spawnOwner) {
+        return source.spawnOwner;
+    }
+    return source;
 }
 
 export function applyAresBountyAward(award: AresBountyAward): AresBountyTransaction {

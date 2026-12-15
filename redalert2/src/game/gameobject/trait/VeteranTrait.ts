@@ -94,6 +94,13 @@ export class VeteranTrait implements NotifyTargetDestroy {
     private veteranLevel: VeteranLevel;
     private xp: number;
     private promotionThresh: number;
+    /**
+     * The rank the last promotion reached and whether it was allowed to
+     * flash. This is presentation state, not simulation state: it is not
+     * hashed and not part of the world snapshot, because Antares derives the
+     * flash from the promotion itself.
+     */
+    private lastPromotion?: { level: VeteranLevel; flash: boolean };
     constructor(gameObject: GameObject, veteranRules: VeteranRules) {
         this.gameObject = gameObject;
         this.veteranRules = veteranRules;
@@ -182,13 +189,15 @@ export class VeteranTrait implements NotifyTargetDestroy {
      * XP is discarded even when the passenger was already at the mirrored rank.
      * This entry point deliberately does not recursively promote nested cargo.
      */
-    setRankFromTransport(level: VeteranLevel, gameManager: GameManager): void {
+    setRankFromTransport(level: VeteranLevel, gameManager: GameManager, silent: boolean = false): void {
         const newLevel = Math.min(Math.max(level, VeteranLevel.None), this.veteranRules.veteranCap) as VeteranLevel;
         const changed = newLevel !== this.veteranLevel;
         this.xp = 0;
         this.setVeteranLevel(newLevel);
         if (changed) {
-            this.handlePromotion(this.gameObject, gameManager, false);
+            // Antares promotes the passengers of a transport silently and
+            // without the flash: HandlePromotion(passenger, true, false).
+            this.handlePromotion(this.gameObject, gameManager, false, silent, !silent);
         }
     }
     isMaxLevel(): boolean {
@@ -226,7 +235,7 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.veteranLevel = level;
         this.gameObject.armedTrait?.toggleEliteWeapons?.(this.veteranLevel === VeteranLevel.Elite);
     }
-    private handlePromotion(gameObject: GameObject, gameManager: GameManager, propagatePassengers = true): void {
+    private handlePromotion(gameObject: GameObject, gameManager: GameManager, propagatePassengers = true, silent = false, flash = true): void {
         if (this.hasVeteranAbility(VeteranAbility.SELF_HEAL)) {
             if (!gameObject.traits.find(SelfHealingTrait)) {
                 gameManager.addObjectTrait(gameObject, new SelfHealingTrait());
@@ -288,11 +297,24 @@ export class VeteranTrait implements NotifyTargetDestroy {
         if (propagatePassengers && getAresPassengerRules(gameObject.rules)?.promoteIncludePassengers) {
             for (const passenger of gameObject.transportTrait?.units ?? []) {
                 if (passenger.rules.trainable === true && passenger.veteranTrait) {
-                    passenger.veteranTrait.setRankFromTransport(this.veteranLevel, gameManager);
+                    // The passenger is promoted silently, matching Ares'
+                    // HandlePromotion(passenger, true, false).
+                    passenger.veteranTrait.setRankFromTransport(this.veteranLevel, gameManager, true);
                 }
             }
         }
-        gameManager.events.dispatch(new UnitPromoteEvent(gameObject, this.veteranLevel));
+        gameManager.events.dispatch(new UnitPromoteEvent(gameObject, this.veteranLevel, silent, flash));
+        this.lastPromotion = { level: this.veteranLevel, flash };
+    }
+    /**
+     * The presentation state of the last promotion.
+     *
+     * The renderer uses this to decide whether the unit flashes at all: Ares
+     * promotes the passengers of a transport without the flourish, so a
+     * passenger changes rank without flashing.
+     */
+    getPromotionPresentation(): { level: VeteranLevel; flash: boolean } | undefined {
+        return this.lastPromotion;
     }
     getVeteranSightMultiplier(): number {
         return this.getVeteranAbilityMultiplier(VeteranAbility.SIGHT);

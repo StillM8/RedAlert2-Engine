@@ -26,16 +26,31 @@ export class AresBountyFxHandler {
         private readonly camera: THREE.Camera,
     ) { }
 
-    private handleBountyAward = (event: { amount: number; position?: THREE.Vector3 }) => {
+    private handleBountyAward = (event: {
+        amount: number;
+        position?: THREE.Vector3;
+        buildingHeight?: number;
+        isBuilding?: boolean;
+        shrouded?: boolean;
+    }) => {
         if (!event.position || !Number.isFinite(event.amount)) {
             return;
         }
-        this.renderableManager.addEffect(new AresBountyTextFx(
+        const fx = AresBountyTextFx.createForVictim(
             event.position,
-            event.amount,
+            {
+                amount: event.amount,
+                buildingHeight: event.buildingHeight ?? 0,
+                isBuilding: event.isBuilding === true,
+                shrouded: event.shrouded === true,
+            },
             this.camera,
             this.game.speed,
-        ));
+        );
+        if (!fx) {
+            return;
+        }
+        this.renderableManager.addEffect(fx);
     };
 
     init(): void {

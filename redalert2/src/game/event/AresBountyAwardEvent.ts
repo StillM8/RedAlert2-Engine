@@ -16,6 +16,30 @@ export class AresBountyAwardEvent {
         public readonly target: any,
         public readonly amount: number,
         public readonly position: any,
+        /**
+         * The object the amount is shown over.
+         *
+         * Ares shows the amount on the killer, unless the killer is a
+         * missile: a missile is not around long enough to show anything, so
+         * its carrier shows the amount instead.
+         */
+        public readonly displayRecipient: any = undefined,
+        /**
+         * The victim's building height, in Antares' height units. It is only
+         * meaningful for a building; everything else anchors at the unit's
+         * own height.
+         */
+        public readonly buildingHeight: number = 0,
+        /**
+         * Whether the victim is a building, which anchors the string above
+         * the roof rather than above the unit.
+         */
+        public readonly isBuilding: boolean = false,
+        /**
+         * Whether the victim is under shroud from the local player's point of
+         * view. Antares does not show a bounty the player could not see.
+         */
+        public readonly shrouded: boolean = false,
     ) {
         this.type = EventType.AresBountyAward;
     }

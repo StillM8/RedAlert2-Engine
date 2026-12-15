@@ -590,6 +590,12 @@ export class SoundHandler {
     }
     private handleUnitPromoteSound(event: any): void {
         if (event.target.owner === this.player) {
+            // Ares promotes the passengers of a transport silently: they
+            // change rank, but the transport's owner is the one who earned
+            // the promotion, so the passengers get no announcement.
+            if (event.silent === true) {
+                return;
+            }
             const level = event.level ?? event.target.veteranLevel;
             const isElite = level === VeteranLevel.Elite || level === 2;
             // Ares per-type overrides fall back to the global [AudioVisual]

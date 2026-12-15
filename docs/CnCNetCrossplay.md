@@ -1,0 +1,183 @@
+# Playing against the C&C Net players
+
+**Short answer: yes, it is possible, and it is a large but bounded piece of
+work. The protocol is public and documented by its own source. This document
+records what the protocol is, what has to be built, and what the engine
+already has that helps.**
+
+This was written after reading the C&C Net sources directly:
+
+- [`CnCNet/cncnet4`](https://github.com/CnCNet/cncnet4) — the RA2/YR client and
+  tunnel server, in C. Branch `cncnet5-nag`.
+- [`CnCNet/cncnet-server`](https://github.com/CnCNet/cncnet-server) — the
+  tunnel server, in C#.
+- [`CnCNet/xna-cncnet-client`](https://github.com/CnCNet/xna-cncnet-client) — the
+  XNA/MonoGame client.
+
+## What C&C Net actually is
+
+C&C Net is three cooperating pieces.
+
+1. **A tunnel server.** It listens on a UDP port and relays traffic between
+   peers that cannot reach each other directly. Its protocol is small and
+   fully visible in `CnCNet/Net/Tunnel/TunnelV3.cs`: a mapping table from a
+   peer's address to the tunnel it is reachable through, a heartbeat to the
+   master server every sixty seconds, and a rate limit of one command per
+   second per peer.
+
+2. **A master server.** It keeps the list of live tunnels and the list of
+   players, and it answers the client's questions. A tunnel announces itself
+   with a `GET` carrying its version, name, port, current and maximum client
+   counts and its passwords.
+
+3. **The client.** It talks to the master server over HTTP to find a tunnel,
+   then speaks the game's own network protocol to the other players through
+   the tunnel.
+
+The important consequence: **C&C Net does not replace the game's protocol.**
+It only makes the game's existing peer-to-peer traffic routable between
+players who are not on the same network. The traffic inside the tunnel is
+the original game's traffic.
+
+## The wire protocol
+
+From `cncnet4/src/net.h`:
+
+```
+CMD_TUNNEL     0
+CMD_P2P        1
+CMD_DISCONNECT 2
+CMD_PING       3
+CMD_QUERY      4
+CMD_TESTP2P    5
+```
+
+Every message is a command byte followed by a payload. The primitives are
+fixed-width integers in network byte order, plus a length-prefixed byte
+string:
+
+```c
+uint32_t net_read_size();
+int8_t   net_read_int8();
+int16_t  net_read_int16();
+int32_t  net_read_int32();
+int      net_read_data(void *, size_t);
+int      net_read_string(char *str, size_t len);
+```
+
+`net_read_size()` is the length prefix of a string or a blob, and
+`net_write_string_int32()` writes the pair.
+
+The engine already has the two halves this needs. It has a **lockstep**
+transport with a versioned wire protocol of its own, and it has the
+**deterministic simulation** that a lockstep game needs. What it does not
+have is a way to *reach* a peer through a C&C Net tunnel.
+
+## What has to be built
+
+### 1. A C&C Net tunnel client
+
+A small UDP client that:
+
+- registers with the master server, so the peer appears in the player's list;
+- receives the tunnel's public address and the other peers' addresses;
+- forwards the game's own packets to and from those addresses through the
+  tunnel, using `CMD_TUNNEL` and the mapping the tunnel server hands out;
+- answers the tunnel server's pings.
+
+This is the whole of the transport work. It is bounded: the protocol is six
+commands and a handful of primitives.
+
+### 2. A master server client
+
+Over HTTP:
+
+- find the tunnels and the players;
+- exchange the session information the game needs.
+
+The engine already has an HTTP layer and a `WolConnection`/`IrcConnection`
+shape that this fits into.
+
+### 3. The game's own peer-to-peer handshake
+
+The part that is **not** bounded by the protocol's size, and the part that
+decides whether crossplay works at all.
+
+C&C Net's clients are the retail `dplayx.dll`/`dplay.dll` for Red Alert 2
+and Yuri's Revenge. Those libraries speak the original game's IPX-era
+peer-to-peer protocol, with its own handshake, its own packet layout and its
+own notion of a game session.
+
+The engine's multiplayer is **lockstep**: the clients run the same
+simulation and exchange commands and fingerprints. The retail protocol is
+**deterministic lockstep too** — that is why C&C Net can host it — but the
+two implementations do not necessarily agree on:
+
+- the shape of a command packet;
+- the handshake that establishes a session and agrees on the map, the rules
+  and the random seed;
+- how a player is identified and how the host is chosen.
+
+**This is the crux.** Crossplay with the retail clients requires the
+engine to speak the retail wire protocol, and the retail wire protocol is
+only knowable from the retail binaries and from the C&C Net patches, because
+it was never published as a specification.
+
+### What the C&C Net patches make possible
+
+The [`CnCNet/cncnet-for-ares`](https://github.com/CnCNet/cncnet-for-ares)
+repository exists precisely because Ares needed the same thing: it ships
+`cncnet5.dll` and a `rename.dll` so that an Ares-enabled game can join the
+C&C Net service. That is the strongest evidence that the pairing is
+achievable, and it is also the best available description of the retail
+client's expectations.
+
+## What the engine already has
+
+| Need | The engine has it |
+|---|---|
+| A lockstep transport | Yes — the LAN and lockstep transport, with a versioned wire protocol. |
+| A deterministic simulation | Yes — the canonical fingerprint and the qualification suite. |
+| An HTTP client | Yes — for the CDN and the content server. |
+| A peer-to-peer transport | Yes — the WebRTC mesh for the LAN mode. |
+| A master server client | No. |
+| A tunnel client | No. |
+| The retail game's peer protocol | No. |
+
+## The recommendation
+
+Build it in three steps, in this order, so that each one is useful on its
+own and the risky part comes last:
+
+1. **A tunnel client and a master server client, with the engine's own
+   protocol inside the tunnel.** This proves the routing works and lets
+   Open RTS Engine players meet each other through C&C Net. It is bounded and
+   testable.
+
+2. **The retail handshake, researched from the C&C Net patches and the
+   retail client.** This is the part that decides whether retail players can
+   join. It is research rather than invention: the protocol exists, it is
+   exercised by a live service, and the patches show how a third-party game
+   hooks into it.
+
+3. **The compatibility layer**, so that both implementations agree on the
+   session and the command packets.
+
+Step 1 is worth doing on its own: it turns the C&C Net service into a
+matchmaking and routing service for Open RTS Engine players, which is
+useful even if step 2 turns out to be blocked.
+
+Step 2 is the one that carries the "play with the real C&C Net players"
+requirement, and it is the one that needs the most care, because the
+retail protocol is not published as a specification.
+
+## The honest position
+
+- **Local play works today.** The engine has a peer-to-peer LAN mode with a
+  lockstep transport, and it has been certified: two clients that run the
+  same simulation from the same inputs agree at every tick, and two clients
+  that disagree about an Ares subsystem drift apart and stay apart.
+- **C&C Net crossplay is feasible** and the transport half is bounded work.
+- **The retail handshake is the risk**, and it is a research task rather
+  than an implementation task. It should not be promised until the
+  protocol has been confirmed against a live client.
