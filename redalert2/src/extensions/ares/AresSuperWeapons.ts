@@ -150,6 +150,17 @@ export interface AresSuperWeaponDefinition {
     swWarhead?: string;
     nukePayload?: string;
     nukeSiloLaunch?: boolean;
+    /**
+     * `Nuke.TakeOff`: the animation the missile plays as it leaves the silo.
+     * Antares reads it into the nuke handler and plays it at the launch
+     * site, before the missile climbs away.
+     */
+    nukeTakeOff?: string;
+    /**
+     * `Nuke.PsiWarning`: the animation played on the target cell to warn
+     * that a psionic strike is incoming. Antares defaults it to `PSIWARN`.
+     */
+    nukePsiWarning?: string;
     /** Ares uses this to make a manual/auto-fired SW use its AI selector. */
     swUseAITargeting?: boolean;
     swAITargeting?: string;
@@ -408,6 +419,8 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         swWarhead: getString(section, "SW.Warhead"),
         nukePayload: getString(section, "Nuke.Payload"),
         nukeSiloLaunch: getBool(section, "Nuke.SiloLaunch"),
+        nukeTakeOff: getString(section, "Nuke.TakeOff"),
+        nukePsiWarning: getString(section, "Nuke.PsiWarning"),
         swUseAITargeting: getBool(section, "SW.UseAITargeting"),
         swAITargeting: getString(section, "SW.AITargeting") ?? getString(section, "SW.AITargetingType"),
         swAITargetingType: getString(section, "SW.AITargetingType"),

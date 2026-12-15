@@ -81,6 +81,12 @@ resulting diff for stale claims and proprietary information before sharing.
   repository rather than from a machine. The artifacts are not signed,
   because the repository has no signing secrets; the release notes say so
   plainly, and the pipeline signs them as soon as the secrets are there.
+  The published artifacts were inspected: the Debian package carries the
+  version and the neutral branding and contains no game archive and no
+  string table, and the Android package carries the right identifier, the
+  neutral label and the engine's own assets with nothing from the game
+  installation. The Android package is signed with the throwaway
+  development key, which is what the release notes say.
 - **Branding:** Resolved. The Tauri product name and window title, the
   Android launcher label and theme, the iOS display name, the web title and
   fallback copy, and the release artifact filenames all use the neutral

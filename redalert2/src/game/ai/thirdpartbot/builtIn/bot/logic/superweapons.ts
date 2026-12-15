@@ -21,6 +21,11 @@ import { selectAresEmpulseLaunchSites } from "@/game/superweapon/EMPulseEffect";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { hasAresSuperWeaponProvider } from "@/extensions/ares/AresSuperWeaponProviders";
 import {
+    aresSuperWeaponProviderBlocksFire,
+    aresSuperWeaponProviderScore,
+    type AresSuperWeaponProviderBuildingLike,
+} from "@/extensions/ares/AresSuperWeaponProviderState";
+import {
     aresChronosphereRulesFromSuperweapon,
     evaluateAresChronoshiftSquad,
     type AresChronoshiftSquadCategory,
@@ -193,6 +198,18 @@ export class SuperweaponOfficer {
             }
         }
 
+        // Ares provider buildings: a weapon whose only provider building is
+        // about to fall is worth spending first, while the AI still has it.
+        const preferredProvider = this.pickProviderPreferred(game, player.name, mySw);
+        if (preferredProvider) {
+            const preferredType = superWeaponIndex(preferredProvider);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredProvider);
+            }
+        }
+
         for (const sw of mySw) {
             const type = superWeaponIndex(sw);
             if (Number(sw.status) !== SuperWeaponStatus.Ready) {
@@ -253,6 +270,45 @@ export class SuperweaponOfficer {
             }
         }
         return sawAuthored ? best : undefined;
+    }
+
+    /**
+     * The ready superweapon whose provider the AI should spend first.
+     *
+     * A superweapon with a single provider building is fragile: losing that
+     * building costs the AI the weapon. The AI therefore prefers to fire the
+     * fragile weapon while it still has the building. The score only
+     * reorders the AI's choices among weapons it would fire anyway.
+     *
+     * Returns undefined when the content authors no provider list, so the
+     * vanilla firing order is untouched.
+     */
+    private pickProviderPreferred(
+        game: GameApi,
+        playerName: string,
+        mySw: readonly any[],
+    ): any | undefined {
+        const providers = this.collectOwnProviderBuildings(game, playerName);
+        if (!providers.length) {
+            return undefined;
+        }
+        let best: any;
+        let bestScore = 0;
+        for (const sw of mySw) {
+            if (Number(sw.status) !== SuperWeaponStatus.Ready) {
+                continue;
+            }
+            const name = sw.name;
+            if (typeof name !== "string" || !name) {
+                continue;
+            }
+            const score = aresSuperWeaponProviderScore(name, providers);
+            if (score > bestScore) {
+                bestScore = score;
+                best = sw;
+            }
+        }
+        return bestScore > 0 ? best : undefined;
     }
 
     /**
@@ -339,6 +395,19 @@ export class SuperweaponOfficer {
     ): boolean {
         const { game, player, matchAwareness } = context;
         const playerData = game.getPlayerData(player.name);
+
+        // Ares provider buildings: a superweapon whose provider building is
+        // gone cannot be fired, so the AI must not spend the shot. The check
+        // reads the live provider state, so a provider that falls (or is
+        // sold) stops the weapon immediately. A content that authors no
+        // provider list is never blocked.
+        if (superWeaponData?.name) {
+            const providers = this.collectOwnProviderBuildings(game, player.name);
+            if (aresSuperWeaponProviderBlocksFire(superWeaponData.name, providers)) {
+                logger(`Superweapon ${superWeaponData.name} has no operational provider building; not firing.`);
+                return false;
+            }
+        }
 
         // Ares two-stage superweapons (SW.PostDependent): the source and its
         // dependent must be fired as a PAIR. Checked before the ordinary
@@ -719,8 +788,43 @@ export class SuperweaponOfficer {
         return cells;
     }
 
-    private findAresSelfTargets(game: GameApi, playerName: string, superWeaponName: string | undefined): AresSuperWeaponTargetPoint[] {
-        const expected = String(superWeaponName ?? "").toLocaleLowerCase("en-US");
+    /**
+     * The AI's own provider buildings.
+     *
+     * The list is the buildings the AI owns that name a superweapon, read
+     * from the authored `SuperWeapon`/`SuperWeapon2`/`SuperWeapons` keys. The
+     * order is stable (sorted by name), so the AI's decisions never depend
+     * on the query's iteration order.
+     */
+    private collectOwnProviderBuildings(
+        game: GameApi,
+        playerName: string,
+    ): AresSuperWeaponProviderBuildingLike[] {
+        const buildings: AresSuperWeaponProviderBuildingLike[] = [];
+        for (const id of game.getVisibleUnits(playerName, "self", (rules: any) =>
+            hasAresSuperWeaponProvider(rules))) {
+            const data = game.getUnitData(id);
+            if (!data) {
+                continue;
+            }
+            const hitPoints = (data as any)?.hitPoints;
+            const maxHitPoints = (data as any)?.maxHitPoints;
+            buildings.push({
+                name: data.name,
+                rules: (data as any)?.rules,
+                // A building that is destroyed is not a provider any more; a
+                // building that is merely suppressed still is, so the AI
+                // keeps the weapon until the building actually falls.
+                alive: hitPoints === undefined || hitPoints > 0,
+                operational: hitPoints === undefined || hitPoints > 0,
+            });
+        }
+        buildings.sort((left, right) =>
+            (left.name ?? "").localeCompare(right.name ?? "", "en-US"));
+        return buildings;
+    }
+
+    private findAresSelfTargets(game: GameApi, playerName: string, superWeaponName: string | undefined): AresSuperWeaponTargetPoint[] {        const expected = String(superWeaponName ?? "").toLocaleLowerCase("en-US");
         if (!expected) return [];
         return game
             .getVisibleUnits(playerName, "self", (rules: any) =>
