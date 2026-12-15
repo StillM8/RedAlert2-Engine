@@ -48,6 +48,8 @@ jobs:
       # Checks that the version, the artifact names, the CI artifact names and
       # the Rust binary name stay consistent across the release workflow, and
       # that the frontend build still passes the retail-asset guard.
+      - name: Check that every file agrees on the version
+        run: python3 ../scripts/set-version.py --check
       - name: Simulate the release pipeline contract
         run: ../scripts/simulate-release.sh
 
@@ -213,8 +215,9 @@ jobs:
         uses: android-actions/setup-android@v3
       - name: Accept the Android SDK licences
         # The runner's SDK has no licences accepted by default, so every
-        # package install fails with a preview terms prompt.
-        run: yes | sdkmanager --licenses > /dev/null
+        # package install stops on the terms prompt. The prompt asks a
+        # question per licence, so the answers are piped in.
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
       - name: Set up Gradle
