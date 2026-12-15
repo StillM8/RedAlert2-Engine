@@ -5,6 +5,7 @@ import {
 } from "@/game/rules/Rules";
 import { CountdownTimer, type CountdownTimerState } from "@/game/CountdownTimer";
 import { AresAttachEffectTrait } from "@/game/gameobject/trait/AresAttachEffectTrait";
+import { captureAresPresentationState, restoreAresPresentationState } from "@/extensions/ares/AresPresentationState";
 import type { AresAttachEffectRestoreContext } from "@/extensions/ares/AresAttachEffectState";
 import {
     parseAresAnimationDamage,
@@ -110,6 +111,11 @@ export interface ExtensionStateSnapshot {
     mindControllerStates?: ExtensionStateObjectEntry[];
     laserFenceState?: AresLaserFenceSnapshot;
     aresParticleState?: unknown;
+    /**
+     * The Ares presentation state: the cameo a unit shows, the weapon visual
+     * settings, the superweapon presentation and the IFV modes.
+     */
+    aresPresentationState?: unknown;
 }
 
 export interface ExtensionStateRestoreOptions {
@@ -416,6 +422,7 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
 }
 
 export function captureExtensionState(game: any): ExtensionStateSnapshot {
+    const aresPresentationState = captureAresPresentationState(game);
     const worldSuperWeapons = findWorldSuperWeaponsTrait(game);
     const superWeaponEffectsState =
         worldSuperWeapons?.captureAresState?.() ??
@@ -468,6 +475,7 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         mindControllerStates: captureObjectStates(game, findMindControllerTrait, "captureState"),
         ...(laserFenceState !== undefined ? { laserFenceState } : {}),
         ...(game?.aresParticleRuntime?.serialize ? { aresParticleState: { particles: game.aresParticleRuntime.serialize(), damageClouds: game.aresParticleDamageRuntime?.serialize?.() ?? [] } } : {}),
+        ...(aresPresentationState !== undefined ? { aresPresentationState } : {}),
     };
 }
 
@@ -961,6 +969,12 @@ export function restoreExtensionState(
             const state = aresParticleState as any;
             particleRuntime.restore(state.particles);
             damageRuntime.restore(state.damageClouds ?? []);
+        }
+    }
+    if (parsed.aresPresentationState !== undefined) {
+        const result = restoreAresPresentationState(game, parsed.aresPresentationState);
+        if (!result.restored) {
+            unresolved(`the Ares presentation state could not be restored: ${result.reason}`);
         }
     }
     if (parsed.animationDamageState !== undefined) {

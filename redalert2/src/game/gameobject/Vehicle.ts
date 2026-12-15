@@ -109,7 +109,7 @@ export class Vehicle extends Techno {
             vehicle.transportTrait = new TransportTrait(vehicle);
             vehicle.traits.add(vehicle.transportTrait);
             if (rules.gunner) {
-                vehicle.gunnerTrait = new GunnerTrait();
+                vehicle.gunnerTrait = new GunnerTrait(vehicle);
                 vehicle.traits.add(vehicle.gunnerTrait);
             }
             if (rules.openTopped) {

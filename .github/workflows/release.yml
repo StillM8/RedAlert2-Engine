@@ -651,10 +651,21 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          if [[ "$PUBLISH_RELEASE" == "true" ]]; then
-            ANDROID_ARTIFACT="Open-RTS-Engine-${RELEASE_VERSION}-android.apk"
-          else
-            ANDROID_ARTIFACT="Open-RTS-Engine-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk"
+          # The APK is named for how it was signed, not for whether the
+          # release is published: an APK signed with the throwaway
+          # development key keeps the development name, so it can never be
+          # mistaken for the signed one.
+          ANDROID_ARTIFACT=""
+          for candidate in Open-RTS-Engine-${RELEASE_VERSION}-android.apk \
+                            Open-RTS-Engine-${RELEASE_VERSION}-DEVELOPMENT-${GITHUB_RUN_NUMBER}-android.apk; do
+            if [[ -f "$candidate" ]]; then
+              ANDROID_ARTIFACT="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$ANDROID_ARTIFACT" ]]; then
+            echo "::error::No Android APK was produced"
+            exit 1
           fi
           required=(
             "$ANDROID_ARTIFACT"
