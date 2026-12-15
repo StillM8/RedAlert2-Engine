@@ -683,7 +683,22 @@ jobs:
           for artifact in "${required[@]}"; do
             [[ -s "$artifact" ]] || { echo "::error::Missing release artifact $artifact"; exit 1; }
           done
-          [[ "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#required[@]}" ]] || { echo "::error::Unexpected release artifact count"; exit 1; }
+          # Every file in the directory has to be one of the expected
+          # artifacts, so an unexpected extra file is caught without
+          # depending on how many there are.
+          for present in ./*; do
+            found=false
+            for artifact in "${required[@]}"; do
+              if [[ "$present" == "./$artifact" ]]; then
+                found=true
+                break
+              fi
+            done
+            if [[ "$found" != "true" ]]; then
+              echo "::error::Unexpected release artifact: $present"
+              exit 1
+            fi
+          done
           for artifact in "${required[@]}"; do
             sha256sum "$artifact"
           done > SHA256SUMS.txt
