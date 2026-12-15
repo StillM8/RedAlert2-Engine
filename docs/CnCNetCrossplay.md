@@ -142,14 +142,50 @@ engine to speak the retail wire protocol, and the retail wire protocol is
 only knowable from the retail binaries and from the C&C Net patches, because
 it was never published as a specification.
 
-### What the C&C Net patches make possible
+### What the Ares bridge shows, and what it does not
 
 The [`CnCNet/cncnet-for-ares`](https://github.com/CnCNet/cncnet-for-ares)
-repository exists precisely because Ares needed the same thing: it ships
-`cncnet5.dll` and a `rename.dll` so that an Ares-enabled game can join the
-C&C Net service. That is the strongest evidence that the pairing is
-achievable, and it is also the best available description of the retail
-client's expectations.
+repository is the closest thing to a worked example of a third-party game
+joining the service, so it is worth reading closely.
+
+It works by **substitution**, not by reimplementation. The retail
+`dplayx.dll` is renamed and `cncnet5.dll` is put in its place, so the game
+loads a different network layer without knowing. The `rename.dll` that
+accompanies it patches the retail executable's strings so that the Yuri's
+Revenge paths are used instead of the Red Alert 2 ones.
+
+And the repository's own README says this about the replacement:
+
+> Source code for `cncnet5.dll` is not public, only the `cncnet5.dll` file
+> is provided here.
+
+**This is the decisive finding.** The retail game network protocol is not
+published, and the component that implements it for the C&C Net service is
+closed. The bridge demonstrates that the pairing is *achievable* — Ares
+does it — but it does not make the protocol knowable.
+
+So the honest position is:
+
+- The **session** is knowable, because the client writes it in the clear.
+  The engine now reads it.
+- The **tunnel** is knowable, because the tunnel server's protocol is
+  public and the engine now speaks it.
+- The **game protocol inside the tunnel** is not knowable from the sources.
+  It lives in `cncnet5.dll` and in the retail `dplayx.dll`, and neither is
+  published.
+
+That last point is what decides the work. To speak it, the engine would
+have to reverse the retail protocol from the retail binaries, which is a
+different and considerably larger undertaking than the rest of the
+crossplay work combined, and it would be reverse engineering of a
+closed-source component of a commercial game.
+
+There is a legitimate alternative that the same repository points at: the
+service already ships a drop-in replacement for the retail network layer.
+An Open RTS Engine build could ship and use that replacement rather than
+reimplementing the protocol, in the same way the Ares build does. That is a
+distribution decision rather than an engine decision, and it is the way to
+crossplay without reverse engineering anything.
 
 ### The client is GPL-3.0
 
