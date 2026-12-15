@@ -73,6 +73,13 @@ resulting diff for stale claims and proprietary information before sharing.
   distribution. A repository licence file or automated build is not proof
   that all upstream code or content may be distributed. This is the remaining
   blocker that a build cannot clear.
+- **A whole match served over HTTP:** Done. A browser reads the archives
+  and the loose files of a game installation straight from a host, so a full
+  installation runs without ever being stored in the browser. The playtest
+  starts a Mental Omega skirmish against the user's own installation served
+  this way and watches it play: the tick counter advances, the state
+  fingerprint changes every tick, and the built-in opponent builds a base
+  and fields an army.
 - **First published release:** Done. `engine-v0.1.0-beta.2` is published
   with the Android APK, the Windows portable and setup executables, the
   Linux AppImage, DEB, RPM and portable archive, the Intel and Apple Silicon
