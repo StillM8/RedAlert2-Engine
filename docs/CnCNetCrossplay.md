@@ -171,6 +171,81 @@ The client's own description says it supports Mental Omega and the Yuri's
 Revenge service, so the pairing the user wants is one the service already
 serves.
 
+## How the session reaches the game
+
+This is the part that was missing, and it was found by reading the C&C Net
+client's own source.
+
+The client is a **launcher**. It does not implement the game's network
+protocol itself: it writes a `spawn.ini` beside the game and starts the game,
+and the game reads that file to learn how to join the session. The retail
+`dplayx.dll` does the same thing for the tunnel.
+
+The file has two sections. The tunnel:
+
+```ini
+[Tunnel]
+Ip=1.2.3.4
+Port=10010
+```
+
+And the session:
+
+```ini
+[Settings]
+GameID=1234567
+Host=1
+Port=4711
+Protocol=2
+FrameSendRate=3
+MaxAhead=40
+```
+
+- `Ip` and `Port` are the tunnel server's address. The game talks to the
+  tunnel, and the tunnel relays to the other peers.
+- `GameID` is the session identifier. The peers of a session all carry the
+  same one.
+- `Host` says whether this peer is the host of the session. The host is
+  the one that decides the map, the rules and the random seed.
+- `Port` is the port the peers of the session talk to each other on.
+- `Protocol` is the game network protocol version. The client's default is
+  **2**.
+- `FrameSendRate` and `MaxAhead` tune the lockstep: how often a frame is
+  sent, and how far ahead of the host a client may run.
+
+Everything else in the session — the map, the rules, the players, the
+alliances, the starting locations, the credits and the unit count — is
+written into the same `[Settings]` section by the client, along with the
+option layers that carry the rules the players agreed on.
+
+### What this means for the engine
+
+**The engine already has the lockstep.** It has a deterministic simulation,
+a canonical fingerprint, a peer-to-peer transport and a lobby. The C&C Net
+session is a **configuration** of that lockstep, not a different mechanism.
+
+So the work splits cleanly:
+
+1. **Read the session.** The engine has to read a `spawn.ini` and take the
+   tunnel address, the game identifier, the host flag, the port, the
+   protocol version, the frame send rate and the maximum lead from it.
+   That is a small, well-specified piece of work.
+2. **Reach the tunnel.** The tunnel is UDP, and a browser cannot open a
+   UDP socket. The tunnel is therefore reached through a helper: a WebSocket
+   to a small local relay in the desktop shell, or a WebRTC data channel to
+   a relay that holds the socket. The engine's own peer-to-peer transport
+   already speaks WebRTC, so the shape of the work is familiar.
+3. **Speak the game protocol.** The peers of a session exchange the
+   retail game's own packets, not the engine's. This is the part that has
+   to match the retail clients exactly, and it is the part that decides
+   whether a retail player can join an Open RTS Engine session and the other
+   way round.
+
+The third step is the risk, and it is a research task rather than an
+implementation task: the protocol was never published as a specification,
+but the client's source, the Ares patches and the `dplayx.dll` that the
+service uses are all available to read.
+
 ## What the engine already has
 
 | Need | The engine has it |
