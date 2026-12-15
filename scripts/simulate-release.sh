@@ -57,6 +57,27 @@ else
     bad "the prepare job tag scheme does not cover this version"
 fi
 
+# Every file that carries the version agrees on it.
+if python3 "$ROOT/scripts/set-version.py" --check >/dev/null 2>&1; then
+    ok "every file agrees on the version"
+else
+    bad "the version does not agree everywhere"
+    python3 "$ROOT/scripts/set-version.py" --check || true
+fi
+
+# A release that cannot be signed still has to say so in its notes, and the
+# workflow must have a way to publish one.
+if grep -q 'allow_unsigned' "$ROOT/.github/workflows/release.yml"; then
+    ok "the release workflow can publish an unsigned release when asked"
+else
+    bad "the release workflow has no way to publish an unsigned release"
+fi
+if grep -q 'are not signed' "$ROOT/.github/workflows/release.yml"; then
+    ok "the release notes state whether the artifacts are signed"
+else
+    bad "the release notes do not state whether the artifacts are signed"
+fi
+
 # The artifact names the checksum job requires.
 required=(
     "Open-RTS-Engine-\${RELEASE_VERSION}-android.apk"

@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: true
+      allow_unsigned:
+        description: Publish a release without the platform signing secrets. The artifacts are not signed, so the operating system will warn about them.
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - "ra2-v*"
@@ -45,6 +50,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       prerelease: ${{ steps.release.outputs.prerelease }}
       publish_release: ${{ steps.release.outputs.publish_release }}
+      allow_unsigned: ${{ steps.release.outputs.allow_unsigned }}
     steps:
       - name: Check out requested source
         uses: actions/checkout@v5
@@ -58,6 +64,7 @@ jobs:
         env:
           MANUAL_PRERELEASE: ${{ inputs.prerelease }}
           MANUAL_PUBLISH: ${{ inputs.publish_release }}
+          MANUAL_ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
         run: |
           set -euo pipefail
           VERSION="$(python3 -c 'import json; print(json.load(open("redalert2/src-tauri/tauri.conf.json"))["version"])')"
@@ -78,12 +85,21 @@ jobs:
             [[ "$VERSION" == *-* ]] && PRERELEASE=true
           fi
 
+          # A tag push publishes the release. Without the signing secrets the
+          # platform builds cannot sign, so the release is published unsigned
+          # only when that was asked for explicitly.
+          ALLOW_UNSIGNED="${MANUAL_ALLOW_UNSIGNED:-false}"
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+            ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-true}"
+          fi
+
           {
             echo "source_sha=$SOURCE_SHA"
             echo "tag=$TAG"
             echo "version=$VERSION"
             echo "prerelease=$PRERELEASE"
             echo "publish_release=$PUBLISH_RELEASE"
+            echo "allow_unsigned=$ALLOW_UNSIGNED"
           } >> "$GITHUB_OUTPUT"
 
   validate:
@@ -155,6 +171,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           PUBLISH_RELEASE: ${{ needs.prepare.outputs.publish_release }}
+          ALLOW_UNSIGNED: ${{ needs.prepare.outputs.allow_unsigned }}
         run: |
           set -euo pipefail
           configured=0
@@ -165,8 +182,8 @@ jobs:
             echo "::error::Set all four ANDROID_RELEASE_* secrets or none of them."
             exit 1
           fi
-          if [[ "$PUBLISH_RELEASE" == "true" && "$configured" -ne 4 ]]; then
-            echo "::error::Published/tagged releases require all four ANDROID_RELEASE_* signing secrets."
+          if [[ "$PUBLISH_RELEASE" == "true" && "$configured" -ne 4 && "$ALLOW_UNSIGNED" != "true" ]]; then
+            echo "::error::Published/tagged releases require all four ANDROID_RELEASE_* signing secrets, or allow_unsigned."
             exit 1
           fi
           if [[ "$PUBLISH_RELEASE" == "true" ]]; then
@@ -313,14 +330,15 @@ jobs:
           WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
           WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
           PUBLISH_RELEASE: ${{ needs.prepare.outputs.publish_release }}
+          ALLOW_UNSIGNED: ${{ needs.prepare.outputs.allow_unsigned }}
         run: |
           $values = @($env:WINDOWS_SIGNING_CERTIFICATE_BASE64, $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)
           $configured = @($values | Where-Object { $_ -and $_.Length -gt 0 }).Count
           if ($configured -ne 0 -and $configured -ne 2) {
             throw "Set both WINDOWS_SIGNING_CERTIFICATE_* secrets or neither."
           }
-          if ($env:PUBLISH_RELEASE -eq "true" -and $configured -ne 2) {
-            throw "Published releases require Windows Authenticode signing secrets."
+          if ($env:PUBLISH_RELEASE -eq "true" -and $configured -ne 2 -and $env:ALLOW_UNSIGNED -ne "true") {
+            throw "Published releases require Windows Authenticode signing secrets, or allow_unsigned."
           }
           if ($configured -eq 2) {
             "mode=production" >> $env:GITHUB_OUTPUT
@@ -431,6 +449,7 @@ jobs:
           MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
           PUBLISH_RELEASE: ${{ needs.prepare.outputs.publish_release }}
+          ALLOW_UNSIGNED: ${{ needs.prepare.outputs.allow_unsigned }}
         run: |
           set -euo pipefail
           configured=0
@@ -441,8 +460,8 @@ jobs:
             echo "::error::Set all MACOS_SIGNING_* secrets or none of them."
             exit 1
           fi
-          if [[ "$PUBLISH_RELEASE" == "true" && "$configured" -ne 3 ]]; then
-            echo "::error::Published releases require macOS Developer ID signing secrets."
+          if [[ "$PUBLISH_RELEASE" == "true" && "$configured" -ne 3 && "$ALLOW_UNSIGNED" != "true" ]]; then
+            echo "::error::Published releases require macOS Developer ID signing secrets, or allow_unsigned."
             exit 1
           fi
           if [[ "$configured" -eq 3 ]]; then
@@ -674,6 +693,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          ALLOW_UNSIGNED: ${{ needs.prepare.outputs.allow_unsigned }}
         run: |
           set -euo pipefail
           NOTES="$RUNNER_TEMP/notes.md"
@@ -682,6 +702,19 @@ jobs:
 
           Includes Android APK, Windows portable/setup EXEs, Linux AppImage/DEB/RPM/portable archive, Intel and Apple Silicon macOS DMGs/app zips, and SHA-256 checksums.
           NOTES
+
+          # The notes say whether the artifacts are signed, because an
+          # unsigned build makes the operating system warn about it and the
+          # player should know why.
+          SIGNED=false
+          if [[ -n "${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}" && -n "${{ secrets.MACOS_SIGNING_CERTIFICATE_BASE64 }}" && -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]]; then
+            SIGNED=true
+          fi
+          if [[ "$SIGNED" == "true" ]]; then
+            printf '\nThe platform artifacts are signed. The SHA-256 checksums are published alongside them.\n' >> "$NOTES"
+          else
+            printf '\n**The platform artifacts in this build are not signed.** The operating system will warn about them, because it cannot confirm who produced them. The SHA-256 checksums are published alongside them so the download can still be verified.\n' >> "$NOTES"
+          fi
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             args=(release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Open RTS Engine $VERSION" --notes-file "$NOTES")
