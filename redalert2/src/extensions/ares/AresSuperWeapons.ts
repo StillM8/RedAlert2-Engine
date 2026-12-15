@@ -205,6 +205,45 @@ export interface AresSuperWeaponDefinition {
     lightningRadarOutageAffects?: string;
     /** Type=LightningStorm: bypass LightningRod attraction and damage scaling. */
     lightningIgnoreLightningRod?: boolean;
+    /**
+     * `Lightning.Clouds`: the cloud animations the storm manifests. Antares
+     * picks one of them at random when the storm starts.
+     */
+    lightningClouds?: string[];
+    /**
+     * `Lightning.Bolts`: the bolt animations the storm strikes with. Antares
+     * picks one of them at random for each strike.
+     */
+    lightningBolts?: string[];
+    /**
+     * `Lightning.Debris`: the debris animations the storm scatters. Antares
+     * picks one of them at random for each strike.
+     */
+    lightningDebris?: string[];
+    /**
+     * `Lightning.DebrisMin`/`Lightning.DebrisMax`: how many debris pieces a
+     * strike leaves behind. Antares defaults them to 2 and 4.
+     */
+    lightningDebrisMin?: number;
+    lightningDebrisMax?: number;
+    /**
+     * `Lightning.BoltExplosion`: the explosion animation that plays where a
+     * bolt hits the ground.
+     */
+    lightningBoltExplosion?: string;
+    /**
+     * `Lightning.CloudHeight`: the height the clouds are drawn at. A negative
+     * value means "infer it from the bolt art", as in Antares.
+     */
+    lightningCloudHeight?: number;
+    /**
+     * `Lightning.Sounds`: the sounds the storm plays.
+     */
+    lightningSounds?: string[];
+    /**
+     * `Lightning.PrintText`: whether the storm prints a text message.
+     */
+    lightningPrintText?: boolean;
     swActivationSound?: string;
     swCursor?: string;
     swNoCursor?: string;
@@ -248,7 +287,17 @@ export interface AresSuperWeaponDefinition {
     dominatorSecondAnimHeight?: number;
     dominatorFireAtPercentage?: number;
     dominatorControlAnim?: string;
+    /**
+     * `Dominator.Capture`: whether the dominator converts the units it
+     * captures into its own. Antares defaults it to yes.
+     */
     dominatorCapture?: boolean;
+    /**
+     * `Dominator.Captures`: the plural spelling some content uses for the
+     * same switch. It is read as an alias of `Dominator.Capture`, so a mod
+     * that authors either spelling gets the same behaviour.
+     */
+    dominatorCaptures?: boolean;
     dominatorRipple?: boolean;
     dominatorCaptureMindControlled?: boolean;
     dominatorCapturePermaMindControlled?: boolean;
@@ -346,6 +395,24 @@ export interface AresLightningStormSettings {
     readonly warhead?: string;
     readonly radarOutage?: number;
     readonly radarOutageAffects?: string;
+    /** The authored cloud animations; absent means the vanilla set. */
+    readonly clouds?: readonly string[];
+    /** The authored bolt animations; absent means the vanilla set. */
+    readonly bolts?: readonly string[];
+    /** The authored debris animations; absent means no debris. */
+    readonly debris?: readonly string[];
+    /** The minimum number of debris pieces a strike leaves behind. */
+    readonly debrisMin?: number;
+    /** The maximum number of debris pieces a strike leaves behind. */
+    readonly debrisMax?: number;
+    /** The explosion animation that plays where a bolt hits the ground. */
+    readonly boltExplosion?: string;
+    /** The height the clouds are drawn at; negative means "infer it". */
+    readonly cloudHeight?: number;
+    /** The sounds the storm plays. */
+    readonly sounds?: readonly string[];
+    /** Whether the storm prints a text message. */
+    readonly printText?: boolean;
 }
 
 export function createAresLightningStormSettings(
@@ -361,6 +428,15 @@ export function createAresLightningStormSettings(
         warhead: definition?.swWarhead,
         radarOutage: definition?.lightningRadarOutage,
         radarOutageAffects: definition?.lightningRadarOutageAffects,
+        clouds: definition?.lightningClouds,
+        bolts: definition?.lightningBolts,
+        debris: definition?.lightningDebris,
+        debrisMin: definition?.lightningDebrisMin,
+        debrisMax: definition?.lightningDebrisMax,
+        boltExplosion: definition?.lightningBoltExplosion,
+        cloudHeight: definition?.lightningCloudHeight,
+        sounds: definition?.lightningSounds,
+        printText: definition?.lightningPrintText,
     });
 }
 
@@ -460,6 +536,15 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         lightningRadarOutage: getNumber(section, "Lightning.RadarOutage"),
         lightningRadarOutageAffects: getString(section, "Lightning.RadarOutageAffects"),
         lightningIgnoreLightningRod: getBool(section, "Lightning.IgnoreLightningRod"),
+        lightningClouds: getArray(section, "Lightning.Clouds"),
+        lightningBolts: getArray(section, "Lightning.Bolts"),
+        lightningDebris: getArray(section, "Lightning.Debris"),
+        lightningDebrisMin: getNumber(section, "Lightning.DebrisMin"),
+        lightningDebrisMax: getNumber(section, "Lightning.DebrisMax"),
+        lightningBoltExplosion: getString(section, "Lightning.BoltExplosion"),
+        lightningCloudHeight: getNumber(section, "Lightning.CloudHeight"),
+        lightningSounds: getArray(section, "Lightning.Sounds"),
+        lightningPrintText: getBool(section, "Lightning.PrintText"),
         swActivationSound: getString(section, "SW.ActivationSound"),
         swCursor: getString(section, "Cursor") ?? getString(section, "SW.Cursor"),
         swNoCursor: getString(section, "NoCursor") ?? getString(section, "SW.NoCursor"),
@@ -493,7 +578,9 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         dominatorFireAtPercentage: getNumber(section, "Dominator.FireAtPercentage"),
         dominatorControlAnim: getString(section, "Dominator.ControlAnim"),
         dominatorCapture: getBool(section, "Dominator.Capture"),
-        dominatorRipple: getBool(section, "Dominator.Ripple"),
+        // The plural spelling is an alias: a content that authors only the
+        // plural form still gets the documented capture behaviour.
+        dominatorCaptures: getBool(section, "Dominator.Captures"),        dominatorRipple: getBool(section, "Dominator.Ripple"),
         dominatorCaptureMindControlled: getBool(section, "Dominator.CaptureMindControlled"),
         dominatorCapturePermaMindControlled: getBool(section, "Dominator.CapturePermaMindControlled"),
         dominatorCaptureImmuneToPsionics: getBool(section, "Dominator.CaptureImmuneToPsionics"),
@@ -562,6 +649,11 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         definition.swDeferment ??= 0;
         definition.dominatorFirstAnimHeight ??= 750;
         definition.dominatorSecondAnimHeight ??= 0;
+        // The plural spelling is an alias of the canonical key: a content
+        // that authors only `Dominator.Captures` gets the same behaviour.
+        if (definition.dominatorCapture === undefined && definition.dominatorCaptures !== undefined) {
+            definition.dominatorCapture = definition.dominatorCaptures;
+        }
         definition.dominatorCapture ??= true;
         definition.dominatorRipple ??= true;
         definition.dominatorCaptureMindControlled ??= true;

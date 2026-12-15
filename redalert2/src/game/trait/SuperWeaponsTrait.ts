@@ -733,6 +733,8 @@ export class SuperWeaponsTrait {
                         payload: e.ares?.nukePayload ?? e.nukePayload,
                         payloadConfigured: e.nukePayloadConfigured ?? e.ares?.nukePayload !== undefined,
                         siloLaunch: e.nukeSiloLaunch ?? e.ares?.nukeSiloLaunch ?? true,
+                        takeOff: e.ares?.nukeTakeOff,
+                        psiWarning: e.ares?.nukePsiWarning,
                         damage: e.ares?.swDamage,
                         warhead: e.ares?.swWarhead,
                         superWeapon,

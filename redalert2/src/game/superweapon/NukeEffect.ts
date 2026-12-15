@@ -9,6 +9,7 @@ import { Game } from "@/game/Game";
 import { Target } from "@/game/Target";
 import { Player } from "../Player";
 import { getBuildingSuperWeaponTraits } from "@/game/gameobject/trait/SuperWeaponTrait";
+import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 
 export interface NukeEffectOptions {
     payload?: string;
@@ -17,6 +18,12 @@ export interface NukeEffectOptions {
     nukePayloadConfigured?: boolean;
     siloLaunch?: boolean;
     nukeSiloLaunch?: boolean;
+    /** `Nuke.TakeOff`: the animation the missile plays as it leaves the silo. */
+    takeOff?: string;
+    nukeTakeOff?: string;
+    /** `Nuke.PsiWarning`: the animation warning of an incoming strike. */
+    psiWarning?: string;
+    nukePsiWarning?: string;
     damage?: number;
     swDamage?: number;
     warhead?: string;
@@ -181,6 +188,9 @@ export class NukeEffect extends SuperWeaponEffect {
                 const weapon = Weapon.factory(this.weaponType, WeaponType.Primary, silo, game.rules);
                 if (!weapon) throw new Error("Missing carrier weapon");
                 this.attachPayloadSettings(weapon, payloadName, payloadRules);
+                // `Nuke.TakeOff`: the animation the missile plays as it
+                // leaves the silo. Antares plays it at the launch site.
+                this.playTakeOffAnimation(game, silo);
                 weapon.fire(target, game);
                 return;
             }
@@ -189,6 +199,43 @@ export class NukeEffect extends SuperWeaponEffect {
         }
 
         this.fireLooseNuke(payloadName, payloadRules, target, game);
+    }
+
+    /**
+     * The authored take-off animation of the missile.
+     *
+     * `Nuke.TakeOff` names the animation the missile plays as it leaves the
+     * silo. Antares plays it at the launch site, before the missile climbs
+     * away. The animation is cosmetic: a content without the art file simply
+     * has no take-off flourish.
+     */
+    private playTakeOffAnimation(game: Game, silo: any): void {
+        const animation = normalizedName(this.options.takeOff ?? this.options.nukeTakeOff);
+        if (!animation) {
+            return;
+        }
+        const tile = silo?.centerTile ?? silo?.tile ?? this.tile;
+        if (!tile) {
+            return;
+        }
+        game.events?.dispatch?.(new TriggerAnimEvent(animation, tile, undefined, this.owner, silo));
+    }
+
+    /**
+     * The authored psionic-warning animation of the strike.
+     *
+     * `Nuke.PsiWarning` names the animation played on the target cell to
+     * warn that a psionic strike is incoming. Antares defaults it to
+     * `PSIWARN`; a content that authors nothing uses that default.
+     */
+    private playPsiWarningAnimation(game: Game): void {
+        const animation = normalizedName(
+            this.options.psiWarning ?? this.options.nukePsiWarning ?? "PSIWARN",
+        );
+        if (!animation) {
+            return;
+        }
+        game.events?.dispatch?.(new TriggerAnimEvent(animation, this.tile, undefined, this.owner));
     }
 
     private resolveSuperWeapon(): any {
@@ -284,6 +331,9 @@ export class NukeEffect extends SuperWeaponEffect {
         if (!tile || !game.map?.isWithinHardBounds) return;
         const position = new Vector2(tile.rx + 0.5, tile.ry + 0.5).multiplyScalar(Coords.LEPTONS_PER_TILE);
         if (!game.map.isWithinHardBounds(position)) return;
+        // The psionic warning plays where the strike lands, before the
+        // missile arrives.
+        this.playPsiWarningAnimation(game);
         try {
             const projectile = game.createLooseProjectile(payloadName, this.owner, target);
             if (!projectile) return;

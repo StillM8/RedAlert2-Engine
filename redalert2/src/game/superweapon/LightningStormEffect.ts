@@ -2,6 +2,7 @@ import { Coords } from "@/game/Coords";
 import { fnv32aStrings } from "@/util/math";
 import { LightningStormCloudEvent } from "@/game/event/LightningStormCloudEvent";
 import { LightningStormManifestEvent } from "@/game/event/LightningStormManifestEvent";
+import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 import { CollisionType } from "@/game/gameobject/unit/CollisionType";
 import { GameSpeed } from "@/game/GameSpeed";
 import { Warhead } from "@/game/Warhead";
@@ -159,6 +160,13 @@ export class LightningStormEffect extends SuperWeaponEffect {
                         const elevation = bridge?.tileElevation ?? 0;
                         const zone = game.map.getTileZone(tile);
                         warhead.detonate(game as any, settings.damage, tile, elevation, Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + elevation), zone, bridge ? CollisionType.OnBridge : CollisionType.None, game.createTarget(bridge, tile), { player: this.owner, weapon: undefined, aresIgnoreLightningRod: this.ignoreLightningRod } as any, false, undefined, undefined, true);
+                        // The authored presentation of the strike: the bolt
+                        // that comes down, the explosion where it lands and
+                        // the debris it leaves behind. Antares draws the bolt
+                        // over the struck cell and scatters the debris around
+                        // it; both are cosmetic and never change the
+                        // simulation.
+                        this.presentStrike(tile, game);
                     }
                 }
                 else {
@@ -204,10 +212,59 @@ export class LightningStormEffect extends SuperWeaponEffect {
             return;
         }
     }
+    /**
+     * The authored presentation of one strike.
+     *
+     * Antares draws the bolt over the struck cell, plays the explosion
+     * animation where the bolt lands and scatters debris around it. The
+     * selection uses the shared PRNG, exactly like Antares, so two lockstep
+     * peers draw the same strike.
+     */
+    private presentStrike(tile: TileCoord, game: Game): void {
+        const bridge = game.map.tileOccupation.getBridgeOnTile(tile);
+        const elevation = bridge?.tileElevation ?? 0;
+        const position = Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + elevation);
+        const bolts = this.settings.bolts;
+        if (bolts?.length) {
+            const bolt = bolts[game.generateRandomInt(0, bolts.length - 1)];
+            if (bolt) {
+                game.events.dispatch(new TriggerAnimEvent(bolt, tile, position, this.owner));
+            }
+        }
+        const explosion = this.settings.boltExplosion;
+        if (explosion) {
+            game.events.dispatch(new TriggerAnimEvent(explosion, tile, position, this.owner));
+        }
+        const debris = this.settings.debris;
+        if (!debris?.length) {
+            return;
+        }
+        const minimum = Math.max(0, Math.trunc(this.settings.debrisMin ?? 2));
+        const maximum = Math.max(minimum, Math.trunc(this.settings.debrisMax ?? 4));
+        if (maximum < 1) {
+            return;
+        }
+        const count = game.generateRandomInt(minimum, maximum);
+        for (let index = 0; index < count; index++) {
+            const debrisAnimation = debris[game.generateRandomInt(0, debris.length - 1)];
+            if (!debrisAnimation) {
+                continue;
+            }
+            game.events.dispatch(new TriggerAnimEvent(debrisAnimation, tile, position, this.owner));
+        }
+    }
+
     private spawnCloudAt(tile: TileCoord, game: Game): void {
-        const clouds = game.rules.audioVisual.weatherConClouds;
+        const authored = this.settings.clouds;
+        const clouds = authored?.length ? [...authored] : game.rules.audioVisual.weatherConClouds;
+        if (!clouds.length) {
+            return;
+        }
         const cloudIndex = game.generateRandomInt(0, clouds.length - 1);
         const animation = game.art.getAnimation(clouds[cloudIndex]);
+        if (!animation?.art) {
+            return;
+        }
         const rate = animation.art.getNumber("Rate", 60 * GameSpeed.BASE_TICKS_PER_SECOND) / 60;
         const durationTicks = Math.floor((GameSpeed.BASE_TICKS_PER_SECOND / rate) * 60);
         this.clouds.push({
