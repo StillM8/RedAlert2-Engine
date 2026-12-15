@@ -105,6 +105,8 @@ export class GameApi {
                 isLowPower: player.powerTrait?.level === PowerLevel.Low,
             },
             radarDisabled: !!player.radarTrait?.isDisabled(),
+            // Ares Firestorm handler state; absent for a vanilla ruleset.
+            aresFirestormActive: player.aresFirestormActive === true,
         };
     }
     shouldIgnoreGlobalAITriggers(): boolean {
@@ -280,6 +282,41 @@ export class GameApi {
                 isCloaked: unit.cloakableTrait?.isCloaked?.() ?? false,
                 mindControlledBy: unit.mindControllableTrait?.getController()?.id,
                 tntTimer: unit.tntChargeTrait?.getTicksLeft(),
+                // Ares Ivan bomb state: only present when the object actually
+                // carries a TntChargeTrait, so a vanilla ruleset never sees
+                // the field and the AI's bomb handling stays inert.
+                tntCharge: unit.tntChargeTrait
+                    ? {
+                        hasCharge: unit.tntChargeTrait.hasCharge(),
+                        ticksLeft: unit.tntChargeTrait.getTicksLeft(),
+                        deathBomb: unit.tntChargeTrait.isDeathBomb(),
+                        canBeDisarmed: unit.tntChargeTrait.canBeDisarmed(),
+                        warhead: unit.tntChargeTrait.getBombWarhead?.(),
+                    }
+                    : undefined,
+                // Ares PoweredBy state: only present when the TechnoType
+                // authors a `PoweredBy` list.
+                aresPoweredBy: unit.rules?.ares?.poweredBy?.providers?.length
+                    ? {
+                        powered: unit.aresPoweredByTrait?.isPowered?.() === true,
+                        offline: unit.aresPoweredByTrait?.isOffline?.() === true,
+                        providers: [...(unit.rules.ares.poweredBy.providers ?? [])],
+                    }
+                    : undefined,
+                // Ares AttachEffect state: only present when the TechnoType
+                // authors AttachEffect fields.
+                aresAttachEffect: unit.rules?.aresAttachEffect
+                    ? (() => {
+                        const trait = unit.aresAttachEffectTrait;
+                        const aggregate = trait?.getAggregateMultipliers?.();
+                        return {
+                            weakened: trait?.isWeakened?.() === true,
+                            armorMultiplier: aggregate?.armor ?? 1,
+                            firepowerMultiplier: aggregate?.firepower ?? 1,
+                            rofMultiplier: aggregate?.rof ?? 1,
+                        };
+                    })()
+                    : undefined,
             };
         }
     }

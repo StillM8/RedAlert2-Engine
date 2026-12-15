@@ -28,10 +28,30 @@ export function normalizeAresId(value: unknown): string {
 // ---------------------------------------------------------------------------
 
 export interface AresBountyTarget {
-    /** The victim's authored bounty payload, when the content authors one. */
+    /**
+     * The victim's authored bounty payload, when the content authors one.
+     *
+     * The payload lives on the victim's TechnoType rules, so the AI reads
+     * it from `unit.rules.aresBounty`.
+     */
     aresBounty?: AresBountyTechnoRules | null;
+    /** The victim's rules object, used to find the authored payload. */
+    rules?: { aresBounty?: AresBountyTechnoRules | null } | null;
     /** The victim's veterancy rank, used to pick the rank-specific value. */
     veteranLevel?: VeteranLevel | number;
+}
+
+/**
+ * The authored bounty payload of a victim's TechnoType rules.
+ *
+ * The payload is read from the same place the runtime reads it:
+ * `TechnoRules.aresBounty`, which only exists when the content authored a
+ * bounty key on that TechnoType.
+ */
+export function aresBountyRulesOf(
+    target: AresBountyTarget | null | undefined,
+): AresBountyTechnoRules | undefined {
+    return target?.aresBounty ?? target?.rules?.aresBounty ?? undefined;
 }
 
 /**
@@ -43,12 +63,32 @@ export interface AresBountyTarget {
  * the runtime pays zero.
  */
 export function aresBountyValueOf(target: AresBountyTarget | null | undefined): number {
-    const rules = target?.aresBounty;
+    const rules = aresBountyRulesOf(target);
     if (!rules) {
         return 0;
     }
     const value = selectAresBountyValue(rules, target?.veteranLevel ?? VeteranLevel.None);
     return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * The context the AI needs to decide whether a kill pays a bounty.
+ *
+ * Every field mirrors a gate in the runtime's `resolveAresBountyAward`.
+ */
+export interface AresBountyWeightingContext {
+    /** Global `BountyEnablers`; empty means bounty is always enabled. */
+    bountyEnablers?: readonly string[];
+    /** Building type names the AI currently owns. */
+    ownedBuildingNames?: readonly string[];
+    /**
+     * The victim's country `GivesBounty` flag. Resolved per target because
+     * each enemy house gates its own victims. Undefined means "not known",
+     * which the runtime treats as "the country allows bounty".
+     */
+    victimGivesBounty?: boolean;
+    /** True when the victim belongs to an allied house. */
+    victimIsAllied?: boolean;
 }
 
 /**
@@ -73,6 +113,16 @@ export interface AresBountyHunterContext {
 }
 
 /**
+ * Whether the AI's own hunter type can collect bounties at all.
+ *
+ * The runtime gates the award on the KILLER's `Bounty=yes` flag, so a hunter
+ * that does not collect bounties must not make the AI chase them.
+ */
+export function aresBountyHunterEnabled(hunterBounty: AresBountyTechnoRules | null | undefined): boolean {
+    return hunterBounty?.enabled === true;
+}
+
+/**
  * Whether killing the given victim would pay the AI a bounty.
  *
  * Returns false whenever the content authors none of the bounty data, which
@@ -80,20 +130,21 @@ export interface AresBountyHunterContext {
  */
 export function aresBountyEligibleFor(
     context: AresBountyHunterContext,
+    weighting: AresBountyWeightingContext,
     target: AresBountyTarget | null | undefined,
 ): boolean {
-    if (context.hunterBounty?.enabled !== true) {
+    if (!aresBountyHunterEnabled(context.hunterBounty)) {
         return false;
     }
-    if (context.victimGivesBounty === false) {
+    if (weighting.victimGivesBounty === false) {
         return false;
     }
-    if (context.victimIsAllied === true) {
+    if (weighting.victimIsAllied === true) {
         return false;
     }
-    const enablers = (context.bountyEnablers ?? []).map(normalizeAresId).filter(Boolean);
+    const enablers = (weighting.bountyEnablers ?? []).map(normalizeAresId).filter(Boolean);
     if (enablers.length > 0) {
-        const owned = new Set((context.ownedBuildingNames ?? []).map(normalizeAresId));
+        const owned = new Set((weighting.ownedBuildingNames ?? []).map(normalizeAresId));
         if (!enablers.some((enabler) => owned.has(enabler))) {
             return false;
         }
@@ -101,19 +152,88 @@ export function aresBountyEligibleFor(
     return aresBountyValueOf(target) !== 0;
 }
 
+/**
+ * The bonus a bounty-carrying victim adds to the AI's target weighting.
+ *
+ * The weight is derived from the AUTHORED bounty value, not from a hard-coded
+ * table of unit names. The bounty is money, and money buys army, so the
+ * weighting scales the bounty into the same "tiles of distance" unit the rest
+ * of the target weighting uses. A bounty of 1000 credits is worth roughly two
+ * tiles of distance.
+ */
+export function aresBountyTargetBonus(
+    weighting: AresBountyWeightingContext,
+    target: AresBountyTarget | null | undefined,
+): number {
+    const value = aresBountyValueOf(target);
+    if (value <= 0) {
+        return 0;
+    }
+    return Math.round(value / 500);
+}
+
+/**
+ * The AI's own hunter type's bounty status.
+ *
+ * The runtime gates the award on the KILLER's `Bounty=yes` flag, so a hunter
+ * that does not collect bounties must not make the AI chase them.
+ */
+export interface AresBountyHunterContext {
+    /** The AI's own hunter type's authored bounty payload. */
+    hunterBounty?: AresBountyTechnoRules | null;
+}
+
 // ---------------------------------------------------------------------------
 // Ivan bombs
 // ---------------------------------------------------------------------------
 
-export interface AresIvanBombTarget {
-    /** True while a bomb charge is attached to the target. */
-    hasCharge?: boolean;
+export interface AresIvanBombCharge {
+    /** True while a bomb charge is attached. */
+    hasCharge: boolean;
     /** Ticks left on the charge; a death bomb has no timer. */
     ticksLeft?: number;
     /** True when the charge is a death bomb (detonates with its victim). */
     deathBomb?: boolean;
     /** True when the charge can be disarmed by a bomb-disarm weapon. */
     canBeDisarmed?: boolean;
+    /** The authored warhead the charge will detonate with. */
+    warhead?: string;
+}
+
+export interface AresIvanBombTarget {
+    /**
+     * The charge state the engine exposes for this unit.
+     *
+     * It lives under `tntCharge` on the API snapshot, and is absent
+     * entirely for a TechnoType that cannot carry a charge.
+     */
+    tntCharge?: AresIvanBombCharge | null;
+    /** Flat form, accepted so a caller can pass the charge directly. */
+    hasCharge?: boolean;
+    ticksLeft?: number;
+    deathBomb?: boolean;
+    canBeDisarmed?: boolean;
+}
+
+/**
+ * The charge state of a unit, in whichever shape the caller has.
+ */
+function ivanBombChargeOf(target: AresIvanBombTarget | null | undefined): AresIvanBombCharge | undefined {
+    if (!target) {
+        return undefined;
+    }
+    if (target.tntCharge) {
+        return target.tntCharge;
+    }
+    if (target.hasCharge !== undefined) {
+        return {
+            hasCharge: target.hasCharge,
+            ticksLeft: target.ticksLeft,
+            deathBomb: target.deathBomb,
+            canBeDisarmed: target.canBeDisarmed,
+        };
+    }
+    return undefined;
 }
 
 /**
@@ -124,7 +244,7 @@ export interface AresIvanBombTarget {
  * runtime uses.
  */
 export function hasAresIvanBomb(target: AresIvanBombTarget | null | undefined): boolean {
-    return target?.hasCharge === true;
+    return ivanBombChargeOf(target)?.hasCharge === true;
 }
 
 /**
@@ -136,10 +256,60 @@ export function hasAresIvanBomb(target: AresIvanBombTarget | null | undefined): 
  * responses, so the AI distinguishes them.
  */
 export function aresIvanBombThreat(target: AresIvanBombTarget | null | undefined): "none" | "time" | "death" {
-    if (!hasAresIvanBomb(target)) {
+    const charge = ivanBombChargeOf(target);
+    if (charge?.hasCharge !== true) {
         return "none";
     }
-    return target?.deathBomb === true ? "death" : "time";
+    return charge.deathBomb === true ? "death" : "time";
+}
+
+/**
+ * The radius of the blast a charge will produce.
+ *
+ * The radius comes from the AUTHORED warhead the bomb was planted with
+ * (`IvanBomb.Warhead`), falling back to the vanilla Ivan warhead when the
+ * content authors none. A warhead the AI cannot resolve is treated as the
+ * smallest blast, which is the conservative choice for the AI's own units:
+ * it keeps the AI from assuming a wide blast that never comes.
+ */
+export function aresIvanBombBlastRadius(
+    target: AresIvanBombTarget | null | undefined,
+    warheadRadius: number | undefined,
+): number {
+    if (!hasAresIvanBomb(target)) {
+        return 0;
+    }
+    const radius = warheadRadius;
+    if (typeof radius === "number" && Number.isFinite(radius) && radius >= 0) {
+        return Math.trunc(radius);
+    }
+    return DEFAULT_IVAN_BOMB_RADIUS;
+}
+
+/** The vanilla Ivan bomb blast radius, in tiles. */
+export const DEFAULT_IVAN_BOMB_RADIUS = 2;
+
+/**
+ * Whether the AI should refuse to send its units into a bomb's blast area.
+ *
+ * A bomb that is about to go off is a reason to wait, not a reason to push
+ * into the crater. The AI holds its units out of the danger area until the
+ * bomb is gone or the charge can be disarmed.
+ */
+export function aresIvanBombIsDangerous(
+    target: AresIvanBombTarget | null | undefined,
+    warheadRadius: number | undefined,
+): boolean {
+    const charge = ivanBombChargeOf(target);
+    if (charge?.hasCharge !== true) {
+        return false;
+    }
+    // A disarmed-able bomb can be cleared by the AI's own bomb-disarm
+    // weapons, so it is a target, not a hazard to avoid.
+    if (charge.canBeDisarmed === true) {
+        return false;
+    }
+    return aresIvanBombBlastRadius(target, warheadRadius) > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -160,22 +330,39 @@ export interface AresAttachEffectMultipliers {
  * effect's multipliers multiply, in authored order, starting from 1.
  */
 export function aresAttachEffectMultipliersOf(
-    unit: { aresAttachEffectTrait?: { getAggregateMultipliers?: () => AresAttachEffectMultipliers } } | null | undefined,
+    unit: {
+        aresAttachEffectTrait?: { getAggregateMultipliers?: () => AresAttachEffectMultipliers };
+        aresAttachEffect?: {
+            armorMultiplier: number;
+            firepowerMultiplier: number;
+            rofMultiplier: number;
+        };
+    } | null | undefined,
 ): AresAttachEffectMultipliers | undefined {
     const trait = unit?.aresAttachEffectTrait;
-    if (!trait || typeof trait.getAggregateMultipliers !== "function") {
-        return undefined;
+    if (trait && typeof trait.getAggregateMultipliers === "function") {
+        const aggregate = trait.getAggregateMultipliers();
+        if (aggregate) {
+            return {
+                armor: aggregate.armor,
+                firepower: aggregate.firepower,
+                rof: aggregate.rof,
+                speed: aggregate.speed,
+            };
+        }
     }
-    const aggregate = trait.getAggregateMultipliers();
-    if (!aggregate) {
-        return undefined;
+    // The API snapshot carries the same aggregate, so the AI can read it
+    // without holding a live game object.
+    const snapshot = unit?.aresAttachEffect;
+    if (snapshot) {
+        return {
+            armor: snapshot.armorMultiplier,
+            firepower: snapshot.firepowerMultiplier,
+            rof: snapshot.rofMultiplier,
+            speed: 1,
+        };
     }
-    return {
-        armor: aggregate.armor,
-        firepower: aggregate.firepower,
-        rof: aggregate.rof,
-        speed: aggregate.speed,
-    };
+    return undefined;
 }
 
 /**
@@ -303,6 +490,41 @@ export function aresPoweredByProviderIsCritical(
     return !matching.some((provider) => provider.online && normalizeAresId(provider.id) !== normalizeAresId(candidateId));
 }
 
+/**
+ * How many of a dependent unit's authored providers are currently online.
+ *
+ * The AI uses this to judge whether a dependent unit is worth fighting: a
+ * unit whose providers are all gone is already dead weight, and a unit whose
+ * last provider stands is a threat that grows if the provider falls.
+ */
+export function aresPoweredByOnlineProviderCount(
+    rules: AresPoweredByRulesLike | null | undefined,
+    providers: readonly { id: string; online: boolean }[],
+): number {
+    if (!rules?.providers.length) {
+        return 0;
+    }
+    const expected = new Set(rules.providers.map(normalizeAresId).filter(Boolean));
+    return providers.filter((provider) =>
+        expected.has(normalizeAresId(provider.id)) && provider.online).length;
+}
+
+/**
+ * Whether the dependent unit is currently powered.
+ *
+ * A unit with no authored `PoweredBy` list is always powered, which is the
+ * vanilla behaviour.
+ */
+export function aresPoweredByIsPowered(
+    rules: AresPoweredByRulesLike | null | undefined,
+    providers: readonly { id: string; online: boolean }[],
+): boolean {
+    if (!rules?.providers.length) {
+        return true;
+    }
+    return aresPoweredByOnlineProviderCount(rules, providers) > 0;
+}
+
 // ---------------------------------------------------------------------------
 // Firestorm walls
 // ---------------------------------------------------------------------------
@@ -335,6 +557,27 @@ export function isAresFirestormWallObject(object: AresFirestormWallLike | null |
  */
 export function isAresFirestormActiveFor(owner: { aresFirestormActive?: boolean } | null | undefined): boolean {
     return owner?.aresFirestormActive === true;
+}
+
+/**
+ * Whether a Firestorm wall is a live hazard right now.
+ *
+ * A wall only matters while its OWNER has an active firestorm: that is the
+ * state that makes the wall burn and intercept projectiles. A wall belonging
+ * to a house with no active firestorm is just an ordinary building.
+ */
+export function isAresFirestormWallLive(
+    wall: AresFirestormWallLike | null | undefined,
+    firestormActiveOwners: ReadonlySet<string>,
+): boolean {
+    if (!isAresFirestormWallObject(wall)) {
+        return false;
+    }
+    const owner = wall?.owner;
+    if (owner === undefined || owner === null) {
+        return false;
+    }
+    return firestormActiveOwners.has(String(owner));
 }
 
 // ---------------------------------------------------------------------------
@@ -394,15 +637,22 @@ export function aresSuperWeaponPresentationScore(
     if (!rules) {
         return 0;
     }
+    // A hidden weapon has no presentation to prefer.
+    if (!aresSuperWeaponPresentationAvailable(rules)) {
+        return 0;
+    }
+    // The score measures how much presentation the CONTENT actually authored.
+    // An unauthored field keeps the Ares default (visible), but it is not a
+    // reason to prefer one weapon over another, so it adds nothing.
     let score = 0;
     if (rules.swAnimation && rules.swAnimation.trim().length > 0) {
         score += 2;
     }
     const visibility = (rules.swAnimationVisibility ?? "").trim().toLocaleLowerCase("en-US");
-    if (visibility === "" || visibility === "all" || visibility === "owner" || visibility === "team") {
+    if (visibility === "all" || visibility === "owner" || visibility === "team") {
         score += 1;
     }
-    if (rules.swShowCameo !== false) {
+    if (rules.swShowCameo === true) {
         score += 1;
     }
     return score;

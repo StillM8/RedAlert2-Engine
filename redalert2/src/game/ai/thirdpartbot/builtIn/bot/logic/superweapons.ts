@@ -26,6 +26,11 @@ import {
     type AresChronoshiftSquadCategory,
 } from "@/extensions/ares/AresChronoshiftAiEligibility";
 import { shouldAiAlwaysUseShield } from "./common/aresAiRules";
+import {
+    aresSuperWeaponPresentationAvailable,
+    aresSuperWeaponPresentationScore,
+    isAresPostDependentSuperWeapon,
+} from "@/extensions/ares/AresAiData";
 
 // How often the officer polls superweapon state.
 const SW_CHECK_INTERVAL_TICKS = 75;
@@ -170,6 +175,24 @@ export class SuperweaponOfficer {
 
         const fireDelay = FIRE_DELAY_BY_DIFFICULTY[this.config.difficultyId] ?? 450;
 
+        // Ares superweapon presentation: a weapon whose presentation the AI
+        // can actually see (a cameo, an animation, a launch sound) is worth
+        // more than an equivalent silent one, because the launch itself is
+        // part of the weapon's effect. The preference only reorders the AI's
+        // choices among weapons it would fire anyway.
+        const preferredPresentation = this.pickPresentationPreferred(mySw);
+        if (preferredPresentation) {
+            const preferredType = superWeaponIndex(preferredPresentation);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                // Move the preferred weapon to the front so it is considered
+                // first. The swap is stable, so the order never depends on
+                // anything but the authored data.
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredPresentation);
+            }
+        }
+
         for (const sw of mySw) {
             const type = superWeaponIndex(sw);
             if (Number(sw.status) !== SuperWeaponStatus.Ready) {
@@ -188,6 +211,125 @@ export class SuperweaponOfficer {
         }
     }
 
+    /**
+     * The ready superweapon whose presentation the AI should prefer.
+     *
+     * Ares lets a content hide a superweapon's cameo (`SW.ShowCameo=no`) or
+     * its animation (`SW.AnimationVisibility=none`). A weapon the AI cannot
+     * see is still a weapon, but its launch carries no battlefield signal, so
+     * the AI prefers the one it CAN see when several are ready at once.
+     *
+     * Returns undefined when the content authors no presentation data, so
+     * the vanilla firing order is untouched.
+     */
+    private pickPresentationPreferred(mySw: readonly any[]): any | undefined {
+        let best: any;
+        let bestScore = 0;
+        let sawAuthored = false;
+        for (const sw of mySw) {
+            if (Number(sw.status) !== SuperWeaponStatus.Ready) {
+                continue;
+            }
+            const ares = sw.ares;
+            if (!ares) {
+                continue;
+            }
+            const authored =
+                ares.swShowCameo !== undefined ||
+                ares.swAnimation !== undefined ||
+                ares.swAnimationVisibility !== undefined ||
+                ares.swTimerVisibility !== undefined;
+            if (!authored) {
+                continue;
+            }
+            sawAuthored = true;
+            if (!aresSuperWeaponPresentationAvailable(ares)) {
+                continue;
+            }
+            const score = aresSuperWeaponPresentationScore(ares);
+            if (score > bestScore) {
+                bestScore = score;
+                best = sw;
+            }
+        }
+        return sawAuthored ? best : undefined;
+    }
+
+    /**
+     * Fire the Ares two-stage superweapon pair.
+     *
+     * Ares' `SW.PostDependent` names a SECOND-STAGE weapon: a ChronoSphere
+     * whose effect depends on a ChronoWarp supplying the destination. The
+     * dependent has no effect of its own, so firing it on its own does
+     * nothing. The AI must fire the PAIR: the source first (which records
+     * the source cell), then the dependent (which supplies the destination).
+     *
+     * Returns true when the pair was fired. A content that authors no
+     * dependent keeps the ordinary single-weapon path.
+     */
+    private tryFirePostDependentPair(
+        context: SupabotContext,
+        missionController: MissionController,
+        type: number,
+        logger: DebugLogger,
+        superWeaponData: any,
+    ): boolean | undefined {
+        const ares = superWeaponData?.ares;
+        if (!ares) {
+            return undefined;
+        }
+        const dependentReference = ares.swPostDependent?.trim();
+        if (!dependentReference) {
+            return undefined;
+        }
+        // Only the SOURCE of a pair starts the two-stage flow. A dependent
+        // weapon never fires on its own.
+        if (isAresPostDependentSuperWeapon(superWeaponData, SuperWeaponType.ChronoWarp)) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} is a post-dependent; it fires as part of a pair only.`);
+            return false;
+        }
+
+        const { game, player } = context;
+        const mySw = (game as any).getAllSuperWeaponData?.() ?? [];
+        const dependent = mySw.find((candidate: any) => {
+            if (candidate.playerName !== player.name) {
+                return false;
+            }
+            const name = String(candidate.name ?? "").toLocaleLowerCase("en-US");
+            const typeId = String(candidate.typeId ?? "").toLocaleLowerCase("en-US");
+            const expected = dependentReference.toLocaleLowerCase("en-US");
+            return name === expected || typeId === expected;
+        });
+        if (!dependent) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} names dependent "${dependentReference}", which the AI does not own.`);
+            return false;
+        }
+        if (Number(dependent.status) !== SuperWeaponStatus.Ready) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} cannot fire: dependent "${dependentReference}" is not ready.`);
+            return false;
+        }
+
+        // The pair is a ChronoSphere-style move: the source cell comes from
+        // the AI's own push, the destination from the push's attack area.
+        const push = this.findChronoCandidate(game, missionController, superWeaponData);
+        if (!push) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} has no chronoshift candidate; the pair is not fired.`);
+            return false;
+        }
+        const dest = this.findLandingTile(game, push.destination);
+        if (!dest) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} has no landing tile; the pair is not fired.`);
+            return false;
+        }
+
+        // First stage: the source records the cell the units come from.
+        player.actions.activateSuperWeapon(superWeaponData?.name ?? type, { rx: push.source.x, ry: push.source.y });
+        // Second stage: the dependent supplies the destination.
+        player.actions.activateSuperWeapon(dependent.name, { rx: dest.x, ry: dest.y });
+        logger(`Ares superweapon pair ${superWeaponData?.name ?? type} -> ${dependent.name}: ${push.source.x},${push.source.y} to ${dest.x},${dest.y}`);
+        return true;
+    }
+
     private tryFire(
         context: SupabotContext,
         missionController: MissionController,
@@ -197,6 +339,20 @@ export class SuperweaponOfficer {
     ): boolean {
         const { game, player, matchAwareness } = context;
         const playerData = game.getPlayerData(player.name);
+
+        // Ares two-stage superweapons (SW.PostDependent): the source and its
+        // dependent must be fired as a PAIR. Checked before the ordinary
+        // paths so a source with a dependent never fires alone.
+        const pairResult = this.tryFirePostDependentPair(
+            context,
+            missionController,
+            type,
+            logger,
+            superWeaponData,
+        );
+        if (pairResult !== undefined) {
+            return pairResult;
+        }
 
         const aresResult = this.tryFireWithAresTargeting(
             context,

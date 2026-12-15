@@ -596,6 +596,26 @@ export class AresAttachEffectTrait implements NotifySpawn, NotifyTick, NotifyUns
         });
     }
 
+    /**
+     * Whether the active effect stack weakens the owning Techno.
+     *
+     * This is the allocation-free form of the same question the aggregate
+     * multipliers answer, so a per-tick AI check does not allocate a
+     * multiplier object every frame.
+     */
+    isWeakened(): boolean {
+        for (const instance of this.instances) {
+            const definition = this.definitions.get(instance.effectId);
+            if (!definition) continue;
+            if (finiteOrOne(definition.armorMultiplier) < 1 ||
+                finiteOrOne(definition.firepowerMultiplier) < 1 ||
+                finiteOrOne(definition.rofMultiplier) < 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     [NotifySpawn.onSpawn](_gameObject?: any, context?: any): AresAttachEffectApplyResult | undefined {
         return this.spawn({ context });
     }

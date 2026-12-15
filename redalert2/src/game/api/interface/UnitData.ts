@@ -38,4 +38,46 @@ export interface UnitData extends GameObjectData {
     isCloaked?: boolean;
     mindControlledBy?: string;
     tntTimer?: number;
+    /**
+     * Ares Ivan bomb charge state. Absent when the object cannot carry a
+     * charge at all (no TntChargeTrait), so vanilla rulesets never see it.
+     */
+    tntCharge?: {
+        /** True while a bomb charge is attached. */
+        hasCharge: boolean;
+        /** Ticks left on the charge; a death bomb has no finite timer. */
+        ticksLeft: number;
+        /** True when the charge detonates together with its victim. */
+        deathBomb: boolean;
+        /** True when a bomb-disarm weapon can remove the charge. */
+        canBeDisarmed: boolean;
+        /** The authored `IvanBomb.Warhead` name the charge will detonate with. */
+        warhead?: string;
+    };
+    /**
+     * Ares PoweredBy state. Absent when the TechnoType authors no
+     * `PoweredBy` list, so vanilla rulesets never see it.
+     */
+    aresPoweredBy?: {
+        /** True while at least one authored provider is online. */
+        powered: boolean;
+        /** True while the unit is shut down for lack of power. */
+        offline: boolean;
+        /** The authored provider building type names. */
+        providers: string[];
+    };
+    /**
+     * Ares AttachEffect state. Absent when the TechnoType authors no
+     * AttachEffect fields, so vanilla rulesets never see it.
+     */
+    aresAttachEffect?: {
+        /** True when an active effect weakens the unit. */
+        weakened: boolean;
+        /** The aggregate armour multiplier of the active effects. */
+        armorMultiplier: number;
+        /** The aggregate firepower multiplier of the active effects. */
+        firepowerMultiplier: number;
+        /** The aggregate rate-of-fire multiplier of the active effects. */
+        rofMultiplier: number;
+    };
 }

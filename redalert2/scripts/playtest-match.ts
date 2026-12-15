@@ -74,7 +74,13 @@ function collectFiles(
     return out;
 }
 
-const MO_HTTP = process.env.MO_HTTP ?? "https://127.0.0.1:4000/mo-test";
+/**
+ * The address the Mental Omega installation is served from.
+ *
+ * The installation is never copied into the project: the development server
+ * serves it from outside the tree, so it can never reach a build.
+ */
+const MO_HTTP = process.env.MO_HTTP ?? "http://127.0.0.1:4321";
 /**
  * The archives a skirmish does not need.
  *

@@ -29,6 +29,36 @@ const serveGameResDev = (): Plugin => ({
 // Keep the root WASM file used by the Android/iOS shells in lockstep with the
 // 7z JavaScript wrapper. A stale manually-copied binary fails in WebView with
 // an opaque WebAssembly import/link error.
+/**
+ * Serve the configuration with the address of a game installation that is
+ * served over HTTP.
+ *
+ * The address is a development convenience, so it is injected by the
+ * development server rather than committed: a release build must not point
+ * at a developer's machine.
+ */
+const serveGameResHttpDev = (): Plugin => ({
+    name: 'serve-gameres-http-dev',
+    configureServer(server) {
+        const baseUrl = process.env.RA2_GAMERES_HTTP_URL;
+        if (!baseUrl) {
+            return;
+        }
+        server.middlewares.use('/config.ini', (req, res, next) => {
+            const filePath = path.resolve(__dirname, 'public/config.ini');
+            if (!fs.existsSync(filePath)) {
+                next();
+                return;
+            }
+            const original = fs.readFileSync(filePath, 'utf8');
+            const updated = /^gameResHttpBaseUrl=.*$/m.test(original)
+                ? original.replace(/^gameResHttpBaseUrl=.*$/m, `gameResHttpBaseUrl=${baseUrl}`)
+                : `${original.trimEnd()}\ngameResHttpBaseUrl=${baseUrl}\n`;
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.end(updated);
+        });
+    },
+});
 const syncSevenZipWasm = (): Plugin => ({
     name: 'sync-seven-zip-wasm',
     apply: 'build',
@@ -107,7 +137,7 @@ export default defineConfig({
     define: {
         __RA2_TAURI_BUILD__: JSON.stringify(isTauriBuild),
     },
-    plugins: [react(), serveGameResDev(), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
+    plugins: [react(), serveGameResDev(), serveGameResHttpDev(), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
     server: {
         host: tauriDevHost || '0.0.0.0',
         port: devPort,

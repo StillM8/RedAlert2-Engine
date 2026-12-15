@@ -21,6 +21,20 @@ import { Mission, MissionAction, disbandMission, grabCombatants, noop } from "..
 import { MissionContext } from "../../../common/context";
 import { aiDisciplineMayRetreat, type AiSquadDiscipline } from "../../../ai-ini/aiTeamDiscipline";
 import { shouldAiHoldGround } from "../../../common/aresAiRules";
+import { buildAresAttackWeightingContext } from "../../../common/aresAiContext";
+import type { AresAttackWeightingContext } from "./common";
+import {
+    aresAttachEffectMultipliersOf,
+    DEFAULT_IVAN_BOMB_RADIUS,
+    isAresAttachEffectWeakening,
+} from "@/extensions/ares/AresAiData";
+
+/** One live unreleased Ivan bomb and the radius of its blast. */
+interface IvanBombThreat {
+    x: number;
+    y: number;
+    radius: number;
+}
 
 const TARGET_UPDATE_INTERVAL_TICKS = 10;
 
@@ -58,6 +72,16 @@ const SECTOR_SAMPLE_STEP = 8;
 const STUCK_CHECK_INTERVAL_TICKS = 90;
 const STUCK_STRIKES_TO_ABORT = 3;
 
+// How often the Ares target-weighting context is rebuilt. The authored rules
+// and the AI's own building list change far more slowly than the squad
+// re-targets, so this keeps the per-tick AI cost flat.
+const ARES_WEIGHTING_REFRESH_TICKS = 150;
+
+// How close a live Firestorm wall has to be before the AI treats it as
+// blocking. A wall occupies one tile, so anything adjacent to it is in
+// the burn.
+const FIRESTORM_WALL_BLOCK_DISTANCE = 1.5;
+
 enum SquadState {
     Gathering,
     Attacking,
@@ -91,6 +115,30 @@ export class CombatSquad implements Squad {
 
     private approachWaypoint: Vector2 | null = null;
     private waypointPickedAt: number | null = null;
+
+    /**
+     * The Ares target-weighting context, rebuilt each pass.
+     *
+     * The context is a pure read of the authored rules and the live game
+     * state, so it is identical on every lockstep peer. It is undefined
+     * when the content authors none of the Ares data, which leaves the
+     * vanilla target weighting untouched.
+     */
+    private aresWeighting: AresAttackWeightingContext | undefined;
+    private aresWeightingBuiltAt: number | null = null;
+
+    /**
+     * The live unreleased-Ivan-bomb hazards: the bomb's tile and the radius
+     * of its blast, derived from the authored warhead.
+     */
+    private ivanBombThreats: IvanBombThreat[] | undefined;
+    private ivanBombThreatsAt: number | null = null;
+
+    /**
+     * The live Ares Firestorm walls the AI has to deal with.
+     */
+    private firestormWalls: UnitData[] | undefined;
+    private firestormWallsAt: number | null = null;
 
     // Leader-based movement (OpenRA): the SLOWEST ground unit leads so the
     // squad arrives as one force instead of a fast-unit dribble.
@@ -325,6 +373,17 @@ export class CombatSquad implements Squad {
                 const airUnits = nearUnits.filter((unit) => unit.rules.movementZone === MovementZone.Fly);
                 const squadHasAir = airUnits.length > 0 || nearUnits.some((unit) => unit.zone === ZoneType.Air);
 
+                // The Ares weighting context is rebuilt at a slow cadence: it
+                // only changes when the AI's own buildings or the authored
+                // rules change, and it costs a rules read.
+                this.aresWeighting = this.resolveAresWeighting(game, context.player.name);
+                // The live Ivan bomb hazards are refreshed on the same slow
+                // cadence: a bomb's blast area does not change tick to tick.
+                this.refreshIvanBombThreats(game, context.player.name);
+                // The live Firestorm walls are refreshed on the same cadence:
+                // a wall only becomes a hazard when a firestorm starts.
+                this.refreshFirestormWalls(game, context.player.name);
+
                 // OpenRA air doctrine: a strike zone is safe for our air only
                 // while local AA x3 < our air count. Otherwise the flyers
                 // break off (rearmable aircraft go home; the rest fall back)
@@ -383,6 +442,53 @@ export class CombatSquad implements Squad {
                     const lastTargetGone =
                         last?.action.targetId !== undefined && !game.getUnitData(last.action.targetId);
 
+                    // Ares Firestorm wall: a live wall burns and intercepts
+                    // projectiles. The AI destroys it instead of shooting
+                    // through it, and steps around it instead of walking
+                    // into it.
+                    const wallHazard = this.findFirestormWallHazard(game, unit);
+                    if (wallHazard) {
+                        this.submitActionIfNew(
+                            actionBatcher,
+                            manageAttackMicro(unit, wallHazard.wall),
+                            currentTick,
+                            lastTargetGone,
+                        );
+                        this.debugLastTarget = `firestorm wall ${wallHazard.wall.id}`;
+                        continue;
+                    }
+
+                    // Ares Ivan bomb: the AI must not walk its own units into
+                    // the blast area of an unreleased bomb. The unit holds
+                    // where it is instead.
+                    const bombHazard = this.findIvanBombHazard(game, unit);
+                    if (bombHazard) {
+                        this.submitActionIfNew(
+                            actionBatcher,
+                            manageMoveMicro(unit, bombHazard.safeSpot),
+                            currentTick,
+                            lastTargetGone,
+                        );
+                        this.debugLastTarget = `@${bombHazard.safeSpot.x},${bombHazard.safeSpot.y}`;
+                        continue;
+                    }
+
+                    // Ares AttachEffect: the AI knows when its OWN unit is
+                    // weakened by an attached effect (reduced armour, reduced
+                    // firepower, reduced rate of fire). A weakened unit is
+                    // losing the trade, so the AI pulls it back to the rally
+                    // point instead of feeding it into the fight.
+                    if (this.isOwnUnitWeakened(game, unit)) {
+                        this.submitActionIfNew(
+                            actionBatcher,
+                            manageMoveMicro(unit, this.rallyArea),
+                            currentTick,
+                            lastTargetGone,
+                        );
+                        this.debugLastTarget = "@rally (weakened)";
+                        continue;
+                    }
+
                     // Air discipline: flyers disengage from AA-heavy zones.
                     if (airUnsafe && unit.rules.movementZone === MovementZone.Fly) {
                         if ((unit.rules as any).airportBound) {
@@ -407,7 +513,7 @@ export class CombatSquad implements Squad {
                         continue;
                     }
 
-                    const bestUnit = maxBy(nearbyHostiles, (target) => getAttackWeight(unit, target, squadHasAir));
+                    const bestUnit = maxBy(nearbyHostiles, (target) => getAttackWeight(unit, target, squadHasAir, this.aresWeighting));
                     if (bestUnit) {
                         const standOff = this.maybeStandOff(game, unit, nearbyHostiles);
                         if (standOff) {
@@ -434,6 +540,232 @@ export class CombatSquad implements Squad {
             }
         }
         return noop();
+    }
+
+    /**
+     * Whether one of the AI's own units is weakened by an AttachEffect.
+     *
+     * The effect's aggregate multipliers come from the live trait, exactly
+     * the values the simulation applies, so the AI knows the unit is really
+     * hitting softer and firing slower. A unit with no attached effect is
+     * never weakened, which keeps the vanilla behaviour unchanged.
+     */
+    private isOwnUnitWeakened(game: GameApi, unit: UnitData): boolean {
+        const multipliers = aresAttachEffectMultipliersOf(
+            (game.getUnitData(unit.id) as any) ?? (unit as any),
+        );
+        return isAresAttachEffectWeakening(multipliers);
+    }
+
+    /**
+     * Ares Firestorm wall: a live wall burns and intercepts projectiles, so
+     * the AI must not shoot THROUGH it and must not walk into it.
+     *
+     * The wall is a hazard while its owner has an active firestorm, so the
+     * AI either destroys the wall (it is a building, and buildings can be
+     * shot) or it steps around it. The wall list is refreshed at the same
+     * slow cadence as the other Ares state, because a wall's active state
+     * changes only when a firestorm starts or stops.
+     */
+    private findFirestormWallHazard(
+        game: GameApi,
+        unit: UnitData,
+    ): { wall: UnitData } | undefined {
+        const walls = this.firestormWalls;
+        if (!walls?.length) {
+            return undefined;
+        }
+        const tile = unit?.tile;
+        if (!tile) {
+            return undefined;
+        }
+        for (const wall of walls) {
+            const wallTile = wall.tile;
+            if (!wallTile) {
+                continue;
+            }
+            const distance = Math.hypot(wallTile.rx - tile.rx, wallTile.ry - tile.ry);
+            // A wall within one tile blocks movement through it.
+            if (distance <= FIRESTORM_WALL_BLOCK_DISTANCE) {
+                return { wall };
+            }
+        }
+        return undefined;
+    }
+
+    /**
+     * Refresh the list of live Firestorm walls.
+     *
+     * A wall is live only while its owner has an active firestorm, which the
+     * engine exposes as `aresFirestormActive` on the player. The list is
+     * sorted so the order never depends on the query's iteration order.
+     */
+    private refreshFirestormWalls(game: GameApi, playerName: string): void {
+        const currentTick = game.getCurrentTick();
+        if (this.firestormWallsAt !== null &&
+            currentTick < this.firestormWallsAt + ARES_WEIGHTING_REFRESH_TICKS) {
+            return;
+        }
+        this.firestormWallsAt = currentTick;
+        const activeOwners = new Set<string>();
+        for (const name of game.getPlayers()) {
+            let playerData: any;
+            try {
+                playerData = game.getPlayerData(name);
+            } catch {
+                continue;
+            }
+            if (playerData?.aresFirestormActive === true) {
+                activeOwners.add(name);
+            }
+        }
+        const walls: UnitData[] = [];
+        for (const relation of ["enemy", "self", "allied"] as const) {
+            for (const id of game.getVisibleUnits(playerName, relation, (rules: any) =>
+                rules?.firestormWall === true)) {
+                const data = game.getUnitData(id);
+                if (!data) {
+                    continue;
+                }
+                if (!activeOwners.has(String(data.owner))) {
+                    continue;
+                }
+                walls.push(data);
+            }
+        }
+        walls.sort((first, second) =>
+            first.tile.rx - second.tile.rx || first.tile.ry - second.tile.ry);
+        this.firestormWalls = walls;
+    }
+
+    /**
+     * Find an unreleased Ivan bomb whose blast area covers this unit.
+     *
+     * Ares lets a weapon plant a bomb on a unit; when the bomb goes off it
+     * damages everything in its blast radius. The AI must not walk its own
+     * units into that area, so it checks the visible hostiles for a charge
+     * and, when one covers the unit, sends it to a safe tile instead.
+     *
+     * The radius comes from the AUTHORED warhead of the planted charge, so a
+     * mod that authors a wide IvanBomb.Warhead makes the AI keep further
+     * away. Returns undefined when nothing threatens the unit, which is the
+     * vanilla path.
+     */
+    private findIvanBombHazard(
+        game: GameApi,
+        unit: UnitData,
+    ): { safeSpot: Vector2 } | undefined {
+        const unitTile = unit?.tile;
+        if (!unitTile) {
+            return undefined;
+        }
+        const threats = this.ivanBombThreats;
+        if (!threats) {
+            return undefined;
+        }
+        for (const threat of threats) {
+            const distance = Math.hypot(threat.x - unitTile.rx, threat.y - unitTile.ry);
+            if (distance > threat.radius) {
+                continue;
+            }
+            // Move directly away from the bomb, one step at a time.
+            const awayX = unitTile.rx - threat.x;
+            const awayY = unitTile.ry - threat.y;
+            const length = Math.max(1, Math.hypot(awayX, awayY));
+            const step = threat.radius + 1;
+            const safeX = Math.round(unitTile.rx + (awayX / length) * step);
+            const safeY = Math.round(unitTile.ry + (awayY / length) * step);
+            if (!game.mapApi.getTile(safeX, safeY)) {
+                continue;
+            }
+            return { safeSpot: new Vector2(safeX, safeY) };
+        }
+        return undefined;
+    }
+
+    /**
+     * Refresh the list of live Ivan bomb hazards.
+     *
+     * Only visible hostiles can carry a bomb the AI can see. The list is
+     * rebuilt at a slow cadence because a bomb's danger area does not change
+     * from tick to tick, and it keeps the per-tick cost flat.
+     */
+    private refreshIvanBombThreats(game: GameApi, playerName: string): void {
+        const currentTick = game.getCurrentTick();
+        if (this.ivanBombThreatsAt !== null &&
+            currentTick < this.ivanBombThreatsAt + ARES_WEIGHTING_REFRESH_TICKS) {
+            return;
+        }
+        this.ivanBombThreatsAt = currentTick;
+        const threats: IvanBombThreat[] = [];
+        for (const id of game.getVisibleUnits(playerName, "enemy")) {
+            const data = game.getUnitData(id);
+            const charge = data?.tntCharge;
+            if (!charge?.hasCharge) {
+                continue;
+            }
+            const radius = this.resolveIvanBombRadius(game, charge.warhead);
+            if (radius <= 0) {
+                continue;
+            }
+            threats.push({
+                x: data!.tile.rx,
+                y: data!.tile.ry,
+                radius,
+            });
+        }
+        // Sorted so the order never depends on the query's iteration order.
+        threats.sort((first, second) => first.x - second.x || first.y - second.y);
+        this.ivanBombThreats = threats;
+    }
+
+    /**
+     * The blast radius of a planted charge, from the authored warhead.
+     *
+     * A warhead the rules cannot resolve falls back to the smallest blast,
+     * so the AI never assumes a wide blast that the game will not produce.
+     */
+    private resolveIvanBombRadius(game: GameApi, warhead: string | undefined): number {
+        if (!warhead) {
+            return DEFAULT_IVAN_BOMB_RADIUS;
+        }
+        try {
+            const rules = (game as any).rulesApi?.getWarhead?.(warhead);
+            const spread = Number(rules?.cellSpread);
+            if (Number.isFinite(spread) && spread >= 0) {
+                return Math.trunc(spread);
+            }
+        } catch {
+            // Fall through to the default.
+        }
+        return DEFAULT_IVAN_BOMB_RADIUS;
+    }
+
+    /**
+     * Resolve the Ares target-weighting context, at most once per
+     * ARES_WEIGHTING_REFRESH_TICKS ticks.
+     *
+     * The refresh interval keeps the per-tick cost flat: the context is a
+     * rules read plus an own-buildings scan, and the authored data it
+     * depends on changes far more slowly than the squad's target updates.
+     */
+    private resolveAresWeighting(
+        game: GameApi,
+        playerName: string,
+    ): AresAttackWeightingContext | undefined {
+        const currentTick = game.getCurrentTick();
+        if (this.aresWeightingBuiltAt !== null &&
+            currentTick < this.aresWeightingBuiltAt + ARES_WEIGHTING_REFRESH_TICKS) {
+            return this.aresWeighting;
+        }
+        this.aresWeightingBuiltAt = currentTick;
+        try {
+            this.aresWeighting = buildAresAttackWeightingContext(game, playerName);
+        } catch {
+            // A malformed ruleset must never break the squad's targeting.
+            this.aresWeighting = undefined;
+        }
+        return this.aresWeighting;
     }
 
     /**

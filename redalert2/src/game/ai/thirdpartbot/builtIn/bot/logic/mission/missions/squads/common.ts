@@ -7,6 +7,16 @@ import {
     evaluateAresAbductionTarget,
     type AresAbductorWeapon,
 } from "@/extensions/ares/AresChronoPrisonAiEligibility";
+import {
+    aresBountyEligibleFor,
+    aresBountyHunterEnabled,
+    aresBountyTargetBonus,
+    aresIvanBombThreat,
+    type AresBountyHunterContext,
+    type AresBountyTarget,
+    type AresBountyWeightingContext,
+    type AresIvanBombTarget,
+} from "@/extensions/ares/AresAiData";
 
 const NONCE_GI_DEPLOY = 0;
 const NONCE_GI_UNDEPLOY = 1;
@@ -82,9 +92,17 @@ export function manageAttackMicro(attacker: UnitData, target: UnitData): Batchab
  * @param attacker
  * @param target
  * @param squadHasAir whether the attacker's squad contains air units (AA gets priority)
+ * @param aresContext optional Ares weighting context. When absent — or when
+ *        the content authors none of the Ares data — the weighting is exactly
+ *        the vanilla one.
  * @returns A number describing the weight of the given target for the attacker, or null if it should not attack it.
  */
-export function getAttackWeight(attacker: UnitData, target: UnitData, squadHasAir: boolean = false): number | null {
+export function getAttackWeight(
+    attacker: UnitData,
+    target: UnitData,
+    squadHasAir: boolean = false,
+    aresContext?: AresAttackWeightingContext,
+): number | null {
     const { rx: x, ry: y } = attacker.tile;
     const { rx: hX, ry: hY } = target.tile;
 
@@ -179,7 +197,118 @@ export function getAttackWeight(attacker: UnitData, target: UnitData, squadHasAi
         bonus += 10;
     }
 
+    // Ares bounty: the AI spends its units on the victims that pay. The
+    // bonus is derived from the victim's AUTHORED bounty value and is gated
+    // by the same gates the runtime applies, so a victim that pays nothing
+    // never gets the AI's attention.
+    const bountyBonus = aresBountyWeighting(aresContext, target);
+    if (bountyBonus > 0) {
+        bonus += bountyBonus;
+    }
+
+    // Ares Ivan bomb: a unit carrying an unreleased bomb is a threat worth
+    // removing — it will take everything around it with it.
+    const bombThreat = aresIvanBombThreat(target as AresIvanBombTarget);
+    if (bombThreat === "death") {
+        // A death bomb detonates with its victim, so killing the victim
+        // detonates the bomb as well. It is worth far more attention.
+        bonus += 12;
+    } else if (bombThreat === "time") {
+        // A time bomb has a countdown: it can be disarmed or dodged, but it
+        // is still worth clearing before the timer runs out.
+        bonus += 6;
+    }
+
+    // Ares PoweredBy: a building that is the LAST online provider of some
+    // enemy unit is worth more than an ordinary structure, because killing
+    // it shuts that unit down. The AI must know that, so it spends its
+    // units on the provider instead of on the units it powers.
+    const poweredByBonus = aresPoweredByTargetBonus(aresContext, target);
+    if (poweredByBonus > 0) {
+        bonus += poweredByBonus;
+    }
+
     return 1000000 - distance + bonus;
+}
+
+/**
+ * The Ares data the AI needs to weight a target.
+ *
+ * Every field is optional and every one of them is absent for a vanilla
+ * ruleset, which is what keeps the vanilla target weighting unchanged.
+ */
+export interface AresAttackWeightingContext {
+    /** The AI's own hunter type's authored bounty payload. */
+    hunterBounty?: AresBountyHunterContext["hunterBounty"];
+    /** The global bounty gates and the AI's owned building names. */
+    bounty?: AresBountyWeightingContext;
+    /**
+     * Per-target bounty gates. The victim's country `GivesBounty` flag and
+     * its allied status differ per enemy house, so the caller resolves them
+     * for the target at hand.
+     */
+    resolveVictimBountyGates?(target: UnitData): { victimGivesBounty?: boolean; victimIsAllied?: boolean };
+    /**
+     * Ares PoweredBy: resolves whether the given target is the last online
+     * provider of some enemy unit. Undefined when the content authors no
+     * `PoweredBy` list.
+     */
+    isCriticalPoweredByProvider?(target: UnitData): boolean;
+}
+
+/**
+ * The bonus for a building that is the last online provider of an enemy
+ * `PoweredBy` unit.
+ *
+ * Killing the provider shuts the dependent unit down, so the provider is
+ * worth more than an ordinary structure. Zero when the content authors no
+ * `PoweredBy` list, which keeps the vanilla weighting untouched.
+ */
+export function aresPoweredByTargetBonus(
+    context: AresAttackWeightingContext | undefined,
+    target: UnitData,
+): number {
+    if (!context?.isCriticalPoweredByProvider) {
+        return 0;
+    }
+    return context.isCriticalPoweredByProvider(target) ? 8 : 0;
+}
+
+/**
+ * The bounty bonus for the given target.
+ *
+ * Zero when the content authors none of the bounty data, so the vanilla
+ * weighting is untouched.
+ */
+export function aresBountyWeighting(
+    context: AresAttackWeightingContext | undefined,
+    target: UnitData,
+): number {
+    if (!context) {
+        return 0;
+    }
+    if (!aresBountyHunterEnabled(context.hunterBounty)) {
+        return 0;
+    }
+    const weighting = context.bounty;
+    if (!weighting) {
+        return 0;
+    }
+    const gates = context.resolveVictimBountyGates?.(target) ?? {};
+    const eligible = aresBountyEligibleFor(
+        { hunterBounty: context.hunterBounty },
+        {
+            bountyEnablers: weighting.bountyEnablers,
+            ownedBuildingNames: weighting.ownedBuildingNames,
+            victimGivesBounty: gates.victimGivesBounty,
+            victimIsAllied: gates.victimIsAllied,
+        },
+        target as AresBountyTarget,
+    );
+    if (!eligible) {
+        return 0;
+    }
+    return aresBountyTargetBonus(weighting, target as AresBountyTarget);
 }
 
 /**

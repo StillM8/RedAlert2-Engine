@@ -9,6 +9,10 @@ android/app/build/
 android/.gradle/
 android/local.properties
 redalert2/public/local-pack/
+# A game installation served by the development server for the playtests.
+# It is the player's legally-owned content and must never enter the tree.
+redalert2/public/mo-test/
+redalert2/public/gameres-http/
 redalert2/public/ffmpeg/
 wasm/bink-decoder/target/
 # Retail English string tables, extracted from your language(md).mix at import time.

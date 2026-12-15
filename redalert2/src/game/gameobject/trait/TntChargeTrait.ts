@@ -324,6 +324,15 @@ export class TntChargeTrait implements NotifyDestroy, NotifySell, NotifyTick {
     getBombImageName(): string | undefined {
         return this.bombRules?.image;
     }
+    /**
+     * The authored warhead the charge will detonate with.
+     *
+     * The AI reads this to know how large the blast radius is: a wide
+     * warhead threatens a wider area, so the AI keeps further away.
+     */
+    getBombWarhead(): string | undefined {
+        return this.bombRules?.warhead;
+    }
     getFlickerRate(defaultValue: number): number {
         return this.bombRules?.flickerRate ?? defaultValue;
     }
