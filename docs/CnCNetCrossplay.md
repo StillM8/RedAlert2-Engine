@@ -41,6 +41,25 @@ the original game's traffic.
 
 ## The wire protocol
 
+The format was read from the C sources rather than guessed at, and the
+details matter, because a message written in the wrong byte order is simply
+not understood:
+
+- The integers are in **network byte order**, which is big-endian.
+- `net_write_string(str)` writes the string **with its terminator**, and
+  `net_read_string(str, len)` reads up to the terminator. There is no length
+  prefix.
+- `net_read_data(ptr, len)` reads exactly `len` bytes, and
+  `net_write_data(ptr, len)` writes exactly `len` bytes. Again, no length
+  prefix.
+- `net_read_size()` returns how many bytes are **left in the buffer**. It is
+  not a length prefix, and treating it as one is the easy mistake.
+- The tunnel's own packet header is separate from the payload: the sender's
+  and the receiver's identifiers as unsigned 32-bit numbers, followed by the
+  command. The tunnel server reads those identifiers with the platform's
+  byte order, so on the little-endian servers that run the service they are
+  **little-endian**, while the payload the C client writes is big-endian.
+
 From `cncnet4/src/net.h`:
 
 ```
