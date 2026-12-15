@@ -181,6 +181,16 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # The action's default package list asks for "tools", which the
+          # modern SDK no longer publishes, so the install fails on it.
+          packages: platform-tools
+
+      - name: Accept the Android SDK licences
+        # The runner's SDK has no licences accepted by default, so every
+        # package install stops on the terms prompt. The prompt asks a
+        # question per licence, so the answers are piped in.
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"

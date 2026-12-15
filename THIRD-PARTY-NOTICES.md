@@ -61,11 +61,17 @@ comes down.
 
 Derived from [Supalosa's Chrono Divide bot](https://github.com/Supalosa/supalosa-chronodivide-bot).
 
-**No licence is declared.** The repository contains no LICENSE file and both
-package manifests declare `"license": "UNLICENSED"`. The README invites forks,
-which signals intent but is not a grant. Used here pending an explicit licence.
+**MIT licence**, as published by the upstream author. The upstream
+repository added an MIT `LICENSE` file on 4 December 2026, granting
+copyright to "Supalosa and contributors" and permitting use, modification
+and redistribution. The grant covers the upstream project's own software
+and documentation; it excludes third-party material, which stays with its
+own rights holders, and it explicitly excludes the game archive and map
+files in the upstream driver data directory. Nothing from that directory is
+present in this tree.
 
 Upstream contributed 7,367 lines; roughly 4,400 lines in this tree are new.
+The MIT notice is reproduced in `redalert2/src/game/ai/thirdpartbot/LICENSE`.
 
 ## 7-Zip WebAssembly build — `redalert2/public/7zz.wasm`
 

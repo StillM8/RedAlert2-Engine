@@ -213,6 +213,11 @@ jobs:
           java-version: "17"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default package list asks for "tools", which the
+          # modern SDK no longer publishes, so the install fails on it. Only
+          # the packages the build actually needs are requested.
+          packages: platform-tools
       - name: Accept the Android SDK licences
         # The runner's SDK has no licences accepted by default, so every
         # package install stops on the terms prompt. The prompt asks a
