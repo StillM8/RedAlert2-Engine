@@ -33,13 +33,12 @@ export function buildAresBountyWeightingContext(
 ): AresBountyWeightingContext | undefined {
     const general: any = game.getGeneralRules?.();
     const enablers: string[] = Array.isArray(general?.bountyEnablers) ? general.bountyEnablers : [];
-    if (enablers.length === 0) {
-        // No enabler is authored, so the global gate is always open. The
-        // per-victim country gate still applies, so the context is still
-        // meaningful — but only when the content authors bounties at all.
-        if (!game.getRulesIni?.()?.includes?.("Bounty")) {
-            return undefined;
-        }
+    // The AI's own hunter types decide whether a bounty is collectable at
+    // all. When no type of ours collects bounties, the whole feature is
+    // inert for this AI and the context stays undefined.
+    const hunter = buildAresBountyHunterContext(game, playerName);
+    if (!hunter) {
+        return undefined;
     }
     const ownedBuildingNames: string[] = [];
     for (const id of game.getVisibleUnits(playerName, "self", (rules: any) =>
@@ -137,55 +136,58 @@ export function buildAresPoweredByResolver(
     playerName: string,
 ): ((target: UnitData) => boolean) | undefined {
     // Collect the authored provider requirements of every visible enemy
-    // unit. A content that authors no `PoweredBy` list yields nothing, so
-    // the resolver is undefined and the vanilla weighting is untouched.
-    const requirements = new Map<string, { providers: string[] }>();
-    for (const id of game.getVisibleUnits(playerName, "enemy")) {
-        const data = game.getUnitData(id);
-        const poweredBy = (data?.rules as any)?.ares?.poweredBy;
-        if (!poweredBy?.providers?.length) {
-            continue;
-        }
-        requirements.set(normalizeAresId(data!.name), {
-            providers: [...poweredBy.providers],
-        });
-    }
-    if (requirements.size === 0) {
-        return undefined;
-    }
-    // The enemy houses that own PoweredBy units, with their live buildings.
-    const houses = new Map<string, { id: string; online: boolean }[]>();
+    // unit, grouped by the house that owns it. A content that authors no
+    // `PoweredBy` list yields nothing, so the resolver is undefined and the
+    // vanilla weighting is untouched.
+    const requirementsByOwner = new Map<string, { providers: string[] }[]>();
+    const buildingsByOwner = new Map<string, { id: string; online: boolean }[]>();
     for (const id of game.getVisibleUnits(playerName, "enemy")) {
         const data = game.getUnitData(id);
         const owner = data?.owner;
         if (!owner) {
             continue;
         }
-        let list = houses.get(owner);
-        if (!list) {
-            list = [];
-            houses.set(owner, list);
+        let buildings = buildingsByOwner.get(owner);
+        if (!buildings) {
+            buildings = [];
+            buildingsByOwner.set(owner, buildings);
         }
-        list.push({
+        buildings.push({
             id: String(data!.name),
-            // A building is "online" while it is alive, spawned, and — for
-            // an Ares powered provider — not EMP-suppressed. The engine's
-            // own provider check lives in AresTechnoRuntimeAdapters; the AI
-            // uses the simpler alive/spawned test, which is a superset: a
-            // suppressed provider is still a building worth destroying.
+            // A building is "online" while it is alive. The engine's own
+            // provider check lives in AresTechnoRuntimeAdapters; the AI uses
+            // the simpler alive test, which is a superset: a suppressed
+            // provider is still a building worth destroying.
             online: (data as any)?.hitPoints === undefined || (data as any).hitPoints > 0,
         });
+        const poweredBy = (data?.rules as any)?.ares?.poweredBy;
+        if (!poweredBy?.providers?.length) {
+            continue;
+        }
+        let requirements = requirementsByOwner.get(owner);
+        if (!requirements) {
+            requirements = [];
+            requirementsByOwner.set(owner, requirements);
+        }
+        requirements.push({ providers: [...poweredBy.providers] });
+    }
+    if (requirementsByOwner.size === 0) {
+        return undefined;
     }
     return (target: UnitData): boolean => {
         const targetId = normalizeAresId(target?.name);
         if (!targetId) {
             return false;
         }
-        const providers = houses.get(target.owner ?? "") ?? [];
-        for (const requirement of requirements.values()) {
+        // Only the buildings of the house that OWNS the PoweredBy unit can
+        // be its provider, so the requirements of one house never make a
+        // building of another house look critical.
+        const requirements = requirementsByOwner.get(target.owner ?? "") ?? [];
+        const buildings = buildingsByOwner.get(target.owner ?? "") ?? [];
+        for (const requirement of requirements) {
             if (aresPoweredByProviderIsCritical(
                 { providers: requirement.providers, relation: "any" },
-                providers,
+                buildings,
                 targetId,
             )) {
                 return true;

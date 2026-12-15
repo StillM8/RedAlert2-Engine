@@ -192,6 +192,10 @@ export class RealFileSystemDir {
         directoryHandle: FileSystemDirectoryHandle,
         fileName: string,
     ): Promise<string[]> {
+        // A directory handle that cannot be listed has no split parts.
+        if (typeof (directoryHandle as any).keys !== "function") {
+            return [];
+        }
         const names: string[] = [];
         for await (const entry of directoryHandle.keys()) {
             if (isSplitPartName(entry) && splitPartSourceName(entry).toLowerCase() === fileName.toLowerCase()) {

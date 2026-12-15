@@ -82,6 +82,18 @@ const ARES_WEIGHTING_REFRESH_TICKS = 150;
 // the burn.
 const FIRESTORM_WALL_BLOCK_DISTANCE = 1.5;
 
+// Give-up deadlines for the Ares hazard behaviours.
+//
+// Every hazard the AI reacts to can, in principle, persist forever: a wall
+// the AI cannot reach, a death bomb that only goes off when its victim
+// dies, an effect that never expires. A bot that reacts to such a hazard
+// forever is a bot that stopped thinking, which is the exact liveness
+// failure this project has shipped before. Each deadline bounds the
+// reaction, after which the squad resumes its ordinary behaviour.
+const FIRESTORM_WALL_GIVE_UP_TICKS = 450;
+const IVAN_BOMB_AVOIDANCE_GIVE_UP_TICKS = 450;
+const ATTACH_EFFECT_WITHDRAWAL_GIVE_UP_TICKS = 600;
+
 enum SquadState {
     Gathering,
     Attacking,
@@ -139,6 +151,15 @@ export class CombatSquad implements Squad {
      */
     private firestormWalls: UnitData[] | undefined;
     private firestormWallsAt: number | null = null;
+
+    /**
+     * The tick each hazard reaction started, per unit.
+     *
+     * A hazard reaction is bounded: after its deadline the unit resumes its
+     * ordinary behaviour. This is what keeps a bot that reacts to a hazard
+     * it can never clear from becoming a bot that stopped thinking.
+     */
+    private hazardReactionStartedAt = new Map<number, number>();
 
     // Leader-based movement (OpenRA): the SLOWEST ground unit leads so the
     // squad arrives as one force instead of a fast-unit dribble.
@@ -447,7 +468,7 @@ export class CombatSquad implements Squad {
                     // through it, and steps around it instead of walking
                     // into it.
                     const wallHazard = this.findFirestormWallHazard(game, unit);
-                    if (wallHazard) {
+                    if (wallHazard && this.hazardReactionIsLive(unit.id, currentTick, FIRESTORM_WALL_GIVE_UP_TICKS)) {
                         this.submitActionIfNew(
                             actionBatcher,
                             manageAttackMicro(unit, wallHazard.wall),
@@ -462,7 +483,8 @@ export class CombatSquad implements Squad {
                     // the blast area of an unreleased bomb. The unit holds
                     // where it is instead.
                     const bombHazard = this.findIvanBombHazard(game, unit);
-                    if (bombHazard) {
+                    if (bombHazard &&
+                        this.hazardReactionIsLive(unit.id, currentTick, IVAN_BOMB_AVOIDANCE_GIVE_UP_TICKS)) {
                         this.submitActionIfNew(
                             actionBatcher,
                             manageMoveMicro(unit, bombHazard.safeSpot),
@@ -478,7 +500,8 @@ export class CombatSquad implements Squad {
                     // firepower, reduced rate of fire). A weakened unit is
                     // losing the trade, so the AI pulls it back to the rally
                     // point instead of feeding it into the fight.
-                    if (this.isOwnUnitWeakened(game, unit)) {
+                    if (this.isOwnUnitWeakened(game, unit) &&
+                        this.hazardReactionIsLive(unit.id, currentTick, ATTACH_EFFECT_WITHDRAWAL_GIVE_UP_TICKS)) {
                         this.submitActionIfNew(
                             actionBatcher,
                             manageMoveMicro(unit, this.rallyArea),
@@ -540,6 +563,29 @@ export class CombatSquad implements Squad {
             }
         }
         return noop();
+    }
+
+    /**
+     * Whether a hazard reaction for this unit is still within its deadline.
+     *
+     * The first time a unit reacts to a hazard, the reaction is started and
+     * allowed. If the hazard is still there after the deadline, the reaction
+     * is dropped and the unit resumes its ordinary behaviour. This bounds
+     * every hazard reaction, so a bot can never spend the rest of the match
+     * refusing to fight because of a hazard it cannot clear.
+     */
+    private hazardReactionIsLive(unitId: number, currentTick: number, deadlineTicks: number): boolean {
+        const startedAt = this.hazardReactionStartedAt.get(unitId);
+        if (startedAt === undefined) {
+            this.hazardReactionStartedAt.set(unitId, currentTick);
+            return true;
+        }
+        if (currentTick <= startedAt + deadlineTicks) {
+            return true;
+        }
+        // The deadline has passed: drop the reaction so the unit fights again.
+        this.hazardReactionStartedAt.delete(unitId);
+        return false;
     }
 
     /**

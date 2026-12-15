@@ -1077,11 +1077,24 @@ async function commitWithFileMoves(
             rollbackError = rollbackFailure;
         }
         if (rollbackError) {
-            throw new AggregateError([error, rollbackError], "Content commit failed and the rollback failed");
+            // The rollback could not restore the previous installation, so the
+            // backup is left in place and the failure is fail-closed.
+            throw new Error(`Content replacement failed and rollback is fail-closed: ${errorMessage(rollbackError)}`, {
+                cause: error,
+            });
         }
         throw error;
     }
     await cleanupStagingOnly(modsDirectory, stagingName);
+    if (backupName) {
+        // The backup is only there for the rollback, so it goes once the
+        // commit has succeeded.
+        try {
+            await removeEntry(modsDirectory, backupName);
+        }
+        catch {
+        }
+    }
 }
 
 /**
