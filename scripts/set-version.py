@@ -27,6 +27,10 @@ VERSION_LOCATIONS: list[tuple[Path, str]] = [
     (ROOT / "redalert2" / "package.json", r'("version"\s*:\s*")([^"]+)(")'),
     (ROOT / "redalert2" / "src-tauri" / "tauri.conf.json", r'("version"\s*:\s*")([^"]+)(")'),
     (ROOT / "redalert2" / "src-tauri" / "Cargo.toml", r'(^version\s*=\s*")([^"]+)(")'),
+    # The lock file carries the crate's own version. Cargo refuses to build
+    # with --locked when it disagrees with the manifest, so it is part of the
+    # version rather than a build artefact.
+    (ROOT / "redalert2" / "src-tauri" / "Cargo.lock", r'(name = "open-rts-engine-desktop"\nversion = ")([^"]+)(")'),
     (ROOT / "android" / "app" / "build.gradle.kts", r'(\.orElse\(")([^"]+)(")'),
 ]
 
