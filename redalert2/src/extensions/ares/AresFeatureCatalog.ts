@@ -1192,7 +1192,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         presentationStatus: "partial",
         saveLoadStatus: "complete",
         multiplayerStatus: "complete",
-        notes: "The spotlight's cone is mounted on the body or the turret, reaches Spotlight.Distance in front of the unit and starts Spotlight.StartHeight above the ground. An enemy inside the cone is uncovered for the owner and the owner's triggers are told about it, so the trigger events 35 and 66 fire. The discovery is a discrete occurrence, so an enemy that stays in the cone is found once. The cone's facing is the engine's own conversion, so it agrees with the way the unit is drawn and the way it moves. The light itself is not drawn, and the AI does not yet steer by what a spotlight uncovers.",
+        notes: "The spotlight's cone is mounted on the body or the turret, reaches Spotlight.Distance in front of the unit and starts Spotlight.StartHeight above the ground. An enemy inside the cone is uncovered for the owner and the owner's triggers are told about it, so the trigger events 35 and 66 fire. The discovery is a discrete occurrence, so an enemy that stays in the cone is found once. The cone's facing is the engine's own conversion, so it agrees with the way the unit is drawn and the way it moves. The cone is drawn from the three points Antares builds it from: the top at Spotlight.StartHeight, and two lower points 30 and 180 below it, which may not fall below the vanilla heights they replace. The colour's channels can each be turned off, so a spotlight may throw a red cone or a white one. The AI does not yet steer by what a spotlight uncovers.",
     },
     {
         id: "ares.ai-team-discipline",

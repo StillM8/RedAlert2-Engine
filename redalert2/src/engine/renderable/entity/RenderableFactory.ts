@@ -15,6 +15,7 @@ import { Anim } from "@/engine/renderable/entity/Anim";
 import { MoveSoundFxPlugin } from "@/engine/renderable/entity/plugin/MoveSoundFxPlugin";
 import { VehicleDisguisePlugin } from "@/engine/renderable/entity/plugin/VehicleDisguisePlugin";
 import { ChronoSparkleFxPlugin } from "@/engine/renderable/entity/plugin/ChronoSparkleFxPlugin";
+import { AresSpotlightConePlugin } from "@/engine/renderable/entity/plugin/AresSpotlightConePlugin";
 import { AresEmpSparklePlugin } from "@/engine/renderable/entity/plugin/AresEmpSparklePlugin";
 import { resolveAresEmpSparkleAnimation } from "@/extensions/ares/AresEMP";
 import { TntFxPlugin } from "@/engine/renderable/entity/plugin/TntFxPlugin";
@@ -266,6 +267,11 @@ export class RenderableFactory {
                 if (sparkleAnimation) {
                     plugins.push(new AresEmpSparklePlugin(entity, sparkleAnimation));
                 }
+            }
+            // Antares `HasSpotlight`: the unit throws a cone of light that
+            // uncovers what it shines on.
+            if ((entity.rules as any)?.aresSpotlight?.enabled) {
+                plugins.push(new AresSpotlightConePlugin(entity));
             }
             if (entity.mindControllerTrait) {
                 plugins.push(new MindControlLinkPlugin(entity, selectionModel, this.alliances, this.localPlayer as any));
