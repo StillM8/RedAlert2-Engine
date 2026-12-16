@@ -11,7 +11,7 @@ import { RangeHelper } from './unit/RangeHelper';
 import { TargetUtil } from './unit/TargetUtil';
 import * as geometry from '@/game/math/geometry';
 import { RandomTileFinder } from '@/game/map/tileFinder/RandomTileFinder';
-import { clamp, lerp } from '@/util/math';
+import { clamp, lerp, fnv32aStrings } from "@/util/math";
 import { TriggerAnimEvent } from '@/game/event/TriggerAnimEvent';
 import { AresIvanBombAttachEvent } from '@/game/event/AresIvanBombAttachEvent';
 import { MovementZone } from '@/game/type/MovementZone';
@@ -23,6 +23,7 @@ import {
     createAresWaveState,
     resolveAresWaveKind,
     type AresWaveState,
+    type AresWaveKind,
 } from '@/extensions/ares/AresWaveLifecycle';
 import { ScatterTask } from './task/ScatterTask';
 import { Warhead } from '@/game/Warhead';
@@ -334,6 +335,67 @@ export class Projectile extends GameObject {
      * finished below 32; every other wave loses one point a frame and is
      * finished when it runs out. Returns true when the wave is done.
      */
+    /**
+     * The wave's state, for the save and the lockstep fingerprint.
+     *
+     * The wave's remaining energy and its age are part of the projectile's
+     * state, so a save taken mid-wave restores the wave where it was and
+     * the fingerprint records the difference.
+     */
+    /**
+     * The projectile's contribution to the lockstep fingerprint.
+     *
+     * The Ares wave's remaining energy and its age decide how the wave
+     * behaves, so they are part of the canonical state: two peers that
+     * disagree about them are not in the same game.
+     */
+    getHash(): number {
+        const base = super.getHash();
+        if (!this.waveState) {
+            return base;
+        }
+        return fnv32aStrings([
+            base,
+            this.waveState.kind,
+            this.waveState.energy,
+            this.waveState.ageFrames,
+            this.waveState.travelling ? 1 : 0,
+            this.waveState.finished ? 1 : 0,
+        ]);
+    }
+
+    captureAresWaveState(): AresWaveState | undefined {
+        return this.waveState ? { ...this.waveState } : undefined;
+    }
+
+    /**
+     * Restore the wave's state from a save.
+     *
+     * A wave that had not begun keeps its default, so a projectile that
+     * never fired one is left alone.
+     */
+    restoreAresWaveState(state: unknown): boolean {
+        if (!state || typeof state !== "object") {
+            return false;
+        }
+        const value = state as Partial<AresWaveState>;
+        if (typeof value.kind !== "string" ||
+            !Number.isFinite(value.energy) ||
+            !Number.isSafeInteger(value.ageFrames) ||
+            typeof value.travelling !== "boolean" ||
+            typeof value.finished !== "boolean") {
+            return false;
+        }
+        this.waveState = {
+            kind: value.kind as AresWaveKind,
+            energy: value.energy as number,
+            ageFrames: value.ageFrames as number,
+            travelling: value.travelling,
+            finished: value.finished,
+        };
+        return true;
+    }
+
     private advanceWaveLifecycle(): boolean {
         if (!this.isWaveWeapon()) {
             return false;

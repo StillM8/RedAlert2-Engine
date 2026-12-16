@@ -209,6 +209,14 @@ function captureObjectCore(object: any): Record<string, unknown> {
     if (object?.poweredTrait && typeof object.poweredTrait.isPoweredOn === "function") {
         core.poweredOn = object.poweredTrait.isPoweredOn(false);
     }
+    // The Ares wave's own state: the remaining energy and the age decide
+    // how the wave behaves, so a save taken mid-wave has to carry them.
+    if (object?.isProjectile?.() && typeof object.captureAresWaveState === "function") {
+        const waveState = object.captureAresWaveState();
+        if (waveState) {
+            core.aresWaveState = waveState;
+        }
+    }
     return core;
 }
 
@@ -527,6 +535,9 @@ function restoreObjectCore(object: any, state: WorldObjectState): void {
     }
     if (core.healthHitPoints !== undefined && object.healthTrait?.setHitPoints) {
         object.healthTrait.setHitPoints(core.healthHitPoints);
+    }
+    if (core.aresWaveState !== undefined && typeof object.restoreAresWaveState === "function") {
+        object.restoreAresWaveState(core.aresWaveState);
     }
     if (core.veteranState !== undefined && object.veteranTrait?.restoreState) {
         object.veteranTrait.restoreState(core.veteranState);
