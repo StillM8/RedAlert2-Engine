@@ -124,6 +124,12 @@ describe("Ares TechnoType extensions", () => {
         expect(rules?.aircraft).toBe("PDPlane");
     });
 
+    test("the older pilot count name is accepted as well", () => {
+        const section = new IniSection("Survivors");
+        section.set("Survivor.PilotCount", "3");
+        expect(parseAresSurvivorRules(section)?.pilots).toBe(3);
+    });
+
     test("the Survivor keys are read, including the per-side override", () => {
         const section = new IniSection("Survivor");
         section.set("Survivor.Pilots", "2");

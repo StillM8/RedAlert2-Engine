@@ -291,6 +291,9 @@ export function parseAresParaDropRules(
 
 const SURVIVOR_BASE_KEYS = [
     "Survivor.Pilots",
+    // The older name is accepted as well, so content written against it
+    // still works.
+    "Survivor.PilotCount",
     "Survivor.RookiePilotChance",
     "Survivor.VeteranPilotChance",
     "Survivor.ElitePilotChance",
@@ -327,7 +330,10 @@ export function parseAresSurvivorRules(
         return value === undefined ? -1 : value;
     };
     return {
-        pilots: readAresTypeNumber(section, "Survivor.Pilots"),
+        // Antares reads `Survivor.Pilots`. The older name is accepted as
+        // well, so content written against it still works.
+        pilots: readAresTypeNumber(section, "Survivor.Pilots") ??
+            readAresTypeNumber(section, "Survivor.PilotCount"),
         pilotChance: {
             rookie: readChance("PilotChance", "Rookie"),
             veteran: readChance("PilotChance", "Veteran"),
