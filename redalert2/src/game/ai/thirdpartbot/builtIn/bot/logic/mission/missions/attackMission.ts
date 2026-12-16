@@ -97,6 +97,9 @@ export class AttackMission extends Mission<AttackFailReason> {
         // The Ares team script's Sonar Reveal action: the team's units are
         // revealed for the duration the script names.
         private sonarRevealSeconds: number | undefined = undefined,
+        // The Ares team script's Convert Type action: the team's members
+        // become the type their `Convert.Script` names.
+        private convertTeamMembers: boolean = false,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
@@ -117,6 +120,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         this.lastTargetSeenAt = currentTick;
         this.killTeamDriversIfAsked(game);
         this.revealTeamForSonar(game);
+        this.applyConvertType(game);
         this.onLaunch?.();
     }
 
@@ -134,6 +138,26 @@ export class AttackMission extends Mission<AttackFailReason> {
         for (const unitId of this.getUnitIds()) {
             const unit = game.getGameObjectData?.(unitId);
             unit?.cloakableTrait?.forceUncloak?.(game, ticks);
+        }
+    }
+
+    /**
+     * The Ares team script's Convert Type action.
+     *
+     * The action turns the team's members into the type their
+     * `Convert.Script` names. A member without the key is left alone.
+     */
+    private applyConvertType(game?: any): void {
+        if (!this.convertTeamMembers || !game) {
+            return;
+        }
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            const targetName = unit?.rules?.aresAntaresType?.convert?.script;
+            if (!targetName) {
+                continue;
+            }
+            unit?.aresConvertTrait?.convertForScript?.(targetName, game);
         }
     }
 
@@ -841,6 +865,8 @@ export class AttackMissionFactory {
                 triggerEntry?.killDrivers === true,
                 // The Ares team script's Sonar Reveal action.
                 triggerEntry?.sonarRevealSeconds,
+                // The Ares team script's Convert Type action.
+                triggerEntry?.convertType === true,
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;

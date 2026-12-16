@@ -71,6 +71,13 @@ describe("the retail and Ares team script actions", () => {
         expect(entry!.sonarRevealSeconds).toBe(12);
     });
 
+    test("the Convert Type action is read", () => {
+        const db = databaseOver("0=68,0");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.convertType).toBe(true);
+    });
+
     test("a script that names no group carries none", () => {
         const db = databaseOver("0=0,5");
         const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
