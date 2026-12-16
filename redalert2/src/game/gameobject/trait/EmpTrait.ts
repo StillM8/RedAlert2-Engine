@@ -3,6 +3,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { fnv32aStrings } from "@/util/math";
 import { resolveAresEmpCounter } from "@/extensions/ares/AresEMP";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { AresEmpStateChangeEvent } from "@/game/event/AresEmpStateChangeEvent";
 
@@ -152,10 +153,29 @@ export class EmpTrait implements NotifyTick {
         return !!this.gameObject?.veteranTrait?.hasVeteranAbility?.(VeteranAbility.EMPIMMUNE);
     }
 
+    /**
+     * Whether the unit may be deactivated by an EMP right now.
+     *
+     * Antares leaves a unit that is selling, constructing or unloading
+     * alone. The EMP is recorded and its counter runs down, but the
+     * paralysis is applied only once that work is interruptible, so a unit
+     * that is being sold is not frozen halfway through and a building that
+     * is building up finishes rising.
+     */
     private isDeactivationAdvisable(): boolean {
+        // A harvester that is unloading cannot be frozen.
         if (this.gameObject?.harvesterTrait?.status === HarvesterStatus.Unloading) {
             return false;
         }
+        // A building that is building up cannot be frozen, and a building
+        // that is being sold cannot be frozen either. Selling is the
+        // building's own build-down.
+        const buildStatus = this.gameObject?.buildStatus;
+        if (buildStatus !== undefined &&
+            (buildStatus === BuildStatus.BuildUp || buildStatus === BuildStatus.BuildDown)) {
+            return false;
+        }
+        // An unloading or transforming unit cannot be frozen.
         const hasUnloadingTask = (task: any): boolean =>
             !!task?.isAresEmpUnloading?.() ||
             !!task?.children?.some((child: any) => hasUnloadingTask(child));
