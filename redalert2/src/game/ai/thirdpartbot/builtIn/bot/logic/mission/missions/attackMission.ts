@@ -751,6 +751,13 @@ export class AttackMissionFactory {
         const squadName = "attack_" + game.getCurrentTick();
         const lane = this.rollLane(game);
 
+        // Antares team script action 65 grants the house auxiliary power when
+        // the team is launched. The grant is the house's own, so it is
+        // applied to the house rather than to the squad.
+        if (triggerEntry?.auxiliaryPower !== undefined && triggerEntry.auxiliaryPower !== 0) {
+            game.grantAresAuxiliaryPower?.(context.player.name, triggerEntry.auxiliaryPower);
+        }
+
         const triggerDb = this.triggerDb;
         const tryAttack = missionController.addMission(
             new AttackMission(

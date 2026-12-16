@@ -87,6 +87,21 @@ export class GameApi {
             .getNonNeutralPlayers()
             .map((player: any) => player.name);
     }
+    /**
+     * Grant a house auxiliary power.
+     *
+     * Antares team script action 65 adds its argument to the house's
+     * auxiliary power when the team is launched, and the house keeps it
+     * until the power is recalculated.
+     */
+    grantAresAuxiliaryPower(playerName: string, amount: number): number {
+        const player = this.game.getPlayerByName(playerName);
+        if (!player || !Number.isFinite(amount)) {
+            return 0;
+        }
+        player.powerTrait?.applyAresAuxiliaryPower?.(Math.trunc(amount));
+        return player.powerTrait?.power ?? 0;
+    }
     getPlayerData(playerName: string): PlayerData {
         const player = this.game.getPlayerByName(playerName);
         if (!player)

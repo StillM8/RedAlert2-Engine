@@ -9,8 +9,11 @@ import { IniFile } from "@/data/IniFile";
  * argument names, and Ares lets a superweapon name its group with
  * `SW.Group`. The engine reads the group out of the script so the AI and
  * the script agree on which curtain fires.
+ *
+ * Ares team script action 65 grants the house auxiliary power, which the
+ * house keeps until the power is recalculated.
  */
-describe("the retail team script's Iron Curtain action", () => {
+describe("the retail and Ares team script actions", () => {
     /**
      * A trigger database over a team whose script is the given text.
      *
@@ -45,6 +48,13 @@ describe("the retail team script's Iron Curtain action", () => {
         const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
         expect(entry).toBeDefined();
         expect(entry!.ironCurtainGroup).toBe(7);
+    });
+
+    test("the auxiliary power the script grants is read", () => {
+        const db = databaseOver("0=65,50");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.auxiliaryPower).toBe(50);
     });
 
     test("a script that names no group carries none", () => {

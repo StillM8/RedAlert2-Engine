@@ -132,6 +132,13 @@ export type TeamRole = "attack" | "guard" | "expand";
  */
 export const RETAIL_IRON_CURTAIN_TEAM_ACTION = 60;
 
+/**
+ * The Antares team script action that grants auxiliary power.
+ *
+ * The action's argument is added to the house's auxiliary power.
+ */
+export const ARES_AUXILIARY_POWER_TEAM_ACTION = 65;
+
 // Script action 0 argument -> intent (ModEnc quarry types).
 const QUARRY_TO_INTENT: Record<number, TargetIntent> = {
     1: "anything",
@@ -195,6 +202,13 @@ export interface AiTriggerEntry {
      * `SW.Group`.
      */
     ironCurtainGroup?: number;
+    /**
+     * The auxiliary power the team's script grants the house.
+     *
+     * Antares team script action 65 adds its argument to the house's
+     * auxiliary power, which the house keeps until the power is recalculated.
+     */
+    auxiliaryPower?: number;
     /** Stable parse-order index (used for the per-match trigger mask). */
     index: number;
     /** Outcome history for the retail track-record bonus. */
@@ -381,19 +395,20 @@ export class AiTriggerDatabase {
         // encode what a team is FOR: quarry-type attacks, structure attacks,
         // home-guard patrol loops, or MCV expansion. Without this, guard dog
         // packs and MCVs get thrown across the map as "attack squads".
-        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number }>();
-        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number } => {
+        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number }>();
+        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number } => {
             const cached = scriptMeta.get(scriptId);
             if (cached) {
                 return cached;
             }
-            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number } = { role: "attack", intent: "anything" };
+            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number } = { role: "attack", intent: "anything" };
             const section = aiIni.getSection(scriptId);
             // Retail team script action 60 fires the Iron Curtain of the
             // group the argument names, and Ares lets a superweapon name its
             // group with `SW.Group`. The group is carried so the AI and the
             // script agree on which curtain fires.
             let ironCurtainGroup: number | undefined;
+            let auxiliaryPower: number | undefined;
             if (section) {
                 const actions: { action: number; arg: number }[] = [];
                 for (const [key, value] of section.entries) {
@@ -413,6 +428,11 @@ export class AiTriggerDatabase {
                 ironCurtainGroup = actions.find(({ action, arg }) =>
                     action === RETAIL_IRON_CURTAIN_TEAM_ACTION && Number.isFinite(arg))
                     ?.arg;
+                // Antares team script action 65 adds its argument to the
+                // house's auxiliary power, which the house keeps until the
+                // power is recalculated.
+                auxiliaryPower = actions.find(({ action }) =>
+                    action === ARES_AUXILIARY_POWER_TEAM_ACTION)?.arg;
                 let intent: TargetIntent = null;
                 for (const { action, arg } of actions) {
                     if (action === 0 && arg >= 1 && QUARRY_TO_INTENT[arg]) {
@@ -461,6 +481,9 @@ export class AiTriggerDatabase {
             }
             if (ironCurtainGroup !== undefined) {
                 result.ironCurtainGroup = ironCurtainGroup;
+            }
+            if (auxiliaryPower !== undefined) {
+                result.auxiliaryPower = auxiliaryPower;
             }
             scriptMeta.set(scriptId, result);
             return result;
@@ -518,6 +541,7 @@ export class AiTriggerDatabase {
                     targetIntent: meta.intent,
                     role: meta.role,
                     ...(meta.ironCurtainGroup === undefined ? {} : { ironCurtainGroup: meta.ironCurtainGroup }),
+                    ...(meta.auxiliaryPower === undefined ? {} : { auxiliaryPower: meta.auxiliaryPower }),
                     index: this.entries.length,
                     successCount: 0,
                     totalCount: 0,
