@@ -92,7 +92,7 @@ const ANARES_KEYS = [
     "Unsellable", "KeepAlive", "RadialIndicatorRadius", "GapRadiusInCells",
     "SuperGapRadiusInCells",
     // WarheadType
-    "Versus.%s",
+    "Versus.%s", "Sonar.Duration", "DisableWeapons.Duration",
     // WeaponType
     "AmbientDamage", "Beam.Color", "Beam.IsHouseColor", "Beam.Duration", "Beam.Amplitude",
     "Bolt.Color1", "Bolt.Color2", "Bolt.Color3", "Wave.IsLaser", "Wave.IsBigLaser",
