@@ -73,6 +73,11 @@ resulting diff for stale claims and proprietary information before sharing.
   distribution. A repository licence file or automated build is not proof
   that all upstream code or content may be distributed. This is the remaining
   blocker that a build cannot clear.
+- **Target-content verification:** Done for the Ares layer. The engine's
+  own parsers are exercised against the sections the player's own Mental
+  Omega installation authors, rather than only against synthetic fixtures.
+  Every key the content authors is read into a value the engine can use.
+  The installation is only read; nothing is copied into the repository.
 - **C&C Net crossplay:** In progress. The wire format, the tunnel packet
   header and the tunnel client are built and tested against the byte
   sequences the C&C Net sources produce, and the master server client reads
