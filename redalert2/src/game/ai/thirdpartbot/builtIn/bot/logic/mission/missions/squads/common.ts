@@ -3,6 +3,7 @@ import { getDistanceBetweenPoints, getDistanceBetweenUnits } from "../../../map/
 import { BatchableAction } from "../../actionBatcher";
 import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import { getAresVehicleHijackAction } from "@/extensions/ares/AresVehicleThief";
 import {
     evaluateAresAbductionTarget,
     type AresAbductorWeapon,
@@ -104,6 +105,12 @@ export function getAttackWeight(
     target: UnitData,
     squadHasAir: boolean = false,
     aresContext?: AresAttackWeightingContext,
+    /**
+     * The Ares team script's Take Vehicles action: the team's infantry are
+     * vehicle thieves, so a vehicle it can hijack is worth much more than
+     * one it can only shoot at.
+     */
+    takesVehicles: boolean = false,
 ): number | null {
     const { rx: x, ry: y } = attacker.tile;
     const { rx: hX, ry: hY } = target.tile;
@@ -155,6 +162,15 @@ export function getAttackWeight(
         // A demo truck traded for a war factory is a good trade; for a
         // conscript it is not.
         bonus += 8;
+    }
+    // The Ares team script's Take Vehicles action turns the team's infantry
+    // into vehicle thieves, so a vehicle it can hijack is worth far more
+    // than one it can only shoot at.
+    if (takesVehicles && (target.type as any) === ObjectType.Vehicle) {
+        const hijack = getAresVehicleHijackAction(attacker, target, aresContext?.game as any);
+        if (hijack !== "none") {
+            bonus += 14;
+        }
     }
     // Finish wounded targets instead of spreading damage.
     if (target.maxHitPoints > 0) {
@@ -278,6 +294,8 @@ export function getAttackWeight(
  * ruleset, which is what keeps the vanilla target weighting unchanged.
  */
 export interface AresAttackWeightingContext {
+    /** The game the weighting reads the world from. */
+    game?: any;
     /** The AI's own hunter type's authored bounty payload. */
     hunterBounty?: AresBountyHunterContext["hunterBounty"];
     /** The global bounty gates and the AI's owned building names. */

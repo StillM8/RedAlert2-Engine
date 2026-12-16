@@ -98,6 +98,9 @@ export function buildAresAttackWeightingContext(
         return undefined;
     }
     return {
+        // The game the weighting reads the world from, so the vehicle-hijack
+        // check can ask whether a target can actually be taken.
+        game,
         ...(hunter ?? {}),
         ...(bounty ? { bounty } : {}),
         ...(poweredBy ? { isCriticalPoweredByProvider: poweredBy } : {}),

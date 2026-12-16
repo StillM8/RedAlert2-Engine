@@ -37,6 +37,7 @@ export function aiTeamDecisionKeysOf(teamType: AiTeamType | null | undefined): A
         return {};
     }
     return {
+        takeVehicles: (teamType as any).takeVehicles === true,
         veteranLevel: teamType.veteranLevel,
         recruiter: teamType.recruiter,
         looseRecruit: teamType.looseRecruit,
@@ -86,6 +87,14 @@ export interface AiTeamDecisions {
      */
     readonly requestsReinforcements: boolean;
     /**
+     * The team's members are vehicle thieves.
+     *
+     * The Ares team script's Take Vehicles action turns the team's infantry
+     * into vehicle thieves, so they hijack the vehicles they meet rather
+     * than garrison them.
+     */
+    readonly takesVehicles: boolean;
+    /**
      * The team complains about the player instead of fighting.
      */
     readonly complains: boolean;
@@ -112,6 +121,7 @@ export function resolveAiTeamDecisions(
         builtInAdvance: authored.prebuild === true,
         arrivesByDropPod: authored.droppod === true,
         requestsReinforcements: authored.reinforce === true,
+        takesVehicles: authored.takeVehicles === true,
         complains: authored.annoyance === true,
         complainsAboutOrders: authored.whiner === true,
     };

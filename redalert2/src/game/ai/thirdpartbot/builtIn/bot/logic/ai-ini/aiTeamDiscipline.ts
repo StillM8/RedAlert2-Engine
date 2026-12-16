@@ -178,6 +178,12 @@ export interface AiTeamBehaviourKeys {
     prebuild?: boolean;
     droppod?: boolean;
     loadable?: boolean;
+    /**
+     * The Ares team script's Take Vehicles action.
+     *
+     * The action turns the team's members into vehicle thieves.
+     */
+    takeVehicles?: boolean;
     full?: boolean;
     autocreate?: boolean;
 }

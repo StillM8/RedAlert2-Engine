@@ -165,6 +165,11 @@ export class CombatSquad implements Squad {
      * vanilla target weighting untouched.
      */
     private aresWeighting: AresAttackWeightingContext | undefined;
+    /**
+     * The Ares team script's Take Vehicles action: the team's infantry are
+     * vehicle thieves.
+     */
+    private takesVehicles: boolean = false;
     private aresWeightingBuiltAt: number | null = null;
 
     /**
@@ -220,7 +225,9 @@ export class CombatSquad implements Squad {
         private discipline: AiSquadDiscipline = "standard",
         private behaviour: AiTeamBehaviour | undefined = undefined,
         private decisions: AiTeamDecisions | undefined = undefined,
-    ) {}
+    ) {
+        this.takesVehicles = decisions?.takesVehicles === true;
+    }
 
     public getGlobalDebugText(): string | undefined {
         return this.debugLastTarget ?? "<none>";
@@ -643,7 +650,8 @@ export class CombatSquad implements Squad {
                         continue;
                     }
 
-                    const bestUnit = maxBy(nearbyHostiles, (target) => getAttackWeight(unit, target, squadHasAir, this.aresWeighting));
+                    const bestUnit = maxBy(nearbyHostiles, (target) =>
+                        getAttackWeight(unit, target, squadHasAir, this.aresWeighting, this.takesVehicles));
                     if (bestUnit) {
                         const standOff = this.maybeStandOff(game, unit, nearbyHostiles);
                         if (standOff) {

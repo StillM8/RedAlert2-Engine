@@ -42,6 +42,7 @@ export function aiTeamBehaviourKeysOf(teamType: AiTeamType | null | undefined): 
         prebuild: teamType.prebuild,
         droppod: teamType.droppod,
         loadable: teamType.loadable,
+        takeVehicles: (teamType as any).takeVehicles === true,
         full: teamType.full,
         autocreate: teamType.autocreate,
     };
