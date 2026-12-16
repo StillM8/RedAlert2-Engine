@@ -138,7 +138,7 @@ export const DEFAULT_ARES_FEATURES: readonly ExtensionFeature[] = [
         parserImplemented: true,
         runtimeImplemented: true,
         tests: ["AresIvanBombs.test.ts"],
-        notes: "Weapon-local IvanBomb damage, warhead, delay, bridge, detachable, sell, image, flicker, and sound settings are parsed and consumed by the shared charge/targeting/presentation path. Complete SHP frame selection, zero-delay handling, normal manual detonation, and death-bomb last-frame presentation are wired. Persistence and multiplayer certification remain open.",
+        notes: "Weapon-local IvanBomb damage, warhead, delay, bridge, detachable, sell, image, flicker, and sound settings are parsed and consumed by the shared charge/targeting/presentation path. Complete SHP frame selection, zero-delay handling, normal manual detonation, and death-bomb last-frame presentation are wired. The bomb's delay rides on the charge trait's own hashed and captured state, so it survives a save and two clients cannot disagree about when it goes off. The multiplayer certification remains open.",
     },
     {
         id: "ares.urban-combat",
