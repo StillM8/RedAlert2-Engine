@@ -64,6 +64,13 @@ describe("the retail and Ares team script actions", () => {
         expect(entry!.killDrivers).toBe(true);
     });
 
+    test("the Sonar Reveal action is read", () => {
+        const db = databaseOver("0=69,12");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.sonarRevealSeconds).toBe(12);
+    });
+
     test("a script that names no group carries none", () => {
         const db = databaseOver("0=0,5");
         const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");

@@ -144,6 +144,13 @@ export const ARES_AUXILIARY_POWER_TEAM_ACTION = 65;
  */
 export const ARES_KILL_DRIVERS_TEAM_ACTION = 66;
 
+/**
+ * The Antares team script action that reveals the team's units.
+ *
+ * The action's argument is the duration in seconds.
+ */
+export const ARES_SONAR_REVEAL_TEAM_ACTION = 69;
+
 // Script action 0 argument -> intent (ModEnc quarry types).
 const QUARRY_TO_INTENT: Record<number, TargetIntent> = {
     1: "anything",
@@ -221,6 +228,13 @@ export interface AiTriggerEntry {
      * cannot be driven.
      */
     killDrivers?: boolean;
+    /**
+     * The Ares team script's Sonar Reveal action.
+     *
+     * The action reveals the team's units for the duration its argument
+     * names, in seconds.
+     */
+    sonarRevealSeconds?: number;
     /** Stable parse-order index (used for the per-match trigger mask). */
     index: number;
     /** Outcome history for the retail track-record bonus. */
@@ -407,13 +421,13 @@ export class AiTriggerDatabase {
         // encode what a team is FOR: quarry-type attacks, structure attacks,
         // home-guard patrol loops, or MCV expansion. Without this, guard dog
         // packs and MCVs get thrown across the map as "attack squads".
-        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean }>();
-        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean } => {
+        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number }>();
+        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number } => {
             const cached = scriptMeta.get(scriptId);
             if (cached) {
                 return cached;
             }
-            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean } = { role: "attack", intent: "anything" };
+            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number } = { role: "attack", intent: "anything" };
             const section = aiIni.getSection(scriptId);
             // Retail team script action 60 fires the Iron Curtain of the
             // group the argument names, and Ares lets a superweapon name its
@@ -422,6 +436,7 @@ export class AiTriggerDatabase {
             let ironCurtainGroup: number | undefined;
             let auxiliaryPower: number | undefined;
             let killDrivers: boolean | undefined;
+            let sonarRevealSeconds: number | undefined;
             if (section) {
                 const actions: { action: number; arg: number }[] = [];
                 for (const [key, value] of section.entries) {
@@ -449,6 +464,10 @@ export class AiTriggerDatabase {
                 // Antares team script action 66 kills the team's own drivers.
                 killDrivers = actions.some(({ action }) =>
                     action === ARES_KILL_DRIVERS_TEAM_ACTION);
+                // Antares team script action 69 reveals the team's units for
+                // the duration its argument names.
+                sonarRevealSeconds = actions.find(({ action }) =>
+                    action === ARES_SONAR_REVEAL_TEAM_ACTION)?.arg;
                 let intent: TargetIntent = null;
                 for (const { action, arg } of actions) {
                     if (action === 0 && arg >= 1 && QUARRY_TO_INTENT[arg]) {
@@ -503,6 +522,9 @@ export class AiTriggerDatabase {
             }
             if (killDrivers !== undefined) {
                 result.killDrivers = killDrivers;
+            }
+            if (sonarRevealSeconds !== undefined) {
+                result.sonarRevealSeconds = sonarRevealSeconds;
             }
             scriptMeta.set(scriptId, result);
             return result;
@@ -562,6 +584,7 @@ export class AiTriggerDatabase {
                     ...(meta.ironCurtainGroup === undefined ? {} : { ironCurtainGroup: meta.ironCurtainGroup }),
                     ...(meta.auxiliaryPower === undefined ? {} : { auxiliaryPower: meta.auxiliaryPower }),
                     ...(meta.killDrivers === undefined ? {} : { killDrivers: meta.killDrivers }),
+                    ...(meta.sonarRevealSeconds === undefined ? {} : { sonarRevealSeconds: meta.sonarRevealSeconds }),
                     index: this.entries.length,
                     successCount: 0,
                     totalCount: 0,

@@ -94,6 +94,9 @@ export class AttackMission extends Mission<AttackFailReason> {
         // The Ares team script's Kill Drivers action: the team's own drivers
         // are killed when the team is launched.
         private killTeamDrivers: boolean = false,
+        // The Ares team script's Sonar Reveal action: the team's units are
+        // revealed for the duration the script names.
+        private sonarRevealSeconds: number | undefined = undefined,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
@@ -113,7 +116,25 @@ export class AttackMission extends Mission<AttackFailReason> {
         // before moving a single tile — the "bots turtle" symptom.
         this.lastTargetSeenAt = currentTick;
         this.killTeamDriversIfAsked(game);
+        this.revealTeamForSonar(game);
         this.onLaunch?.();
+    }
+
+    /**
+     * The Ares team script's Sonar Reveal action.
+     *
+     * The action reveals the team's units for the duration its argument
+     * names, so the enemy sees them even while they are cloaked.
+     */
+    private revealTeamForSonar(game?: any): void {
+        if (this.sonarRevealSeconds === undefined || !game) {
+            return;
+        }
+        const ticks = Math.max(0, Math.round(this.sonarRevealSeconds * 60));
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            unit?.cloakableTrait?.forceUncloak?.(game, ticks);
+        }
     }
 
     /**
@@ -818,6 +839,8 @@ export class AttackMissionFactory {
                 resolveAiTeamDecisionsOf(triggerEntry?.teamType),
                 // The Ares team script's Kill Drivers action.
                 triggerEntry?.killDrivers === true,
+                // The Ares team script's Sonar Reveal action.
+                triggerEntry?.sonarRevealSeconds,
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;
