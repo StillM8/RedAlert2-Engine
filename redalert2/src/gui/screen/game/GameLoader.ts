@@ -612,12 +612,22 @@ export class GameLoader {
             festiveResource = ResourceType.XmasMix;
         }
         if (festiveResource !== undefined) {
+            // The festive mixes are retail game files: they live in the game
+            // installation, not among the engine's own resources. The
+            // installation is read through the file system layer, so the
+            // mix is opened from there and added to the virtual file system.
             const fileName = this.appResourceLoader.getResourceFileName(festiveResource);
             if (!Engine.vfs.hasArchive(fileName)) {
-                const resources = await this.appResourceLoader.loadResources([festiveResource], cancellationToken);
-                const resourceData = resources.pop(festiveResource);
-                const mixFile = new MixFile(new DataStream(resourceData));
-                Engine.vfs.addArchive(mixFile, fileName);
+                const file = await Engine.vfs.openFileWithRfs(fileName);
+                if (file) {
+                    const mixFile = new MixFile(new DataStream(file.getBytes()));
+                    Engine.vfs.addArchive(mixFile, fileName);
+                }
+                else {
+                    // A content that does not ship the festive mix simply
+                    // has none, which is not a fault.
+                    console.log(`The installation has no ${fileName}; the festive content is skipped.`);
+                }
             }
         }
     }
