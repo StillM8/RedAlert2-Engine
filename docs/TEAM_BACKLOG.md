@@ -100,7 +100,12 @@ resulting diff for stale claims and proprietary information before sharing.
   fingerprint changes every tick, and the built-in opponent builds a base
   and fields an army.
 - **First published release:** Done. `engine-v0.1.0-beta.2` through
-  `engine-v0.1.0-beta.9` are published, each with twelve artifacts.
+  `engine-v0.1.0-beta.10` are published, each with twelve artifacts.
+- **The Ares team script actions:** Done. The retail Iron Curtain action,
+  the Ares auxiliary power, Kill Drivers and Sonar Reveal actions are read
+  out of the team's script and acted on.
+- **The Ares warhead's sonar and weapon-disabling durations:** Done. A
+  warhead that names them reveals its target or stops it firing.
 - **The Ares power drain:** Done. A type that names `Drain.Amount` takes
   that much power off its house, and `Drain.Local=yes` restricts the drain
   to the power plant that is drained.
