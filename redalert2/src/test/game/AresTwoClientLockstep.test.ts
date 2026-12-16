@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
 import {
     createQualifiedWorld,
     stepQualifiedWorld,
@@ -75,6 +76,61 @@ describe("Ares two-client lockstep", () => {
         second.players[0].aresFirestormActive = false;
 
         expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("two clients that disagree about the EMP drift apart", () => {
+        const first = createQualifiedWorld({ seed: 7708 });
+        const second = createQualifiedWorld({ seed: 7708 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        const empTrait = new EmpTrait(object);
+        const counterpartEmpTrait = new EmpTrait(counterpart);
+        object.traits.add(empTrait);
+        counterpart.traits.add(counterpartEmpTrait);
+        empTrait.remainingFrames = 45;
+        counterpartEmpTrait.remainingFrames = 0;
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("two clients that disagree about the EMP's paralysis drift apart", () => {
+        const first = createQualifiedWorld({ seed: 7709 });
+        const second = createQualifiedWorld({ seed: 7709 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        const empTrait = new EmpTrait(object);
+        const counterpartEmpTrait = new EmpTrait(counterpart);
+        object.traits.add(empTrait);
+        counterpart.traits.add(counterpartEmpTrait);
+        empTrait.remainingFrames = 45;
+        empTrait.stateApplied = true;
+        counterpartEmpTrait.remainingFrames = 45;
+        counterpartEmpTrait.stateApplied = false;
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("two clients that agree about the Ares state stay together", () => {
+        const first = createQualifiedWorld({ seed: 7710 });
+        const second = createQualifiedWorld({ seed: 7710 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        for (const [target, state] of [[object, true], [counterpart, true]] as const) {
+            const empTrait = new EmpTrait(target);
+            target.traits.add(empTrait);
+            empTrait.remainingFrames = 45;
+            empTrait.stateApplied = state;
+        }
+
+        expect(first.game.getHash()).toBe(second.game.getHash());
+
+        advance(first, 30, 7710);
+        advance(second, 30, 7710);
+
+        expect(first.game.getHash()).toBe(second.game.getHash());
     });
 
     test("a divergence does not heal itself over the following ticks", () => {
