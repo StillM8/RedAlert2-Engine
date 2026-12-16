@@ -412,7 +412,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          # The Apple Silicon runner is the scarcer of the two and is
+          # regularly unavailable. The Intel runner cross-compiles the same
+          # target, so the artifact is produced either way and the release
+          # does not lose a platform to a runner queue.
+          - runner: macos-15-intel
             target: aarch64-apple-darwin
             arch: arm64
           - runner: macos-15-intel
