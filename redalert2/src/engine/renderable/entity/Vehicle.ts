@@ -84,6 +84,14 @@ interface GameObjectInterface {
     isFiring: boolean;
     isDestroyed: boolean;
     deactivated?: boolean;
+    /** The Ares EMP counter, when the unit has one. */
+    empTrait?: {
+        isUnderEMP?(): boolean;
+    };
+    /** The Ares operator trait, when the unit has one. */
+    operatorTrait?: {
+        isOperated?(object?: any): boolean;
+    };
     position: {
         worldPosition: any;
     };
@@ -284,13 +292,41 @@ export class Vehicle {
             (this.baseVxlExtraLight = this.lighting
                 .compute(this.objectArt.lightingType, this.gameObject.tile, this.gameObject.tileElevation)
                 .addScalar(this.rules.audioVisual.extraUnitLight));
-        if (this.gameObject.robotControlTrait?.isOffline() || this.gameObject.aresPoweredByTrait?.isOffline()) {
-            // Shut-down robot tanks and unpowered PoweredBy units render at
-            // half brightness. SHP extra light is a delta around 0; VXL extra
-            // light is the cell multiplier.
-            this.baseShpExtraLight.addScalar(1).multiplyScalar(0.5).addScalar(-1);
-            this.baseVxlExtraLight.multiplyScalar(0.5);
+        // Antares draws a deactivated unit dimmer, with a separate factor
+        // for each reason it can be deactivated: under an EMP, without the
+        // power it needs, or without the operator it needs.
+        const dim = this.deactivationDim();
+        if (dim !== undefined && dim < 1) {
+            // SHP extra light is a delta around 0; VXL extra light is the cell
+            // multiplier.
+            this.baseShpExtraLight.addScalar(1).multiplyScalar(dim).addScalar(-1);
+            this.baseVxlExtraLight.multiplyScalar(dim);
         }
+    }
+    /**
+     * How dim a deactivated unit is drawn.
+     *
+     * Antares has a separate factor for each reason a unit can be
+     * deactivated, so an EMP reads differently from a loss of power, which
+     * reads differently from a missing operator.
+     */
+    private deactivationDim(): number | undefined {
+        const audioVisual = this.rules.audioVisual;
+        if (this.gameObject.empTrait?.isUnderEMP?.() === true) {
+            return audioVisual.deactivateDimEMP;
+        }
+        if (this.gameObject.deactivated) {
+            // A unit that needs an operator and has none is dimmed like an
+            // unpowered one.
+            const needsOperator = this.gameObject.operatorTrait?.isOperated?.(this.gameObject) === false;
+            return needsOperator
+                ? audioVisual.deactivateDimOperator
+                : audioVisual.deactivateDimPowered;
+        }
+        if (this.gameObject.robotControlTrait?.isOffline() || this.gameObject.aresPoweredByTrait?.isOffline()) {
+            return audioVisual.deactivateDimPowered;
+        }
+        return undefined;
     }
     registerPlugin(e) {
         this.plugins.push(e);

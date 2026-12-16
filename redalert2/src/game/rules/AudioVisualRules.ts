@@ -16,6 +16,20 @@ export class AudioVisualRules {
     private extraAircraftLight: number = 0;
     private extraInfantryLight: number = 0;
     private extraUnitLight: number = 0;
+    /**
+     * Antares `DeactivateDimPowered`: how bright a unit that has lost its
+     * power is drawn. A value of 1 is fully bright.
+     */
+    public deactivateDimPowered: number = 0.5;
+    /**
+     * Antares `DeactivateDimEMP`: how bright a unit under an EMP is drawn.
+     */
+    public deactivateDimEMP: number = 0.8;
+    /**
+     * Antares `DeactivateDimOperator`: how bright a unit that needs an
+     * operator and has none is drawn.
+     */
+    public deactivateDimOperator: number = 0.65;
     private fireNames: string[] = [];
     private flyerHelper: string = '';
     private gravity: number = 0;
@@ -91,6 +105,11 @@ export class AudioVisualRules {
         this.extraAircraftLight = ini.getNumber("ExtraAircraftLight");
         this.extraInfantryLight = ini.getNumber("ExtraInfantryLight");
         this.extraUnitLight = ini.getNumber("ExtraUnitLight");
+        // Antares lets the content author how bright a deactivated unit is
+        // drawn, with a separate value for each reason it can be deactivated.
+        this.deactivateDimPowered = ini.getNumber("DeactivateDimPowered", 0.5);
+        this.deactivateDimEMP = ini.getNumber("DeactivateDimEMP", 0.8);
+        this.deactivateDimOperator = ini.getNumber("DeactivateDimOperator", 0.65);
         const damageFireTypes = str("DamageFireTypes", "FIRE01,FIRE02,FIRE03");
         this.fireNames = damageFireTypes.split(/\.|,/).filter((e) => e !== "");
         this.flyerHelper = ini.getString("FlyerHelper");
