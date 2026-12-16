@@ -11,6 +11,7 @@ import { UnitComposition } from "../../../strategy/strategy";
 import { SideComposition } from "../../../strategy/compositionUtils";
 import { AiTriggerDatabase, AiTriggerEntry, TargetIntent } from "../../ai-ini/aiTriggerDb";
 import { resolveAiTeamDiscipline, type AiSquadDiscipline, type AiTeamBehaviour } from "../../ai-ini/aiTeamDiscipline";
+import { applyAresKillDriver } from "@/extensions/ares/AresKillingDrivers";
 import { resolveAiTeamDecisionsOf } from "../../ai-ini/aiTeamDecisions";
 import type { AiTeamDecisions } from "../../ai-ini/aiTeamDecisions";
 import { resolveAiTeamBehaviourOf } from "../../ai-ini/aiTeamKeys";
@@ -90,6 +91,9 @@ export class AttackMission extends Mission<AttackFailReason> {
         // The decisions the authored team keys lead to: whether the team may
         // be loaded into a transport, and the rest.
         private decisions: AiTeamDecisions | undefined = undefined,
+        // The Ares team script's Kill Drivers action: the team's own drivers
+        // are killed when the team is launched.
+        private killTeamDrivers: boolean = false,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
@@ -98,7 +102,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         this.requestedUnitCount = composition.maximumUnits;
     }
 
-    private launch(currentTick: number): void {
+    private launch(currentTick: number, game?: any): void {
         this.priority = ATTACK_MISSION_INITIAL_PRIORITY;
         this.state = AttackMissionState.Attacking;
         // Start the no-target clock AT LAUNCH. It defaulted to 0, so any squad
@@ -108,7 +112,40 @@ export class AttackMission extends Mission<AttackFailReason> {
         // the disband test on its very first Attacking update and dissolved
         // before moving a single tile — the "bots turtle" symptom.
         this.lastTargetSeenAt = currentTick;
+        this.killTeamDriversIfAsked(game);
         this.onLaunch?.();
+    }
+
+    /**
+     * The Ares team script's Kill Drivers action.
+     *
+     * The action kills the team's own drivers, so the vehicles it brings
+     * cannot be driven. The scan repeats, because killing a driver can take
+     * a member out of the team and the next one then has to be looked at.
+     */
+    private killTeamDriversIfAsked(game?: any): void {
+        if (!this.killTeamDrivers || !game) {
+            return;
+        }
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const unitId of this.getUnitIds()) {
+                const unit = game.getGameObjectData?.(unitId);
+                if (!unit || !unit.isTechno?.()) {
+                    continue;
+                }
+                const killed = applyAresKillDriver(
+                    unit as any,
+                    undefined,
+                    game as any,
+                    { killDriver: true } as any,
+                );
+                if (killed) {
+                    changed = true;
+                }
+            }
+        }
     }
 
     _onAiUpdate(context: MissionContext): MissionAction {
@@ -136,7 +173,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         if (timedOut) {
             if (currentUnits >= partialLaunchFloor) {
                 this.logger(`Attack ${this.getUniqueName()} launching after timeout with ${currentUnits} units.`);
-                this.launch(currentTick);
+                this.launch(currentTick, game);
                 return noop();
             }
             return disbandMission(AttackFailReason.UnableToAcquireUnits);
@@ -146,7 +183,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         if (this.requestedUnitCount < this.composition.minimumUnits) {
             if (currentUnits >= partialLaunchFloor) {
                 this.logger(`Attack ${this.getUniqueName()} launching with partial squad (${currentUnits}).`);
-                this.launch(currentTick);
+                this.launch(currentTick, game);
                 return noop();
             }
             return disbandMission(AttackFailReason.UnableToAcquireUnits);
@@ -166,7 +203,7 @@ export class AttackMission extends Mission<AttackFailReason> {
             );
             return requestUnits(unitPriorities);
         } else {
-            this.launch(currentTick);
+            this.launch(currentTick, game);
             return noop();
         }
     }
@@ -779,6 +816,8 @@ export class AttackMissionFactory {
                 // The decisions the authored team keys lead to: whether the
                 // team may be loaded into a transport, and the rest.
                 resolveAiTeamDecisionsOf(triggerEntry?.teamType),
+                // The Ares team script's Kill Drivers action.
+                triggerEntry?.killDrivers === true,
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;

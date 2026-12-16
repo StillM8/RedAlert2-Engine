@@ -57,6 +57,13 @@ describe("the retail and Ares team script actions", () => {
         expect(entry!.auxiliaryPower).toBe(50);
     });
 
+    test("the Kill Drivers action is read", () => {
+        const db = databaseOver("0=66,0");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.killDrivers).toBe(true);
+    });
+
     test("a script that names no group carries none", () => {
         const db = databaseOver("0=0,5");
         const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
