@@ -98,7 +98,7 @@ export enum FactoryType {
 }
 export class TechnoRules extends ObjectRules {
     static readonly MAX_SIGHT = 11;
-    /** Spotlight configuration only; simulation and rendering are not implemented. */
+    /** The spotlight's configuration, and the cone it projects when it is enabled. */
     declare aresSpotlight: AresSpotlightRules;
     declare owner: string[];
     /** Legacy numeric adapter retained for vanilla UI/AI ordering. */
