@@ -72,6 +72,11 @@ export interface AresDrainRules {
      * negative value creates power instead.
      */
     amount: number;
+    /**
+     * `Drain.Local`: the drain affects only the power plant that is drained
+     * rather than the house's whole output.
+     */
+    local: boolean;
 }
 
 export interface AresParaDropRules {
@@ -255,8 +260,9 @@ export function parseAresDrainRules(
 ): AresDrainRules | undefined {
     if (!section) return undefined;
     const amount = readAresTypeNumber(section, "Drain.Amount");
-    if (amount === undefined) return undefined;
-    return { amount };
+    const local = readAresTypeBool(section, "Drain.Local");
+    if (amount === undefined && local === undefined) return undefined;
+    return { amount: amount ?? 0, local: local === true };
 }
 
 /**

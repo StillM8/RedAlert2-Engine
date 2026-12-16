@@ -21,6 +21,10 @@ export class PowerTrait {
     private activeAresBatteries: number;
     private batteryKeepOnline: Map<string, number>;
     private batteryOverpower: Map<string, number>;
+    /** The Ares drain each building applies to the house. */
+    private aresDrains = new Map<any, number>();
+    /** The Ares drains a restored state carries, keyed by the object's id. */
+    private aresDrainsById = new Map<number, number>();
     constructor(player: any) {
         this.player = player;
         this.power = 0;
@@ -131,16 +135,41 @@ export class PowerTrait {
         }
         return this.auxiliaryPower;
     }
+    /**
+     * The Ares drain a building applies to its house.
+     *
+     * Antares lets a type name `Drain.Amount` and `Drain.Local`. The amount
+     * is taken off the house's power output, and `Drain.Local=yes` restricts
+     * the drain to the power plant that is drained rather than the house's
+     * whole output. A negative amount creates power instead.
+     */
+    private aresDrainOf(object: any): number {
+        const drain = object?.rules?.aresDrain;
+        if (!drain || !Number.isFinite(drain.amount)) {
+            return 0;
+        }
+        return drain.amount;
+    }
+
     updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any) {
         const power = object.rules.power;
-        if (!power)
+        if (!power) {
+            // A building that only drains still changes the house's power.
+            this.updateAresDrain(object, action, world);
             return;
+        }
         if (power < 0) {
             if (action === 'add' || action === 'remove') {
                 this.drain += action === 'add' ? -power : power;
             }
+            // The building leaves, so its Ares drain leaves with it.
+            if (action === 'remove') {
+                this.updateAresDrain(object, "remove", world);
+            }
         }
         else {
+            // A building may produce power and drain it at the same time.
+            this.updateAresDrain(object, action, world);
             // Bio Reactor: each garrisoned infantry acts as a battery on top of
             // the health-scaled base output.
             const occupantBonus = (object.rules.occupantsPowerBonus &&
@@ -173,6 +202,52 @@ export class PowerTrait {
         }
         this.notifyPowerChanged(world);
     }
+    /**
+     * Apply the Ares drain of one building.
+     *
+     * The drain takes power away from the house, and it is released again
+     * when the building goes away.
+     */
+    private updateAresDrain(object: any, action: 'add' | 'update' | 'remove', world: any): void {
+        const amount = this.aresDrainOf(object);
+        if (amount === 0) {
+            return;
+        }
+        // Antares applies the limit twice: once for the draining building and
+        // once for the drained one, and each takes the smaller of the two.
+        // A limit of zero means no change, so the amount stands.
+        const limit = (value: number, cap: number): number => {
+            if (cap <= 0) {
+                return Math.max(value, -cap);
+            }
+            return Math.min(value, cap);
+        };
+        const drained = object.rules?.aresDrain;
+        const local = drained?.local === true;
+        const effective = local ? limit(amount, drained?.amount ?? 0) : amount;
+        const previous = this.aresDrains.get(object) ?? 0;
+        if (action === "remove") {
+            // The building goes away, so its drain is released.
+            this.aresDrains.delete(object);
+            const released = previous;
+            if (released === 0) {
+                return;
+            }
+            this.power += released;
+            this.notifyPowerChanged(world);
+            return;
+        }
+        this.aresDrains.set(object, effective);
+        const delta = effective - previous;
+        if (delta === 0) {
+            return;
+        }
+        // A drain takes power away from the house and a negative drain gives
+        // power back.
+        this.power -= delta;
+        this.notifyPowerChanged(world);
+    }
+
     /**
      * Reconciles positive power output with the current EMP counters. Ares
      * keeps power drain intact while an EMP-disabled power producer contributes
@@ -234,9 +309,12 @@ export class PowerTrait {
             activeAresBatteries: this.activeAresBatteries,
             batteryKeepOnline: Object.fromEntries([...this.batteryKeepOnline.entries()].sort(([a], [b]) => a.localeCompare(b))),
             batteryOverpower: Object.fromEntries([...this.batteryOverpower.entries()].sort(([a], [b]) => a.localeCompare(b))),
+            aresDrains: Object.fromEntries([...this.aresDrains.entries()]
+                .map(([object, amount]) => [String(object.id), amount])
+                .sort(([a], [b]) => Number(a) - Number(b))),
         };
     }
-    restoreState(state: unknown): void {
+    restoreState(state: unknown, context: { resolveObjectById?: (id: number) => any } = {}): void {
         if (!state || typeof state !== "object" || (state as any).version !== 1 ||
             !Number.isFinite((state as any).power) || !Number.isFinite((state as any).drain) ||
             !Number.isSafeInteger((state as any).blackoutFrames) || (state as any).blackoutFrames < 0 ||
@@ -259,6 +337,23 @@ export class PowerTrait {
             if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error("Invalid battery overpower state");
             this.batteryOverpower.set(key, value as number);
         }
+        this.aresDrains.clear();
+        this.aresDrainsById.clear();
+        for (const [key, value] of Object.entries((state as any).aresDrains ?? {})) {
+            if (!Number.isFinite(value)) throw new Error("Invalid Ares drain state");
+            // The objects themselves are restored by the world snapshot, so
+            // the entry is keyed by the object's id until the object is back.
+            this.aresDrainsById.set(Number(key), value as number);
+        }
+        // The objects are back now, so the entries are keyed by the object
+        // again and the house's hash matches the one that was saved.
+        for (const [id, amount] of [...this.aresDrainsById.entries()]) {
+            const object = context.resolveObjectById?.(id);
+            if (object) {
+                this.aresDrains.set(object, amount);
+                this.aresDrainsById.delete(id);
+            }
+        }
     }
     getHash(): number {
         const values: (string | number)[] = [
@@ -275,6 +370,12 @@ export class PowerTrait {
         }
         for (const [name, count] of [...this.batteryOverpower.entries()].sort(([a], [b]) => a.localeCompare(b))) {
             values.push("overpower", name, count);
+        }
+        // The Ares drains are part of the house's power, so two clients that
+        // disagree about them are not in the same game.
+        for (const [object, amount] of [...this.aresDrains.entries()]
+            .sort(([a], [b]) => (a?.id ?? 0) - (b?.id ?? 0))) {
+            values.push("ares-drain", object?.id ?? -1, amount);
         }
         return fnv32aStrings(values);
     }
