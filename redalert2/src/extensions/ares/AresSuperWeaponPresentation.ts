@@ -6,7 +6,15 @@
  * surface for ShowCameo, TimerVisibility, and Group.
  */
 
-export type AresSuperWeaponTimerVisibility = "none" | "owner" | "allies" | "team" | "enemies" | "all";
+export type AresSuperWeaponTimerVisibility =
+    | "none"
+    | "owner"
+    | "allies"
+    | "team"
+    | "enemies"
+    | "notallies"
+    | "notowner"
+    | "all";
 export type AresSuperWeaponViewerRelation = "owner" | "ally" | "enemy" | "observer";
 export type AresSuperWeaponMessageStage =
     | "detected"
@@ -88,7 +96,7 @@ export interface AresSuperWeaponPresentationState {
 }
 
 const TIMER_VISIBILITIES = new Set<AresSuperWeaponTimerVisibility>([
-    "none", "owner", "allies", "team", "enemies", "all",
+    "none", "owner", "allies", "team", "enemies", "notallies", "notowner", "all",
 ]);
 
 function normalize(value: string): string {
@@ -312,6 +320,58 @@ export function isAresSuperWeaponCameoVisible(
 }
 
 /**
+ * The Ares visibility mask.
+ *
+ * Ares masks the visibility with the bits `Owner`, `Allies` and `Enemies`,
+ * and the combinations `Team` (owner and allies), `NotAllies` (owner and
+ * enemies) and `NotOwner` (allies and enemies). The mask is a bit set: a
+ * viewer sees the thing when the mask holds every bit of the viewer's
+ * relation to the firer.
+ */
+const ARES_VISIBILITY_BITS = {
+    none: 0x0,
+    owner: 0x1,
+    allies: 0x2,
+    enemies: 0x4,
+    team: 0x3,
+    notallies: 0x5,
+    notowner: 0x6,
+    all: 0x7,
+} as const;
+
+/** The relation bit of a viewer to the firer. */
+function aresViewerRelationBit(viewer: AresSuperWeaponViewerRelation): number {
+    switch (viewer) {
+        case "owner": return ARES_VISIBILITY_BITS.owner;
+        case "ally":
+        case "observer": return ARES_VISIBILITY_BITS.allies;
+        case "enemy": return ARES_VISIBILITY_BITS.enemies;
+        default: return ARES_VISIBILITY_BITS.none;
+    }
+}
+
+/**
+ * Whether the viewer may see the thing, under an Ares visibility mask.
+ *
+ * Ares asks whether the mask holds every bit of the viewer's relation to
+ * the firer, so a mask of `NotAllies` is visible to the owner and to the
+ * enemies but not to the allies.
+ */
+export function isAresVisibilityMaskVisible(
+    visibility: string | undefined,
+    viewer: AresSuperWeaponViewerRelation,
+): boolean {
+    const name = (visibility ?? "all").trim().toLocaleLowerCase("en-US");
+    const mask = ARES_VISIBILITY_BITS[name as keyof typeof ARES_VISIBILITY_BITS] ??
+        ARES_VISIBILITY_BITS.all;
+    if (mask === ARES_VISIBILITY_BITS.none) {
+        return false;
+    }
+    const relation = aresViewerRelationBit(viewer);
+    return (mask & relation) === relation;
+}
+
+/**
  * Decide timer visibility from a normalized Ares house relation. Observers
  * are treated as allies, matching the documented Ares visibility rule.
  */
@@ -321,14 +381,7 @@ export function isAresSuperWeaponTimerVisible(
 ): boolean {
     const state = normalizeAresSuperWeaponPresentation(rules);
     if (!state.showTimer) return false;
-    switch (state.timerVisibility) {
-        case "none": return false;
-        case "owner": return viewer === "owner";
-        case "allies": return viewer === "owner" || viewer === "ally" || viewer === "observer";
-        case "team": return viewer === "owner" || viewer === "ally" || viewer === "observer";
-        case "enemies": return viewer === "enemy";
-        case "all": return true;
-    }
+    return isAresVisibilityMaskVisible(state.timerVisibility, viewer);
 }
 
 /**
@@ -341,14 +394,7 @@ export function isAresSuperWeaponAnimationVisible(
     viewer: AresSuperWeaponViewerRelation,
 ): boolean {
     const state = normalizeAresSuperWeaponPresentation(rules);
-    switch (state.animationVisibility) {
-        case "none": return false;
-        case "owner": return viewer === "owner";
-        case "allies": return viewer === "owner" || viewer === "ally" || viewer === "observer";
-        case "team": return viewer === "owner" || viewer === "ally" || viewer === "observer";
-        case "enemies": return viewer === "enemy";
-        case "all": return true;
-    }
+    return isAresVisibilityMaskVisible(state.animationVisibility, viewer);
 }
 
 /** Return the stable authored group used to distinguish same-type weapons. */
