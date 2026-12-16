@@ -3,6 +3,7 @@ import {
     ARES_DOCUMENTATION_DOCUMENTS,
     ARES_DOCUMENTATION_ROOTS,
     ARES_FEATURE_CATALOG,
+    ARES_IMPLEMENTATION_CAPABILITIES,
     getAresImplementationCapability,
     getAresCatalogSummary,
     getAresCapabilityGaps,
@@ -87,6 +88,50 @@ describe("Ares documentation catalog", () => {
         expect(jammers?.multiplayerStatus).toBe("partial");
         expect(jammers?.tests).toContain("AresRadarJammer.test.ts");
     });
+    test("no capability note names a gap that the same note then covers", () => {
+        // A note that says a gap is open and then describes the work as
+        // done is worse than no note at all: it tells two readers different
+        // things about the same capability.
+        const contradictions: string[] = [];
+        for (const feature of [...ARES_IMPLEMENTATION_CAPABILITIES, ...ARES_FEATURE_CATALOG]) {
+            const notes = feature.notes ?? "";
+            const gaps = notes.match(
+                /[Tt]he remaining (?:AI |runtime |presentation |multiplayer |network |persistence )?gap is ([^.]+)\./g,
+            );
+            for (const gap of gaps ?? []) {
+                const subject = gap.replace(/^[Tt]he remaining (?:AI |runtime |presentation |multiplayer |network |persistence )?gap is /, "").trim();
+                // The last word of the subject is the noun the rest of the
+                // note would have to mention for the note to be covering
+                // it: "the remaining gap is target-content verification" is
+                // covered by a later sentence about the verification.
+                // The subject is the phrase the rest of the note would have
+                // to cover, so it has to be specific enough to mean
+                // something: a single common word like "stat" says nothing.
+                const words = subject.replace(/[.]$/, "").split(/[ ,(]+/).filter(Boolean);
+                if (words.length < 2) {
+                    continue;
+                }
+                const keyword = (words[words.length - 1] ?? "").replace(/[`'"\[]/g, "").toLocaleLowerCase("en-US");
+                if (keyword.length < 6) {
+                    continue;
+                }
+                // The half of the note that follows the gap statement, and
+                // the half that precedes it: a note may cover the gap either
+                // before or after naming it.
+                const start = notes.indexOf(gap);
+                const before = notes.slice(0, start);
+                const after = notes.slice(start + gap.length);
+                const covered =
+                    after.toLocaleLowerCase("en-US").includes(keyword) ||
+                    before.toLocaleLowerCase("en-US").includes(keyword);
+                if (covered) {
+                    contradictions.push(`${feature.id}: "${subject}"`);
+                }
+            }
+        }
+        expect(contradictions).toEqual([]);
+    });
+
     test("produces actionable dimension-level gaps without hiding partial support", () => {
         const gaps = getAresCapabilityGaps();
         const particles = gaps.find((gap) => gap.capabilityId === "ares.superweapons");
