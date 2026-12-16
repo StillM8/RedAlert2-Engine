@@ -100,7 +100,16 @@ resulting diff for stale claims and proprietary information before sharing.
   fingerprint changes every tick, and the built-in opponent builds a base
   and fields an army.
 - **First published release:** Done. `engine-v0.1.0-beta.2` through
-  `engine-v0.1.0-beta.5` are published, each with twelve artifacts.
+  `engine-v0.1.0-beta.7` are published, each with twelve artifacts.
+- **The Ares spotlight:** Done. The cone is mounted on the body or the
+  turret, uncovers what it shines on, raises the trigger events 35 and 66,
+  and is drawn from the three points Antares builds it from.
+- **The Ares EMP's mission behaviour:** Done. A unit that is selling,
+  constructing or unloading is left alone, and the remaining time carries
+  across a change of form.
+- **The EVA queue:** Done. A line that is not queued interrupts the one that
+  is playing, the highest priority wins the interruption, and a line that
+  has never played is no longer held back for five seconds.
   with the Android APK, the Windows portable and setup executables, the
   Linux AppImage, DEB, RPM and portable archive, the Intel and Apple Silicon
   macOS disk images and application archives, and the SHA-256 checksums.
