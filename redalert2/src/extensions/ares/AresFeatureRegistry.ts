@@ -345,7 +345,7 @@ export const DEFAULT_ARES_FEATURES: readonly ExtensionFeature[] = [
         parserImplemented: true,
         runtimeImplemented: true,
         tests: ["AresSuperWeaponAvailability.test.ts", "AresSuperWeapons.test.ts", "AresSuperWeaponPresentationAdapter.test.ts", "AresCompatibilityScanner.test.ts"],
-        notes: "The generic parser/evaluator, owner adapter, provider-based grant/revoke lifecycle, AlwaysGranted handling, finite Shots tracking, activation-time shot gate, SW.ShowCameo sidebar filtering, and SW.TimerVisibility relation filtering are implemented. SW.Group remains normalized for AI/action consumers; full AI certification, charge-lifecycle edge coverage, persistence, and multiplayer/network certification remain partial.",
+        notes: "The generic parser/evaluator, owner adapter, provider-based grant/revoke lifecycle, AlwaysGranted handling, finite Shots tracking, activation-time shot gate, SW.ShowCameo sidebar filtering, and SW.TimerVisibility relation filtering are implemented. SW.Group remains normalized for AI/action consumers. The finite Shots tracking rides on the superweapon's own persisted state, so the count survives a save; full AI certification, charge-lifecycle edge coverage, and multiplayer/network certification remain partial.",
     },
     {
         id: "ares.superweapon-target-requirements",

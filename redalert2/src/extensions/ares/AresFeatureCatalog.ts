@@ -1125,7 +1125,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresSuperWeaponProviders.test.ts", "AresSuperWeaponAvailability.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "Provider-based superweapon grant/revoke, EMPulse launch-site selection, and Hunter Seeker launch building selection are wired through the shared availability and targeting paths. Full AI depth, persistence, and network certification remain open. A superweapon whose only provider has fallen cannot be fired, so the bot stops spending shots on it.",
+        notes: "Provider-based superweapon grant/revoke, EMPulse launch-site selection, and Hunter Seeker launch building selection are wired through the shared availability and targeting paths. The provider-based grant and revoke is derived from the rules and what the player owns, so it needs no state of its own. Full AI depth and network certification remain open. A superweapon whose only provider has fallen cannot be fired, so the bot stops spending shots on it.",
     },
     {
         id: "ares.superweapon-presentation",
@@ -1146,7 +1146,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresSuperWeaponPresentationAdapter.test.ts", "AresSuperWeaponPresentationRuntime.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "Authored SW.Animation, SW.AnimationVisibility, SW.Sound, SW.ActivationSound, EVA.*, Message.*, Text.*, and Light.* flow through shared deferred render/audio/UI/lighting events from the common activation path. Full animation/sound asset parity, AI, persistence, and network certification remain open. The built-in AI prefers a superweapon whose presentation the player can actually see, and honours a hidden cameo. The superweapon presentation is carried by the Ares presentation state, so a restored game shows the same animation, sound and cameo.",
+        notes: "Authored SW.Animation, SW.AnimationVisibility, SW.Sound, SW.ActivationSound, EVA.*, Message.*, Text.*, and Light.* flow through shared deferred render/audio/UI/lighting events from the common activation path. The presentation state is captured with the rest of the Ares extension state and survives the save container. Full animation/sound asset parity, AI, and network certification remain open. The built-in AI prefers a superweapon whose presentation the player can actually see, and honours a hidden cameo. The superweapon presentation is carried by the Ares presentation state, so a restored game shows the same animation, sound and cameo.",
     },
     {
         id: "ares.ifv-modes",
@@ -1167,7 +1167,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresTechnoExtensions.test.ts", "AresIfvRuntimeIntegration.test.ts", "AresVoiceIfvRepair.test.ts"],
         dependencies: ["ares.effective-ini"],
         targetModUsage: "required",
-        notes: "IFVMode, 1-based WeaponTurretIndex*, WeaponUIName*, and VoiceIFVRepair are normalized generically; passenger changes re-evaluate the selected weapon, turret, and tooltip through the shared GunnerTrait path. VoiceIFVRepair is now consumed by the repair-order feedback path (falls back to VoiceAttack when absent). Full passenger weapon/turret parity, save/load, and multiplayer synchronization remain open. The built-in AI knows the IFV mode a unit is in, so it does not reason about a weapon the unit is not using: a unit in its repair mode is treated as a softer target because it is not shooting back. The IFV mode a unit is in is carried by the Ares presentation state, so a restored unit fires the weapon and turret it was saved with.",
+        notes: "IFVMode, 1-based WeaponTurretIndex*, WeaponUIName*, and VoiceIFVRepair are normalized generically; passenger changes re-evaluate the selected weapon, turret, and tooltip through the shared GunnerTrait path. VoiceIFVRepair is now consumed by the repair-order feedback path (falls back to VoiceAttack when absent). The IFV mode is part of the captured Ares presentation state and survives the save container. Full passenger weapon/turret parity and multiplayer synchronization remain open. The built-in AI knows the IFV mode a unit is in, so it does not reason about a weapon the unit is not using: a unit in its repair mode is treated as a softer target because it is not shooting back. The IFV mode a unit is in is carried by the Ares presentation state, so a restored unit fires the weapon and turret it was saved with.",
     },
     {
         id: "ares.ai-team-discipline",
