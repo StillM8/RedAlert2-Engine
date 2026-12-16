@@ -11,6 +11,8 @@ import { UnitComposition } from "../../../strategy/strategy";
 import { SideComposition } from "../../../strategy/compositionUtils";
 import { AiTriggerDatabase, AiTriggerEntry, TargetIntent } from "../../ai-ini/aiTriggerDb";
 import { resolveAiTeamDiscipline, type AiSquadDiscipline, type AiTeamBehaviour } from "../../ai-ini/aiTeamDiscipline";
+import { resolveAiTeamDecisionsOf } from "../../ai-ini/aiTeamDecisions";
+import type { AiTeamDecisions } from "../../ai-ini/aiTeamDecisions";
 import { resolveAiTeamBehaviourOf } from "../../ai-ini/aiTeamKeys";
 import { getAiAttackDelay, shouldAiTreatyForWar } from "../../common/aresAiRules";
 import { EffectiveBotConfig, TargetPreference } from "../../../../botProfiles";
@@ -85,11 +87,14 @@ export class AttackMission extends Mission<AttackFailReason> {
         // The authored team keys: the rank the members are created at and the
         // way the squad behaves (threat avoidance, straggler recruitment).
         behaviour: AiTeamBehaviour | undefined = undefined,
+        // The decisions the authored team keys lead to: whether the team may
+        // be loaded into a transport, and the rest.
+        private decisions: AiTeamDecisions | undefined = undefined,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
         super(uniqueName, logger);
-        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane, discipline, behaviour);
+        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane, discipline, behaviour, decisions);
         this.requestedUnitCount = composition.maximumUnits;
     }
 
@@ -454,6 +459,13 @@ export class AttackMissionFactory {
     // one extra squad may assemble: hit them while they're weak.
     private counterattackUntilTick = 0;
 
+    /**
+     * The trigger database the missions pick their teams from.
+     */
+    getTriggerDatabase(): AiTriggerDatabase | null {
+        return this.triggerDb ?? null;
+    }
+
     constructor(
         private config?: EffectiveBotConfig,
         private triggerDb?: AiTriggerDatabase | null,
@@ -757,6 +769,9 @@ export class AttackMissionFactory {
                 // and the way the squad behaves. A team without them keeps
                 // the behaviour the bot had before.
                 resolveAiTeamBehaviourOf(triggerEntry?.teamType),
+                // The decisions the authored team keys lead to: whether the
+                // team may be loaded into a transport, and the rest.
+                resolveAiTeamDecisionsOf(triggerEntry?.teamType),
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;

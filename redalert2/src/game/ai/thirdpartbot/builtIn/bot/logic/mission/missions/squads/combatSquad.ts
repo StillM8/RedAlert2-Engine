@@ -19,6 +19,7 @@ import { ActionBatcher, BatchableAction } from "../../actionBatcher";
 import { Squad } from "./squad";
 import { Mission, MissionAction, disbandMission, grabCombatants, noop } from "../../mission";
 import { MissionContext } from "../../../common/context";
+import { resolveAiTeamDecisions, type AiTeamDecisions } from "../../../ai-ini/aiTeamDecisions";
 import { aiDisciplineMayRetreat, type AiSquadDiscipline } from "../../../ai-ini/aiTeamDiscipline";
 import type { AiTeamBehaviour } from "../../../ai-ini/aiTeamDiscipline";
 import { shouldAiHoldGround } from "../../../common/aresAiRules";
@@ -63,6 +64,9 @@ const MAX_GATHER_TICKS = 450;
 
 // Long-range units hold a stand-off ring instead of walking into the base.
 const STANDOFF_MIN_RANGE = 7;
+
+// How close a squad's infantry has to be to its transport to board it.
+const LOADABLE_BOARDING_RADIUS = 15;
 
 // Approach waypoints are re-scored at most this often.
 const WAYPOINT_REFRESH_TICKS = 150;
@@ -215,6 +219,7 @@ export class CombatSquad implements Squad {
         private lane: AttackLane = "center",
         private discipline: AiSquadDiscipline = "standard",
         private behaviour: AiTeamBehaviour | undefined = undefined,
+        private decisions: AiTeamDecisions | undefined = undefined,
     ) {}
 
     public getGlobalDebugText(): string | undefined {
@@ -523,6 +528,16 @@ export class CombatSquad implements Squad {
                 // Threat-aware approach: when no enemies are engaged yet,
                 // route the advance through the least-defended flank.
                 const moveTarget = this.getApproachPoint(game, matchAwareness, validCenter, targetPoint, currentTick);
+
+                // Retail `TeamType.Loadable`: the team may be loaded into a
+                // transport, so its infantry ride in one of the team's own
+                // transports for the approach instead of walking it. A team
+                // that does not author the key walks, as it always has.
+                if (this.decisions?.mayBeLoaded === true &&
+                    this.boardIntoOwnTransport(game, actionBatcher, nearUnits, currentTick)) {
+                    // The team is riding; it waits to be dropped off.
+                    return;
+                }
 
                 // `TeamType.AvoidThreats`: the team routes around the threat
                 // zones the enemy projects instead of marching through them.
@@ -993,6 +1008,54 @@ export class CombatSquad implements Squad {
      * least diffuse sector threat. No pathfinding; 5 fixed candidates scored
      * by sampling the sector cache along both legs.
      */
+    /**
+     * Load the squad's infantry into one of the team's own transports.
+     *
+     * `TeamType.Loadable=yes` lets the squad's infantry ride in a transport
+     * the team already has. Returns true when the team was put on the
+     * transports, so the caller knows not to walk the approach.
+     */
+    private boardIntoOwnTransport(
+        game: GameApi,
+        actionBatcher: ActionBatcher,
+        units: readonly UnitData[],
+        currentTick: number,
+    ): boolean {
+        const transport = units.find(
+            (unit) =>
+                (unit.passengerSlotMax ?? 0) > 0 &&
+                (unit.passengerSlotCount ?? 0) < (unit.passengerSlotMax ?? 0),
+        );
+        if (!transport) {
+            return false;
+        }
+        const transportPos = new Vector2(transport.tile.rx, transport.tile.ry);
+        const riders = units
+            .filter(
+                (unit) =>
+                    (unit.type as any) === ObjectType.Infantry &&
+                    new Vector2(unit.tile.rx, unit.tile.ry).distanceTo(transportPos) < LOADABLE_BOARDING_RADIUS,
+            )
+            .slice(0, (transport.passengerSlotMax ?? 0) - (transport.passengerSlotCount ?? 0));
+        if (riders.length === 0) {
+            return false;
+        }
+        // The transport must be idle before it accepts passengers.
+        this.submitActionIfNew(
+            actionBatcher,
+            BatchableAction.noTarget(transport.id, OrderType.Stop),
+            currentTick,
+        );
+        for (const rider of riders) {
+            this.submitActionIfNew(
+                actionBatcher,
+                BatchableAction.toTargetId(rider.id, OrderType.EnterTransport, transport.id),
+                currentTick,
+            );
+        }
+        return true;
+    }
+
     private getApproachPoint(
         game: GameApi,
         matchAwareness: MatchAwareness,

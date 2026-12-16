@@ -1,4 +1,5 @@
 import { GameApi, PlayerData, SideType } from "../../../game-api";
+import { resolveAiTeamDecisionsOf, aiTeamIsUsable } from "./aiTeamDecisions";
 import { UnitComposition } from "../../../bot/strategy/strategy";
 
 /**
@@ -499,6 +500,69 @@ export class AiTriggerDatabase {
      * difficulty allows, condition holds, and every taskforce unit is
      * currently producible (tech tree progression gates teams naturally).
      */
+    /**
+     * The teams that are built before the mission starts.
+     *
+     * Retail `TeamType.Prebuild=yes` reserves a team to be built in advance,
+     * so its members are produced before the mission that needs them is
+     * launched. The members are the task force's units.
+     */
+    public getPrebuiltTeamMembers(
+        game: GameApi,
+        playerData: PlayerData,
+        difficulty: "easy" | "medium" | "hard",
+        buildableUnits: Set<string>,
+    ): string[] {
+        const mySide = sideTypeToTriggerSide(playerData.country!);
+        if (mySide === undefined) {
+            return [];
+        }
+        const members: string[] = [];
+        for (const entry of this.entries) {
+            const { trigger, taskForce } = entry;
+            if (trigger.side !== 0 && trigger.side !== mySide) {
+                continue;
+            }
+            if (difficulty === "easy" && !trigger.enabledInEasy) continue;
+            if (difficulty === "medium" && !trigger.enabledInMedium) continue;
+            if (difficulty === "hard" && !trigger.enabledInHard) continue;
+            if (!resolveAiTeamDecisionsOf(entry.teamType).builtInAdvance) {
+                continue;
+            }
+            if (!aiTeamIsUsable(entry.teamType, true)) {
+                continue;
+            }
+            for (const name of Object.keys(taskForce.units)) {
+                if (buildableUnits.has(name) && !members.includes(name)) {
+                    members.push(name);
+                }
+            }
+        }
+        return members;
+    }
+
+    /**
+     * Whether the player is at full strength.
+     *
+     * Retail `TeamType.Full` reserves a team for a player who is not
+     * behind, so the AI needs to know whether it is.
+     */
+    private isPlayerAtFullStrength(game: GameApi, playerData: PlayerData): boolean {
+        // The game's own unit count is what "full strength" means: the number
+        // of units a player may have on the field.
+        const unitCount = Number(game.getGeneralRules?.()?.mpDialogSettings?.unitCount ?? 0);
+        if (!Number.isFinite(unitCount) || unitCount <= 0) {
+            // Without a known count the player is treated as being at full
+            // strength, so the team is not withheld.
+            return true;
+        }
+        let owned = 0;
+        for (const _ of game.getVisibleUnits(playerData.name, "self")) {
+            owned++;
+        }
+        return owned >= unitCount;
+    }
+
     public getEligibleAttackTriggers(
         game: GameApi,
         playerData: PlayerData,
@@ -544,6 +608,12 @@ export class AiTriggerDatabase {
             if (difficulty === "medium" && !trigger.enabledInMedium) return false;
             if (difficulty === "hard" && !trigger.enabledInHard) return false;
             if (entry.currentWeight <= 0) return false;
+            // Retail `TeamType.Full`: the team may only be used when the
+            // player is at full strength, so it is skipped when the AI is
+            // behind.
+            if (!aiTeamIsUsable(entry.teamType, this.isPlayerAtFullStrength(game, playerData))) {
+                return false;
+            }
             if (!Object.keys(taskForce.units).every((name) => buildableUnits.has(name))) return false;
             return this.evaluateConditionCached(game, playerData, entry.trigger, enemyCounts, selfCounts, enemies);
         });
