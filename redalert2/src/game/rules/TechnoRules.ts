@@ -67,12 +67,10 @@ import {
 import {
     parseAresDrainRules,
     parseAresHarvesterExtensionRules,
-    parseAresInsigniaExtensionRules,
     parseAresPromotionTypeRules,
     parseAresSurvivorRules,
     type AresDrainRules,
     type AresHarvesterExtensionRules,
-    type AresInsigniaExtensionRules,
     type AresPromotionTypeRules,
     type AresSurvivorRules,
 } from "@/extensions/ares/AresTechnoTypeExtensions";
@@ -177,7 +175,6 @@ export class TechnoRules extends ObjectRules {
      * Antares `Insignia.%s`/`InsigniaFrame.%s` with the `Promotable` base
      * key. Undefined when the type authors none of them.
      */
-    declare aresInsigniaExtension?: AresInsigniaExtensionRules;
     /** Antares `Drain.Amount`: the power this type drains from its house. */
     declare aresDrain?: AresDrainRules;
     /** Antares `Harvester.KickDelay`/`Harvester.ScanCorrection`. */
@@ -702,7 +699,6 @@ export class TechnoRules extends ObjectRules {
         this.evaVeteranPromoted = this.ini.getString("EVA.VeteranPromoted") || undefined;
         this.evaElitePromoted = this.ini.getString("EVA.ElitePromoted") || undefined;
         this.aresPromotionType = parseAresPromotionTypeRules(this.ini);
-        this.aresInsigniaExtension = parseAresInsigniaExtensionRules(this.ini);
         this.aresDrain = parseAresDrainRules(this.ini);
         this.aresHarvesterExtension = parseAresHarvesterExtensionRules(this.ini);
         this.aresSurvivor = parseAresSurvivorRules(this.ini);

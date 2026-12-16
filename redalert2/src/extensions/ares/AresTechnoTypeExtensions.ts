@@ -40,19 +40,6 @@ export interface AresPromotionTypeRules {
     eliteExperience?: number;
 }
 
-export interface AresInsigniaRankRules {
-    /** `Insignia.%s`: the SHP file for the rank. */
-    file?: string;
-    /** `InsigniaFrame.%s`: the frame inside that file for the rank. */
-    frame: number;
-}
-
-export interface AresInsigniaExtensionRules {
-    rookie: AresInsigniaRankRules;
-    veteran: AresInsigniaRankRules;
-    elite: AresInsigniaRankRules;
-}
-
 export interface AresHarvesterExtensionRules {
     /**
      * `Harvester.KickDelay`: how long the slave miner waits before it looks
@@ -200,37 +187,6 @@ export function parseAresPromotionTypeRules(
 }
 
 const INSIGNIA_RANKS = ["Rookie", "Veteran", "Elite"] as const;
-
-/**
- * Parse the Antares `Insignia.%s` / `InsigniaFrame.%s` keys.
- *
- * Antares reads these with its `Promotable<T>` template: the base key
- * `Insignia` names the default file for every rank, while `Insignia.Rookie`,
- * `Insignia.Veteran` and `Insignia.Elite` override one rank each. The frame
- * family behaves the same way.
- */
-export function parseAresInsigniaExtensionRules(
-    section: IniSectionLike | undefined,
-): AresInsigniaExtensionRules | undefined {
-    if (!section) return undefined;
-    const baseFile = readAresTypeString(section, "Insignia");
-    const baseFrame = readAresTypeNumber(section, "InsigniaFrame");
-    const hasAny = INSIGNIA_RANKS.some(rank =>
-        findAresTypeEntry(section, `Insignia.${rank}`) !== undefined ||
-        findAresTypeEntry(section, `InsigniaFrame.${rank}`) !== undefined);
-    if (!hasAny && baseFile === undefined && baseFrame === undefined) {
-        return undefined;
-    }
-    const rank = (name: string): AresInsigniaRankRules => ({
-        file: readAresTypeString(section, `Insignia.${name}`) ?? baseFile,
-        frame: readAresTypeNumber(section, `InsigniaFrame.${name}`) ?? baseFrame ?? -1,
-    });
-    return {
-        rookie: rank("Rookie"),
-        veteran: rank("Veteran"),
-        elite: rank("Elite"),
-    };
-}
 
 /**
  * Parse the Antares `Harvester.*` keys that the engine can honour.

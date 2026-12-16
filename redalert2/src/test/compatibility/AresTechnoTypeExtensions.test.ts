@@ -5,7 +5,6 @@ import { TechnoRules } from "@/game/rules/TechnoRules";
 import {
     parseAresDrainRules,
     parseAresHarvesterExtensionRules,
-    parseAresInsigniaExtensionRules,
     parseAresParaDropRules,
     parseAresPromotionTypeRules,
     parseAresSurvivorRules,
@@ -23,7 +22,6 @@ describe("Ares TechnoType extensions", () => {
     test("a vanilla TechnoType carries no Ares payload", () => {
         const rules = new TechnoRules(ObjectType.Vehicle, new IniSection("Vanilla"), 0, {});
         expect(rules.aresPromotionType).toBeUndefined();
-        expect(rules.aresInsigniaExtension).toBeUndefined();
         expect(rules.aresDrain).toBeUndefined();
         expect(rules.aresHarvesterExtension).toBeUndefined();
         expect(rules.aresSurvivor).toBeUndefined();
@@ -81,19 +79,6 @@ describe("Ares TechnoType extensions", () => {
         )).toBeUndefined();
     });
 
-    test("Insignia and InsigniaFrame use the Ares base key", () => {
-        const section = new IniSection("Insignia");
-        section.set("Insignia", "custompip");
-        section.set("InsigniaFrame", "12");
-        section.set("Insignia.Elite", "elitepip");
-        const rules = parseAresInsigniaExtensionRules(section);
-
-        expect(rules?.rookie.file).toBe("custompip");
-        expect(rules?.rookie.frame).toBe(12);
-        expect(rules?.veteran.file).toBe("custompip");
-        expect(rules?.veteran.frame).toBe(12);
-        expect(rules?.elite.file).toBe("elitepip");
-    });
 
     test("Drain.Amount is read", () => {
         const section = new IniSection("Draining");
