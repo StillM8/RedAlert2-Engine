@@ -894,7 +894,7 @@ export const ARES_IMPLEMENTATION_CAPABILITIES: readonly AresCapability[] = [
         tests: ["AresSuperWeaponAvailability.test.ts", "AresSuperWeapons.test.ts", "AresSuperWeaponPresentationAdapter.test.ts", "AresCompatibilityScanner.test.ts"],
         dependencies: ["ares.effective-ini", "ares.target-filters"],
         targetModUsage: "required",
-        notes: "Parser/evaluator, generic owner adapter, provider-based grant/revoke, AlwaysGranted, finite Shots, activation-time shot gating, shared SW.ShowCameo sidebar filtering, and relation-aware SW.TimerVisibility timer filtering are implemented. SW.Group is retained as normalized data for AI/action consumers; broader AI certification, persistence, and multiplayer/network certification remain partial.",
+        notes: "Parser/evaluator, generic owner adapter, provider-based grant/revoke, AlwaysGranted, finite Shots, activation-time shot gating, shared SW.ShowCameo sidebar filtering, and relation-aware SW.TimerVisibility timer filtering are implemented. SW.Group names the group a superweapon belongs to, and the Iron Curtain team script fires the Iron Curtain of the group the script names. The AI prefers that weapon, so the bot and the script agree on which curtain fires. Broader AI certification and multiplayer/network certification remain partial.",
     },
     {
         id: "ares.emp",
