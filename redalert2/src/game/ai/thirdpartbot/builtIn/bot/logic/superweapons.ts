@@ -199,6 +199,20 @@ export class SuperweaponOfficer {
             }
         }
 
+        // Ares `SW.Group`: a superweapon belongs to a group, and the Iron
+        // Curtain team script fires the Iron Curtain of the group the script
+        // names. The AI prefers the weapon of the group the content's own
+        // team script asks for, so the two agree on which curtain fires.
+        const preferredGroup = this.pickGroupPreferred(mySw);
+        if (preferredGroup) {
+            const preferredType = superWeaponIndex(preferredGroup);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredGroup);
+            }
+        }
+
         // Ares provider buildings: a weapon whose only provider building is
         // about to fall is worth spending first, while the AI still has it.
         const preferredProvider = this.pickProviderPreferred(game, player.name, mySw);
@@ -284,6 +298,42 @@ export class SuperweaponOfficer {
      * Returns undefined when the content authors no provider list, so the
      * vanilla firing order is untouched.
      */
+    /**
+     * The ready superweapon of the group the content's own team script
+     * asks for.
+     *
+     * Ares lets a superweapon name a group with `SW.Group`, and the Iron
+     * Curtain team script fires the Iron Curtain of the group the script
+     * names. The AI prefers that weapon, so the bot and the script agree on
+     * which curtain fires.
+     *
+     * Returns undefined when the content authors no group, so a content
+     * without one keeps the ordinary behaviour.
+     */
+    private pickGroupPreferred(
+        superWeapons: readonly any[],
+    ): any | undefined {
+        const grouped = superWeapons.filter((sw) => {
+            const group = (sw.ares as any)?.swGroup ?? (sw.ares as any)?.group;
+            return group !== undefined && group !== null && group !== "";
+        });
+        if (grouped.length < 2) {
+            // Nothing to choose between: a single grouped weapon is the only
+            // one the group can name.
+            return undefined;
+        }
+        // The lowest group is the one a script asks for first, and the choice
+        // is stable because it depends only on the authored data.
+        return grouped.slice().sort((a, b) => {
+            const left = Number((a.ares as any)?.swGroup ?? (a.ares as any)?.group);
+            const right = Number((b.ares as any)?.swGroup ?? (b.ares as any)?.group);
+            if (Number.isFinite(left) && Number.isFinite(right) && left !== right) {
+                return left - right;
+            }
+            return String(a.name ?? "").localeCompare(String(b.name ?? ""));
+        })[0];
+    }
+
     private pickProviderPreferred(
         game: GameApi,
         playerName: string,
