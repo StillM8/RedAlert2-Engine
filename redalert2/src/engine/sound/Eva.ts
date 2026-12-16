@@ -35,6 +35,28 @@ export class Eva {
     }
     private handleFrame = (time: number): void => {
         if (this.currentEvaPlaying?.isPlaying()) {
+            // A line that is not marked as queued interrupts the one that is
+            // playing, so a critical announcement is not held up by a
+            // routine one. A queued line waits for its turn.
+            // The highest priority line wins the interruption, so a critical
+            // announcement is not held up behind a routine one.
+            const interrupting = this.evaWaitingList
+                .filter((sequence) => sequence.some((eva) => !eva.queue))
+                .sort((a, b) => b[0].priority - a[0].priority)[0];
+            if (interrupting) {
+                this.currentEvaPlaying.stop();
+                this.currentEvaPlaying = undefined;
+                this.currentSequence = undefined;
+                this.evaWaitingList = this.evaWaitingList.filter((sequence) => sequence !== interrupting);
+                const nextEva = interrupting[0];
+                this.currentSequence = interrupting.length > 1 ? interrupting.slice(1) : undefined;
+                const wavFile = this.sound.getWavFile(nextEva.sound);
+                if (wavFile) {
+                    this.currentEvaPlaying = this.sound.audioSystem.playWavFile(wavFile, ChannelType.Voice);
+                    this.lastEvaEventBySpec.set(nextEva, time);
+                }
+                return;
+            }
             this.evaWaitingList = this.evaWaitingList.filter((sequence) =>
                 sequence.some((eva) => eva.queue));
         }
@@ -49,8 +71,14 @@ export class Eva {
             }
             if (!nextEva) {
                 this.evaWaitingList.sort((a, b) => b[0].priority - a[0].priority);
+                // A line that has never played is not held back. Only a line
+                // that was played recently is put off, so the same
+                // announcement is not repeated within five seconds.
                 this.evaWaitingList = this.evaWaitingList.filter((sequence) =>
-                    sequence.some((eva) => time - (this.lastEvaEventBySpec.get(eva) || 0) >= 5000));
+                    sequence.some((eva) => {
+                        const lastPlayed = this.lastEvaEventBySpec.get(eva);
+                        return lastPlayed === undefined || time - lastPlayed >= 5000;
+                    }));
                 if (this.evaWaitingList.length) {
                     const nextSequence = this.evaWaitingList.shift()!;
                     nextEva = nextSequence.shift();
