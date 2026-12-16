@@ -38,6 +38,7 @@ export function aiTeamDecisionKeysOf(teamType: AiTeamType | null | undefined): A
     }
     return {
         takeVehicles: (teamType as any).takeVehicles === true,
+        garrisonStructure: (teamType as any).garrisonStructure === true,
         veteranLevel: teamType.veteranLevel,
         recruiter: teamType.recruiter,
         looseRecruit: teamType.looseRecruit,
@@ -95,6 +96,13 @@ export interface AiTeamDecisions {
      */
     readonly takesVehicles: boolean;
     /**
+     * The team's members garrison a structure.
+     *
+     * The Ares team script's Garrison Structure action makes the team's
+     * members garrison a structure rather than hijack one.
+     */
+    readonly garrisonsStructure: boolean;
+    /**
      * The team complains about the player instead of fighting.
      */
     readonly complains: boolean;
@@ -122,6 +130,7 @@ export function resolveAiTeamDecisions(
         arrivesByDropPod: authored.droppod === true,
         requestsReinforcements: authored.reinforce === true,
         takesVehicles: authored.takeVehicles === true,
+        garrisonsStructure: authored.garrisonStructure === true,
         complains: authored.annoyance === true,
         complainsAboutOrders: authored.whiner === true,
     };

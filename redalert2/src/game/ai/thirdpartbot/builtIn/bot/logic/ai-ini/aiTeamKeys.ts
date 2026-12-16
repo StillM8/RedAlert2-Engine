@@ -43,6 +43,7 @@ export function aiTeamBehaviourKeysOf(teamType: AiTeamType | null | undefined): 
         droppod: teamType.droppod,
         loadable: teamType.loadable,
         takeVehicles: (teamType as any).takeVehicles === true,
+        garrisonStructure: (teamType as any).garrisonStructure === true,
         full: teamType.full,
         autocreate: teamType.autocreate,
     };

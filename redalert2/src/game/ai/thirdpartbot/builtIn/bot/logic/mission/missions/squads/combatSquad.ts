@@ -170,6 +170,11 @@ export class CombatSquad implements Squad {
      * vehicle thieves.
      */
     private takesVehicles: boolean = false;
+    /**
+     * The Ares team script's Garrison Structure action: the team's members
+     * garrison a structure rather than hijack one.
+     */
+    private garrisonsStructure: boolean = false;
     private aresWeightingBuiltAt: number | null = null;
 
     /**
@@ -227,6 +232,7 @@ export class CombatSquad implements Squad {
         private decisions: AiTeamDecisions | undefined = undefined,
     ) {
         this.takesVehicles = decisions?.takesVehicles === true;
+        this.garrisonsStructure = decisions?.garrisonsStructure === true;
     }
 
     public getGlobalDebugText(): string | undefined {
@@ -651,7 +657,7 @@ export class CombatSquad implements Squad {
                     }
 
                     const bestUnit = maxBy(nearbyHostiles, (target) =>
-                        getAttackWeight(unit, target, squadHasAir, this.aresWeighting, this.takesVehicles));
+                        getAttackWeight(unit, target, squadHasAir, this.aresWeighting, this.takesVehicles, this.garrisonsStructure));
                     if (bestUnit) {
                         const standOff = this.maybeStandOff(game, unit, nearbyHostiles);
                         if (standOff) {

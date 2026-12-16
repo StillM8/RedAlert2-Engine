@@ -41,6 +41,13 @@ export interface AiTeamType {
      */
     takeVehicles?: boolean;
     /**
+     * The Ares team script's Garrison Structure action.
+     *
+     * The action makes the team's members garrison a structure rather than
+     * hijack one, and it liberates any member that is already inside.
+     */
+    garrisonStructure?: boolean;
+    /**
      * TeamType.VeteranLevel: the veteran rank the team's units are created
      * at. Retail uses 0 for a plain team and 1 for a veteran team.
      */
@@ -167,6 +174,12 @@ export const ARES_CONVERT_TYPE_TEAM_ACTION = 68;
  * vehicle thieves.
  */
 export const ARES_TAKE_VEHICLES_TEAM_ACTION = 67;
+
+/**
+ * The Antares team script action that makes the team's members garrison a
+ * structure rather than hijack one.
+ */
+export const ARES_GARRISON_STRUCTURE_TEAM_ACTION = 64;
 
 // Script action 0 argument -> intent (ModEnc quarry types).
 const QUARRY_TO_INTENT: Record<number, TargetIntent> = {
@@ -452,13 +465,13 @@ export class AiTriggerDatabase {
         // encode what a team is FOR: quarry-type attacks, structure attacks,
         // home-guard patrol loops, or MCV expansion. Without this, guard dog
         // packs and MCVs get thrown across the map as "attack squads".
-        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean }>();
-        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean } => {
+        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean; garrisonStructure?: boolean }>();
+        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean; garrisonStructure?: boolean } => {
             const cached = scriptMeta.get(scriptId);
             if (cached) {
                 return cached;
             }
-            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean } = { role: "attack", intent: "anything" };
+            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number; auxiliaryPower?: number; killDrivers?: boolean; sonarRevealSeconds?: number; convertType?: boolean; takeVehicles?: boolean; garrisonStructure?: boolean } = { role: "attack", intent: "anything" };
             const section = aiIni.getSection(scriptId);
             // Retail team script action 60 fires the Iron Curtain of the
             // group the argument names, and Ares lets a superweapon name its
@@ -470,6 +483,7 @@ export class AiTriggerDatabase {
             let sonarRevealSeconds: number | undefined;
             let convertType: boolean | undefined;
             let takeVehicles: boolean | undefined;
+            let garrisonStructure: boolean | undefined;
             if (section) {
                 const actions: { action: number; arg: number }[] = [];
                 for (const [key, value] of section.entries) {
@@ -509,6 +523,10 @@ export class AiTriggerDatabase {
                 // vehicle thieves.
                 takeVehicles = actions.some(({ action }) =>
                     action === ARES_TAKE_VEHICLES_TEAM_ACTION);
+                // Antares team script action 64 makes the team's members
+                // garrison a structure rather than hijack one.
+                garrisonStructure = actions.some(({ action }) =>
+                    action === ARES_GARRISON_STRUCTURE_TEAM_ACTION);
                 let intent: TargetIntent = null;
                 for (const { action, arg } of actions) {
                     if (action === 0 && arg >= 1 && QUARRY_TO_INTENT[arg]) {
@@ -573,6 +591,9 @@ export class AiTriggerDatabase {
             if (takeVehicles !== undefined) {
                 result.takeVehicles = takeVehicles;
             }
+            if (garrisonStructure !== undefined) {
+                result.garrisonStructure = garrisonStructure;
+            }
             scriptMeta.set(scriptId, result);
             return result;
         };
@@ -634,9 +655,17 @@ export class AiTriggerDatabase {
                     ...(meta.sonarRevealSeconds === undefined ? {} : { sonarRevealSeconds: meta.sonarRevealSeconds }),
                     ...(meta.convertType === undefined ? {} : { convertType: meta.convertType }),
                     ...(meta.takeVehicles === undefined ? {} : { takeVehicles: meta.takeVehicles }),
+                    ...(meta.garrisonStructure === undefined ? {} : { garrisonStructure: meta.garrisonStructure }),
+                    ...(meta.garrisonStructure === undefined ? {} : { garrisonStructure: meta.garrisonStructure }),
                     // The team type carries the flag too, so the squad can
                     // read it without the script.
-                    ...(meta.takeVehicles === undefined ? {} : { teamType: { ...teamType, takeVehicles: meta.takeVehicles } }),
+                    ...(meta.takeVehicles === undefined && meta.garrisonStructure === undefined ? {} : {
+                        teamType: {
+                            ...teamType,
+                            ...(meta.takeVehicles === undefined ? {} : { takeVehicles: meta.takeVehicles }),
+                            ...(meta.garrisonStructure === undefined ? {} : { garrisonStructure: meta.garrisonStructure }),
+                        },
+                    }),
                     index: this.entries.length,
                     successCount: 0,
                     totalCount: 0,

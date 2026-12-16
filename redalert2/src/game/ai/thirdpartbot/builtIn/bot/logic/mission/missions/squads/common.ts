@@ -111,6 +111,11 @@ export function getAttackWeight(
      * one it can only shoot at.
      */
     takesVehicles: boolean = false,
+    /**
+     * The Ares team script's Garrison Structure action: the team's members
+     * garrison a structure rather than hijack one.
+     */
+    garrisonsStructure: boolean = false,
 ): number | null {
     const { rx: x, ry: y } = attacker.tile;
     const { rx: hX, ry: hY } = target.tile;
@@ -170,6 +175,16 @@ export function getAttackWeight(
         const hijack = getAresVehicleHijackAction(attacker, target, aresContext?.game as any);
         if (hijack !== "none") {
             bonus += 14;
+        }
+    }
+    // The Ares team script's Garrison Structure action makes the team's
+    // members garrison a structure rather than hijack one, so a structure it
+    // can enter is worth more than one it can only shoot at.
+    if (garrisonsStructure && (target.type as any) === ObjectType.Building) {
+        const canGarrison = (target.rules as any)?.canBeOccupied ||
+            ((target.rules as any)?.maxNumberOccupants ?? 0) > 0;
+        if (canGarrison) {
+            bonus += 10;
         }
     }
     // Finish wounded targets instead of spreading damage.

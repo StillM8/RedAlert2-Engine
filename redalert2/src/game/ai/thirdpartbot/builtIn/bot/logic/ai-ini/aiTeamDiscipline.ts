@@ -184,6 +184,10 @@ export interface AiTeamBehaviourKeys {
      * The action turns the team's members into vehicle thieves.
      */
     takeVehicles?: boolean;
+    /**
+     * The Ares team script's Garrison Structure action.
+     */
+    garrisonStructure?: boolean;
     full?: boolean;
     autocreate?: boolean;
 }
