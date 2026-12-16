@@ -67,6 +67,10 @@ export class MorphIntoTask extends Task {
             unit.dispose();
             [newObject] = constructionWorker.placeAt(this.morphInto.name, tile);
             newObject.healthTrait.health = unit.healthTrait.health;
+            // Antares copies the remaining EMP duration from the form that is
+            // leaving to the form that is taking its place, so a building
+            // sold while disabled leaves the vehicle disabled.
+            newObject.empTrait?.inheritFrom(unit.empTrait);
             // Deploying plays the same slam as sidebar placement (retail).
             this.game.events.dispatch(new BuildingPlaceEvent(newObject));
         }
@@ -78,6 +82,9 @@ export class MorphIntoTask extends Task {
             newObject = this.game.createUnitForPlayer(this.morphInto, unit.owner);
             newObject.direction = 180;
             newObject.healthTrait.health = unit.healthTrait.health;
+            // Antares copies the remaining EMP duration from the form that is
+            // leaving to the form that is taking its place.
+            newObject.empTrait?.inheritFrom(unit.empTrait);
             const foundationCenter = unit.art.foundationCenter;
             this.game.spawnObject(newObject, this.game.map.tiles.getByMapCoords(unit.tile.rx + foundationCenter.x, unit.tile.ry + foundationCenter.y));
             moveTasks.forEach((task: any) => newObject.unitOrderTrait.addTask(task));

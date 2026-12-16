@@ -45,6 +45,25 @@ export class EmpTrait implements NotifyTick {
     }
 
     /**
+     * Carry an EMP over from one form of an object to another.
+     *
+     * Antares copies the remaining EMP duration from a deployed building to
+     * the vehicle it un-deploys into, so a building that is sold while
+     * disabled leaves the vehicle disabled for the rest of the time.
+     */
+    inheritFrom(other: EmpTrait | undefined): void {
+        if (!other) {
+            return;
+        }
+        const remaining = other.getRemainingFrames();
+        if (remaining <= 0) {
+            return;
+        }
+        this.remainingFrames = remaining;
+        this.sourceHouseName = other.sourceHouseName;
+    }
+
+    /**
      * Applies one Ares EMP.Duration/EMP.Cap operation to this Techno.
      * Returns true when the operation affected an eligible state, including a
      * reapplication to a Techno that is already EMP'd.
