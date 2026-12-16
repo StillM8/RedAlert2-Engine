@@ -30,6 +30,26 @@ describe("the Ares superweapon group", () => {
         expect(chosen?.name).toBe("CURTAIN_A");
     });
 
+    test("the group the team's script names wins", () => {
+        const officer = new SuperweaponOfficer({} as any);
+        // The retail team script fires the Iron Curtain of the group it
+        // names, so that group is the one to fire.
+        const chosen = (officer as any).pickGroupPreferred([
+            weapon("CURTAIN_A", 2),
+            weapon("CURTAIN_B", 7),
+        ], 7);
+        expect(chosen?.name).toBe("CURTAIN_B");
+    });
+
+    test("a group the content does not name falls back to the lowest", () => {
+        const officer = new SuperweaponOfficer({} as any);
+        const chosen = (officer as any).pickGroupPreferred([
+            weapon("CURTAIN_A", 2),
+            weapon("CURTAIN_B", 7),
+        ], 99);
+        expect(chosen?.name).toBe("CURTAIN_A");
+    });
+
     test("a content that authors no group keeps the ordinary behaviour", () => {
         const officer = new SuperweaponOfficer({} as any);
         expect((officer as any).pickGroupPreferred([

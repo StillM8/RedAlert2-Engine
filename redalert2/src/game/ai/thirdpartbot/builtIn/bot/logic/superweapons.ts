@@ -113,6 +113,21 @@ interface Cluster {
 
 type ClusterScoring = "ion" | "threat";
 
+/**
+ * The Ares group a superweapon belongs to.
+ *
+ * Ares names the group with `SW.Group`, and the retail team script fires
+ * the Iron Curtain of the group it names.
+ */
+function aresSuperWeaponGroupOf(superWeapon: any): number | undefined {
+    const raw = (superWeapon?.ares as any)?.swGroup ?? (superWeapon?.ares as any)?.group;
+    if (raw === undefined || raw === null || raw === "") {
+        return undefined;
+    }
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : undefined;
+}
+
 function superWeaponIndex(superWeapon: { index?: unknown; type?: unknown }): number {
     const index = Number(superWeapon.index);
     return Number.isFinite(index) ? index : Number(superWeapon.type);
@@ -312,22 +327,31 @@ export class SuperweaponOfficer {
      */
     private pickGroupPreferred(
         superWeapons: readonly any[],
+        wantedGroup?: number,
     ): any | undefined {
         const grouped = superWeapons.filter((sw) => {
-            const group = (sw.ares as any)?.swGroup ?? (sw.ares as any)?.group;
-            return group !== undefined && group !== null && group !== "";
+            const group = aresSuperWeaponGroupOf(sw);
+            return group !== undefined;
         });
         if (grouped.length < 2) {
             // Nothing to choose between: a single grouped weapon is the only
             // one the group can name.
             return undefined;
         }
-        // The lowest group is the one a script asks for first, and the choice
-        // is stable because it depends only on the authored data.
+        // The retail team script fires the Iron Curtain of the group it
+        // names, so that group wins when the content's script names one.
+        if (wantedGroup !== undefined) {
+            const named = grouped.find((sw) => aresSuperWeaponGroupOf(sw) === wantedGroup);
+            if (named) {
+                return named;
+            }
+        }
+        // Otherwise the lowest group is the one a script asks for first, and
+        // the choice is stable because it depends only on the authored data.
         return grouped.slice().sort((a, b) => {
-            const left = Number((a.ares as any)?.swGroup ?? (a.ares as any)?.group);
-            const right = Number((b.ares as any)?.swGroup ?? (b.ares as any)?.group);
-            if (Number.isFinite(left) && Number.isFinite(right) && left !== right) {
+            const left = aresSuperWeaponGroupOf(a) ?? 0;
+            const right = aresSuperWeaponGroupOf(b) ?? 0;
+            if (left !== right) {
                 return left - right;
             }
             return String(a.name ?? "").localeCompare(String(b.name ?? ""));

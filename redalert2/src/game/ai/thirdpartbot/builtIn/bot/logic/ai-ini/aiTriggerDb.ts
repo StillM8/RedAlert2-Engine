@@ -124,6 +124,14 @@ export type TargetIntent =
 /** Coarse role derived from the script: only 'attack' teams get thrown at the enemy. */
 export type TeamRole = "attack" | "guard" | "expand";
 
+/**
+ * The retail team script action that fires the Iron Curtain.
+ *
+ * The action's argument names the group of the Iron Curtain to fire, and
+ * Ares lets a superweapon name its group with `SW.Group`.
+ */
+export const RETAIL_IRON_CURTAIN_TEAM_ACTION = 60;
+
 // Script action 0 argument -> intent (ModEnc quarry types).
 const QUARRY_TO_INTENT: Record<number, TargetIntent> = {
     1: "anything",
@@ -179,6 +187,14 @@ export interface AiTriggerEntry {
     targetIntent: TargetIntent;
     /** attack / guard / expand — only attack teams join the offensive pool. */
     role: TeamRole;
+    /**
+     * The Iron Curtain group the team's retail script names.
+     *
+     * Retail team script action 60 fires the Iron Curtain of the group the
+     * argument names, and Ares lets a superweapon name its group with
+     * `SW.Group`.
+     */
+    ironCurtainGroup?: number;
     /** Stable parse-order index (used for the per-match trigger mask). */
     index: number;
     /** Outcome history for the retail track-record bonus. */
@@ -365,14 +381,19 @@ export class AiTriggerDatabase {
         // encode what a team is FOR: quarry-type attacks, structure attacks,
         // home-guard patrol loops, or MCV expansion. Without this, guard dog
         // packs and MCVs get thrown across the map as "attack squads".
-        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent }>();
-        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent } => {
+        const scriptMeta = new Map<string, { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number }>();
+        const readScriptMeta = (scriptId: string): { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number } => {
             const cached = scriptMeta.get(scriptId);
             if (cached) {
                 return cached;
             }
-            const result: { role: TeamRole; intent: TargetIntent } = { role: "attack", intent: "anything" };
+            const result: { role: TeamRole; intent: TargetIntent; ironCurtainGroup?: number } = { role: "attack", intent: "anything" };
             const section = aiIni.getSection(scriptId);
+            // Retail team script action 60 fires the Iron Curtain of the
+            // group the argument names, and Ares lets a superweapon name its
+            // group with `SW.Group`. The group is carried so the AI and the
+            // script agree on which curtain fires.
+            let ironCurtainGroup: number | undefined;
             if (section) {
                 const actions: { action: number; arg: number }[] = [];
                 for (const [key, value] of section.entries) {
@@ -386,6 +407,12 @@ export class AiTriggerDatabase {
                         actions.push({ action, arg: Number.isFinite(arg) ? arg : 0 });
                     }
                 }
+                // The retail team script fires the Iron Curtain of the
+                // group the action's argument names. The action's number is
+                // the retail one, and the group is its argument.
+                ironCurtainGroup = actions.find(({ action, arg }) =>
+                    action === RETAIL_IRON_CURTAIN_TEAM_ACTION && Number.isFinite(arg))
+                    ?.arg;
                 let intent: TargetIntent = null;
                 for (const { action, arg } of actions) {
                     if (action === 0 && arg >= 1 && QUARRY_TO_INTENT[arg]) {
@@ -431,6 +458,9 @@ export class AiTriggerDatabase {
                     result.role = "guard";
                     result.intent = null;
                 }
+            }
+            if (ironCurtainGroup !== undefined) {
+                result.ironCurtainGroup = ironCurtainGroup;
             }
             scriptMeta.set(scriptId, result);
             return result;
@@ -487,6 +517,7 @@ export class AiTriggerDatabase {
                     currentWeight: trigger.startWeight,
                     targetIntent: meta.intent,
                     role: meta.role,
+                    ...(meta.ironCurtainGroup === undefined ? {} : { ironCurtainGroup: meta.ironCurtainGroup }),
                     index: this.entries.length,
                     successCount: 0,
                     totalCount: 0,

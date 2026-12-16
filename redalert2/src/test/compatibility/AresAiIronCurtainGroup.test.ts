@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import { AiTriggerDatabase } from "@/game/ai/thirdpartbot/builtIn/bot/logic/ai-ini/aiTriggerDb";
+import { IniFile } from "@/data/IniFile";
+
+/**
+ * The retail team script's Iron Curtain action.
+ *
+ * Retail team script action 60 fires the Iron Curtain of the group the
+ * argument names, and Ares lets a superweapon name its group with
+ * `SW.Group`. The engine reads the group out of the script so the AI and
+ * the script agree on which curtain fires.
+ */
+describe("the retail team script's Iron Curtain action", () => {
+    /**
+     * A trigger database over a team whose script is the given text.
+     *
+     * The retail `AITriggerTypes` entry names the team in its second field,
+     * and the entry is a skirmish trigger with a start weight.
+     */
+    function databaseOver(scriptActions: string): AiTriggerDatabase {
+        return new AiTriggerDatabase(new IniFile([
+            "[AITriggerTypes]",
+            "MYTRIGGER=MYTRIGGER,MYTEAMSECTION,0,0,0,0,0,10,1,100,1,0,0,0,0,1,1,1",
+            "",
+            "[TaskForces]",
+            "MYTASK=MYTASKFORCE",
+            "",
+            "[MYTASKFORCE]",
+            "1=1,E1",
+            "",
+            "[TeamTypes]",
+            "MYTEAM=MYTEAMSECTION",
+            "",
+            "[MYTEAMSECTION]",
+            "TaskForce=MYTASKFORCE",
+            "Script=MYSCRIPT",
+            "",
+            "[MYSCRIPT]",
+            scriptActions,
+        ].join("\n")) as any, () => 100);
+    }
+
+    test("the group the script names is read", () => {
+        const db = databaseOver("0=60,7");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.ironCurtainGroup).toBe(7);
+    });
+
+    test("a script that names no group carries none", () => {
+        const db = databaseOver("0=0,5");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.ironCurtainGroup).toBeUndefined();
+    });
+});
