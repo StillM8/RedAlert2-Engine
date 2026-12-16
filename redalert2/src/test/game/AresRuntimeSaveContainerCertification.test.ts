@@ -11,6 +11,7 @@ import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { Replay } from "@/network/gamestate/Replay";
 import { fnv32aStrings } from "@/util/math";
+import { Projectile } from "@/game/gameobject/Projectile";
 
 /**
  * The save-container certification of the Ares runtime state.
@@ -213,6 +214,58 @@ describe("Ares runtime save-container certification", () => {
         service.grant(rules, building, world.players[0]);
 
         const snapshot = captureExtensionState(world.game);
+        const replay = new Replay();
+        replay.gameOpts = {};
+        replay.extensionState = snapshot;
+        const restored = new Replay();
+        restored.unserialize(replay.serialize());
+        expect(restored.extensionState).toEqual(snapshot);
+    });
+
+    test("the Ares wave's state survives the save container round trip", () => {
+        const world = createQualifiedWorld({ seed: 5168 });
+        const object = world.game.world.getAllObjects()[0] as any;
+
+        // The wave's remaining energy and its age are part of the
+        // projectile's canonical state.
+        const projectile = Object.create(Projectile.prototype) as any;
+        projectile.traits = { getAll: () => [] };
+        projectile.position = { worldPosition: { x: 0, y: 0, z: 0 } };
+        projectile.owner = { name: "Player 1", playerListIndex: 0 };
+        projectile.id = object.id;
+        projectile.waveState = { kind: "sonic", energy: 17, ageFrames: 4, travelling: true, finished: false };
+        object.captureAresWaveState = () => projectile.waveState;
+        object.restoreAresWaveState = (state: unknown) => {
+            projectile.waveState = state as typeof projectile.waveState;
+            return true;
+        };
+
+        const snapshot = captureExtensionState(world.game);
+        const replay = new Replay();
+        replay.gameOpts = {};
+        replay.extensionState = snapshot;
+        const restored = new Replay();
+        restored.unserialize(replay.serialize());
+        expect(restored.extensionState).toEqual(snapshot);
+
+        const target = codecWorld();
+        target.world = {
+            getAllObjects: () => [object],
+            getObjectById: (id: number) => (object.id === id ? object : undefined),
+        };
+        restoreExtensionState(target, restored.extensionState);
+        expect(projectile.waveState.energy).toBe(17);
+        expect(projectile.waveState.ageFrames).toBe(4);
+    });
+
+    test("the Ares IFV mode survives the save container round trip", () => {
+        const world = createQualifiedWorld({ seed: 5169 });
+        const object = world.game.world.getAllObjects()[0] as any;
+        object.aresIfvMode = { mode: 2, turretIndex: 1, weaponName: "M1" };
+
+        const snapshot = captureExtensionState(world.game);
+        expect(snapshot.aresPresentationState).toBeDefined();
+
         const replay = new Replay();
         replay.gameOpts = {};
         replay.extensionState = snapshot;
