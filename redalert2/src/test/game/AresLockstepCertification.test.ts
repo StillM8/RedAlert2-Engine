@@ -6,6 +6,9 @@ import {
     type QualifiedWorld,
 } from "@/test/helpers/DeterministicRestoreHarness";
 import { AresAttachEffectTrait } from "@/game/gameobject/trait/AresAttachEffectTrait";
+import { Projectile } from "@/game/gameobject/Projectile";
+import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
+
 
 /**
  * The lockstep certification of the Ares subsystems.
@@ -144,6 +147,75 @@ describe("Ares lockstep certification", () => {
         advance(second, 30);
 
         expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("the EMP's remaining time is part of the fingerprint", () => {
+        const first = createQualifiedWorld({ seed: 5170 });
+        const second = createQualifiedWorld({ seed: 5170 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        // The same object, but only one of them is under an EMP. The real
+        // trait is used, because a stub would not be hashed at all and the
+        // test would pass for the wrong reason.
+        const empTrait = new EmpTrait(object);
+        const counterpartEmpTrait = new EmpTrait(counterpart);
+        object.traits.add(empTrait);
+        counterpart.traits.add(counterpartEmpTrait);
+        empTrait.remainingFrames = 45;
+        counterpartEmpTrait.remainingFrames = 0;
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("the EMP's paralysis is part of the fingerprint", () => {
+        const first = createQualifiedWorld({ seed: 5171 });
+        const second = createQualifiedWorld({ seed: 5171 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        // The same EMP, but only one of them has the paralysis applied.
+        const empTrait = new EmpTrait(object);
+        const counterpartEmpTrait = new EmpTrait(counterpart);
+        object.traits.add(empTrait);
+        counterpart.traits.add(counterpartEmpTrait);
+        empTrait.remainingFrames = 45;
+        empTrait.stateApplied = true;
+        counterpartEmpTrait.remainingFrames = 45;
+        counterpartEmpTrait.stateApplied = false;
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("the Ares wave's state is part of the fingerprint", () => {
+        const first = createQualifiedWorld({ seed: 5172 });
+        const second = createQualifiedWorld({ seed: 5172 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        // The same projectile, but only one of them has a wave in flight.
+        const projectile = Object.create(Projectile.prototype) as any;
+        projectile.traits = { getAll: () => [] };
+        projectile.position = { worldPosition: { x: 0, y: 0, z: 0 } };
+        projectile.owner = { name: "Player 1", playerListIndex: 0 };
+        projectile.id = object.id;
+        projectile.waveState = { kind: "sonic", energy: 17, ageFrames: 4, travelling: true, finished: false };
+
+        const counterpartProjectile = Object.create(Projectile.prototype) as any;
+        counterpartProjectile.traits = { getAll: () => [] };
+        counterpartProjectile.position = { worldPosition: { x: 0, y: 0, z: 0 } };
+        counterpartProjectile.owner = { name: "Player 1", playerListIndex: 0 };
+        counterpartProjectile.id = counterpart.id;
+        counterpartProjectile.waveState = { kind: "sonic", energy: 17, ageFrames: 4, travelling: true, finished: false };
+
+        // The projectile is not in the world's object list, so the wave's
+        // contribution is compared on its own: the fingerprint has to change
+        // when the wave's energy changes, and two waves in the same state
+        // have to agree.
+        const before = projectile.getHash();
+        expect(counterpartProjectile.getHash()).toBe(before);
+        projectile.waveState.energy = 3;
+        expect(projectile.getHash()).not.toBe(before);
     });
 
     test("two worlds with the same Ares state still agree", () => {
