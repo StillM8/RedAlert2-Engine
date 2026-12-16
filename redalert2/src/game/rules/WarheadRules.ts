@@ -66,6 +66,16 @@ export class WarheadRules {
     public temporal!: boolean;
     /** Ares KillDriver: replace vehicle damage with driver removal/neutralization. */
     public killDriver!: boolean;
+    /**
+     * Ares `Sonar.Duration`: how long the target is revealed by the sonar,
+     * in seconds. A negative value reveals it for good.
+     */
+    public sonarDuration!: number;
+    /**
+     * Ares `DisableWeapons.Duration`: how long the target cannot fire, in
+     * seconds. A negative value stops it for good.
+     */
+    public disableWeaponsDuration!: number;
     /** Antares extension; fraction of maximum health at which the driver may die. */
     public killDriverBelowPercent!: number;
     /** Antares extension; chance in the normalized 0..1 range. */
@@ -161,6 +171,8 @@ export class WarheadRules {
         this.sonic = this.rules.getBool("Sonic");
         this.temporal = this.rules.getBool("Temporal");
         this.killDriver = this.rules.getBool("KillDriver");
+        this.sonarDuration = this.rules.getNumber("Sonar.Duration", 0);
+        this.disableWeaponsDuration = this.rules.getNumber("DisableWeapons.Duration", 0);
         this.killDriverBelowPercent = this.rules.getNumber("KillDriver.KillBelowPercent", 1);
         this.killDriverChance = this.rules.getNumber("KillDriver.Chance", 1);
         this.killDriverOwner = this.rules.getString("KillDriver.Owner", "special");

@@ -49,6 +49,7 @@ import { DebrisRules } from "@/game/rules/DebrisRules";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { SensorsTrait } from "@/game/gameobject/trait/SensorsTrait";
 import { AresSpotlightTrait } from "@/game/gameobject/trait/AresSpotlightTrait";
+import { AresWarheadEffectTrait } from "@/game/gameobject/trait/AresWarheadEffectTrait";
 import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
 import { AresOperatorTrait } from "@/game/gameobject/trait/AresOperatorTrait";
 import { TransportTrait } from "@/game/gameobject/trait/TransportTrait";
@@ -318,6 +319,10 @@ export class ObjectFactory {
             // explicit ImmuneToEMP overrides and for later transformations.
             gameObject.empTrait = new EmpTrait(gameObject);
             gameObject.traits.add(gameObject.empTrait);
+            // Every Techno carries the Ares warhead effects that stop it
+            // firing or reveal it by the sonar.
+            gameObject.aresWarheadEffectTrait = new AresWarheadEffectTrait(gameObject);
+            gameObject.traits.add(gameObject.aresWarheadEffectTrait);
             // A Techno whose type authors a spotlight carries the cone that
             // uncovers what it shines on.
             if (gameObject.rules?.aresSpotlight?.enabled) {

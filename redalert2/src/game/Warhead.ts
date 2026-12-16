@@ -151,6 +151,10 @@ interface WarheadRules {
     killDriverChance: number;
     killDriverOwner: string;
     killDriverRemoveVeterancy: boolean;
+    /** Ares `Sonar.Duration`: how long the target is revealed by the sonar. */
+    sonarDuration: number;
+    /** Ares `DisableWeapons.Duration`: how long the target cannot fire. */
+    disableWeaponsDuration: number;
     verses: Map<ArmorType, number>;
     wallAbsoluteDestroyer: boolean;
     wall: boolean;
@@ -802,6 +806,20 @@ export class Warhead {
                 continue;
             }
             const attachEffectApplied = this.applyAresAttachEffect(obj, gameWorld, sourcePlayer);
+            // Ares `Sonar.Duration` and `DisableWeapons.Duration`: the warhead
+            // reveals the target by the sonar or stops it firing, for the
+            // duration the content names.
+            if (aresEffectsAllowed && obj.isTechno()) {
+                const effectTrait = (obj as any).aresWarheadEffectTrait;
+                if (effectTrait) {
+                    if (this.rules.sonarDuration !== 0) {
+                        effectTrait.revealBySonar(this.rules.sonarDuration);
+                    }
+                    if (this.rules.disableWeaponsDuration !== 0) {
+                        effectTrait.disableWeapons(this.rules.disableWeaponsDuration);
+                    }
+                }
+            }
             const killDriverApplied = aresEffectsAllowed && this.rules.killDriver && obj.isTechno() &&
                 sourceObj &&
                 applyAresKillDriver(obj as any, sourceObj, gameWorld as any, {
