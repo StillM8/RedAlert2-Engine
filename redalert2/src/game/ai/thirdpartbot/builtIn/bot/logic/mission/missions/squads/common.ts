@@ -141,6 +141,16 @@ export function getAttackWeight(
     if (targetIsBuilding && hasAresVeteranAbility(attacker, VeteranAbility.C4)) {
         bonus += 12;
     }
+    // Ares Urban Combat: a bunker that may be raided is worth taking, because
+    // the raider takes the building over rather than merely killing it. The
+    // raid costs the infantry that go in, so a bunker is only worth a
+    // deliberate push when the attacker is infantry that can be spared: a
+    // tank cannot raid it at all.
+    if (targetIsBuilding &&
+        (target.rules as any)?.aresUrbanCombat?.bunkerRaidable === true &&
+        (attacker.type as any) === ObjectType.Infantry) {
+        bonus += 10;
+    }
     if (SUICIDE_NAMES.has(attacker.name) && targetIsBuilding) {
         // A demo truck traded for a war factory is a good trade; for a
         // conscript it is not.
