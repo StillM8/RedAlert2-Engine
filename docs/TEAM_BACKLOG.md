@@ -100,7 +100,13 @@ resulting diff for stale claims and proprietary information before sharing.
   fingerprint changes every tick, and the built-in opponent builds a base
   and fields an army.
 - **First published release:** Done. `engine-v0.1.0-beta.2` through
-  `engine-v0.1.0-beta.7` are published, each with twelve artifacts.
+  `engine-v0.1.0-beta.9` are published, each with twelve artifacts.
+- **The Ares power drain:** Done. A type that names `Drain.Amount` takes
+  that much power off its house, and `Drain.Local=yes` restricts the drain
+  to the power plant that is drained.
+- **The Ares superweapon group:** Done. `SW.Group` names the group a
+  superweapon belongs to, and the AI and the Iron Curtain team script now
+  agree on which curtain fires.
 - **The Ares spotlight:** Done. The cone is mounted on the body or the
   turret, uncovers what it shines on, raises the trigger events 35 and 66,
   and is drawn from the three points Antares builds it from.
