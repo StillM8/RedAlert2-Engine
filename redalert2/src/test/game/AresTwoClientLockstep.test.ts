@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
+import { TemporalTrait } from "@/game/gameobject/trait/TemporalTrait";
 import {
     createQualifiedWorld,
     stepQualifiedWorld,
@@ -108,6 +109,28 @@ describe("Ares two-client lockstep", () => {
         empTrait.stateApplied = true;
         counterpartEmpTrait.remainingFrames = 45;
         counterpartEmpTrait.stateApplied = false;
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("two clients that disagree about the temporal state drift apart", () => {
+        const first = createQualifiedWorld({ seed: 7711 });
+        const second = createQualifiedWorld({ seed: 7711 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        const trait = new TemporalTrait(object);
+        const counterpartTrait = new TemporalTrait(counterpart);
+        object.traits.add(trait);
+        counterpart.traits.add(counterpartTrait);
+        trait.restoreState({
+            version: 1,
+            targetId: 77,
+            weaponName: null,
+            weaponType: null,
+            attackerIds: [],
+            eraseTicks: 12,
+        });
 
         expect(first.game.getHash()).not.toBe(second.game.getHash());
     });

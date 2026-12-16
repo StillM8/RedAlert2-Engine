@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { DeathType } from '@/game/gameobject/common/DeathType';
 import { AttackTask } from '@/game/gameobject/task/AttackTask';
 import { MoveTask } from '@/game/gameobject/task/move/MoveTask';
@@ -61,6 +62,25 @@ export class TemporalTrait {
                 this.eraseTicks = undefined;
             }
         }
+    }
+    /**
+     * The temporal state, for the lockstep fingerprint.
+     *
+     * The Chronosphere's victims are held in a temporal state: the target
+     * they were taken from, the weapon that took them, the attackers that
+     * are still charging the effect, and the time left before they are
+     * released. Two clients that disagree about any of it release their
+     * victims at different times, so this is canonical state.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "TemporalTrait",
+            this.currentTarget?.id ?? -1,
+            this.currentWeapon?.rules?.name ?? "",
+            this.currentWeapon?.type ?? -1,
+            [...this.attackers].map((attacker) => attacker.id).sort((a, b) => a - b),
+            this.eraseTicks ?? -1,
+        ]);
     }
     captureState(): Record<string, unknown> {
         return {

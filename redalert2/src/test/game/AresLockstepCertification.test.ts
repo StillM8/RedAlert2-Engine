@@ -8,6 +8,7 @@ import {
 import { AresAttachEffectTrait } from "@/game/gameobject/trait/AresAttachEffectTrait";
 import { Projectile } from "@/game/gameobject/Projectile";
 import { EmpTrait } from "@/game/gameobject/trait/EmpTrait";
+import { TemporalTrait } from "@/game/gameobject/trait/TemporalTrait";
 
 
 /**
@@ -216,6 +217,29 @@ describe("Ares lockstep certification", () => {
         expect(counterpartProjectile.getHash()).toBe(before);
         projectile.waveState.energy = 3;
         expect(projectile.getHash()).not.toBe(before);
+    });
+
+    test("the temporal state is part of the fingerprint", () => {
+        const first = createQualifiedWorld({ seed: 5173 });
+        const second = createQualifiedWorld({ seed: 5173 });
+
+        const object = first.game.world.getAllObjects()[0] as any;
+        const counterpart = second.game.world.getAllObjects()[0] as any;
+        // The same object, but only one of them holds a temporal victim.
+        const trait = new TemporalTrait(object);
+        const counterpartTrait = new TemporalTrait(counterpart);
+        object.traits.add(trait);
+        counterpart.traits.add(counterpartTrait);
+        trait.restoreState({
+            version: 1,
+            targetId: 77,
+            weaponName: null,
+            weaponType: null,
+            attackerIds: [],
+            eraseTicks: 12,
+        });
+
+        expect(first.game.getHash()).not.toBe(second.game.getHash());
     });
 
     test("two worlds with the same Ares state still agree", () => {
