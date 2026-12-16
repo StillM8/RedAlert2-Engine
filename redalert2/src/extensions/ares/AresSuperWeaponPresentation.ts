@@ -361,14 +361,46 @@ export function isAresVisibilityMaskVisible(
     visibility: string | undefined,
     viewer: AresSuperWeaponViewerRelation,
 ): boolean {
-    const name = (visibility ?? "all").trim().toLocaleLowerCase("en-US");
-    const mask = ARES_VISIBILITY_BITS[name as keyof typeof ARES_VISIBILITY_BITS] ??
-        ARES_VISIBILITY_BITS.all;
+    const mask = aresVisibilityMask(visibility);
     if (mask === ARES_VISIBILITY_BITS.none) {
         return false;
     }
     const relation = aresViewerRelationBit(viewer);
     return (mask & relation) === relation;
+}
+
+/**
+ * The mask an authored visibility names.
+ *
+ * Ares reads the value as a comma-separated list of tokens and ORs their
+ * bits, so `owner,allies` is the same as `team`. An empty value is `none`
+ * and an unrecognised token leaves the mask as it was.
+ */
+export function aresVisibilityMask(visibility: string | undefined): number {
+    const raw = (visibility ?? "").trim();
+    if (raw.length === 0) {
+        return ARES_VISIBILITY_BITS.none;
+    }
+    let mask = ARES_VISIBILITY_BITS.none;
+    for (const token of raw.split(",")) {
+        const name = token.trim().toLocaleLowerCase("en-US");
+        if (name.length === 0) {
+            continue;
+        }
+        switch (name) {
+            case "owner": mask |= ARES_VISIBILITY_BITS.owner; break;
+            case "allies": mask |= ARES_VISIBILITY_BITS.allies; break;
+            case "enemies": mask |= ARES_VISIBILITY_BITS.enemies; break;
+            case "team": mask |= ARES_VISIBILITY_BITS.team; break;
+            case "notallies": mask |= ARES_VISIBILITY_BITS.notallies; break;
+            // Ares names the allies-and-enemies combination "others".
+            case "others":
+            case "notowner": mask |= ARES_VISIBILITY_BITS.notowner; break;
+            case "all": mask |= ARES_VISIBILITY_BITS.all; break;
+            default: break;
+        }
+    }
+    return mask;
 }
 
 /**

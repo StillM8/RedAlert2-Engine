@@ -65,6 +65,27 @@ describe("the Ares visibility mask", () => {
         }
     });
 
+    test("a comma-separated list of tokens is the union of their bits", () => {
+        // Ares reads the value as a comma-separated list and ORs the bits.
+        expect(isAresVisibilityMaskVisible("owner,allies", "owner")).toBe(true);
+        expect(isAresVisibilityMaskVisible("owner,allies", "ally")).toBe(true);
+        expect(isAresVisibilityMaskVisible("owner,allies", "enemy")).toBe(false);
+        expect(isAresVisibilityMaskVisible("allies,enemies", "enemy")).toBe(true);
+        expect(isAresVisibilityMaskVisible("allies,enemies", "owner")).toBe(false);
+    });
+
+    test("others is the allies-and-enemies combination", () => {
+        // Ares names the allies-and-enemies combination "others".
+        expect(isAresVisibilityMaskVisible("others", "ally")).toBe(true);
+        expect(isAresVisibilityMaskVisible("others", "enemy")).toBe(true);
+        expect(isAresVisibilityMaskVisible("others", "owner")).toBe(false);
+    });
+
+    test("an empty value is nobody", () => {
+        expect(isAresVisibilityMaskVisible("", "owner")).toBe(false);
+        expect(isAresVisibilityMaskVisible(undefined, "owner")).toBe(false);
+    });
+
     test("the animation and the timer use the same mask", () => {
         const rules = {
             animationVisibility: "notallies",

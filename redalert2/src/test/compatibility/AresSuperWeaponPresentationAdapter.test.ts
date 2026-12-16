@@ -36,7 +36,8 @@ describe("Ares superweapon presentation adapter", () => {
 
     test("normalizes TimerVisibility and applies ShowTimer plus house relations", () => {
         const rules = { showTimer: true, timerVisibility: "Allies" };
-        expect(isAresSuperWeaponTimerVisible(rules, "owner")).toBe(true);
+        // The Allies bit alone does not include the owner.
+        expect(isAresSuperWeaponTimerVisible(rules, "owner")).toBe(false);
         expect(isAresSuperWeaponTimerVisible(rules, "ally")).toBe(true);
         expect(isAresSuperWeaponTimerVisible(rules, "observer")).toBe(true);
         expect(isAresSuperWeaponTimerVisible(rules, "enemy")).toBe(false);
@@ -46,10 +47,14 @@ describe("Ares superweapon presentation adapter", () => {
 
     test("supports each explicit timer visibility scope", () => {
         const relations = ["owner", "ally", "observer", "enemy"] as const;
+        // Ares masks the visibility with the bits Owner, Allies and Enemies,
+        // and a viewer sees the thing when the mask holds every bit of the
+        // viewer's relation to the firer. The Allies bit alone does not
+        // include the owner.
         const expected: Record<string, boolean[]> = {
             none: [false, false, false, false],
             owner: [true, false, false, false],
-            allies: [true, true, true, false],
+            allies: [false, true, true, false],
             team: [true, true, true, false],
             enemies: [false, false, false, true],
             all: [true, true, true, true],
@@ -64,10 +69,14 @@ describe("Ares superweapon presentation adapter", () => {
 
     test("applies AnimationVisibility using the same owner relation vocabulary", () => {
         const relations = ["owner", "ally", "observer", "enemy"] as const;
+        // Ares masks the visibility with the bits Owner, Allies and Enemies,
+        // and a viewer sees the thing when the mask holds every bit of the
+        // viewer's relation to the firer. The Allies bit alone does not
+        // include the owner.
         const expected: Record<string, boolean[]> = {
             none: [false, false, false, false],
             owner: [true, false, false, false],
-            allies: [true, true, true, false],
+            allies: [false, true, true, false],
             team: [true, true, true, false],
             enemies: [false, false, false, true],
             all: [true, true, true, true],
