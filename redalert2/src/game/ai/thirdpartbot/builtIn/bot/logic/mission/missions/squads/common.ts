@@ -135,6 +135,12 @@ export function getAttackWeight(
         // C4 one-shots structures: commandos beeline for them.
         bonus += 12;
     }
+    // Ares veterancy: a commando that was promoted to a rank with the C4
+    // ability one-shots structures just as a commando does, so it beelines
+    // for them too. Without this the ability only ever shows up as a stat.
+    if (targetIsBuilding && hasAresVeteranAbility(attacker, VeteranAbility.C4)) {
+        bonus += 12;
+    }
     if (SUICIDE_NAMES.has(attacker.name) && targetIsBuilding) {
         // A demo truck traded for a war factory is a good trade; for a
         // conscript it is not.
@@ -407,6 +413,24 @@ export function veteranThreatOf(unit: UnitData): "none" | "veteran" | "elite" {
     if (level >= VeteranLevel.Elite) return "elite";
     if (level >= VeteranLevel.Veteran) return "veteran";
     return "none";
+}
+
+/**
+ * True when the unit's authored Ares veterancy gives it an ability.
+ *
+ * The `VeteranAbilities` and `EliteAbilities` lists decide what a rank
+ * actually does for a given TechnoType, so the AI has to read them rather
+ * than assume what a rank means.
+ */
+export function hasAresVeteranAbility(unit: UnitData, ability: VeteranAbility): boolean {
+    const rules: any = unit.rules;
+    const veteran = rules?.veteranAbilities;
+    const elite = rules?.eliteAbilities;
+    const has = (set: unknown) => !!set && typeof (set as Set<number>).has === "function"
+        && (set as Set<number>).has(ability);
+    if (unit.veteranLevel >= VeteranLevel.Elite && has(elite)) return true;
+    if (unit.veteranLevel >= VeteranLevel.Veteran && has(veteran)) return true;
+    return false;
 }
 
 /**
