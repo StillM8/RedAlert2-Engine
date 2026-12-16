@@ -73,6 +73,10 @@ resulting diff for stale claims and proprietary information before sharing.
   distribution. A repository licence file or automated build is not proof
   that all upstream code or content may be distributed. This is the remaining
   blocker that a build cannot clear.
+- **The retail AI team keys:** Done. `Loadable`, `Full`, `Autocreate`,
+  `Prebuild`, `Reinforce`, `Annoyance` and `Whiner` had been parsed and
+  carried but nothing acted on them, so a team authored with them behaved
+  like any other. They now act.
 - **Target-content verification:** Done for the Ares layer. The engine's
   own parsers are exercised against the sections the player's own Mental
   Omega installation authors, rather than only against synthetic fixtures.
@@ -95,8 +99,8 @@ resulting diff for stale claims and proprietary information before sharing.
   this way and watches it play: the tick counter advances, the state
   fingerprint changes every tick, and the built-in opponent builds a base
   and fields an army.
-- **First published release:** Done. `engine-v0.1.0-beta.2`,
-  `engine-v0.1.0-beta.3` and `engine-v0.1.0-beta.4` are published
+- **First published release:** Done. `engine-v0.1.0-beta.2` through
+  `engine-v0.1.0-beta.5` are published, each with twelve artifacts.
   with the Android APK, the Windows portable and setup executables, the
   Linux AppImage, DEB, RPM and portable archive, the Intel and Apple Silicon
   macOS disk images and application archives, and the SHA-256 checksums.
