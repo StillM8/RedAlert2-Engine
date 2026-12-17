@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from './interface/NotifyTick';
 import { ScatterTask } from '../task/ScatterTask';
 import { GameSpeed } from '@/game/GameSpeed';
@@ -26,6 +27,18 @@ export class IdleActionTrait {
             this.cooldownTicks = Number.POSITIVE_INFINITY;
         }
         this.idle = isIdle;
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the idle cooldown decides when the unit may act again, so two clients that disagree about it act at different times.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "IdleActionTrait",
+            this.cooldownTicks === Number.POSITIVE_INFINITY ? -1 : this.cooldownTicks,
+            this.idle ? 1 : 0,
+        ]);
     }
     doIdleAction(gameObject: GameObject, world: World): void {
         if (gameObject.isInfantry()) {

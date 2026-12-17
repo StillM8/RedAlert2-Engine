@@ -1,9 +1,21 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from './interface/NotifyTick';
 import { AttackTask } from '../task/AttackTask';
 import { GameObject } from '@/game/gameobject/GameObject';
 export class OverpoweredTrait {
     private obj: GameObject;
     private chargers: Set<GameObject>;
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the chargers decide whether the structure is overpowered, so two clients that disagree about them treat it differently.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "OverpoweredTrait",
+            this.chargers.size,
+        ]);
+    }
     constructor(obj: GameObject) {
         this.obj = obj;
         this.chargers = new Set();

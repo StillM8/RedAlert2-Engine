@@ -66,6 +66,12 @@ describe("the trait state certification", () => {
             "SubmergibleTrait",
             "OpenToppedTrait",
             "CrewedTrait",
+            "DisguiseTrait",
+            "AresAirRateTrait",
+            "PsychicDetectorTrait",
+            "IdleActionTrait",
+            "TiberiumTreeTrait",
+            "OverpoweredTrait",
         ];
         for (const name of traits) {
             const source = readFileSync(

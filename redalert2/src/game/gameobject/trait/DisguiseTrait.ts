@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { ObjectDisguiseChangeEvent } from "@/game/event/ObjectDisguiseChangeEvent";
 import { SideType } from "@/game/SideType";
@@ -47,6 +48,23 @@ export class DisguiseTrait {
     }
     isDisguised(): boolean {
         return this.isActive;
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * A disguised unit shows another unit's type, so the enemy sees and
+     * shoots at something else, and the cooldown decides when it may
+     * disguise again.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "DisguiseTrait",
+            this.isActive ? 1 : 0,
+            this.cooldownTicks,
+            this.disguisedAs?.rules?.name ?? "-",
+            this.disguisedAs?.rules?.type ?? -1,
+            this.disguisedAs?.owner?.playerListIndex ?? -1,
+        ]);
     }
     getDisguise(): {
         rules: any;

@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { GameObject } from "@/game/gameobject/GameObject";
 import { World } from "@/game/World";
@@ -46,6 +47,20 @@ export class AresAirRateTrait {
         else {
             this.advanced = false;
         }
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * The airborne animation frame is part of the simulation, so two clients
+     * that disagree about it show different frames.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "AresAirRateTrait",
+            this.airRate,
+            this.frame,
+            this.advanced ? 1 : 0,
+        ]);
     }
     /** The current airborne animation frame. */
     getFrame(): number {

@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from './interface/NotifyTick';
 import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { LandType } from '@/game/type/LandType';
@@ -14,6 +15,19 @@ export class TiberiumTreeTrait {
     private ticksSinceLastSpawn: number = 0;
     private cooldownTicks: number;
     private status: SpawnStatus = SpawnStatus.Idle;
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the tree's spawn timer decides when it grows, so two clients that disagree about it grow at different times.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "TiberiumTreeTrait",
+            this.ticksSinceLastSpawn,
+            this.cooldownTicks,
+            this.status,
+        ]);
+    }
     constructor(rules: any) {
         this.rules = rules;
         this.cooldownTicks = Math.floor(1 / rules.animationProbability);
