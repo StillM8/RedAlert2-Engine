@@ -1,3 +1,4 @@
+import { flashPalette } from "@/engine/renderable/fx/FlashPalette";
 import * as LiangBarsky from "liang-barsky";
 import * as GameVehicle from "@/game/gameobject/Vehicle";
 import * as Coords from "@/game/Coords";
@@ -84,6 +85,10 @@ interface GameObjectInterface {
     isFiring: boolean;
     isDestroyed: boolean;
     deactivated?: boolean;
+    /** The damage flash, which makes the object show white for a few frames. */
+    flashTrait?: {
+        isFlashing?(): boolean;
+    };
     /** The Ares EMP counter, when the unit has one. */
     empTrait?: {
         isUnderEMP?(): boolean;
@@ -190,6 +195,10 @@ export class Vehicle {
     objectArt: any;
     label: string;
     paletteRemaps: any[];
+    /** The white palette while the object is flashing. */
+    private flashingPalette?: any;
+    /** Whether the object was flashing the last time its palette was set. */
+    private wasFlashing = false;
     lastOwnerColor: any;
     baseVxlExtraLight: any;
     baseShpExtraLight: any;
@@ -520,12 +529,18 @@ export class Vehicle {
                         : (this.lastDirectionDelta = T as any)),
                 (this.lastDirection = e);
             var m = this.gameObject.owner.color;
-            this.lastOwnerColor !== m &&
+            // The damage flash whites the object's palette, so the player sees
+            // that the hit landed. The flash's state is the object's own, so
+            // both lockstep peers flash the same frames.
+            const flashing = this.gameObject.flashTrait?.isFlashing?.() === true;
+            this.lastOwnerColor !== m || this.wasFlashing !== flashing &&
                 (this.palette.remap(m),
-                    (this.lastOwnerColor = m),
-                    this.vxlBuilders.forEach((e) => e.setPalette(this.palette)),
-                    this.shpRenderable?.setPalette(this.palette),
-                    this.placeholder?.setPalette(this.palette));
+                    this.lastOwnerColor = m,
+                    this.wasFlashing = flashing,
+                    (this.flashingPalette = flashing ? flashPalette(this.palette) : undefined),
+                    this.vxlBuilders.forEach((e) => e.setPalette(this.flashingPalette ?? this.palette)),
+                    this.shpRenderable?.setPalette(this.flashingPalette ?? this.palette),
+                    this.placeholder?.setPalette(this.flashingPalette ?? this.palette));
             var f, y = this.gameObject.isMoving ||
                 (!this.objectArt.isVoxel &&
                     !!this.gameObject.spinVelocity), d = this.gameObject.isFiring as any, g = (void 0 === this.lastMoving || this.lastMoving !== y) as any, T = (void 0 === this.lastFiring || this.lastFiring !== (d as any)) as any;

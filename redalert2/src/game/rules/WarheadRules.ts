@@ -71,6 +71,12 @@ export class WarheadRules {
      * strength rather than a fixed amount.
      */
     public relativeDamage!: number;
+    /**
+     * Ares `Flash.Duration`: how many frames the victim flashes white for,
+     * so the player sees that the hit landed. A zero value uses the retail
+     * seven frames.
+     */
+    public flashDuration!: number;
     /** `RelativeDamage.Buildings`: the same, for buildings. */
     public relativeDamageBuildings!: number;
     /** `RelativeDamage.Aircraft`: the same, for aircraft. */
@@ -187,6 +193,7 @@ export class WarheadRules {
         this.temporal = this.rules.getBool("Temporal");
         this.killDriver = this.rules.getBool("KillDriver");
         this.relativeDamage = this.rules.getNumber("RelativeDamage", 0);
+        this.flashDuration = this.rules.getNumber("Flash.Duration", 0);
         this.relativeDamageBuildings = this.rules.getNumber("RelativeDamage.Buildings", 0);
         this.relativeDamageAircraft = this.rules.getNumber("RelativeDamage.Aircraft", 0);
         this.relativeDamageInfantry = this.rules.getNumber("RelativeDamage.Infantry", 0);

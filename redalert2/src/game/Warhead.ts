@@ -27,6 +27,7 @@ import {
     type AresAttachEffectAggregateInput,
 } from "@/extensions/ares/AresAttachEffectCombat";
 import { calculateAresRelativeDamage, type AresRelativeDamageCategory } from "@/extensions/ares/AresRelativeDamage";
+import { FlashTrait } from "@/game/gameobject/trait/FlashTrait";
 import type { AresAttachEffectDefinition } from "@/extensions/ares/AresAttachEffect";
 import { isLaserFenceDamageInvariant } from "@/extensions/ares/AresLaserFences";
 import type { AresAttachEffectApplyResult } from "@/extensions/ares/AresAttachEffectRuntime";
@@ -46,6 +47,11 @@ interface GameObject {
     isDestroyed: boolean;
     isCrashing: boolean;
     healthTrait?: HealthTrait;
+    /** The damage flash, which makes the object show white for a few frames. */
+    flashTrait?: {
+        flash(durationFrames: number): void;
+        isFlashing?(): boolean;
+    };
     rules: GameObjectRules;
     position: Position;
     tile: any;
@@ -105,6 +111,11 @@ interface TechnoObject extends GameObject {
         getRemainingFrames?(): number;
         apply(duration: number, cap: number, modifier?: number, sourcePlayer?: any, world?: any): boolean;
     };
+    /** The damage flash, which makes the object show white for a few frames. */
+    flashTrait?: {
+        flash(durationFrames: number): void;
+        isFlashing?(): boolean;
+    };
 }
 interface UnitObject extends TechnoObject {
     crateBonuses: CrateBonuses;
@@ -148,6 +159,8 @@ interface WarheadRules {
     psychicDamage: boolean;
     proneDamage: number;
     killDriver: boolean;
+    /** Ares `Flash.Duration`: the frames the victim flashes white for. */
+    flashDuration: number;
     killDriverBelowPercent: number;
     killDriverChance: number;
     killDriverOwner: string;
@@ -819,6 +832,12 @@ export class Warhead {
                     continue;
                 }
             }
+            // Ares `Flash.Duration`: the victim flashes white so the player
+            // sees that the hit landed. A warhead that names no duration uses
+            // the retail seven frames.
+            obj.flashTrait?.flash?.(
+                this.rules.flashDuration > 0 ? this.rules.flashDuration : FlashTrait.DEFAULT_DURATION,
+            );
             const empApplied = this.applyEmp(obj, weaponInfo, gameWorld);
             if (empApplied && obj.isTechno() && !obj.isAircraft() &&
                 obj.rules.empThreshold !== undefined &&
