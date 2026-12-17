@@ -127,6 +127,9 @@ enum SquadState {
     Attacking,
 }
 
+/** How close a hostile has to be for a whiner to turn back, in tiles. */
+const WHINER_BASE_DEFENCE_RADIUS = 8;
+
 /** Reason string surfaced when a squad breaks off a losing fight. */
 export const SQUAD_REPELLED = "Repelled";
 
@@ -175,6 +178,11 @@ export class CombatSquad implements Squad {
      * garrison a structure rather than hijack one.
      */
     private garrisonsStructure: boolean = false;
+    /**
+     * The retail `TeamType.Whiner`: the team's members turn back to defend
+     * the base when it is attacked.
+     */
+    private whines: boolean = false;
     private aresWeightingBuiltAt: number | null = null;
 
     /**
@@ -233,6 +241,7 @@ export class CombatSquad implements Squad {
     ) {
         this.takesVehicles = decisions?.takesVehicles === true;
         this.garrisonsStructure = decisions?.garrisonsStructure === true;
+        this.whines = decisions?.whines === true;
     }
 
     public getGlobalDebugText(): string | undefined {
@@ -252,6 +261,38 @@ export class CombatSquad implements Squad {
      * requested rank is left alone, and a team without the key promotes
      * nobody, so the vanilla behaviour is untouched.
      */
+    /**
+     * Whether the AI's base is under attack.
+     *
+     * The retail `TeamType.Whiner` makes a team member invoke the AI's
+     * base-attacked response, so the squad turns back when the base is
+     * threatened.
+     */
+    private baseIsUnderAttack(game: GameApi, context: MissionContext): boolean {
+        const playerName = context.player.name;
+        // The construction yard is the base the AI defends.
+        const base = game
+            .getVisibleUnits(playerName, "self", (r) => r.constructionYard)
+            .map((unitId) => game.getUnitData(unitId))
+            .find((unit): unit is UnitData => !!unit);
+        if (!base) {
+            return false;
+        }
+        const radius = WHINER_BASE_DEFENCE_RADIUS;
+        const hostiles = game
+            .getVisibleUnits(playerName, "hostile")
+            .map((unitId) => game.getUnitData(unitId))
+            .filter((unit): unit is UnitData => !!unit);
+        for (const hostile of hostiles) {
+            const dx = hostile.tile.rx - base.tile.rx;
+            const dy = hostile.tile.ry - base.tile.ry;
+            if (dx * dx + dy * dy <= radius * radius) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private applyVeteranRank(game: GameApi, units: readonly UnitData[]): void {
         const level = this.behaviour?.veteranLevel ?? 0;
         if (level <= 0) {
@@ -279,10 +320,27 @@ export class CombatSquad implements Squad {
         ) {
             this.lastCommand = game.getCurrentTick();
             const currentTick = game.getCurrentTick();
+
+
             const centerOfMass = mission.getCenterOfMass();
             const maxDistance = mission.getMaxDistanceToCenterOfMass();
             const unitIds = mission.getUnitsMatchingByRule(game, (r) => r.isSelectableCombatant);
             const units = unitIds.map((unitId) => game.getUnitData(unitId)).filter((unit): unit is UnitData => !!unit);
+
+            // The retail `TeamType.Whiner`: a whiner invokes the AI's
+            // base-attacked response, so it turns back to defend the base
+            // rather than pressing on with its squad.
+            if (this.whines && this.baseIsUnderAttack(game, context)) {
+                logger(`CombatSquad ${mission.getUniqueName()} is a whiner: turning back to defend the base.`);
+                for (const unit of units) {
+                    this.submitActionIfNew(
+                        actionBatcher,
+                        manageMoveMicro(unit, this.rallyArea),
+                        currentTick,
+                    );
+                }
+                return noop();
+            }
 
             // Prune order-cache entries for units that died or left the
             // mission: stale entries would swallow a re-grabbed unit's first

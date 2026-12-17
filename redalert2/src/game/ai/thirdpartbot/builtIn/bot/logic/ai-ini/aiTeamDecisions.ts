@@ -103,6 +103,14 @@ export interface AiTeamDecisions {
      */
     readonly garrisonsStructure: boolean;
     /**
+     * The team's members complain when they are given an order.
+     *
+     * The retail `TeamType.Whiner` makes a team member invoke the AI's
+     * base-attacked response when its base is attacked, so it turns back to
+     * defend rather than staying with its squad.
+     */
+    readonly whines: boolean;
+    /**
      * The team complains about the player instead of fighting.
      */
     readonly complains: boolean;
@@ -131,6 +139,7 @@ export function resolveAiTeamDecisions(
         requestsReinforcements: authored.reinforce === true,
         takesVehicles: authored.takeVehicles === true,
         garrisonsStructure: authored.garrisonStructure === true,
+        whines: authored.whiner === true,
         complains: authored.annoyance === true,
         complainsAboutOrders: authored.whiner === true,
     };
