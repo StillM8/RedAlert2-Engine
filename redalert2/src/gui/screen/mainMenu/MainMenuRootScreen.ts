@@ -241,6 +241,10 @@ export class MainMenuRootScreen extends RootScreen {
                 undefined,
             );
         }
+        else if (screenType === MainMenuScreenType.CnCNet) {
+            const { CnCNetScreen } = await import('./cncnet/CnCNetScreen.js');
+            screen = new CnCNetScreen(this.strings, this.jsxRenderer);
+        }
         else if (screenType === MainMenuScreenType.ReplaySelection) {
             const { ErrorHandler } = await import('../../../ErrorHandler.js');
             const { Engine } = await import('../../../engine/Engine.js');

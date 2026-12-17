@@ -27,5 +27,6 @@ export enum MainMenuScreenType {
     TestEntry = 20,
     LanSetup = 21,
     LoadGame = 22,
-    CampaignSelection = 23
+    CampaignSelection = 23,
+    CnCNet = 24
 }

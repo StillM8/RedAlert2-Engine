@@ -104,6 +104,16 @@ export class HomeScreen implements Screen {
                 ]
                 : []),
             {
+                label: 'C&C Net Multiplayer',
+                tooltip: 'Find and join other players through the C&C Net online service',
+                onClick: () => {
+                    console.log('[HomeScreen] C&C Net clicked');
+                    if (this.controller) {
+                        this.controller.pushScreen(MainMenuScreenType.CnCNet);
+                    }
+                }
+            },
+            {
                 label: 'LAN Multiplayer',
                 tooltip: 'Exchange SDP manually to establish a LAN P2P data channel',
                 onClick: () => {
