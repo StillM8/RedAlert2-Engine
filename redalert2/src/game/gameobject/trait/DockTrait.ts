@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
 import { NotifySell } from './interface/NotifySell';
@@ -197,6 +198,24 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
                 context.changeObjectOwner(unit, building.owner);
             }
         }
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * The dock reservations decide which aircraft may land where, so two
+     * clients that disagree about them send different aircraft to different
+     * docks.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "DockTrait",
+            this.numberOfDocks,
+            // The docked units are identified by their name, because the
+            // trait's own view of a unit does not carry the engine's object
+            // id. The dock number carries the position.
+            ...this.unitsByDockNumber.map((unit) => unit?.name ?? "-"),
+            ...this.reservedDocks.map((unit) => unit?.name ?? "-"),
+        ]);
     }
     getFirstAvailableDockNumber(): number | undefined {
         if (!this.building?.warpedOutTrait.isActive()) {

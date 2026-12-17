@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { DeathType } from '../common/DeathType';
 import { ZoneType } from '../unit/ZoneType';
 import { Vehicle } from '../Vehicle';
@@ -33,6 +34,22 @@ export class ParasiteableTrait implements NotifyTick, NotifyHeal, NotifyDamage, 
         if (weapon.warhead.rules.paralyzes) {
             this.gameObject.moveTrait.setDisabled(true);
         }
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * The board state and the damage cooldown decide who the unit is
+     * fighting and how often it takes the parasite's damage, so two clients
+     * that disagree about them fight differently.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "ParasiteableTrait",
+            this.beingBoarded ? 1 : 0,
+            this.parasite?.id ?? -1,
+            this.damageTickCooldown,
+            this.lastExternalDamageTick ?? -1,
+        ]);
     }
     captureState(): Record<string, unknown> {
         return {

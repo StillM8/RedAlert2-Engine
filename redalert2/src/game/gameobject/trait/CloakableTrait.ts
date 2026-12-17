@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { ObjectCloakChangeEvent } from "@/game/event/ObjectCloakChangeEvent";
 import { GameSpeed } from "@/game/GameSpeed";
 import { NotifyDamage } from "@/game/gameobject/trait/interface/NotifyDamage";
@@ -142,6 +143,22 @@ export class CloakableTrait {
             this.isActive = false;
             context.events.dispatch(new ObjectCloakChangeEvent(this.gameObject));
         }
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * Whether a unit is cloaked decides what the enemy can see and shoot at,
+     * and the cooldown decides when it may cloak again, so two clients that
+     * disagree about them see different worlds.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "CloakableTrait",
+            this.isActive ? 1 : 0,
+            this.cooldownTicks,
+            this.cloakSkipTicks,
+            this.aresAttachEffectSource ? 1 : 0,
+        ]);
     }
     captureState(): Record<string, unknown> {
         return {

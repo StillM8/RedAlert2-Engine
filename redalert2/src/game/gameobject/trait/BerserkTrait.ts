@@ -1,6 +1,7 @@
 import { NotifyTick } from './interface/NotifyTick';
 import { RangeHelper } from '../unit/RangeHelper';
 import { Coords } from '@/game/Coords';
+import { fnv32aStrings } from '@/util/math';
 
 // Re-scan for a victim at most this often, to keep the per-tick cost low
 const RETARGET_INTERVAL_TICKS = 10;
@@ -30,6 +31,20 @@ export class BerserkTrait implements NotifyTick {
     }
     isActive(): boolean {
         return this.remainingTicks > 0;
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * The timers decide when the unit stops being berserk and which victim
+     * it force-attacks next, so two clients that disagree about them drive
+     * the unit differently.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "BerserkTrait",
+            this.remainingTicks,
+            this.retargetCooldown,
+        ]);
     }
     refresh(durationTicks: number, game: any): void {
         if (durationTicks <= 0)
