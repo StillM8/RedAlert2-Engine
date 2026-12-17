@@ -132,6 +132,25 @@ describe("Ares documentation catalog", () => {
         expect(contradictions).toEqual([]);
     });
 
+    test("a certification sits on the capability it certifies", () => {
+        // A certification that names a subsystem belongs to that
+        // subsystem's capability. One that names another one is a note that
+        // drifted, and it tells a reader the wrong thing.
+        const misplaced: string[] = [];
+        for (const feature of ARES_IMPLEMENTATION_CAPABILITIES) {
+            const notes = feature.notes ?? "";
+            if (notes.includes("The wave's state is certified in the two-client lockstep") &&
+                feature.id !== "ares.weapon-visuals") {
+                misplaced.push(`${feature.id}: the wave's certification`);
+            }
+            if (notes.includes("The EMP's remaining time and its paralysis are certified in the two-client lockstep") &&
+                feature.id !== "ares.emp") {
+                misplaced.push(`${feature.id}: the EMP's certification`);
+            }
+        }
+        expect(misplaced).toEqual([]);
+    });
+
     test("produces actionable dimension-level gaps without hiding partial support", () => {
         const gaps = getAresCapabilityGaps();
         const particles = gaps.find((gap) => gap.capabilityId === "ares.superweapons");
