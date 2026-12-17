@@ -321,13 +321,15 @@ produce, and the tunnel client's state machine.
 
 ## What is not built yet
 
-- **The relay itself.** The transport that reaches the tunnel through a
-  relay is built: the browser holds a WebSocket to the relay, the relay
-  holds the UDP socket, and the relay's framing is the tunnel's own, so a
-  packet that arrives is exactly the packet the tunnel would have sent.
-  What is not built is the relay: a small service that holds the UDP
-  socket and forwards. The desktop shell can hold the socket itself and
-  skip the relay, but the browser and the mobile shells cannot.
+- **The relay itself.** Both halves are built. The transport reaches the
+  tunnel through a relay, and the relay is a real service: the browser
+  holds a WebSocket to the relay, the relay holds the UDP socket, and the
+  relay forwards the tunnel's own framing in both directions without
+  rewriting anything. The path was proved end to end against the live
+  C&C Net tunnels: the browser's WebSocket, the relay's UDP socket, the
+  tunnel's answer, and the tag coming back unchanged. The desktop shell
+  can hold the UDP socket itself and skip the relay, but the browser and
+  the mobile shells cannot.
 - **The registration.** The tunnel list is read and parsed, and it is
   confirmed against the live service: the engine reads 172 tunnels from
   `https://cncnet.org/master-list`, 51 of which have players on them at the
@@ -338,6 +340,11 @@ produce, and the tunnel client's state machine.
   with the tunnel, which the tunnel itself does.
 - **The retail handshake.** This is the part that decides whether retail
   players can join, and it is described below.
+- **The peer registration.** The tunnel's registration packet introduces a
+  peer to the tunnel, and the tunnel forwards to the peers that have
+  registered. The engine sends the registration; what is not done is the
+  exchange that follows it, where the peers on the tunnel find each other
+  and agree on a game.
 
 ## What is built
 
