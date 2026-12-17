@@ -26,6 +26,19 @@ describe("the retail team decisions", () => {
         expect(resolveAiTeamDecisionsOf(teamType).whines).toBe(true);
     });
 
+    test("a team that complains about the player does so", () => {
+        // The retail TeamType.Annoyance makes the team complain instead of
+        // pressing the attack.
+        const decisions = resolveAiTeamDecisions({ annoyance: true });
+        expect(decisions.complains).toBe(true);
+    });
+
+    test("a team that is not annoyed does not complain", () => {
+        const decisions = resolveAiTeamDecisions({});
+        expect(decisions.complains).toBe(false);
+        expect(decisions.complainsAboutOrders).toBe(false);
+    });
+
     test("a team the trigger database does not know keeps the ordinary decisions", () => {
         const decisions = resolveAiTeamDecisionsOf(null);
         expect(decisions.whines).toBe(false);

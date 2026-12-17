@@ -183,6 +183,11 @@ export class CombatSquad implements Squad {
      * the base when it is attacked.
      */
     private whines: boolean = false;
+    /**
+     * The retail `TeamType.Annoyance`: the team's members complain about
+     * the player instead of pressing the attack.
+     */
+    private complains: boolean = false;
     private aresWeightingBuiltAt: number | null = null;
 
     /**
@@ -242,6 +247,7 @@ export class CombatSquad implements Squad {
         this.takesVehicles = decisions?.takesVehicles === true;
         this.garrisonsStructure = decisions?.garrisonsStructure === true;
         this.whines = decisions?.whines === true;
+        this.complains = decisions?.complains === true;
     }
 
     public getGlobalDebugText(): string | undefined {
@@ -326,6 +332,21 @@ export class CombatSquad implements Squad {
             const maxDistance = mission.getMaxDistanceToCenterOfMass();
             const unitIds = mission.getUnitsMatchingByRule(game, (r) => r.isSelectableCombatant);
             const units = unitIds.map((unitId) => game.getUnitData(unitId)).filter((unit): unit is UnitData => !!unit);
+
+            // The retail `TeamType.Annoyance`: the team complains about the
+            // player instead of pressing the attack, so the squad holds its
+            // ground at the rally point and says so.
+            if (this.complains) {
+                logger(`CombatSquad ${mission.getUniqueName()} is annoyed: holding at the rally point.`);
+                for (const unit of units) {
+                    this.submitActionIfNew(
+                        actionBatcher,
+                        manageMoveMicro(unit, this.rallyArea),
+                        currentTick,
+                    );
+                }
+                return noop();
+            }
 
             // The retail `TeamType.Whiner`: a whiner invokes the AI's
             // base-attacked response, so it turns back to defend the base
