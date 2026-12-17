@@ -77,6 +77,11 @@ export class WarheadRules {
      * seven frames.
      */
     public flashDuration!: number;
+    /**
+     * Ares `DamageAirThreshold`: the height above the ground at which the
+     * detonation starts reaching the units in the air.
+     */
+    public damageAirThreshold!: number;
     /** `RelativeDamage.Buildings`: the same, for buildings. */
     public relativeDamageBuildings!: number;
     /** `RelativeDamage.Aircraft`: the same, for aircraft. */
@@ -194,6 +199,7 @@ export class WarheadRules {
         this.killDriver = this.rules.getBool("KillDriver");
         this.relativeDamage = this.rules.getNumber("RelativeDamage", 0);
         this.flashDuration = this.rules.getNumber("Flash.Duration", 0);
+        this.damageAirThreshold = this.rules.getNumber("DamageAirThreshold", 0);
         this.relativeDamageBuildings = this.rules.getNumber("RelativeDamage.Buildings", 0);
         this.relativeDamageAircraft = this.rules.getNumber("RelativeDamage.Aircraft", 0);
         this.relativeDamageInfantry = this.rules.getNumber("RelativeDamage.Infantry", 0);

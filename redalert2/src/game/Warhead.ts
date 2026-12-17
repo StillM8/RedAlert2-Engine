@@ -161,6 +161,11 @@ interface WarheadRules {
     killDriver: boolean;
     /** Ares `Flash.Duration`: the frames the victim flashes white for. */
     flashDuration: number;
+    /**
+     * Ares `DamageAirThreshold`: the height above the ground at which the
+     * detonation starts reaching the units in the air.
+     */
+    damageAirThreshold: number;
     killDriverBelowPercent: number;
     killDriverChance: number;
     killDriverOwner: string;
@@ -365,7 +370,7 @@ export class Warhead {
     static readonly SPECIAL_WARHEAD_NAME = "Special";
     static readonly HE_WARHEAD_NAME = "HE";
     constructor(public rules: WarheadRules) { }
-    canDamage(obj: GameObject, tile: Position, zone: ZoneType): boolean {
+    canDamage(obj: GameObject, tile: Position, zone: ZoneType, detonationHeight?: number): boolean {
         if (!obj.isSpawned || obj.isDisposed || obj.isDestroyed || obj.isCrashing) {
             return false;
         }
@@ -382,7 +387,13 @@ export class Warhead {
             return false;
         }
         if (obj.isUnit() && obj.zone === ZoneType.Air && zone !== ZoneType.Air) {
-            return false;
+            // Ares `DamageAirThreshold`: a detonation only reaches the units
+            // in the air once it is high enough above the ground. The
+            // threshold is the height the detonation has to clear.
+            const threshold = this.rules.damageAirThreshold ?? 0;
+            if (!(detonationHeight !== undefined && detonationHeight > threshold)) {
+                return false;
+            }
         }
         if (!obj.isUnit() && zone === ZoneType.Air) {
             return false;
@@ -746,7 +757,7 @@ export class Warhead {
                     continue;
                 if (sourceObj && obj.isTechno() && obj.rules.typeImmune && obj.owner === sourcePlayer && obj.name === sourceObj.name)
                     continue;
-                if (!this.canDamage(obj, currentTile, zone))
+                if (!this.canDamage(obj, currentTile, zone, elevation))
                     continue;
                 if (obj.isOverlay()) {
                     if ((!collisionType && Math.abs(obj.tileElevation - elevation) > 0.1) ||
