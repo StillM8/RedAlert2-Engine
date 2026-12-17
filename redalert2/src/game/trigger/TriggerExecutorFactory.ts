@@ -92,6 +92,52 @@ import {
     TalkBubbleExecutor,
     WakeupAllSleepersExecutor,
 } from "@/game/trigger/executor/RetailYrTriggerActionExecutors";
+import {
+    AnnounceOutcomeExecutor,
+    PlayIngameMovieExecutor,
+    PlayMovieExecutor,
+} from "@/game/trigger/executor/RetailTriggerPresentationExecutors";
+import {
+    AiTeamRatioExecutor,
+    BlackoutRadarExecutor,
+    ChangeLightBehaviorExecutor,
+    ClearBaseCenterCellExecutor,
+    ClearDefensiveTargetCellExecutor,
+    ClearPreferredTargetCellExecutor,
+    MapGrowthExecutor,
+    PreferredTargetExecutor,
+} from "@/game/trigger/executor/RetailTriggerHouseExecutors";
+import {
+    ClearAllSmudgesExecutor,
+    DestroyAllNavalUnitsExecutor,
+    GoBerzerkExecutor,
+    PauseGameExecutor,
+    RestoreMindControlledBaseExecutor,
+    RestoreStartingBuildingsExecutor,
+    RestoreStartingUnitsExecutor,
+    StartChronoScreenEffectExecutor,
+    TeleportAllExecutor,
+    ToggleTrainCargoExecutor,
+    WakeupGroupExecutor,
+    WakeupHouseExecutor,
+    WakeupSelfExecutor,
+} from "@/game/trigger/executor/RetailTriggerObjectExecutors";
+import {
+    ChangeZoomLevelExecutor,
+    ChemMissileStrikeExecutor,
+    CreateVoxelAnimExecutor,
+    GrowShroudExecutor,
+    IonCannonStrikeExecutor,
+    IonStormExecutor,
+    LightFlashExecutor,
+    ReduceTiberiumExecutor,
+    RemoveParticleAnimExecutor,
+    ZoomExecutor,
+} from "@/game/trigger/executor/RetailTriggerMapExecutors";
+import {
+    SetSuperWeaponChargeExecutor,
+    SuperweaponResetRechargeTimeExecutor,
+} from "@/game/trigger/executor/RetailTriggerSuperWeaponExecutors";
 export class TriggerExecutorFactory {
     create(e: any, t: any) {
         switch (e.type) {
@@ -303,6 +349,100 @@ export class TriggerExecutorFactory {
                 return new AutoBaseBuildingExecutor(e, t);
             case TriggerActionType.MeteorShower:
                 return new MeteorShowerExecutor(e, t);
+            case TriggerActionType.PlayMovie:
+                return new PlayMovieExecutor(e, t);
+            case TriggerActionType.PlayIngameMovie:
+                return new PlayIngameMovieExecutor(e, t, false);
+            case TriggerActionType.PlayIngameMovieAndPause:
+                return new PlayIngameMovieExecutor(e, t, true);
+            case TriggerActionType.AnnounceWin:
+                return new AnnounceOutcomeExecutor(e, t, true);
+            case TriggerActionType.AnnounceLose:
+                return new AnnounceOutcomeExecutor(e, t, false);
+            case TriggerActionType.PreferredTarget:
+                return new PreferredTargetExecutor(e, t);
+            case TriggerActionType.RatioOfAITriggerTeams:
+                return new AiTeamRatioExecutor(e, t, "aiTriggerTeams");
+            case TriggerActionType.RatioOfTeamAircraft:
+                return new AiTeamRatioExecutor(e, t, "aircraft");
+            case TriggerActionType.RatioOfTeamInfantry:
+                return new AiTeamRatioExecutor(e, t, "infantry");
+            case TriggerActionType.RatioOfTeamUnits:
+                return new AiTeamRatioExecutor(e, t, "units");
+            case TriggerActionType.VeinGrowth:
+                return new MapGrowthExecutor(e, t, "vein");
+            case TriggerActionType.TiberiumGrowth:
+                return new MapGrowthExecutor(e, t, "tiberium");
+            case TriggerActionType.IceGrowth:
+                return new MapGrowthExecutor(e, t, "ice");
+            case TriggerActionType.ChangeLightBehavior:
+                return new ChangeLightBehaviorExecutor(e, t);
+            case TriggerActionType.ClearPreferredTargetCell:
+                return new ClearPreferredTargetCellExecutor(e, t);
+            case TriggerActionType.ClearDefensiveTargetCell:
+                return new ClearDefensiveTargetCellExecutor(e, t);
+            case TriggerActionType.ClearBaseCenterCell:
+                return new ClearBaseCenterCellExecutor(e, t);
+            case TriggerActionType.BlackoutRadar:
+                return new BlackoutRadarExecutor(e, t);
+            case TriggerActionType.WakeupSelf:
+                return new WakeupSelfExecutor(e, t);
+            case TriggerActionType.WakeupAllHarmless:
+                return new WakeupHouseExecutor(e, t, true);
+            case TriggerActionType.WakeupGroup:
+                return new WakeupGroupExecutor(e, t);
+            case TriggerActionType.GoBerzerk:
+                return new GoBerzerkExecutor(e, t);
+            case TriggerActionType.ToggleTrainCargo:
+                return new ToggleTrainCargoExecutor(e, t);
+            case TriggerActionType.ClearAllSmudges:
+                return new ClearAllSmudgesExecutor(e, t);
+            case TriggerActionType.DestroyAllNavalUnits:
+                return new DestroyAllNavalUnitsExecutor(e, t);
+            case TriggerActionType.RestoreMindControlledBase:
+                return new RestoreMindControlledBaseExecutor(e, t);
+            case TriggerActionType.RestoreStartingUnits:
+                return new RestoreStartingUnitsExecutor(e, t);
+            case TriggerActionType.RestoreStartingBuildings:
+                return new RestoreStartingBuildingsExecutor(e, t);
+            case TriggerActionType.TeleportAll:
+                return new TeleportAllExecutor(e, t);
+            case TriggerActionType.StartChronoScreenEffect:
+                return new StartChronoScreenEffectExecutor(e, t);
+            case TriggerActionType.PauseGame:
+                return new PauseGameExecutor(e, t);
+            case TriggerActionType.IonStormStart:
+                return new IonStormExecutor(e, t, true);
+            case TriggerActionType.IonStormStop:
+                return new IonStormExecutor(e, t, false);
+            case TriggerActionType.IonCannonStrike:
+                return new IonCannonStrikeExecutor(e, t);
+            case TriggerActionType.ChemMissileStrike:
+                return new ChemMissileStrikeExecutor(e, t);
+            case TriggerActionType.RemoveParticleAnim:
+                return new RemoveParticleAnimExecutor(e, t);
+            case TriggerActionType.CreateVoxelAnim:
+                return new CreateVoxelAnimExecutor(e, t);
+            case TriggerActionType.ReduceTiberium:
+                return new ReduceTiberiumExecutor(e, t);
+            case TriggerActionType.SmallLightFlash:
+                return new LightFlashExecutor(e, t, "small");
+            case TriggerActionType.MediumLightFlash:
+                return new LightFlashExecutor(e, t, "medium");
+            case TriggerActionType.LargeLightFlash:
+                return new LightFlashExecutor(e, t, "large");
+            case TriggerActionType.GrowShroud:
+                return new GrowShroudExecutor(e, t);
+            case TriggerActionType.ZoomIn:
+                return new ZoomExecutor(e, t, true);
+            case TriggerActionType.ZoomOut:
+                return new ZoomExecutor(e, t, false);
+            case TriggerActionType.ChangeZoomLevel:
+                return new ChangeZoomLevelExecutor(e, t);
+            case TriggerActionType.SetSuperWeaponCharge:
+                return new SetSuperWeaponChargeExecutor(e, t);
+            case TriggerActionType.SuperWeaponResetRechargeTime:
+                return new SuperweaponResetRechargeTimeExecutor(e, t);
             default:
                 // An action id the engine does not implement must not abort the
                 // match. A map that uses an action from a mod the engine does

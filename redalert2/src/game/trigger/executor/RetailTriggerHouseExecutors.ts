@@ -204,6 +204,6 @@ export class BlackoutRadarExecutor extends TriggerExecutor {
         if (!Number.isFinite(frames) || frames <= 0) {
             return;
         }
-        context.blackoutRadar?.(player, Math.floor(frames));
+        getTriggerWorldState(context).blackoutRadar(context, player, Math.floor(frames));
     }
 }

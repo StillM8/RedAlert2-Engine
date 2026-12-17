@@ -54,6 +54,11 @@ export interface TriggerWorldState {
     pausedFrames: number;
     /** Retail id 97: whether the train-crate behaviour is enabled. */
     trainCargo: boolean;
+    /**
+     * Retail id 139: the remaining blackout frames per house, keyed by the
+     * canonical player-list index.
+     */
+    radarBlackouts: Map<number, number>;
     /** The per-house state, keyed by the canonical player-list index. */
     houses: Map<number, TriggerHouseState>;
 }
@@ -65,6 +70,8 @@ export interface TriggerWorldStateSnapshot {
     ionStormFrames: number;
     pausedFrames: number;
     trainCargo: boolean;
+    /** The remaining blackout frames per house, keyed by the player-list index. */
+    radarBlackouts: [number, number][];
     houses: [number, TriggerHouseState][];
 }
 
@@ -74,6 +81,7 @@ function createState(): TriggerWorldState {
         ionStormFrames: 0,
         pausedFrames: 0,
         trainCargo: false,
+        radarBlackouts: new Map(),
         houses: new Map(),
     };
 }
@@ -122,6 +130,44 @@ export class TriggerWorldStateTrait implements NotifyTick {
         if (this.state.shroudGrowthSteps > 0) {
             this.state.shroudGrowthSteps--;
         }
+        if (this.state.radarBlackouts.size) {
+            for (const [index, frames] of [...this.state.radarBlackouts.entries()]) {
+                if (frames <= 1) {
+                    this.state.radarBlackouts.delete(index);
+                    this.restoreRadar(game, index);
+                    continue;
+                }
+                this.state.radarBlackouts.set(index, frames - 1);
+            }
+        }
+    }
+
+    /**
+     * Disables a house's radar for a number of frames.
+     *
+     * The house's own radar trait carries the visible state, and the frames
+     * left are kept here so the blackout ends by itself.
+     */
+    blackoutRadar(game: any, player: any, frames: number): void {
+        const index = player?.playerListIndex;
+        if (!Number.isSafeInteger(index) || index < 0) {
+            return;
+        }
+        this.state.radarBlackouts.set(index, frames);
+        player.radarTrait?.setDisabled?.(true);
+    }
+
+    private restoreRadar(game: any, index: number): void {
+        const player = game?.playerList?.getAll?.().find((candidate: any) =>
+            candidate?.playerListIndex === index);
+        if (!player) {
+            return;
+        }
+        // The radar comes back only when the house still has a provider, so
+        // the blackout does not hand a house a radar it never had.
+        const hasProvider = [...(player.getOwnedObjects?.(true) ?? [])]
+            .some((object: any) => object?.isBuilding?.() && object?.rules?.radar);
+        player.radarTrait?.setDisabled?.(!hasProvider);
     }
 
     /**
@@ -138,6 +184,9 @@ export class TriggerWorldStateTrait implements NotifyTick {
             this.state.pausedFrames,
             this.state.trainCargo ? 1 : 0,
         ];
+        for (const index of [...this.state.radarBlackouts.keys()].sort((left, right) => left - right)) {
+            parts.push(`blackout:${index}`, this.state.radarBlackouts.get(index)!);
+        }
         for (const index of [...this.state.houses.keys()].sort((left, right) => left - right)) {
             const house = this.state.houses.get(index)!;
             parts.push(
@@ -163,6 +212,9 @@ export class TriggerWorldStateTrait implements NotifyTick {
             ionStormFrames: this.state.ionStormFrames,
             pausedFrames: this.state.pausedFrames,
             trainCargo: this.state.trainCargo,
+            radarBlackouts: [...this.state.radarBlackouts.entries()]
+                .filter(([index]) => index >= 0)
+                .sort(([left], [right]) => left - right),
             houses: [...this.state.houses.entries()]
                 .filter(([index]) => index >= 0)
                 .sort(([left], [right]) => left - right),
@@ -175,6 +227,7 @@ export class TriggerWorldStateTrait implements NotifyTick {
             this.state.ionStormFrames = 0;
             this.state.pausedFrames = 0;
             this.state.trainCargo = false;
+            this.state.radarBlackouts.clear();
             this.state.houses.clear();
             return;
         }
@@ -182,6 +235,10 @@ export class TriggerWorldStateTrait implements NotifyTick {
         this.state.ionStormFrames = snapshot.ionStormFrames;
         this.state.pausedFrames = snapshot.pausedFrames;
         this.state.trainCargo = snapshot.trainCargo;
+        this.state.radarBlackouts.clear();
+        for (const [index, frames] of snapshot.radarBlackouts) {
+            this.state.radarBlackouts.set(index, frames);
+        }
         this.state.houses.clear();
         for (const [index, house] of snapshot.houses) {
             this.state.houses.set(index, { ...house });

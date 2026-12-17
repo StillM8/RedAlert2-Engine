@@ -24,6 +24,7 @@ import { TiberiumTrait } from "@/game/gameobject/trait/TiberiumTrait";
 import { TiberiumTreeTrait } from "@/game/gameobject/trait/TiberiumTreeTrait";
 import { AutoRepairTrait } from "@/game/gameobject/trait/AutoRepairTrait";
 import { VeteranTrait } from "@/game/gameobject/trait/VeteranTrait";
+import { AresVeteranAbilityTrait } from "@/game/gameobject/trait/AresVeteranAbilityTrait";
 import { ArmedTrait } from "@/game/gameobject/trait/ArmedTrait";
 import { SelfHealingTrait } from "@/game/gameobject/trait/SelfHealingTrait";
 import { AmmoTrait } from "@/game/gameobject/trait/AmmoTrait";
@@ -209,6 +210,12 @@ export class ObjectFactory {
                 gameObject.veteranTrait = new VeteranTrait(gameObject, rulesIni.general.veteran);
                 gameObject.traits.add(gameObject.veteranTrait);
             }
+            // Ares veteran abilities that are a state rather than a
+            // statistic: the guard-area posture and the crusher power. The
+            // trait owns both, so they are part of the unit's canonical
+            // fingerprint and survive a save.
+            gameObject.aresVeteranAbilityTrait = new AresVeteranAbilityTrait(gameObject);
+            gameObject.traits.add(gameObject.aresVeteranAbilityTrait);
             if (gameObject.rules.selfHealing) {
                 gameObject.traits.add(new SelfHealingTrait());
             }
