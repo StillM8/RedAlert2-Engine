@@ -175,6 +175,13 @@ export class SuperWeaponFxHandler {
             );
             return (deferment + fireDelay) / GameSpeed.BASE_TICKS_PER_SECOND;
         }
+        // Ares `NukeFlash.Duration`: the warhead names how long the nuclear
+        // flash lasts. The retail flash is thirty frames, which is half a
+        // second at the base speed.
+        const nukeFlash = event.rules?.nukeFlashDuration ?? event.rules?.ares?.nukeFlashDuration;
+        if (typeof nukeFlash === "number" && Number.isFinite(nukeFlash) && nukeFlash > 0) {
+            return nukeFlash / GameSpeed.BASE_TICKS_PER_SECOND;
+        }
         // Retail nuclear lighting uses a short flash envelope. Custom Ares
         // primary handlers use the same conservative envelope unless their
         // effect supplies a more specific lifetime above.
