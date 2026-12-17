@@ -26,6 +26,7 @@ import {
     resolveAresAttachEffectCombat,
     type AresAttachEffectAggregateInput,
 } from "@/extensions/ares/AresAttachEffectCombat";
+import { calculateAresRelativeDamage, type AresRelativeDamageCategory } from "@/extensions/ares/AresRelativeDamage";
 import type { AresAttachEffectDefinition } from "@/extensions/ares/AresAttachEffect";
 import { isLaserFenceDamageInvariant } from "@/extensions/ares/AresLaserFences";
 import type { AresAttachEffectApplyResult } from "@/extensions/ares/AresAttachEffectRuntime";
@@ -333,6 +334,20 @@ interface Tile {
 }
 interface TileOccupation {
 }
+/**
+ * The category a victim falls into for the Ares relative damage.
+ *
+ * A unit that is an aircraft is an aircraft even when it is a unit, and an
+ * infantry unit is infantry rather than a vehicle.
+ */
+export function aresRelativeDamageCategoryOf(target: any): AresRelativeDamageCategory {
+    if (target?.isAircraft?.() === true) return "aircraft";
+    if (target?.isBuilding?.() === true) return "building";
+    if (target?.isTerrain?.() === true) return "terrain";
+    if (target?.isInfantry?.() === true) return "infantry";
+    return "vehicles";
+}
+
 export class Warhead {
     static readonly SPECIAL_WARHEAD_NAME = "Special";
     static readonly HE_WARHEAD_NAME = "HE";
@@ -386,6 +401,17 @@ export class Warhead {
     computeDamage(baseDamage: number, target: GameObject, gameWorld: GameWorld, isWeatherStorm = false, ignoreLightningRod = false): number {
         if (isLaserFenceDamageInvariant(target)) return 0;
         let damage = baseDamage;
+        // Ares `RelativeDamage`: the warhead's damage is a percentage of the
+        // victim's own strength rather than a fixed amount. The variant for
+        // the victim's category wins over the plain key.
+        const relative = calculateAresRelativeDamage(this.rules as any, {
+            category: aresRelativeDamageCategoryOf(target),
+            strength: (target as any)?.rules?.strength,
+            health: (target as any)?.healthTrait?.health,
+        });
+        if (relative > 0) {
+            damage = relative;
+        }
         if (damage > 0 && target.isTechno() && (target as TechnoObject).invulnerableTrait.isActive()) {
             return 0;
         }

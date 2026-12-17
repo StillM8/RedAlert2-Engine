@@ -93,6 +93,8 @@ const ANARES_KEYS = [
     "SuperGapRadiusInCells",
     // WarheadType
     "Versus.%s", "Sonar.Duration", "DisableWeapons.Duration",
+    "RelativeDamage", "RelativeDamage.Buildings", "RelativeDamage.Aircraft",
+    "RelativeDamage.Infantry", "RelativeDamage.Vehicles", "RelativeDamage.Terrain",
     // WeaponType
     "AmbientDamage", "Beam.Color", "Beam.IsHouseColor", "Beam.Duration", "Beam.Amplitude",
     "Bolt.Color1", "Bolt.Color2", "Bolt.Color3", "Wave.IsLaser", "Wave.IsBigLaser",

@@ -67,6 +67,21 @@ export class WarheadRules {
     /** Ares KillDriver: replace vehicle damage with driver removal/neutralization. */
     public killDriver!: boolean;
     /**
+     * Ares `RelativeDamage`: the damage is a percentage of the victim's
+     * strength rather than a fixed amount.
+     */
+    public relativeDamage!: number;
+    /** `RelativeDamage.Buildings`: the same, for buildings. */
+    public relativeDamageBuildings!: number;
+    /** `RelativeDamage.Aircraft`: the same, for aircraft. */
+    public relativeDamageAircraft!: number;
+    /** `RelativeDamage.Infantry`: the same, for infantry. */
+    public relativeDamageInfantry!: number;
+    /** `RelativeDamage.Vehicles`: the same, for vehicles. */
+    public relativeDamageVehicles!: number;
+    /** `RelativeDamage.Terrain`: the same, for terrain. */
+    public relativeDamageTerrain!: number;
+    /**
      * Ares `Sonar.Duration`: how long the target is revealed by the sonar,
      * in seconds. A negative value reveals it for good.
      */
@@ -171,6 +186,12 @@ export class WarheadRules {
         this.sonic = this.rules.getBool("Sonic");
         this.temporal = this.rules.getBool("Temporal");
         this.killDriver = this.rules.getBool("KillDriver");
+        this.relativeDamage = this.rules.getNumber("RelativeDamage", 0);
+        this.relativeDamageBuildings = this.rules.getNumber("RelativeDamage.Buildings", 0);
+        this.relativeDamageAircraft = this.rules.getNumber("RelativeDamage.Aircraft", 0);
+        this.relativeDamageInfantry = this.rules.getNumber("RelativeDamage.Infantry", 0);
+        this.relativeDamageVehicles = this.rules.getNumber("RelativeDamage.Vehicles", 0);
+        this.relativeDamageTerrain = this.rules.getNumber("RelativeDamage.Terrain", 0);
         this.sonarDuration = this.rules.getNumber("Sonar.Duration", 0);
         this.disableWeaponsDuration = this.rules.getNumber("DisableWeapons.Duration", 0);
         this.killDriverBelowPercent = this.rules.getNumber("KillDriver.KillBelowPercent", 1);
