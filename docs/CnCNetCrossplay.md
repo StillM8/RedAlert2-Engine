@@ -321,11 +321,13 @@ produce, and the tunnel client's state machine.
 
 ## What is not built yet
 
-- **The UDP transport itself.** A browser cannot open a raw UDP socket, so
-  the tunnel is reached through a helper: a WebSocket to a small local
-  relay, or a WebRTC data channel to a relay that holds the UDP socket.
-  The desktop shell could hold the socket itself, but the browser and the
-  mobile shells cannot.
+- **The relay itself.** The transport that reaches the tunnel through a
+  relay is built: the browser holds a WebSocket to the relay, the relay
+  holds the UDP socket, and the relay's framing is the tunnel's own, so a
+  packet that arrives is exactly the packet the tunnel would have sent.
+  What is not built is the relay: a small service that holds the UDP
+  socket and forwards. The desktop shell can hold the socket itself and
+  skip the relay, but the browser and the mobile shells cannot.
 - **The registration.** The tunnel list is read and parsed, and it is
   confirmed against the live service: the engine reads 172 tunnels from
   `https://cncnet.org/master-list`, 51 of which have players on them at the
@@ -355,7 +357,14 @@ produce, and the tunnel client's state machine.
 - **The master server client.** It reads the live tunnel list and the
   players on a tunnel. The list is read from the service the C&C Net client
   itself uses, in the format the client parses, and it was confirmed against
-  the live service rather than against a description of it.
+  the live service rather than against a description of it: 173 tunnels, 54
+  of them with players on them.
+- **The tunnel's wire format.** The engine now writes and reads the format
+  the service expects: the two identifiers in the header, the game's own
+  traffic carried unchanged, and the six bytes `CNCNET` before the command
+  byte for everything else. The format was read from the client that ships
+  with the service, so a packet the engine sends is a packet the tunnel
+  understands.
 
 The remaining work is the transport, the registration and the handshake.
 The first two are bounded. The third is a research task, and it is where
