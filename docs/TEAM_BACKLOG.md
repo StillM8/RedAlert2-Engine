@@ -108,6 +108,10 @@ resulting diff for stale claims and proprietary information before sharing.
 - **The retail AI team keys:** Done. Annoyance, Whiner, Loadable, Full,
   Autocreate, Prebuild, Reinforce, VeteranLevel, Recruiter, AvoidThreats,
   GuardSlower, Aggressive and Suicide are all acted on.
+- **The lockstep fingerprint:** Done. Every trait and superweapon effect
+  that holds simulation state is now part of the canonical fingerprint, so
+  two clients that disagree about one of them cannot continue together
+  unnoticed.
 - **The Ares warhead's sonar and weapon-disabling durations:** Done. A
   warhead that names them reveals its target or stops it firing.
 - **The Ares power drain:** Done. A type that names `Drain.Amount` takes
