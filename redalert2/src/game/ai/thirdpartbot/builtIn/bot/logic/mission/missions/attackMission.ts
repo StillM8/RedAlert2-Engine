@@ -100,6 +100,9 @@ export class AttackMission extends Mission<AttackFailReason> {
         // The Ares team script's Convert Type action: the team's members
         // become the type their `Convert.Script` names.
         private convertTeamMembers: boolean = false,
+        // The Ares team script's Disable Weapons action: the team's members
+        // cannot fire for the duration the script names.
+        private disableWeaponsSeconds: number | undefined = undefined,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
@@ -121,6 +124,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         this.killTeamDriversIfAsked(game);
         this.revealTeamForSonar(game);
         this.applyConvertType(game);
+        this.disableTeamWeapons(game);
         this.onLaunch?.();
     }
 
@@ -158,6 +162,23 @@ export class AttackMission extends Mission<AttackFailReason> {
                 continue;
             }
             unit?.aresConvertTrait?.convertForScript?.(targetName, game);
+        }
+    }
+
+    /**
+     * The Ares team script's Disable Weapons action.
+     *
+     * The action stops the team's members firing for the duration its
+     * argument names. It goes through the same warhead effect the warhead's
+     * own `DisableWeapons.Duration` uses, so the timers behave the same way.
+     */
+    private disableTeamWeapons(game?: any): void {
+        if (this.disableWeaponsSeconds === undefined || !game) {
+            return;
+        }
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            unit?.aresWarheadEffectTrait?.disableWeapons?.(this.disableWeaponsSeconds);
         }
     }
 
@@ -867,6 +888,8 @@ export class AttackMissionFactory {
                 triggerEntry?.sonarRevealSeconds,
                 // The Ares team script's Convert Type action.
                 triggerEntry?.convertType === true,
+                // The Ares team script's Disable Weapons action.
+                triggerEntry?.disableWeaponsSeconds,
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;

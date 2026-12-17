@@ -92,6 +92,13 @@ describe("the retail and Ares team script actions", () => {
         expect(entry!.garrisonStructure).toBe(true);
     });
 
+    test("the Disable Weapons action is read", () => {
+        const db = databaseOver("0=70,8");
+        const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
+        expect(entry).toBeDefined();
+        expect(entry!.disableWeaponsSeconds).toBe(8);
+    });
+
     test("a script that names no group carries none", () => {
         const db = databaseOver("0=0,5");
         const entry = db.entries.find((candidate) => candidate.teamType.id === "MYTEAMSECTION");
