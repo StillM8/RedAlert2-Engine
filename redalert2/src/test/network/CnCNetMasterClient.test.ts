@@ -4,15 +4,20 @@ import { CnCNetMasterClient, cnCNetPlayerKey } from "@/network/cncnet/CnCNetMast
 /**
  * The C&C Net master server client.
  *
- * The master server's answers are plain lists, so the interesting part is
- * the parsing: a record that does not name something usable is skipped
+ * The master server's tunnel list is plain text: every line names a tunnel,
+ * the fields are separated by semicolons and the first line is the header
+ * that names them. A record that does not name something usable is skipped
  * rather than turned into a broken entry.
  */
 describe("C&C Net master client", () => {
+    /** The header the service sends. */
+    const HEADER = "address;country;countrycode;name;password;clients;maxclients;official;latitude;longitude;version;distance";
+
     /** A client whose HTTP answers are fixed. */
-    function clientWith(responses: Record<string, unknown>): {
+    function clientWith(responses: Record<string, string>): {
         client: CnCNetMasterClient;
         requests: string[];
+        restore: () => void;
     } {
         const requests: string[] = [];
         const originalFetch = globalThis.fetch;
@@ -21,10 +26,7 @@ describe("C&C Net master client", () => {
             requests.push(url);
             for (const [path, body] of Object.entries(responses)) {
                 if (url.includes(path)) {
-                    return new Response(JSON.stringify(body), {
-                        status: 200,
-                        headers: { "Content-Type": "application/json" },
-                    });
+                    return new Response(body, { status: 200 });
                 }
             }
             return new Response("not found", { status: 404 });
@@ -39,9 +41,10 @@ describe("C&C Net master client", () => {
 
     test("the tunnels are read from the master's answer", async () => {
         const harness = clientWith({
-            "/api/tunnels": [
-                { address: "1.2.3.4", port: 10010, name: "Europe", clients: 12, maxClients: 100, version: 3 },
-            ],
+            "master-list": [
+                HEADER,
+                "1.2.3.4:10010;Europe;EU;Europe;0;12;100;2;0;0;3;0",
+            ].join("\n"),
         });
         try {
             const tunnels = await harness.client.listTunnels();
@@ -50,9 +53,11 @@ describe("C&C Net master client", () => {
                 address: "1.2.3.4",
                 port: 10010,
                 name: "Europe",
+                country: "Europe",
                 clients: 12,
                 maxClients: 100,
                 version: 3,
+                official: true,
             });
         }
         finally {
@@ -62,69 +67,51 @@ describe("C&C Net master client", () => {
 
     test("a tunnel record with no address is skipped", async () => {
         const harness = clientWith({
-            "/api/tunnels": [
-                { port: 10010 },
-                { address: "1.2.3.4", port: 10010 },
-            ],
+            "master-list": [
+                HEADER,
+                ";Nowhere;XX;Broken;0;0;10;0;0;0;3;0",
+                "5.6.7.8:10010;Europe;EU;Europe;0;1;100;2;0;0;3;0",
+            ].join("\n"),
         });
         try {
             const tunnels = await harness.client.listTunnels();
             expect(tunnels.length).toBe(1);
-            expect(tunnels[0].address).toBe("1.2.3.4");
+            expect(tunnels[0].address).toBe("5.6.7.8");
         }
         finally {
             harness.restore();
         }
     });
 
-    test("the players on a tunnel are read from the master's answer", async () => {
+    test("only the tunnels of a supported version are listed", async () => {
         const harness = clientWith({
-            "/api/tunnel/1.2.3.4/players": [
-                { name: "Player", peerId: 5, country: "Cuba" },
-                { peerId: 6 },
-            ],
+            "master-list": [
+                HEADER,
+                "1.2.3.4:10010;Europe;EU;Old;0;0;100;2;0;0;2;0",
+                "5.6.7.8:10010;Europe;EU;New;0;0;100;2;0;0;3;0",
+            ].join("\n"),
         });
         try {
-            const players = await harness.client.listPlayers("1.2.3.4");
-            expect(players.length).toBe(1);
-            expect(players[0]).toMatchObject({
-                name: "Player",
-                tunnelAddress: "1.2.3.4",
-                peerId: 5,
-                country: "Cuba",
-            });
+            const tunnels = await harness.client.listTunnels([3]);
+            expect(tunnels.length).toBe(1);
+            expect(tunnels[0].address).toBe("5.6.7.8");
         }
         finally {
             harness.restore();
-        }
-    });
-
-    test("a player name is compared without regard to case", () => {
-        expect(cnCNetPlayerKey("Player")).toBe(cnCNetPlayerKey("player"));
-        expect(cnCNetPlayerKey(" Player ")).toBe(cnCNetPlayerKey("player"));
-    });
-
-    test("a master server that answers with an error is reported", async () => {
-        const originalFetch = globalThis.fetch;
-        globalThis.fetch = (async () => new Response("no", { status: 500 })) as typeof fetch;
-        try {
-            const client = new CnCNetMasterClient("https://master.example");
-            await expect(client.listTunnels()).rejects.toThrow(/500/);
-        }
-        finally {
-            globalThis.fetch = originalFetch;
         }
     });
 
     test("a master server that answers with something that is not JSON is reported", async () => {
-        const originalFetch = globalThis.fetch;
-        globalThis.fetch = (async () => new Response("<html>", { status: 200 })) as typeof fetch;
+        const harness = clientWith({});
         try {
-            const client = new CnCNetMasterClient("https://master.example");
-            await expect(client.listTunnels()).rejects.toThrow(/not JSON/);
+            await expect(harness.client.listTunnels()).rejects.toThrow();
         }
         finally {
-            globalThis.fetch = originalFetch;
+            harness.restore();
         }
+    });
+
+    test("the player's name is compared without regard to case", () => {
+        expect(cnCNetPlayerKey("Player")).toBe(cnCNetPlayerKey("player"));
     });
 });

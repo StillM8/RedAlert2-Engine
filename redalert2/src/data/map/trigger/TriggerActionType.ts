@@ -120,5 +120,102 @@ export enum TriggerActionType {
     /** Set EVA Voice: sets the house's EVA voice index. */
     SetEvaVoice = 148,
     /** Set Group: sets the group number of the object that triggered it. */
-    SetGroup = 149
+    SetGroup = 149,
+    // Retail Yuri's Revenge actions that were still missing after the first
+    // pass. They use the retail numbering, so a map that authored them is
+    // read and executed instead of silently disabling its whole trigger.
+    /** Retail id 10: plays a full-screen movie and pauses the game. */
+    PlayMovie = 10,
+    /** Retail id 31: expands the shroud by one cell. */
+    GrowShroud = 31,
+    /** Retail id 35: sets the house's preferred quarry type for targeting. */
+    PreferredTarget = 35,
+    /** Retail id 39: changes the radar zoom level (1 normal, 2 zoomed out). */
+    ChangeZoomLevel = 39,
+    /** Retail id 43: creates a voxel animation at a waypoint. */
+    CreateVoxelAnim = 43,
+    /** Retail id 44: starts an ion storm sequence for a number of frames. */
+    IonStormStart = 44,
+    /** Retail id 45: stops a running ion storm. */
+    IonStormStop = 45,
+    /** Retail id 49: zooms the tactical map in. */
+    ZoomIn = 49,
+    /** Retail id 50: zooms the tactical map out. */
+    ZoomOut = 50,
+    /** Retail id 52: changes the spotlight behaviour of attached buildings. */
+    ChangeLightBehavior = 52,
+    /** Retail id 59: reduces the tiberium around a waypoint. */
+    ReduceTiberium = 59,
+    /** Retail id 64: shows a small light flash at a waypoint. */
+    SmallLightFlash = 64,
+    /** Retail id 65: shows a medium light flash at a waypoint. */
+    MediumLightFlash = 65,
+    /** Retail id 66: shows a large light flash at a waypoint. */
+    LargeLightFlash = 66,
+    /** Retail id 67: announces that the player has won. */
+    AnnounceWin = 67,
+    /** Retail id 68: announces that the player has lost. */
+    AnnounceLose = 68,
+    /** Retail id 76: percentage chance that each house AI trigger is created. */
+    RatioOfAITriggerTeams = 76,
+    /** Retail id 77: percentage of team aircraft created for AI triggers. */
+    RatioOfTeamAircraft = 77,
+    /** Retail id 78: percentage of team infantry created for AI triggers. */
+    RatioOfTeamInfantry = 78,
+    /** Retail id 79: percentage of team units created for AI triggers. */
+    RatioOfTeamUnits = 79,
+    /** Retail id 81: breaks the attached object out of sleep/harmless mode. */
+    WakeupSelf = 81,
+    /** Retail id 83: breaks all of the house's units out of harmless mode. */
+    WakeupAllHarmless = 83,
+    /** Retail id 84: wakes the house's units that belong to a group. */
+    WakeupGroup = 84,
+    /** Retail id 85: turns vein growth on or off. */
+    VeinGrowth = 85,
+    /** Retail id 86: turns tiberium growth on or off. */
+    TiberiumGrowth = 86,
+    /** Retail id 87: turns ice growth on or off. */
+    IceGrowth = 87,
+    /** Retail id 89: removes the persistent particles at a waypoint. */
+    RemoveParticleAnim = 89,
+    /** Retail id 91: makes the attached object go berserk. */
+    GoBerzerk = 91,
+    /** Retail id 94: fires an ion-cannon strike at a waypoint. */
+    IonCannonStrike = 94,
+    /** Retail id 96: fires a chemical missile strike at a waypoint. */
+    ChemMissileStrike = 96,
+    /** Retail id 97: toggles the train-crate state. */
+    ToggleTrainCargo = 97,
+    /** Retail id 100: plays a movie in the sidebar without pausing the game. */
+    PlayIngameMovie = 100,
+    /** Retail id 110: pauses the game for a number of seconds. */
+    PauseGame = 110,
+    /** Retail id 117: plays a sidebar movie and pauses the game. */
+    PlayIngameMovieAndPause = 117,
+    /** Retail id 118: deletes every smudge object from the map. */
+    ClearAllSmudges = 118,
+    /** Retail id 122: destroys every naval unit owned by a house. */
+    DestroyAllNavalUnits = 122,
+    /** Retail id 124: returns a mind-controlled base to its original house. */
+    RestoreMindControlledBase = 124,
+    /** Retail id 126: recreates the units a house started the game with. */
+    RestoreStartingUnits = 126,
+    /** Retail id 127: shows the chrono screen effect for a number of frames. */
+    StartChronoScreenEffect = 127,
+    /** Retail id 128: teleports all of the house's units to a waypoint. */
+    TeleportAll = 128,
+    /** Retail id 129: sets a superweapon's charge to a percentage. */
+    SetSuperWeaponCharge = 129,
+    /** Retail id 130: restores the house's starting buildings to full health. */
+    RestoreStartingBuildings = 130,
+    /** Retail id 133: resets a superweapon's recharge time to its normal value. */
+    SuperWeaponResetRechargeTime = 133,
+    /** Retail id 136: clears the house's preferred superweapon target cell. */
+    ClearPreferredTargetCell = 136,
+    /** Retail id 138: clears the house's base center cell. */
+    ClearBaseCenterCell = 138,
+    /** Retail id 139: disables the house's radar for a number of frames. */
+    BlackoutRadar = 139,
+    /** Retail id 141: clears the house's defensive target cell. */
+    ClearDefensiveTargetCell = 141
 }

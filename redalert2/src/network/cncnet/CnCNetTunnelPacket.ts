@@ -1,21 +1,25 @@
 /**
  * The C&C Net tunnel packet.
  *
- * The tunnel server relays a peer's traffic to another peer. The packet it
- * receives and sends has a fixed header, which the tunnel server reads in
- * `CnCNet/Net/Tunnel/TunnelV3.cs`:
+ * The tunnel is a UDP relay. Every packet it carries holds the two peer
+ * identifiers in the header, and then the command and whatever the command
+ * carries.
  *
- * - bytes 0 to 3: the sender's identifier, an unsigned 32-bit number.
- * - bytes 4 to 7: the receiver's identifier, an unsigned 32-bit number.
- * - byte 8 onwards: the command and its payload.
+ * The format was read from the C&C Net client that ships with the service,
+ * `DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelCommunicator.cs`, whose
+ * `CreatePacket` builds every packet the client sends:
  *
- * The identifiers are read with `BitConverter.ToUInt32`, which is the
- * platform's byte order, so on the little-endian servers that run the
- * service they are little-endian. The tunnel's own payload is big-endian,
- * because the C client writes it that way.
+ * - The header is eight bytes: the sender's identifier and the receiver's
+ *   identifier, each a little-endian 32-bit number.
+ * - Two commands carry **nothing** after the header: `Register`, which
+ *   introduces a peer to the tunnel, and `GameData`, which is the game's own
+ *   traffic relayed unchanged.
+ * - Every other command is prefixed with the six bytes `CNCNET` and then
+ *   carries its command byte.
+ *
+ * The game traffic is relayed unchanged, so the peers never see the tunnel
+ * around them.
  */
-
-import { CnCNetCommand } from "./CnCNetProtocol";
 
 /** The identifier a peer uses when it is not addressed to anyone. */
 export const CNC_NET_ANY_PEER = 0;
@@ -25,6 +29,18 @@ export const CNC_NET_BROADCAST_PEER = 0xffffffff;
 
 /** The size of the tunnel packet header, in bytes. */
 export const CNC_NET_TUNNEL_HEADER_SIZE = 8;
+
+/**
+ * The prefix that marks a tunnel command.
+ *
+ * The two commands that carry the game's own traffic do not have it, because
+ * the tunnel has to hand them straight to the peer.
+ */
+export const CNC_NET_COMMAND_MAGIC = new Uint8Array([
+    0x43, 0x4e, 0x43, 0x4e, 0x45, 0x54, // "CNCNET"
+]);
+
+import { CnCNetCommand } from "./CnCNetProtocol";
 
 /**
  * A tunnel packet.
@@ -44,20 +60,36 @@ export interface CnCNetTunnelPacket {
 }
 
 /**
+ * Whether a command carries the game's own traffic.
+ *
+ * Those two commands are relayed unchanged, so they carry no prefix and no
+ * command byte of their own.
+ */
+export function isCnCNetBareCommand(command: CnCNetCommand): boolean {
+    return command === CnCNetCommand.Register || command === CnCNetCommand.GameData;
+}
+
+/**
  * Write a tunnel packet.
  *
- * The identifiers are little-endian, because the tunnel server reads them
+ * The two identifiers are little-endian, because the tunnel server reads them
  * with the platform's byte order.
  */
 export function writeCnCNetTunnelPacket(packet: CnCNetTunnelPacket): Uint8Array {
-    // The command is always written, because the tunnel reads it from
-    // byte 8 of every packet it receives.
-    const bytes = new Uint8Array(CNC_NET_TUNNEL_HEADER_SIZE + 1 + packet.payload.byteLength);
+    const bare = isCnCNetBareCommand(packet.command);
+    const prefix = bare ? 0 : CNC_NET_COMMAND_MAGIC.byteLength + 1;
+    const bytes = new Uint8Array(CNC_NET_TUNNEL_HEADER_SIZE + prefix + packet.payload.byteLength);
     const view = new DataView(bytes.buffer);
     view.setUint32(0, packet.senderId >>> 0, true);
     view.setUint32(4, packet.receiverId >>> 0, true);
-    bytes[CNC_NET_TUNNEL_HEADER_SIZE] = packet.command;
-    bytes.set(packet.payload, CNC_NET_TUNNEL_HEADER_SIZE + 1);
+    if (!bare) {
+        bytes.set(CNC_NET_COMMAND_MAGIC, CNC_NET_TUNNEL_HEADER_SIZE);
+        bytes[CNC_NET_TUNNEL_HEADER_SIZE + CNC_NET_COMMAND_MAGIC.byteLength] = packet.command;
+        bytes.set(packet.payload, CNC_NET_TUNNEL_HEADER_SIZE + prefix);
+    }
+    else {
+        bytes.set(packet.payload, CNC_NET_TUNNEL_HEADER_SIZE);
+    }
     return bytes;
 }
 
@@ -67,17 +99,47 @@ export function writeCnCNetTunnelPacket(packet: CnCNetTunnelPacket): Uint8Array 
  * A packet that is too short to hold the header is refused, and so is one
  * whose command byte is missing, because there is no sensible way to act on
  * either.
+ *
+ * A packet that carries the game's own traffic is reported with the
+ * `GameData` command, because the tunnel relays it unchanged and the two
+ * cannot be told apart on the wire.
  */
 export function readCnCNetTunnelPacket(bytes: Uint8Array): CnCNetTunnelPacket {
-    if (bytes.byteLength < CNC_NET_TUNNEL_HEADER_SIZE + 1) {
-        throw new RangeError("The C&C Net tunnel packet is too short to hold a header and a command");
+    if (bytes.byteLength < CNC_NET_TUNNEL_HEADER_SIZE) {
+        throw new RangeError("The C&C Net tunnel packet is too short to hold a header");
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const senderId = view.getUint32(0, true);
     const receiverId = view.getUint32(4, true);
-    const command = bytes[CNC_NET_TUNNEL_HEADER_SIZE];
-    const payload = bytes.subarray(CNC_NET_TUNNEL_HEADER_SIZE + 1);
-    return { senderId, receiverId, command: command as CnCNetCommand, payload };
+
+    const body = bytes.subarray(CNC_NET_TUNNEL_HEADER_SIZE);
+    const hasMagic = body.byteLength >= CNC_NET_COMMAND_MAGIC.byteLength &&
+        matchesMagic(body, CNC_NET_COMMAND_MAGIC);
+    if (hasMagic) {
+        const command = body[CNC_NET_COMMAND_MAGIC.byteLength] as CnCNetCommand;
+        const payload = body.subarray(CNC_NET_COMMAND_MAGIC.byteLength + 1);
+        return { senderId, receiverId, command, payload };
+    }
+    // Without the prefix the packet is the game's own traffic, which the
+    // tunnel relays unchanged.
+    return {
+        senderId,
+        receiverId,
+        command: CnCNetCommand.GameData,
+        payload: body,
+    };
+}
+
+/**
+ * Whether the body of a packet begins with the command prefix.
+ */
+function matchesMagic(body: Uint8Array, magic: Uint8Array): boolean {
+    for (let index = 0; index < magic.byteLength; index++) {
+        if (body[index] !== magic[index]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**

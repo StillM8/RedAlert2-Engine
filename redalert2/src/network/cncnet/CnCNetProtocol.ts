@@ -30,17 +30,33 @@
 /** The commands the tunnel protocol uses. */
 export enum CnCNetCommand {
     /** Relay traffic for a peer through this tunnel. */
-    Tunnel = 0,
+    Tunnel = 0x00,
     /** A peer-to-peer message. */
-    PeerToPeer = 1,
+    PeerToPeer = 0x01,
     /** A peer is leaving. */
-    Disconnect = 2,
+    Disconnect = 0x02,
     /** The tunnel is checking that a peer is alive. */
-    Ping = 3,
+    Ping = 0x03,
     /** A query about the tunnel or the peers on it. */
-    Query = 4,
+    Query = 0x04,
     /** A peer-to-peer reachability test. */
-    TestPeerToPeer = 5,
+    TestPeerToPeer = 0x05,
+    /** Introduce a peer to the tunnel. */
+    Register = 0x07,
+    /** The game's own traffic, relayed unchanged. */
+    GameData = 0x08,
+    /** A peer asks which of the pairs it can reach. */
+    ProbeRequest = 0x0d,
+    /** The answer to a probe. */
+    ProbeReport = 0x0e,
+    /** The sender's tunnel table, in chunks. */
+    TunnelList = 0x0f,
+    /** The pair's ranked tunnel table. */
+    TunnelSet = 0x10,
+    /** The liveness and latency report for a path. */
+    Heartbeat = 0x11,
+    /** Padding, which keeps the traffic's shape unremarkable. */
+    Filler = 0x12,
 }
 
 /** The largest buffer the protocol carries, from `NET_BUF_SIZE`. */

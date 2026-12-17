@@ -57,7 +57,7 @@ export interface CnCNetPlayer {
 }
 
 /** The address of the master server's tunnel list. */
-export const CNC_NET_MASTER_URL = "https://cncnet.org/master-list";
+export const CNC_NET_MASTER_URL = "https://cncnet.org";
 
 /**
  * The client for the C&C Net master server.
@@ -80,7 +80,9 @@ export class CnCNetMasterClient {
      * version the engine does not.
      */
     async listTunnels(supportedVersions?: readonly number[]): Promise<CnCNetTunnel[]> {
-        const response = await this.get("");
+        // The base address is the list itself, so the request asks for it
+        // by name rather than by an empty path.
+        const response = await this.get("/master-list");
         const text = typeof response === "string" ? response : "";
         const tunnels = parseCnCNetMasterList(text);
         if (!supportedVersions || supportedVersions.length === 0) {

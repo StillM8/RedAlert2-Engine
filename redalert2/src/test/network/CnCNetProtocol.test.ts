@@ -138,7 +138,37 @@ describe("C&C Net tunnel packet", () => {
 
         expect([...bytes.subarray(0, 4)]).toEqual([0x44, 0x33, 0x22, 0x11]);
         expect([...bytes.subarray(4, 8)]).toEqual([0x88, 0x77, 0x66, 0x55]);
-        expect(bytes[CNC_NET_TUNNEL_HEADER_SIZE]).toBe(CnCNetCommand.Ping);
+        // Every command but the two bare ones is prefixed with "CNCNET".
+        expect([...bytes.subarray(8, 14)]).toEqual([0x43, 0x4e, 0x43, 0x4e, 0x45, 0x54]);
+        expect(bytes[CNC_NET_TUNNEL_HEADER_SIZE + 6]).toBe(CnCNetCommand.Ping);
+    });
+
+    test("the game's own traffic is relayed unchanged", () => {
+        // The two bare commands carry the payload straight after the header,
+        // with no prefix and no command byte.
+        const payload = Uint8Array.of(9, 8, 7);
+        const bytes = writeCnCNetTunnelPacket({
+            senderId: 3,
+            receiverId: 4,
+            command: CnCNetCommand.GameData,
+            payload,
+        });
+        expect(bytes.byteLength).toBe(CNC_NET_TUNNEL_HEADER_SIZE + payload.byteLength);
+        expect([...bytes.subarray(CNC_NET_TUNNEL_HEADER_SIZE)]).toEqual([9, 8, 7]);
+
+        const packet = readCnCNetTunnelPacket(bytes);
+        expect(packet.command).toBe(CnCNetCommand.GameData);
+        expect([...packet.payload]).toEqual([9, 8, 7]);
+    });
+
+    test("the registration packet carries only the header", () => {
+        const bytes = writeCnCNetTunnelPacket({
+            senderId: 1,
+            receiverId: 0,
+            command: CnCNetCommand.Register,
+            payload: new Uint8Array(0),
+        });
+        expect(bytes.byteLength).toBe(CNC_NET_TUNNEL_HEADER_SIZE);
     });
 
     test("a packet is read back with its identifiers and payload", () => {
