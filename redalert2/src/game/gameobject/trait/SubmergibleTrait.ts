@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { ShipSubmergeChangeEvent } from '@/game/event/ShipSubmergeChangeEvent';
 import { GameSpeed } from '@/game/GameSpeed';
 import { AttackTrait, AttackState } from '@/game/gameobject/trait/AttackTrait';
@@ -8,6 +9,18 @@ import { World } from '@/game/World';
 export class SubmergibleTrait {
     private isActive: boolean = false;
     private cooldownTicks?: number;
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the submerged state decides whether the unit can be hit, and the cooldown decides when it may surface, so two clients that disagree about them see different worlds.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "SubmergibleTrait",
+            this.isActive ? 1 : 0,
+            this.cooldownTicks ?? -1,
+        ]);
+    }
     isSubmerged(): boolean {
         return this.isActive;
     }

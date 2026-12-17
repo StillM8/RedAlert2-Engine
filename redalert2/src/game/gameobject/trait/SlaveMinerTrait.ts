@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyBuildStatus } from './interface/NotifyBuildStatus';
 import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
@@ -101,6 +102,17 @@ export class SlaveMinerTrait {
         this.slaves.clear();
     }
 
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the slaves the miner owns decide what it sends where, so two clients that disagree about them mine differently.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "SlaveMinerTrait",
+            ...[...this.slaves].map((slave: any) => slave?.id ?? -1).sort((a: number, b: number) => a - b),
+        ]);
+    }
     private aliveSlaves(): any[] {
         return [...this.slaves].filter(slave => slave.isSpawned && !slave.isDestroyed && !slave.isDisposed);
     }

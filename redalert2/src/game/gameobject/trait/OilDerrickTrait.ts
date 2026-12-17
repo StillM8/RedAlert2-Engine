@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifySpawn } from './interface/NotifySpawn';
@@ -34,6 +35,18 @@ export class OilDerrickTrait {
      * Antares `ProduceCashDisplay`: the cash payout shows as a flying string
      * over the building. Only the building's own type contributes the flag.
      */
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the derrick's active state and its cash cooldown decide when the derrick pays out, so two clients that disagree about them pay out at different times.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "OilDerrickTrait",
+            this.isActive ? 1 : 0,
+            this.produceCashCooldown,
+        ]);
+    }
     private displayCash(gameObject: GameObject, world: World | undefined, amount: number): void {
         if (!amount) {
             return;

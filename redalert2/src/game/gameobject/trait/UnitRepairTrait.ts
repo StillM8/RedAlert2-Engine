@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { UnitRepairFinishEvent } from '@/game/event/UnitRepairFinishEvent';
 import { UnitRepairStartEvent } from '@/game/event/UnitRepairStartEvent';
 import { GameSpeed } from '@/game/GameSpeed';
@@ -19,6 +20,19 @@ export class UnitRepairTrait {
     private lastRepairTickSuccessful: boolean = false;
     [NotifySpawn.onSpawn](gameObject: GameObject, world: World): void {
         this.resetRallyPoint(gameObject, world);
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the repair status and its cooldown decide whether the unit repairs this tick, so two clients that disagree about them repair at different times.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "UnitRepairTrait",
+            this.status,
+            this.cooldownTicks,
+            this.lastRepairTickSuccessful ? 1 : 0,
+        ]);
     }
     private resetRallyPoint(gameObject: GameObject, world: World): void {
         if (!gameObject.factoryTrait) {

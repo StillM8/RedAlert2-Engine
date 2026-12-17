@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { Weapon } from "@/game/Weapon";
 import { WeaponType } from "@/game/WeaponType";
 import { ArmedTrait } from "@/game/gameobject/trait/ArmedTrait";
@@ -18,6 +19,19 @@ export class OpenToppedTrait implements NotifyTick {
     private ownPrimaryWeapon?: Weapon;
     private attackDisabledByUs: boolean = false;
 
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the passengers the open-topped transport arms decide what it shoots with, so two clients that disagree about them shoot differently.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "OpenToppedTrait",
+            this.lastSignature,
+            this.armedPassengerCount,
+            this.attackDisabledByUs ? 1 : 0,
+        ]);
+    }
     getArmedPassengerCount(): number {
         return this.armedPassengerCount;
     }

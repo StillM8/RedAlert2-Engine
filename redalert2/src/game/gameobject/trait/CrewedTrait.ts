@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { NotifySell } from "@/game/gameobject/trait/interface/NotifySell";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
 import { NotifyCrash } from "@/game/gameobject/trait/interface/NotifyCrash";
@@ -60,6 +61,17 @@ export class CrewedTrait implements NotifyCrash {
         }
     }
 
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * whether the crew has already bailed out decides whether a pilot spawns again, so two clients that disagree about it spawn different survivors.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "CrewedTrait",
+            this.crashPilotsResolved ? 1 : 0,
+        ]);
+    }
     private resolveCrewType(target: any, context: any): string | undefined {
         const override = getAresSideSurvivorOverride(target);
         if (override) return override;

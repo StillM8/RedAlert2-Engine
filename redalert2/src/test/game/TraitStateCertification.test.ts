@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createQualifiedWorld } from "@/test/helpers/DeterministicRestoreHarness";
 import { BerserkTrait } from "@/game/gameobject/trait/BerserkTrait";
 import { CloakableTrait } from "@/game/gameobject/trait/CloakableTrait";
@@ -48,6 +50,30 @@ describe("the trait state certification", () => {
         expect(counterpartTrait.isCloaked()).toBe(false);
 
         expect(first.game.getHash()).not.toBe(second.game.getHash());
+    });
+
+    test("the traits that hold simulation state are all hashed", () => {
+        // Every trait that owns mutable state must mix it into the hash, or
+        // two clients that disagree about it continue together.
+        const traits = [
+            "BerserkTrait",
+            "CloakableTrait",
+            "ParasiteableTrait",
+            "DockTrait",
+            "UnitRepairTrait",
+            "OilDerrickTrait",
+            "SlaveMinerTrait",
+            "SubmergibleTrait",
+            "OpenToppedTrait",
+            "CrewedTrait",
+        ];
+        for (const name of traits) {
+            const source = readFileSync(
+                resolve(import.meta.dir, `../../game/gameobject/trait/${name}.ts`),
+                "utf8",
+            );
+            expect(source).toContain("getHash()");
+        }
     });
 
     test("two units in the same state agree", () => {
