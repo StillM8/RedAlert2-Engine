@@ -609,7 +609,9 @@ export class SoundHandler {
         }
         // Antares `UnitLost.Suppress`: the "unit lost" line stays silent.
         if (!unitLostSuppress && target.isUnit() && !target.rules.spawned && target.owner === this.player) {
-            this.eva.play('EVA_UnitLost');
+            // Ares `EVA.Lost`: the type names the line it plays when it is
+            // lost, instead of the retail "unit lost" line.
+            this.eva.play(target.rules.evaLost ?? 'EVA_UnitLost');
         }
     }
     private handleObjectSpawnSound(event: any): void {

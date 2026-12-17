@@ -211,7 +211,11 @@ export class WarheadRules {
         this.killDriverChance = this.rules.getNumber("KillDriver.Chance", 1);
         this.killDriverOwner = this.rules.getString("KillDriver.Owner", "special");
         this.killDriverRemoveVeterancy = this.rules.getBool("KillDriver.RemoveVeterancy");
-        this.wallAbsoluteDestroyer = this.rules.getBool("WallAbsoluteDestroyer");
+        // Ares names the key `BridgeAbsoluteDestroyer`; the engine's own
+        // name is `WallAbsoluteDestroyer`. A warhead that names either
+        // destroys the walls it hits outright.
+        this.wallAbsoluteDestroyer = this.rules.getBool("WallAbsoluteDestroyer") ||
+            this.rules.getBool("BridgeAbsoluteDestroyer");
         this.wall = this.rules.getBool("Wall");
         this.wood = this.rules.getBool("Wood");
     }

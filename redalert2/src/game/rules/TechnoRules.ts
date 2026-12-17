@@ -609,6 +609,11 @@ export class TechnoRules extends ObjectRules {
     declare auxSound1?: string;
     declare auxSound2?: string;
     declare dieSound?: string;
+    /**
+     * Ares `EVA.Lost`: the voice this type plays when it is lost, instead
+     * of the retail "unit lost" line.
+     */
+    declare evaLost?: string;
     declare moveSound?: string;
     declare enterWaterSound?: string;
     declare leaveWaterSound?: string;
@@ -1240,6 +1245,7 @@ export class TechnoRules extends ObjectRules {
         this.auxSound1 = this.ini.getString("AuxSound1") || undefined;
         this.auxSound2 = this.ini.getString("AuxSound2") || undefined;
         this.dieSound = this.ini.getString("DieSound") || undefined;
+        this.evaLost = this.ini.getString("EVA.Lost") || undefined;
         this.moveSound = this.ini.getString("MoveSound") || undefined;
         this.enterWaterSound = this.ini.getString("EnterWaterSound") || undefined;
         this.leaveWaterSound = this.ini.getString("LeaveWaterSound") || undefined;
