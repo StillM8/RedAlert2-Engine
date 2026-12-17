@@ -125,18 +125,9 @@ export function readCnCNetTunnelPacket(bytes: Uint8Array): CnCNetTunnelPacket {
         const payload = body.subarray(CNC_NET_COMMAND_MAGIC.byteLength + 1);
         return { senderId, receiverId, command, payload };
     }
-    // Without the prefix the packet is one of the two bare commands. A
-    // registration carries nothing after the header, so a packet with no
-    // body is a registration; anything else is the game's own traffic,
-    // which the tunnel relays unchanged.
-    if (body.byteLength === 0) {
-        return {
-            senderId,
-            receiverId,
-            command: CnCNetCommand.Register,
-            payload: body,
-        };
-    }
+    // Without the prefix the packet is the game's own traffic, which the
+    // tunnel relays unchanged. The client that ships with the service reads
+    // it the same way: the prefix is what tells the two apart.
     return {
         senderId,
         receiverId,

@@ -78,11 +78,15 @@ describe("the C&C Net relay transport", () => {
             socket.open();
 
             expect(socket.sent.length).toBe(1);
-            const packet = readCnCNetTunnelPacket(socket.sent[0]);
-            expect(packet.command).toBe(CnCNetCommand.Register);
-            expect(packet.senderId).toBe(77);
-            // The registration carries only the header.
+            // The registration carries only the header: the two identifiers
+            // and nothing else.
             expect(socket.sent[0].byteLength).toBe(8);
+            const view = new DataView(socket.sent[0].buffer);
+            expect(view.getUint32(0, true)).toBe(77);
+            expect(view.getUint32(4, true)).toBe(0);
+            // The tunnel does not answer a registration, so the transport
+            // records that it was sent.
+            expect(transport.isRegistered()).toBe(true);
         }
         finally {
             restore();

@@ -72,6 +72,8 @@ export class CnCNetWebSocketTransport implements CnCNetRelayTransport {
     /** The packets that arrived for the game. */
     private readonly inbound: CnCNetTunnelPacket[] = [];
     private closed = false;
+    /** Whether the peer has introduced itself to the tunnel. */
+    private registered = false;
 
     constructor(options: CnCNetRelayOptions) {
         this.options = options;
@@ -128,7 +130,9 @@ export class CnCNetWebSocketTransport implements CnCNetRelayTransport {
      * Introduce this peer to the tunnel.
      *
      * The registration packet carries only the header, so the tunnel knows
-     * the peer and begins forwarding for it.
+     * the peer and begins forwarding for it. The tunnel does not answer a
+     * registration, so the transport records that it was sent rather than
+     * waiting for a reply.
      */
     private register(): void {
         this.writePacket({
@@ -137,6 +141,14 @@ export class CnCNetWebSocketTransport implements CnCNetRelayTransport {
             command: CnCNetCommand.Register,
             payload: new Uint8Array(0),
         });
+        this.registered = true;
+    }
+
+    /**
+     * Whether the peer has introduced itself to the tunnel.
+     */
+    isRegistered(): boolean {
+        return this.registered;
     }
 
     /**
