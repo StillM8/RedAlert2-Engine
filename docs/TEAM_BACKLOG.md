@@ -105,6 +105,9 @@ resulting diff for stale claims and proprietary information before sharing.
   acted on: the retail Iron Curtain action, and the Ares auxiliary power,
   Kill Drivers, Sonar Reveal, Convert Type, Take Vehicles, Garrison
   Structure and Disable Weapons actions.
+- **The retail AI team keys:** Done. Annoyance, Whiner, Loadable, Full,
+  Autocreate, Prebuild, Reinforce, VeteranLevel, Recruiter, AvoidThreats,
+  GuardSlower, Aggressive and Suicide are all acted on.
 - **The Ares warhead's sonar and weapon-disabling durations:** Done. A
   warhead that names them reveals its target or stops it firing.
 - **The Ares power drain:** Done. A type that names `Drain.Amount` takes

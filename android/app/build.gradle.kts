@@ -20,7 +20,7 @@ android {
             .orElse(1)
             .get()
         versionName = providers.gradleProperty("releaseVersionName")
-            .orElse("0.1.0-beta.11")
+            .orElse("0.1.0-beta.12")
             .get()
 
         manifestPlaceholders["allowCleartext"] = "false"
