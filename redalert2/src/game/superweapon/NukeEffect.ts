@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { Coords } from "@/game/Coords";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { Vector2 } from "@/game/math/Vector2";
@@ -136,6 +137,21 @@ export class NukeEffect extends SuperWeaponEffect {
     private readonly weaponType?: string;
     private readonly options: NukeEffectOptions;
     private legacyPayloadFallback = false;
+
+    /**
+     * The effect's contribution to the lockstep fingerprint.
+     *
+     * The payload fallback decides whether the effect writes its own damage
+     * and warhead onto the weapon or leaves the weapon's own rules alone, so
+     * two peers that disagree about it launch different weapons.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "NukeEffect",
+            super.getHash(),
+            this.legacyPayloadFallback ? 1 : 0,
+        ]);
+    }
 
     constructor(
         type: any,
