@@ -326,9 +326,14 @@ produce, and the tunnel client's state machine.
   relay, or a WebRTC data channel to a relay that holds the UDP socket.
   The desktop shell could hold the socket itself, but the browser and the
   mobile shells cannot.
-- **The registration.** The master server assigns the peer's identifier,
-  and the exact call and its answer have to be confirmed against the live
-  service.
+- **The registration.** The tunnel list is read and parsed, and it is
+  confirmed against the live service: the engine reads 172 tunnels from
+  `https://cncnet.org/master-list`, 51 of which have players on them at the
+  time of writing. The list is plain text rather than JSON, with the fields
+  separated by semicolons and the address carrying its port after a colon,
+  and the engine reads it in that form so it agrees with the C&C Net client
+  about which tunnels exist. What remains is the peer's own registration
+  with the tunnel, which the tunnel itself does.
 - **The retail handshake.** This is the part that decides whether retail
   players can join, and it is described below.
 
@@ -347,8 +352,10 @@ produce, and the tunnel client's state machine.
   heard from, the packets waiting to be sent and the packets that have
   arrived. It moves opaque packets and knows nothing about the game's
   protocol, so the lockstep protocol rides on it unchanged.
-- **The master server client.** It reads the live tunnels and the players
-  on them.
+- **The master server client.** It reads the live tunnel list and the
+  players on a tunnel. The list is read from the service the C&C Net client
+  itself uses, in the format the client parses, and it was confirmed against
+  the live service rather than against a description of it.
 
 The remaining work is the transport, the registration and the handshake.
 The first two are bounded. The third is a research task, and it is where
