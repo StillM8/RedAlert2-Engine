@@ -205,6 +205,15 @@ export function getAttackWeight(
     if (hasAresSelfHealingVeterancy(target)) {
         bonus += 5;
     }
+    // Ares veterancy: a target that cloaks is harder to find and harder to
+    // hit, so it is worth more attention. A target that crushes what it
+    // kills is more dangerous to leave alone.
+    if (hasAresVeteranAbility(target, VeteranAbility.CLOAK)) {
+        bonus += 4;
+    }
+    if (hasAresVeteranAbility(target, VeteranAbility.CRUSHER)) {
+        bonus += 4;
+    }
     // Ares AttachEffect: a target carrying an effect that weakens its armour
     // or its firepower is a cheaper kill, so it is worth more attention. The
     // multipliers come from the authored definition on the target's rules.
