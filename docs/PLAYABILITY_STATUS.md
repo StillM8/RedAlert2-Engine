@@ -1,5 +1,7 @@
 # What has actually worked
 
+For the combined compatibility build, see the [dated release evidence matrix and Mac handoff gates](INTEGRATED_RELEASE_EVIDENCE.md). It distinguishes this run from earlier tests against owned game files.
+
 This engine is an alternative runtime, **not yet a drop-in replacement** for every original game, map or mod. A passing parser test is not a completed match. These entry-point gates are opt-in and use a disposable Chromium profile. They neither copy commercial archives into the repo nor execute native mod DLLs.
 
 | Scope | Demonstrated | Not covered by this evidence |

@@ -275,7 +275,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const gameResBoxApi = new GameResBoxApi(this.strings, this.rootEl, this.fsAccessLib as any);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');

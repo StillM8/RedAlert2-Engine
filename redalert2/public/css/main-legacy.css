@@ -228,6 +228,12 @@ html:-moz-full-screen body {
   }
 
 #ra2web-root .menu-button {
+    /* The game supplies the SHP button artwork beneath this DOM label. */
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
     cursor: default;
     text-align: center;
     box-sizing: border-box;
@@ -238,6 +244,11 @@ html:-moz-full-screen body {
     -moz-user-select: none;
     -ms-user-select: none;
     user-select: none;
+}
+
+#ra2web-root .menu-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
 }
 
 #ra2web-root .menu-button.disabled {
@@ -2460,7 +2471,45 @@ input[type="range"]:focus {
     margin: 8px 0 15px 0;
 }
 
+/* An oversized logical game/splash surface can make mobile Chromium
+   auto-zoom the entire document after rotation. It is not interactive while
+   choosing files. Constrain only that backdrop; restore gameplay sizing
+   automatically when the dialog closes. */
+#ra2web-root:has(> .game-res-viewport[open]) {
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
+    overflow: clip;
+}
+#ra2web-root .game-res-viewport {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border: none;
+    overflow: hidden;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+}
+#ra2web-root .game-res-viewport::backdrop { background: #101318; }
+#ra2web-root .game-res-box .message-box-footer:empty { display: none; }
+#ra2web-root .game-res-box button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
 #ra2web-root .game-res-box.message-box .close-button {
+    appearance: none;
+    padding: 0;
+    border: none;
+    background-color: transparent;
+    background-position: center;
+    background-repeat: no-repeat;
     background-image: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB3aWR0aD0iMjRweCIgaGVpZ2h0PSIyNHB4IiB2aWV3Qm94PSIwIDAgMjQgMjQiIHZlcnNpb249IjEuMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+CiAgICA8IS0tIEdlbmVyYXRvcjogU2tldGNoIDUyLjIgKDY3MTQ1KSAtIGh0dHA6Ly93d3cuYm9oZW1pYW5jb2RpbmcuY29tL3NrZXRjaCAtLT4KICAgIDx0aXRsZT5iYXNlbGluZS1jbG9zZS0yNHB4PC90aXRsZT4KICAgIDxkZXNjPkNyZWF0ZWQgd2l0aCBTa2V0Y2guPC9kZXNjPgogICAgPGcgaWQ9InJlQ3JlYXRlIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIj4KICAgICAgICA8ZyBpZD0idHhWaWV3X2dyYXBocyIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTExMzIuMDAwMDAwLCAtMTk4LjAwMDAwMCkiIGZpbGw9InllbGxvdyIgZmlsbC1ydWxlPSJub256ZXJvIj4KICAgICAgICAgICAgPGcgaWQ9Ikdyb3VwLTE0IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMzAuMDAwMDAwLCAxNzYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICA8ZyBpZD0iR3JvdXAtMTAiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIyLjAwMDAwMCwgMTYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICAgICAgPGcgaWQ9ImJhc2VsaW5lLWNsb3NlLTI0cHgiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDc4MC4wMDAwMDAsIDYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICAgICAgICAgIDxwb2x5Z29uIGlkPSJTaGFwZSIgcG9pbnRzPSIxOSA2LjQxIDE3LjU5IDUgMTIgMTAuNTkgNi40MSA1IDUgNi40MSAxMC41OSAxMiA1IDE3LjU5IDYuNDEgMTkgMTIgMTMuNDEgMTcuNTkgMTkgMTkgMTcuNTkgMTMuNDEgMTIiPjwvcG9seWdvbj4KICAgICAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgIDwvZz4KICAgICAgICA8L2c+CiAgICA8L2c+Cjwvc3ZnPg==");
     width: 24px;
     height: 24px;
@@ -2549,6 +2598,36 @@ input[type="range"]:focus {
 
 #ra2web-root .game-res-box.message-box .message-box-content em {
     font-size: 11px;
+}
+
+/* The setup form is browser UI: keep its controls within the physical
+   viewport instead of scaling desktop art or clipping it after rotation. */
+@media (max-width: 700px), (max-height: 610px) {
+    #ra2web-root .game-res-box.message-box {
+        width: min(640px, calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        height: auto;
+        max-height: calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        box-sizing: border-box;
+        margin: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+    }
+    #ra2web-root .game-res-box.message-box .message-box-content { padding: 5px 14px 10px; }
+    #ra2web-root .game-res-box.message-box .message-box-content .title { padding: 0 30px; }
+    #ra2web-root .game-res-box.message-box .link-field { flex-wrap: wrap; gap: 4px; }
+    #ra2web-root .game-res-box .link-field input { min-width: 0; }
+}
+@media (max-width: 550px), (max-height: 560px) {
+    #ra2web-root .game-res-box.message-box .drop-container { background-image: none; }
+    #ra2web-root .game-res-box.message-box .message-box-content .drop-container .drop-figures { display: none; }
+}
+@media (pointer: coarse) {
+    #ra2web-root .game-res-box.message-box .close-button {
+        width: 44px; height: 44px; top: 0; right: 0;
+    }
+    #ra2web-root .game-res-box.message-box .dialog-button { min-height: 44px; }
+    #ra2web-root .game-res-box.message-box input { min-height: 32px; font-size: 16px; }
 }
 
 #ra2web-root .patch-notes-box.message-box .message-box-content {

@@ -3,10 +3,13 @@
 // picker and a minimal sidebar host instead of requiring retail menu artwork.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { makeTerrainTile } from "../src/test/data/tmpTerrainFixture";
 import { zipBytes } from "../src/test/content/zipFixture";
 const origin = new URL(process.env.RA2_PLAYTEST_URL ?? "http://127.0.0.1:4000").origin;
 if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname)) throw new Error("Use a loopback Vite server");
-const browser = await chromium.launch({ executablePath: process.env.RA2_CHROMIUM || undefined, headless: true });
+const browser = await chromium.launch({ executablePath: process.env.RA2_CHROMIUM || undefined, headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
     await context.route("**/*", (route) => {
@@ -23,6 +26,7 @@ try {
     const archive = zipBytes({
         "Release/MODCD.INI": "[General]\nID=probe-fixture\nName=Archive probe\nVersion=1.2\n",
         "Release/RULESMD.INI": "[#include]\n1=Rules/Units.ini\n[FixtureUnit]\nStrength=25\n",
+        "Release/Probe01.UbN": makeTerrainTile(true, 20),
         "Release/Rules/Units.ini": "[FixtureUnit]\nStrength=150\n",
     });
     await page.evaluate(async ({ bytes }: { bytes: number[] }) => {
@@ -83,6 +87,48 @@ try {
     assert.deepEqual(result, { id: "mod:probe-fixture", name: "Archive probe", version: "1.2", profile: "yr",
         status: "needs-base", strength: 150, diagnostics: 0 });
     console.log(JSON.stringify(result));
+    const palette = new Uint8Array(768);
+    palette.set([0, 63, 0], 19*3); palette.set([0, 0, 63], 20*3); palette.set([63, 0, 0], 23*3);
+    const baseFiles = { "probe01.ubn": [...makeTerrainTile(false, 19)], "isoubn.pal": [...palette],
+        "urbannmd.ini": [...new TextEncoder().encode("[General]\nBridgeSet=0\nWoodBridgeSet=0\nCliffSet=0\nWaterCliffs=0\nDestroyableCliffs=0\n[TileSet0000]\nFileName=probe\nSetName=Ground\nTilesInSet=1\n")] };
+    await page.evaluate(async files => {
+        const base = await (await navigator.storage.getDirectory()).getDirectoryHandle("terrain-base", { create: true });
+        for (const [name, bytes] of Object.entries(files)) {
+            const writer = await (await base.getFileHandle(name, { create: true })).createWritable();
+            await writer.write(new Uint8Array(bytes)); await writer.close();
+        }
+    }, baseFiles);
+    const frames = [], images: string[] = [];
+    const evidence = process.env.RA2_TERRAIN_EVIDENCE_DIR;
+    if (evidence) await mkdir(evidence, { recursive: true });
+    for (const mod of [false, true, false]) {
+        // Cold pages avoid carrying VFS, decoded images or textures between selections.
+        await page.reload();
+        const frame = await page.evaluate(async selected => {
+            const load = (path: string) => import(path);
+            (await load("/@react-refresh")).injectIntoGlobalHook(window);
+            Object.assign(window, { $RefreshReg$: () => {}, $RefreshSig$: () => (type: unknown) => type });
+            return (await load("/scripts/terrainFrameGate.ts")).drawTerrainFrame(selected);
+        }, mod);
+        console.log("WebGL", mod ? "mod" : "base", JSON.stringify(frame));
+        assert.ok(frame.hole && frame.draws > 0 && frame.error === 0, "Missing real terrain draw");
+        const png = await page.locator("canvas").getAttribute("data-frame");
+        assert.ok(png?.startsWith("data:image/png;base64,"), "Could not capture rendered canvas");
+        if (evidence) {
+            const label = ["original", "override", "restored"][frames.length];
+            await writeFile(join(evidence, label + ".png"), Buffer.from(png.split(",")[1], "base64"));
+        }
+        images.push(png); frames.push(frame);
+    }
+    const [base, mod, restored] = frames;
+    assert.ok(base.green.count > 1000 && !base.red.count && !base.blue.count, "Original terrain did not render");
+    assert.ok(mod.blue.count > 1000 && !mod.green.count && mod.red.count > 100, "Selected terrain/overhang missing");
+    for (const edge of ["left", "top", "right", "bottom"]) assert.ok(Math.abs(base.green[edge] - mod.blue[edge]) <= 1, "Base diamond moved: " + edge);
+    assert.ok(mod.red.right > mod.blue.right && mod.red.bottom > mod.blue.bottom, "Overhang clipped by base bounds");
+    assert.notEqual(images[1], images[0], "Mod did not change the rendered frame");
+    assert.equal(images[2], images[0], "Restored frame was not byte-for-byte identical");
+    assert.deepEqual(restored, base, "Deselection must restore original terrain");
+    console.log("PASS authored base → imported override → restored base, real WebGL pixels");
 } finally {
     await browser.close();
 }

@@ -2,6 +2,7 @@
 // input is authored here; no retail files, mod download or personal profile.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { makeTerrainTile } from "../src/test/data/tmpTerrainFixture";
 import { MixEntry } from "../src/data/MixEntry";
 import { zipBytes } from "../src/test/content/zipFixture";
 
@@ -47,6 +48,7 @@ for (const offset of [2, 4, 6, 12, 14]) s.setUint16(offset, 1, true);
 s.setUint32(28, 32, true); shp[32] = 19;
 const pal = new Uint8Array(768); pal.set([51, 13, 2], 19 * 3);
 const loose: Files = { "Fixture.VXL": vxl, "FiXtUrE.HvA": hva, "ICON.SHP": shp, "COLORS.PAL": pal };
+for (const suffix of ["TeM", "SnO", "UrB", "UbN", "DeS", "LuN"]) loose["Probe01." + suffix] = makeTerrainTile(true);
 const withLocal = (files: Files) => mix({ "local.mix": mix(files) });
 
 const browser = await chromium.launch({ executablePath: process.env.RA2_CHROMIUM || undefined });
@@ -67,17 +69,24 @@ try {
         if (new URL(socket.url()).host !== new URL(origin).host) { external.push(socket.url()); socket.close(); }
         else socket.connectToServer();
     });
-    const page = await context.newPage();
-    await page.goto(origin + "/__owned_art_gate");
-    await page.evaluate(async () => {
-        const load = (path: string) => import(path);
-        (await load("/@react-refresh")).injectIntoGlobalHook(window);
-        Object.assign(window, { $RefreshReg$: () => {}, $RefreshSig$: () => (type: unknown) => type });
-        await load("/src/setupThreeGlobal.ts");
-        await load("/src/engine/gameRes/GameResImporter.ts");
-    });
+    async function openCase() {
+        // Each case is an independent import. Dispose its page and WASM heap
+        // before using the next, while the context retains the real OPFS.
+        const page = await context.newPage();
+        if (process.env.RA2_IMPORT_VERBOSE) page.on("console", msg => console.log(msg.type(), msg.text()));
+        await page.goto(origin + "/__owned_art_gate");
+        await page.evaluate(async () => {
+            const load = (path: string) => import(path);
+            (await load("/@react-refresh")).injectIntoGlobalHook(window);
+            Object.assign(window, { $RefreshReg$: () => {}, $RefreshSig$: () => (type: unknown) => type });
+            await load("/src/setupThreeGlobal.ts");
+            await load("/src/engine/gameRes/GameResImporter.ts");
+        });
+        return page;
+    }
 
     async function run(label: string, via: "folder" | "zip", ra2: Uint8Array, expectedError?: RegExp, splash = false) {
+        const page = await openCase();
         const inputs: Files = {
             "RA2.MIX": ra2, "LANGUAGE.MIX": mix(), "MULTI.MIX": mix(), ...loose,
             "UNRELATED.EXE": encode("excluded marker; not a program"),
@@ -110,6 +119,7 @@ try {
             const model = new VxlFile(await targetDir.openFile("fixture.vxl")), pose = new HvaFile(await targetDir.openFile("fixture.hva"));
             return { copied, voxel: [model.voxelCount, model.sections[0]?.name], pose: [pose.sections[0]?.matrices.length, pose.sections[0]?.name] };
         }, { label, via, entries, zip: via === "zip" ? [...zipBytes(inputs)] : [] });
+        await page.close();
         if (expectedError) assert.match(result.error ?? "unexpected success", expectedError, label);
         else {
             assert.equal(result.error, undefined, label + ": " + result.error);
