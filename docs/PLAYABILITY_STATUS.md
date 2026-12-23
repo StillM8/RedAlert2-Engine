@@ -21,3 +21,5 @@ Next evidence should be tied to an observable original-game result:
 4. Check desktop/native and mobile shells independently; browser evidence does not certify device packaging, touch input, audio or GPU rendering. Reproduce multiplayer/determinism separately with two genuine clients.
 
 The earlier skirmish checkpoint ran 2,277 tests across 361 files and four opt-in browser scenarios (vanilla production, expansion production, ordinary mod overlay, vanilla save/outcome). This campaign pass adds three distinct real scenario gates. They use the actual owned RA2, YR and Mental Omega content; the regression suite primarily uses synthetic data. Neither the test count nor passing three mission openings is a percentage of gameplay parity.
+
+**Campaign and Mental Omega checkpoint:** The complete Bun suite passed **2,290/2,290 tests**, with zero skipped or failed, across 365 files (15,822 assertions). The entry type-check and production build also passed. The three Chromium campaign checks above are separate live runs, not part of that unit/integration test count.

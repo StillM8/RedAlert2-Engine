@@ -75,6 +75,12 @@ describe('GameProfile detection', () => {
             'eva.ini': 'evamo.ini',
             'sound.ini': 'soundmo.ini',
             'missions.pkt': 'missionsmo.pkt',
+            'temperatmd.ini': 'temperatmo.ini',
+            'snowmd.ini': 'snowmo.ini',
+            'urbanmd.ini': 'urbanmo.ini',
+            'urbannmd.ini': 'urbannmo.ini',
+            'desertmd.ini': 'desertmo.ini',
+            'lunarmd.ini': 'lunarmo.ini',
         });
         expect(getGameProfile('mental-omega').multiplayerMapListFiles).toEqual([
             'INI/MentalOmegaMaps.ini',
