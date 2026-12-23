@@ -5,6 +5,7 @@ import { TechTypeExistsCondition } from "@/game/trigger/condition/TechTypeExists
 export class HouseOwnsTechnoTypeCondition extends TechTypeExistsCondition {
     check(context: any): boolean {
         const owner = this.player ?? resolveTriggerHousePlayer(context, this.trigger);
-        return !!owner && this.count(context, owner) >= this.minimum;
+        const count = owner ? this.count(context, owner) : undefined;
+        return count !== undefined && count >= this.minimum;
     }
 }

@@ -3,6 +3,7 @@ import { TechTypeExistsCondition } from "@/game/trigger/condition/TechTypeExists
 /** Ares event 86: no more than the requested count exist across all houses. */
 export class TechnoTypeDoesNotExistMoreThanCondition extends TechTypeExistsCondition {
     check(context: any): boolean {
-        return this.count(context) <= this.minimum;
+        const count = this.count(context);
+        return count !== undefined && count <= this.minimum;
     }
 }
