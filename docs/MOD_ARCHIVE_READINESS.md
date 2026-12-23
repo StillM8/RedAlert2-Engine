@@ -63,3 +63,7 @@ The [real retail skirmish gate](RETAIL_SKIRMISH_GATE.md) covers the next step fr
    the first divergence, not just whether loading succeeded.
 4. Only add platform, multiplayer or mod-support claims after a named
    platform test or two-peer replay. Keep commercial assets local.
+
+### From import to a real unit
+
+For a separate installed-content test, see [the retail skirmish gate](RETAIL_SKIRMISH_GATE.md#install-an-ordinary-mod-and-use-it-in-a-real-match). It imports a small ordinary ZIP through Mods, cold starts from a clean URL, launches a match from an owned RA2 installation and checks the authored stat on a real spawned vehicle. No retail content ships with that test.

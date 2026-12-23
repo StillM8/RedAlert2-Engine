@@ -20,10 +20,13 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRetailSource } from "./playtest-retail-source";
+import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
 const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
+const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
+if (referenceMod && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
 const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
 
@@ -73,14 +76,8 @@ try {
     console.log(`opening ${gameUrl}`);
     await page.goto(gameUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
 
-    // The playtest starts from an empty storage, so a run is not affected by the
-    // remains of an earlier one.
-    await page.evaluate(async () => {
-        const root = await navigator.storage.getDirectory();
-        for await (const name of root.keys()) {
-            await root.removeEntry(name, { recursive: true }).catch(() => { });
-        }
-    });
+    // The fresh nonpersistent browser context has an empty storage sandbox.
+    // Do not clear OPFS while the application is already starting.
 
     /** Wait for the main menu, which takes a while when the content is served. */
     async function waitForScreen(name: string, timeout = 240_000): Promise<boolean> {
@@ -131,6 +128,23 @@ try {
     await page.waitForFunction(() => {
         return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
     }, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
+    let referenceBaseline: Baseline | undefined;
+    if (referenceMod) {
+        referenceBaseline = await installReferenceMod(page);
+        if (!await waitForScreen("HomeScreen")) throw new Error("Mod selection did not return to main menu.");
+        // Remove the explicit ?content route. The mod must survive an independent cold start.
+        const clean = new URL(gameUrl); clean.searchParams.delete("content"); clean.searchParams.delete("mod");
+        await page.goto(clean.href, { waitUntil: "domcontentloaded" });
+        if (!await waitForScreen("HomeScreen")) throw new Error("Cold restart of imported mod did not reach Home.");
+        await verifyRestoredReference(page);
+        await dismissDialogs();
+        await page.evaluate(() => (window as any).__ra2debug.mainMenuController.goToScreen(1));
+        if (!await waitForScreen("SkirmishScreen")) throw new Error("Modded skirmish lobby did not open.");
+        await page.waitForFunction(() => typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function",
+            undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
+        const mode = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts.gameMode);
+        if (mode !== referenceBaseline.mode) throw new Error("Game mode changed during cold restore.");
+    }
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     await page.evaluate(() => {
@@ -146,6 +160,7 @@ try {
         throw error;
     });
     console.log("the game is running");
+    if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
 
     // Snapshot immediately, then observe without injecting resources, spawning
     // units or running debug simulation steps. The first snapshot is the baseline.
