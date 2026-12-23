@@ -20,6 +20,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRetailSource } from "./playtest-retail-source";
+import { verifySaveResumeAndOutcome } from "./playtest-save-outcome";
 import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
 import { EngineType } from "../src/engine/EngineType";
 import { ObjectType } from "../src/engine/type/ObjectType";
@@ -29,6 +30,8 @@ const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
 const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
 if (retailProfile !== "ra2" && retailProfile !== "yr") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2 or yr.");
 if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
+const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1";
+if (saveOutcome && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("Save/outcome qualification requires an explicitly owned retail source.");
 const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
 if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile !== "ra2")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
 const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
@@ -182,46 +185,57 @@ try {
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
 
-    // Snapshot immediately, then observe without injecting resources, spawning
-    // units or running debug simulation steps. The first snapshot is the baseline.
-    const samples: SkirmishSample[] = [];
-    for (let sample = 0; sample <= SAMPLES; sample++) {
-        if (sample) await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
-        const state = await page.evaluate((types): SkirmishSample => {
-            const game = (window as any).__ra2debug?.game;
-            if (!game) return { missing: true };
-            const objects = game.getWorld?.().getAllObjects?.() ?? [];
-            const combatants = game.playerList?.getCombatants?.() ?? [];
-            return {
-                tick: game.currentTick,
-                objects: objects.length,
-                hash: game.getHash?.(),
-                perPlayer: combatants.map((player: any) => ({
-                    slot: player.playerListIndex,
-                    buildingsBuilt: player.getUnitsBuilt?.(types.building) ?? NaN,
-                    unitsBuilt: types.mobile.reduce((n, type) => n + (player.getUnitsBuilt?.(type) ?? NaN), 0),
-                    house: player.houseName ?? player.country?.id ?? "?",
-                    ai: !!player.isAi,
-                    units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
-                    buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
-                    credits: Math.round(player.credits ?? 0),
-                })),
-            };
-        }, { building: ObjectType.Building, mobile: [ObjectType.Infantry, ObjectType.Vehicle, ObjectType.Aircraft] });
-        samples.push(state);
-        console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
-        if (sample && !assessSkirmish(samples, pageErrors).length) break;
+    if (saveOutcome) {
+        // Separate acceptance criterion: do not spend two minutes re-proving AI
+        // production on every save/restore diagnosis. Enter once real actors exist.
+        await page.waitForFunction(() => {
+            const d = (window as any).__ra2debug;
+            return d?.game?.currentTick > 5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
+        }, undefined, { timeout: 65000 });
+        await verifySaveResumeAndOutcome(page);
+        if (pageErrors.length) throw new Error("Uncaught error during save/outcome gate: " + pageErrors.join("; "));
+    } else {
+        // Snapshot immediately, then observe without injecting resources, spawning
+        // units or running debug simulation steps. The first snapshot is the baseline.
+        const samples: SkirmishSample[] = [];
+        for (let sample = 0; sample <= SAMPLES; sample++) {
+            if (sample) await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
+            const state = await page.evaluate((types): SkirmishSample => {
+                const game = (window as any).__ra2debug?.game;
+                if (!game) return { missing: true };
+                const objects = game.getWorld?.().getAllObjects?.() ?? [];
+                const combatants = game.playerList?.getCombatants?.() ?? [];
+                return {
+                    tick: game.currentTick,
+                    objects: objects.length,
+                    hash: game.getHash?.(),
+                    perPlayer: combatants.map((player: any) => ({
+                        slot: player.playerListIndex,
+                        buildingsBuilt: player.getUnitsBuilt?.(types.building) ?? NaN,
+                        unitsBuilt: types.mobile.reduce((n, type) => n + (player.getUnitsBuilt?.(type) ?? NaN), 0),
+                        house: player.houseName ?? player.country?.id ?? "?",
+                        ai: !!player.isAi,
+                        units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
+                        buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
+                        credits: Math.round(player.credits ?? 0),
+                    })),
+                };
+            }, { building: ObjectType.Building, mobile: [ObjectType.Infantry, ObjectType.Vehicle, ObjectType.Aircraft] });
+            samples.push(state);
+            console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
+            if (sample && !assessSkirmish(samples, pageErrors).length) break;
+        }
+
+        const screenshot = process.env.PLAYTEST_SCREENSHOT || join(await mkdtemp(join(tmpdir(), "ra2-skirmish-")), "match.png");
+        await page.screenshot({ path: screenshot });
+        console.log(`screenshot: ${screenshot}`);
+        console.log(`console errors: ${errors.length}`);
+        for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
+
+        const failures = assessSkirmish(samples, pageErrors);
+        if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
+        console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
     }
-
-    const screenshot = process.env.PLAYTEST_SCREENSHOT || join(await mkdtemp(join(tmpdir(), "ra2-skirmish-")), "match.png");
-    await page.screenshot({ path: screenshot });
-    console.log(`screenshot: ${screenshot}`);
-    console.log(`console errors: ${errors.length}`);
-    for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
-
-    const failures = assessSkirmish(samples, pageErrors);
-    if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
-    console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
 } finally {
     try { await browser.close(); } finally { await retail?.close(); }
 }
