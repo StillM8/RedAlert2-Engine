@@ -9,6 +9,7 @@ interface PlayerOwnedObject {
     name: string;
     type: ObjectType;
     owner: Player;
+    initialFactoryOwnerId?: string | null;
     buildLimit: number;
     rules?: any;
     limboData?: any;
@@ -105,6 +106,12 @@ export class Player {
     addOwnedObject(object: PlayerOwnedObject): void {
         const objects = this.getOrCreateObjectsForType(object.type);
         objects.add(object);
+        // The object factory constructs an unowned building with a type name, not a Player.
+        // Remember its first real country here, before a capture can replace the owner.
+        if (object.type === ObjectType.Building && object.initialFactoryOwnerId === undefined) {
+            const firstCountry = object.owner?.country ?? this.country;
+            object.initialFactoryOwnerId = firstCountry?.id || firstCountry?.name || null;
+        }
         object.owner = this;
         this.objectsById.set(object.id, object);
     }

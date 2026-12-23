@@ -7,6 +7,8 @@ import { Prng } from "@/game/Prng";
 import { Replay } from "@/network/gamestate/Replay";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
 import { registerObjectTraitFactory } from "@/game/state/ObjectTraitFactoryRegistry";
+import { Building } from "@/game/gameobject/Building";
+import { GameObject } from "@/game/gameobject/GameObject";
 import { World } from "@/game/World";
 import { UnitSelection } from "@/game/gameobject/selection/UnitSelection";
 
@@ -111,6 +113,7 @@ function restore(game: any, state: unknown) {
 describe("world state snapshot", () => {
     test("round-trips core world, player, selection, PRNG, and trait state", () => {
         const source = makeWorld(11);
+        source.owner.buildingsCaptured = 3;
         source.owner.aresFirestormActive = true;
         source.owner.aresFirestormSuperWeaponActive = true;
         source.owner.aresFirestormTriggerActive = true;
@@ -128,12 +131,83 @@ describe("world state snapshot", () => {
         expect(target.game.currentTick).toBe(12);
         expect(target.game.prng.getHash()).toBe(expectedPrngHash);
         expect(target.owner.credits).toBe(0);
+        expect(target.owner.buildingsCaptured).toBe(3);
+        // v1 did not record this display statistic. Do not carry stale totals between loads.
+        delete snapshot.players[0].buildingsCaptured;
+        restore(target.game, snapshot);
+        expect(target.owner.buildingsCaptured).toBe(0);
         expect(target.owner.aresFirestormActive).toBe(true);
         expect(target.owner.aresFirestormSuperWeaponActive).toBe(true);
         expect(target.owner.aresFirestormTriggerActive).toBe(true);
         expect(target.object.direction).toBe(90);
         expect(target.object.testTrait.value).toBe(1);
         expect(target.game.unitSelection.isSelected(target.object as any)).toBe(true);
+    });
+
+    test("records the first real building owner exactly once, including after recapture", () => {
+        const country = (id: string) => ({ id, name: id, isPlayable: () => true }) as any;
+        const neutral = new Player("Tech sponsor", country("NeutralCountry"));
+        const enemy = new Player("Capturing side", country("CombatCountry"));
+        const building = new Building("FixtureLab", {} as any, {});
+        building.id = 31;
+        building.position = { worldPosition: { x: 0, y: 0, z: 0 } };
+        neutral.addOwnedObject(building as any);
+        expect(building.initialFactoryOwnerId).toBe("NeutralCountry");
+        expect(building.getHash()).toBe(GameObject.prototype.getHash.call(building));
+        neutral.removeOwnedObject(building as any);
+        enemy.addOwnedObject(building as any);
+        expect(building.initialFactoryOwnerId).toBe("NeutralCountry");
+        // Same identity/position/current owner: original country is still simulation state.
+        const fromEnemy = new Building("FixtureLab", {} as any, {});
+        fromEnemy.id = building.id;
+        fromEnemy.position = building.position;
+        const secondEnemy = new Player("Capturing side", country("CombatCountry"));
+        secondEnemy.addOwnedObject(fromEnemy as any);
+        expect(building.getHash()).not.toBe(fromEnemy.getHash());
+        enemy.removeOwnedObject(building as any);
+        neutral.addOwnedObject(building as any);
+        expect(building.initialFactoryOwnerId).toBe("NeutralCountry");
+    });
+
+    test("a transferred building keeps its original country through a serialized checkpoint", () => {
+        const asLab = (fixture: ReturnType<typeof makeWorld>, original: string) => {
+            fixture.owner.removeOwnedObject(fixture.object);
+            fixture.object.type = ObjectType.Building;
+            fixture.object.isInfantry = () => false;
+            fixture.object.isBuilding = () => true;
+            fixture.object.initialFactoryOwnerId = original;
+            fixture.owner.addOwnedObject(fixture.object);
+            return fixture;
+        };
+        const source = asLab(makeWorld(13), "OriginalTechCountry");
+        const snapshot = JSON.parse(JSON.stringify(captureWorldState(source.game)));
+        expect(snapshot.objects[0].core.initialFactoryOwnerId).toBe("OriginalTechCountry");
+        const target = asLab(makeWorld(13), "CurrentHolder");
+        restore(target.game, snapshot);
+        expect(target.object.owner).toBe(target.owner);
+        expect(target.object.initialFactoryOwnerId).toBe("OriginalTechCountry");
+        expect(captureWorldState(target.game).objects[0].core.initialFactoryOwnerId).toBe("OriginalTechCountry");
+        // Original country was optional in v1. Preserve a map-initialized origin if it exists.
+        delete snapshot.objects[0].core.initialFactoryOwnerId;
+        restore(target.game, snapshot);
+        expect(target.object.initialFactoryOwnerId).toBe("OriginalTechCountry");
+        // But if an old save must recreate the building, do not relabel its holder as its origin.
+        const fresh = asLab(makeWorld(13), "NotKnowledgeAboutTheOrigin");
+        fresh.world.removeObject(fresh.object);
+        fresh.owner.removeOwnedObject(fresh.object);
+        fresh.object.owner = undefined;
+        delete fresh.object.initialFactoryOwnerId;
+        restoreWorldState(fresh.game, snapshot, {
+            strict: true,
+            createObject: () => fresh.object,
+            spawnObject: obj => fresh.world.spawnObject(obj),
+            unspawnObject: () => undefined,
+        });
+        expect(fresh.object.owner).toBe(fresh.owner);
+        expect(fresh.object.initialFactoryOwnerId).toBeNull();
+        const invalid = JSON.parse(JSON.stringify(snapshot));
+        invalid.objects[0].core.initialFactoryOwnerId = 12;
+        expect(() => restore(target.game, invalid)).toThrow(/initial building country/i);
     });
 
     test("rejects duplicate object identities transactionally", () => {

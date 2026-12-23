@@ -40,6 +40,7 @@ import { BotManager } from './BotManager';
 import { getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from './gameopts/GameOpts';
 import type { CampaignSession } from './gameopts/GameOpts';
 import { TheaterType } from '@/engine/TheaterType';
+import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/MultiEngineerPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -80,7 +81,7 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, skipStalemate: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy"): Game {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
@@ -90,7 +91,13 @@ export class GameFactory {
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
-        const rules: Rules = new Rules(mergedRules, debugFlags);
+        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy);
+        if (engineerPolicy !== "legacy") {
+            // The existing single-player flag is supplied by the launch path; never count
+            // players to decide the rules of a live network session with one human.
+            const session = campaignMode ? "campaign" : isSinglePlayer ? "skirmish" : "network";
+            gameOpts = { ...gameOpts, multiEngineer: resolveMultiEngineerMode(engineerPolicy, session, gameOpts.multiEngineer) };
+        }
         const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags);
         const ai: Ai = new Ai(aiConfig);
         if (mapFile.specialFlags) {
@@ -116,7 +123,7 @@ export class GameFactory {
         const game: Game = new Game(world, gameMap, rules, art, ai, randomSeed1, randomSeed2, gameOpts, gameModeType, playerList, unitSelection, alliances, tickCounter, objectFactory, botManager);
         game.configureCampaign(mapFile, campaignSession, campaignMode);
         new ActionFactoryReg().register(actionFactory, game, undefined);
-        this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, skipStalemate, speedCheat);
+        this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);
         const productionTrait: ProductionTrait = game.traits.get(ProductionTrait) as ProductionTrait;
         const theaterType = gameMap.getTheaterType();
         const theaterName = theaterType !== undefined

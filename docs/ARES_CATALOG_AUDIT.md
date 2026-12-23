@@ -2,6 +2,8 @@
 
 This inventory is mechanically extracted from the current TypeScript catalog. It is a planning index, **not** an independent verification of each claim. Snapshot: November 2026; the working tree contains uncommitted changes, so this is not tied to a reproducible commit. Regenerate the tables after catalog changes and record the commit/dirty state.
 
+**Later implementation:** The two `restored/multiengineer*` entries marked missing below describe this November snapshot, not the current code. The [current compatibility matrix](AresCompatibilityMatrix.md) reports the source-only skirmish and the remaining release-specific gates.
+
 ## Two independent inventories: do not merge their counts
 
 `ARES_FEATURE_CATALOG` is indexed by 133 documentation leaves. `ARES_IMPLEMENTATION_CAPABILITIES` is a separate list of 26 MO-required implementation slices. The lists have different identifiers and scopes; a missing leaf status can coexist with a partial implementation slice. For example, the PCX leaf has a default missing status even though the PCX implementation slice and HUD path exist. Neither list is an exhaustive source-code call-site audit. A missing status means **unclassified or missing according to that record**, not proof that no code exists. Complete means complete only as claimed within that record, not MO parity.

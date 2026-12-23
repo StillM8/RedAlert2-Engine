@@ -430,7 +430,7 @@ export class Gui {
             const { ReplayStorageMemStorage } = await import('./gui/replay/ReplayStorageMemStorage.js');
             replayManager = new ReplayManager(new ReplayStorageMemStorage());
         }
-        const rules = new Rules(Engine.getRules(), undefined);
+        const rules = new Rules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy());
         const mainMenuRootScreen = new MainMenuRootScreen(subScreens, this.uiScene, this.strings, Engine.images, this.jsxRenderer, this.messageBoxApi, this.appVersion, this.config, videoSrc, this.sound, this.music, this.generalOptions, this.localPrefs, this.fullScreen, this.mixer, this.keyBinds, this.rootController, rules);
         (mainMenuRootScreen as any).replayManager = replayManager;
         this.rootController.addScreen(ScreenType.MainMenuRoot, mainMenuRootScreen);

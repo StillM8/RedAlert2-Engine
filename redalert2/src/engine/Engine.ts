@@ -26,6 +26,7 @@ import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
 import { gamePathKey } from './GamePath';
 import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
+import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
 type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
     type: TheaterType;
@@ -550,6 +551,10 @@ export class Engine {
                 ? stringUtils.binaryStringToUint8Array(effective.ini.toString())
                 : this.vfs.openFile(fileName).getBytes());
         }
+        // This formerly cosmetic UI setting now affects simulation. Hash its effective
+        // meaning for modded releases, without changing unchanged vanilla identities.
+        const engineerPolicy = this.getMultiEngineerPolicy();
+        if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
@@ -584,6 +589,12 @@ export class Engine {
     }
     static getMpModes(): GameModes {
         return new GameModes(this.getIni(this.customMpModesFileName), (fileName: string) => this.getIni(fileName));
+    }
+    static getMultiEngineerPolicy(): MultiEngineerPolicy {
+        if (this.getActiveEngine() !== EngineType.YurisRevenge) return "legacy";
+        const file = this.getFileNameVariant("ui.ini");
+        const settings = this.vfs?.fileExists(file) ? this.getIni(file).getSection("UISettings") : undefined;
+        return readMultiEngineerPolicy(true, this.activeProfile.extensionRuntime, settings);
     }
     static getUiIni(): IniFile {
         const uiIniFileName = this.getFileNameVariant("ui.ini");

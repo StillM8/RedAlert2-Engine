@@ -298,6 +298,14 @@ const ARES_SUPERWEAPON_TYPE_FEATURES: Readonly<Record<string, string>> = {
 };
 
 function featureForKey(section: string, sectionKind: IniSectionKind, key: string, value: string): string | undefined {
+    // Report authored behavior, not proof that this pack needs or loads Ares.
+    // Shared General keys alone must not change the selected gameplay policy.
+    if (/^general$/i.test(section) && /^(?:EngineerCaptureLevel|EngineerDamage|EngineerAlwaysCaptureTech)$/i.test(key)) {
+        return "ares.docs.restored-multiengineer";
+    }
+    if (/^uisettings$/i.test(section) && /^AllowMultiEngineer$/i.test(key)) {
+        return "ares.docs.restored-multiengineercheckbox";
+    }
     if (/^alternatetheaterart$/i.test(key)) {
         return "ares.alternate-theater-art";
     }

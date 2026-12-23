@@ -77,7 +77,7 @@ export class MainMenuRootScreen extends RootScreen {
     private async getRules(): Promise<any> {
         if (!this.rules) {
             const { Rules } = await import('../../../game/rules/Rules.js');
-            this.rules = new Rules(Engine.getRules());
+            this.rules = new Rules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy());
         }
         return this.rules;
     }

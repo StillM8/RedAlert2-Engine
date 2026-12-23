@@ -1,34 +1,28 @@
-import { Building, BuildStatus } from "@/game/gameobject/Building";
+import { getEngineerBuildingAction, type EngineerBuildingAction } from "@/extensions/ares/AresMultiEngineer";
 import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
 import { Warhead } from "@/game/Warhead";
-import { CollisionType } from "@/game/gameobject/unit/CollisionType";
-import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class CaptureBuildingTask extends EnterBuildingTask {
-    isAllowed(e: any): boolean {
-        return (e.rules.engineer &&
-            this.target.rules.capturable &&
-            !this.target.isDestroyed &&
-            this.target.buildStatus !== BuildStatus.BuildDown &&
-            !this.game.areFriendly(e, this.target));
+    private actionFor(engineer: any): EngineerBuildingAction {
+        if (!engineer.rules.engineer || !this.target?.rules.capturable || this.game.areFriendly(engineer, this.target)) return { kind: "none" };
+        return getEngineerBuildingAction(this.game, this.target);
     }
-    onEnter(t: any): void {
+    isAllowed(engineer: any): boolean {
+        return this.actionFor(engineer).kind !== "none";
+    }
+    onEnter(t: any): false | void {
+        // Health and ownership can change after a move order or even in an
+        // EnterObjectEvent handler. Failed entry moves the engineer back out.
+        const action = this.actionFor(t);
+        if (action.kind === "none") return false;
         this.game.unspawnObject(t);
-        if (this.game.gameOpts.multiEngineer) {
-            const generalRules = this.game.rules.general;
-            if ((!this.target.rules.needsEngineer || !generalRules.engineerAlwaysCaptureTech) &&
-                this.target.healthTrait.health > 100 * generalRules.engineerCaptureLevel) {
-                let damage = Math.floor(generalRules.engineerDamage * this.target.healthTrait.maxHitPoints);
-                const minHealth = Math.floor((1 - Math.floor(1 / generalRules.engineerDamage) * generalRules.engineerDamage) *
-                    this.target.healthTrait.maxHitPoints);
-                damage = Math.min(damage, this.target.healthTrait.getHitPoints() - minHealth);
-                if (damage > 0) {
-                    const warheadId = this.game.rules.combatDamage.c4Warhead;
-                    const warhead = new Warhead(this.game.rules.getWarhead(warheadId));
-                    warhead.detonate(this.game, damage, this.target.tile, 0, this.target.position.worldPosition, ZoneType.Ground, CollisionType.None, this.game.createTarget(this.target, this.target.tile), { player: t.owner, obj: t, weapon: undefined } as any, false, undefined, 0);
-                    return;
-                }
-            }
+        if (action.kind === "damage") {
+            const c4 = this.game.rules.getWarhead(this.game.rules.combatDamage.c4Warhead);
+            // Direct target damage retains attack/death attribution without
+            // detonation radius, armor modifiers or a forced minimum HP.
+            new Warhead(c4).inflictDamage(action.amount, this.target,
+                { player: t.owner, obj: t, weapon: undefined } as any, this.game, false, { fixedAmount: true });
+            return;
         }
         t.owner.buildingsCaptured++;
         const previousOwner = this.target.owner;

@@ -319,7 +319,10 @@ export class Production {
                 objectOwners.length === 0 || (!!ownerId && objectOwners.some((objectOwner: string) =>
                     ownerId.trim().toLocaleLowerCase("en-US") === objectOwner.trim().toLocaleLowerCase("en-US")));
             const factoryOwnerId = (building: any): string | undefined =>
-                building.initialFactoryOwnerId ?? building.owner?.country?.id ?? building.owner?.country?.name;
+                // An old checkpoint that lost the original country explicitly stores null.
+                // Never award a captured foreign factory the current holder's plans by guess.
+                building.initialFactoryOwnerId === null ? undefined :
+                    building.initialFactoryOwnerId ?? building.owner?.country?.id ?? building.owner?.country?.name;
             const hasFactory = ownedBuildings.some((building: any) => {
                 const ownerId = factoryOwnerId(building);
                 return building.factoryTrait?.type === factoryType &&

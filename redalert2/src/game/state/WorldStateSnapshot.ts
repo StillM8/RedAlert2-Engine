@@ -1,3 +1,4 @@
+import { ObjectType } from "@/engine/type/ObjectType";
 import { PrngState } from "@/game/Prng";
 import { getObjectTraitFactory, getRuntimeAttachKey } from "@/game/state/ObjectTraitFactoryRegistry";
 
@@ -45,6 +46,7 @@ export interface WorldPlayerState {
     index: number;
     credits: number;
     score: number;
+    buildingsCaptured?: number; // absent in earlier v1 checkpoints
     defeated: boolean;
     resigned: boolean;
     dropped: boolean;
@@ -194,6 +196,9 @@ function captureObjectCore(object: any): Record<string, unknown> {
             }
         }
     }
+    if (object?.type === ObjectType.Building) {
+        core.initialFactoryOwnerId = object.initialFactoryOwnerId ?? null;
+    }
     if (object?.isInfantry?.()) {
         core.stance = object.stance;
     }
@@ -293,6 +298,7 @@ function capturePlayer(player: any, index: number): WorldPlayerState {
         index,
         credits: player.credits,
         score: player.score,
+        buildingsCaptured: player.buildingsCaptured ?? 0,
         defeated: player.defeated === true,
         resigned: player.resigned === true,
         dropped: player.dropped === true,
@@ -353,6 +359,11 @@ function parseObjectState(value: unknown, label: string): WorldObjectState {
     if (typeof candidate.spawned !== "boolean" || !candidate.core || !Array.isArray(candidate.traits)) {
         throw new Error(`Invalid world state ${label}`);
     }
+    const originalCountry = candidate.core.initialFactoryOwnerId;
+    if (originalCountry !== undefined && (candidate.type !== ObjectType.Building ||
+        (originalCountry !== null && (typeof originalCountry !== "string" || !originalCountry.length)))) {
+        throw new Error(`Invalid world state ${label} initial building country`);
+    }
     if (candidate.position) {
         const position = candidate.position;
         if (!Number.isSafeInteger(position.rx) || !Number.isSafeInteger(position.ry) ||
@@ -412,6 +423,7 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
     for (const player of candidate.players) {
         if (!player || !Number.isSafeInteger(player.index) || player.index < 0 ||
             !Number.isSafeInteger(player.credits) || player.credits < 0 ||
+            (player.buildingsCaptured !== undefined && (!Number.isSafeInteger(player.buildingsCaptured) || player.buildingsCaptured < 0)) ||
             !Number.isSafeInteger(player.score) || !Number.isSafeInteger(player.cheerCooldownTicks) ||
             !Array.isArray(player.traits)) {
             throw new Error("Invalid world state: player entry");
@@ -448,6 +460,7 @@ function restorePlayer(
     }
     player.credits = state.credits;
     player.score = state.score;
+    player.buildingsCaptured = state.buildingsCaptured ?? 0;
     player.defeated = state.defeated;
     player.resigned = state.resigned;
     player.dropped = state.dropped;
@@ -757,6 +770,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     }
     for (const objectState of [...parsed.objects, ...parsed.limboObjects]) {
         let object = resolveObject(objectState.id);
+        const newlyCreated = !object;
         if (!object && options.createObject) {
             object = options.createObject(objectState.type, objectState.name);
             if (object) object.id = objectState.id;
@@ -771,6 +785,15 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         const owner = objectState.ownerIndex === null ? undefined : resolvePlayer(objectState.ownerIndex);
         if (objectState.ownerIndex !== null && !owner) {
             throw new Error(`Cannot restore world state: object ${objectState.id} owner is unresolved`);
+        }
+        if (objectState.type === ObjectType.Building) {
+            if (Object.prototype.hasOwnProperty.call(objectState.core, "initialFactoryOwnerId")) {
+                object.initialFactoryOwnerId = objectState.core.initialFactoryOwnerId;
+            } else if (newlyCreated) {
+                // Old snapshots did not store the initial country. Only a building still
+                // present from scenario initialization has a trustworthy pre-capture owner.
+                object.initialFactoryOwnerId = null;
+            }
         }
         if (owner && object.owner !== owner) {
             if (typeof game?.changeObjectOwner === "function") game.changeObjectOwner(object, owner);
