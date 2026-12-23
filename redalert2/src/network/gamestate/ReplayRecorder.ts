@@ -1,3 +1,4 @@
+import { ActionType } from '@/game/action/ActionType';
 import { Replay, ReplayEventType } from './Replay';
 
 export class ReplayRecorder {
@@ -23,7 +24,9 @@ export class ReplayRecorder {
                 });
                 continue;
             }
-            if (!serialized || serialized.length === 0) {
+            // A zero-length operand is meaningful for clear-selection, observe, resign and drop.
+            // Only an explicit no-op (or absent serialization) is non-recordable.
+            if (!serialized || action.actionType === ActionType.NoAction) {
                 continue;
             }
             this.replay.actionRecords.push({
@@ -33,8 +36,10 @@ export class ReplayRecorder {
                 data: serialized,
             });
         }
+    }
 
-        // Periodic hash checkpoints
+    /** ReplayTurnManager verifies immediately before applying commands for this tick. */
+    recordPreTurn(tick: number): void {
         if (tick > 0 && tick % this.checkpointInterval === 0 &&
             (this.replay.hashCheckpoints.length === 0 ||
              this.replay.hashCheckpoints[this.replay.hashCheckpoints.length - 1].tick !== tick)) {

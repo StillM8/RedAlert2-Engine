@@ -123,6 +123,46 @@ try {
     });
     await expect(page.getByText('No valid multiplayer launch session', { exact: false })).toBeVisible();
     await expect(other).toHaveCount(0);
+    await page.getByRole('button', { name: 'Replay traces' }).click();
+    const h = {
+        format: 'ra2-cncnet/semantic-trace-1',
+        phase: 'after-turn',
+        source: 'fixture-oracle',
+        build: 'browser fixture',
+        scenario: 'offline',
+        mod: 'test',
+        settings: 'fixed',
+        seed: 83,
+        commands: 'v1',
+        observations: ['Blue.selected'],
+    };
+    const file = (selected: string) => ({
+        name: 'trace.jsonl',
+        mimeType: 'application/x-ndjson',
+        buffer: Buffer.from(
+            [
+                h,
+                { tick: 0, applied: [], values: ['none'] },
+                { tick: 1, applied: ['P0 SELECT 1'], values: [selected] },
+            ]
+                .map((j) => JSON.stringify(j))
+                .join('\n'),
+        ),
+    });
+    const ref = page.getByLabel('Reference trace'),
+        candidate = page.getByLabel('Candidate trace');
+    await ref.setInputFiles(file('1'));
+    await candidate.setInputFiles(file('1'));
+    await expect(page.getByText(/2 matching frames including initial state/)).toBeVisible();
+    await candidate.setInputFiles(file('none'));
+    await expect(page.getByText(/First difference at tick 1.*Blue.selected/)).toBeVisible();
+    await candidate.setInputFiles({
+        name: 'not-a-trace.jsonl',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('invalid'),
+    });
+    await expect(page.getByText(/Need tick 0 and/)).toBeVisible();
+    await expect(page.getByText(/First difference at tick 1/)).toHaveCount(0);
     await page.getByRole('button', { name: 'Server directory' }).click();
     if (publicFixtureReads) throw new Error('Selecting the directory fetched data before clicking Load.');
     await page.getByRole('button', { name: 'Load public tunnel list' }).click();
@@ -136,7 +176,7 @@ try {
     console.log(
         'PASS ' +
             (retail ? 'Home → CnCNet → Back → Home' : 'isolated real CnCNet panel') +
-            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, opt-in fixture directory; no public traffic.',
+            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, local trace match and first divergence, opt-in fixture directory; no public traffic.',
     );
 } finally {
     await browser.close();

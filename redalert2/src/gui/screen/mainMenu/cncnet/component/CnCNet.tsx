@@ -1,3 +1,4 @@
+import { ReplayTracePanel } from './ReplayTracePanel';
 import React, { useEffect, useRef, useState } from 'react';
 import { List, ListItem } from '@/gui/component/List';
 import { CnCNetMasterClient, type CnCNetTunnel } from '@/network/cncnet/CnCNetMasterClient';
@@ -194,12 +195,15 @@ function Directory() {
     );
 }
 export function CnCNet() {
-    const [page, setPage] = useState<'launch' | 'directory'>('launch');
+    const [page, setPage] = useState<'launch' | 'directory' | 'traces'>('launch');
     return (
         <div className="cncnet-panel">
             <nav aria-label="CnCNet tools">
                 <button type="button" aria-pressed={page === 'launch'} onClick={() => setPage('launch')}>
                     Match files
+                </button>
+                <button type="button" aria-pressed={page === 'traces'} onClick={() => setPage('traces')}>
+                    Replay traces
                 </button>
                 <button type="button" aria-pressed={page === 'directory'} onClick={() => setPage('directory')}>
                     Server directory
@@ -207,6 +211,9 @@ export function CnCNet() {
             </nav>
             <div hidden={page !== 'launch'}>
                 <LaunchPanel />
+            </div>
+            <div hidden={page !== 'traces'}>
+                <ReplayTracePanel />
             </div>
             {page === 'directory' && <Directory />}
             <p className="cncnet-note">
