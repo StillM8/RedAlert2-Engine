@@ -47,7 +47,7 @@ export class TileSets {
             throw new Error(`TileNum ${tileNum} not found`);
         }
         const tmpFile = tileEntry.getTmpFile(subTile, randomIndexSelector);
-        if (!tmpFile || subTile >= tmpFile.images.length) {
+        if (!tmpFile?.images[subTile]) {
             throw new Error(`SubTile ${subTile} not found`);
         }
         return tmpFile.images[subTile];

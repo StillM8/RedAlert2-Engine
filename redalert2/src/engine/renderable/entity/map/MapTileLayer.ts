@@ -1,6 +1,6 @@
 import { Coords } from "@/game/Coords";
 import { TextureUtils } from "@/engine/gfx/TextureUtils";
-import { TmpDrawable } from "@/engine/gfx/drawable/TmpDrawable";
+import { TmpDrawable, tmpFrameBounds } from "@/engine/gfx/drawable/TmpDrawable";
 import { TextureAtlas } from "@/engine/gfx/TextureAtlas";
 import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { Anim } from "@/engine/renderable/entity/Anim";
@@ -26,7 +26,7 @@ export class MapTileLayer {
     private allTiles: any[];
     private target: any;
     private colorMultAttribute: any;
-    private anims: any[];
+    private anims: any[] = [];
     constructor(mapData: any, theater: any, art: any, imageFinder: any, camera: any, debugFrame: any, gameSpeed: any, worldSound: any, lighting: any, useSpriteBatching: any) {
         this.theater = theater;
         this.art = art;
@@ -63,9 +63,9 @@ export class MapTileLayer {
         const tmpImageMap = new Map();
         const tileImageMap = new Map();
         const isoPalette = this.theater.isoPalette;
-        const paletteTexture = TextureUtils.textureFromPalette(isoPalette);
         const tileSets = this.theater.tileSets;
         const validTiles: any[] = [];
+        const offsets = new Map();
         for (const tile of this.allTiles) {
             const tileNum = tile.tileNum;
             const tileData = tileSets.getTile(tileNum);
@@ -78,7 +78,7 @@ export class MapTileLayer {
                 continue;
             }
             const tmpFile = tileData.getTmpFile(tile.subTile, getRandomInt);
-            if (!tmpFile || tile.subTile >= tmpFile.images.length) {
+            if (!tmpFile?.images[tile.subTile]) {
                 try {
                     console.warn('[MapTileLayer] bad tmpFile or subTile', { tile, tmpFileExists: !!tmpFile });
                 }
@@ -92,8 +92,19 @@ export class MapTileLayer {
             if (!tmpImageMap.get(tmpImage)) {
                 const drawable = new TmpDrawable().draw(tmpImage, tmpFile.blockWidth, tmpFile.blockHeight);
                 tmpImageMap.set(tmpImage, drawable);
+                const bounds = tmpFrameBounds(tmpImage, tmpFile.blockWidth, tmpFile.blockHeight);
+                // Horizontally centred and vertically top-anchored sprite.
+                // Compensate the grown rectangle so the base diamond stays on its cell.
+                offsets.set(tmpImage, {
+                    x: bounds.left + (bounds.width - tmpFile.blockWidth) / 2,
+                    y: bounds.top,
+                });
             }
         }
+        // A sparse template may contain no drawable frame for this layer.
+        // Leave an empty, updateable Object3D rather than packing an empty atlas.
+        if (!validTiles.length) return;
+        const paletteTexture = TextureUtils.textureFromPalette(isoPalette);
         const textureAtlas = new TextureAtlas();
         const drawables: any[] = [];
         tmpImageMap.forEach((drawable) => {
@@ -110,19 +121,13 @@ export class MapTileLayer {
         for (let i = 0; i < validTiles.length; i++) {
             const tile = validTiles[i];
             const tmpImage = tileImageMap.get(tile)!;
-            let offsetX = 0;
-            let offsetY = 0;
-            if (tmpImage.hasExtraData) {
-                offsetX += Math.max(0, tmpImage.x - tmpImage.extraX);
-                offsetY += Math.max(0, tmpImage.y - tmpImage.extraY);
-            }
             const worldPos = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
             const drawable = tmpImageMap.get(tmpImage);
             const spriteGeometry = SpriteUtils.createSpriteGeometry({
                 texture: textureAtlas.getTexture(),
                 textureArea: textureAtlas.getImageRect(drawable),
                 align: { x: 0, y: -1 },
-                offset: { x: -offsetX, y: -offsetY },
+                offset: offsets.get(tmpImage),
                 camera: this.camera,
                 scale: Coords.ISO_WORLD_SCALE,
             });
@@ -228,6 +233,7 @@ export class MapTileLayer {
         }
     }
     updateLighting(tiles?: any[]): void {
+        if (!this.colorMultAttribute) return;
         if (tiles) {
             for (const tile of tiles) {
                 const tileIndex = this.tileIndexes.get(tile);
@@ -244,7 +250,7 @@ export class MapTileLayer {
         }
         else {
             const lightingData: number[] = [];
-            for (const tile of this.allTiles) {
+            for (const tile of this.tileIndexes.keys()) {
                 const { x, y, z } = this.lighting.compute(LightingType.Full, tile);
                 lightingData.push(x, y, z);
             }

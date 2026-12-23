@@ -9,6 +9,8 @@ combine several independent packages in one ZIP or put the manifest several
 wrappers deep. Known game directories such as `INI/` and `MapsMO/` aren't
 packaging wrappers.
 
+For terrain-specific original-folder, ZIP and in-browser rendering checks, see [Player-provided terrain art](LOOSE_TERRAIN_GATE.md).
+
 See [the release-by-release compatibility matrix](DROP_IN_COMPATIBILITY.md) for original art, generic mod precedence, native extension limits, and Reborn.
 
 **Original-install loose art (browser gate).** From `redalert2/`, start
