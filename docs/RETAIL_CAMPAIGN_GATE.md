@@ -42,3 +42,21 @@ The named scenario is **Red Dawn Rising**, `AREDDAWN.MAP`. The effective patch-9
 **Corrected browser run:** `UnitedStates House` on the patch-97 scenario with 184 triggers. The mission's own localized `MISSION:RISINGP` briefing reached the HUD at tick 16. At tick 250, the world had 2,703 objects, all four protected structures remained alive and the false-loss follow-up was still disabled. This crosses the previous tick-150 failure without disabling legitimate defeat or modifying any proprietary map.
 
 Scope: a named, already-installed data-only route through this engine; not a Mental Omega installer, complete native Ares/Phobos compatibility, full audio/visual parity, or evidence that every campaign/mission can finish. The mod's [official support notes](https://mentalomega.com/index.php?page=support) describe a compatibility fix for Steam/EA installations. That fix and original executable behavior were not independently verified on the reference installation.
+
+## Authored branching mission and browser save/resume (not a retail completion)
+
+The small **Relay beacon** campaign regression uses its own legal data: two couriers, map-tagged one-shot selection events, a four-second timer, local/global mission flags, a scripted victory, and two different next maps. It does not require original assets. Before the fixes the alternate courier still sent the winner to the primary map; a consumed selection trigger could also make a cold load reject the save as incomplete. For a delayed objective, replaying without the saved condition state could move the victory forward or backward.
+
+Run the acceptance check from `redalert2/`:
+
+```sh
+RA2_HTTP=1 bun run dev --host 127.0.0.1
+# In another terminal; RA2_CHROMIUM is optional if Playwright's Chromium is installed.
+RA2_PLAYTEST_URL=http://127.0.0.1:4000 bun scripts/qualify-branching-campaign.ts
+```
+
+The gate clicks a courier; saves at tick 43 using the game's actual checkpoint builder and binary replay format; opens a fresh page; loads from browser file storage; and compares every remaining objective tick to the uninterrupted run. Both routes win at tick 84 and the score screen's **Next Mission** preserves Hard difficulty: the ridge courier launches `ridge.map`, the river courier `river.map`. No external services are needed. The input strip and terrain art are fixtures; the simulation, selection events, campaign result and score routing are production code. This is not a replay of a retail campaign, native executable, or community mod.
+
+Mission variable slots now use the same IDs at write, condition check, save/load and alternate-route lookup. New saves also record condition clocks, sampled random delays without drawing again, destruction counts/latches, ambient threshold crossings and retired one-shot triggers/tags. Older checkpoints without the added fields keep their replay-derived progress; where old data already lost a variable's ID, the loader does not invent a replacement.
+
+One cold-load case is still open: a locally selected, unlogged unit can disable a different one-shot timeout. If replaying the command log without that selection has already fired that timeout, restoring a save that still needs it refuses rather than re-running actions or silently changing the mission. This gate does not establish arbitrary retail-save or cross-version replay-hash compatibility.

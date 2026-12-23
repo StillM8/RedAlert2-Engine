@@ -13,7 +13,7 @@ import { isPersistentTriggerEvent, isTemporalTriggerEvent, canRememberTriggerEve
 import { TriggerManager } from "@/game/trigger/TriggerManager";
 
 function managerWith(instances: any[], events: any[]): any {
-    const manager = Object.create(TriggerManager.prototype) as any;
+    const manager = new TriggerManager() as any;
     manager.pendingGameEvents = events;
     manager.triggerInstances = new Map(instances.map(instance => [instance.trigger.id, instance]));
     manager.targetsByTag = new Map();

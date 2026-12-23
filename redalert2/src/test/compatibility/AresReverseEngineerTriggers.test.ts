@@ -18,7 +18,7 @@ function section(name: string, entries: Record<string, string> = {}): IniSection
 }
 
 function managerWith(instances: any[], events: any[] = []): any {
-    const manager = Object.create(TriggerManager.prototype) as any;
+    const manager = new TriggerManager() as any;
     manager.pendingGameEvents = events;
     manager.triggerInstances = new Map(instances.map((instance) => [instance.trigger.id, instance]));
     manager.targetsByTag = new Map();

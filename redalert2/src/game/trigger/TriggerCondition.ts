@@ -153,3 +153,30 @@ export class TriggerCondition {
         return `${this.event.triggerId}[${this.event.eventIndex}] (${this.trigger.name}).`;
     }
 }
+
+/** Only simulation-owned scalar progress belongs here, never live players,
+ * targets, map references, or derived lookups. Restore planning must not
+ * mutate the condition or consume an RNG draw. */
+export type TriggerConditionProgress = Record<string, number | boolean | null>;
+
+export function isProgressCount(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export abstract class StatefulTriggerCondition extends TriggerCondition {
+    abstract captureProgress(): TriggerConditionProgress;
+    abstract prepareProgressRestore(value: unknown): () => void;
+
+    protected progressFields(value: unknown, ...keys: string[]): Record<string, unknown> {
+        if (!value || typeof value !== "object" || Array.isArray(value) ||
+            Object.keys(value).length !== keys.length ||
+            keys.some(key => !Object.prototype.hasOwnProperty.call(value, key))) {
+            this.invalidProgress();
+        }
+        return value as Record<string, unknown>;
+    }
+
+    protected invalidProgress(): never {
+        throw new Error(`Invalid condition progress for trigger ${this.getDebugName()}`);
+    }
+}
