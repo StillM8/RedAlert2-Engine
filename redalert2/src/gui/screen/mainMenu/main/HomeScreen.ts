@@ -104,8 +104,8 @@ export class HomeScreen implements Screen {
                 ]
                 : []),
             {
-                label: 'C&C Net Multiplayer',
-                tooltip: 'Find and join other players through the C&C Net online service',
+                label: 'CnCNet',
+                tooltip: 'Inspect a launcher match locally or browse the tunnel directory (not a game lobby)',
                 onClick: () => {
                     console.log('[HomeScreen] C&C Net clicked');
                     if (this.controller) {

@@ -3,9 +3,9 @@
  *
  * The C&C Net client is a launcher: it writes a `spawn.ini` beside the game
  * and starts the game, and the game reads that file to learn how to join
- * the session. The retail `dplayx.dll` does the same for the tunnel.
+ * the session. Modern YR launcher builds may provide a local game bridge.
  *
- * The file has two sections. The tunnel:
+ * The routing subset uses two sections. The tunnel:
  *
  * ```ini
  * [Tunnel]
@@ -25,9 +25,7 @@
  * MaxAhead=40
  * ```
  *
- * The engine's multiplayer is lockstep, and the C&C Net session is a
- * configuration of that lockstep rather than a different mechanism, so the
- * session is read into the same shape the rest of the engine uses.
+ * Game events, content parity, lobby identity and retail synchronization are separate from launch routing.
  */
 
 /** The address of a C&C Net tunnel server. */
@@ -63,47 +61,53 @@ export const CNC_NET_DEFAULT_PROTOCOL = 2;
  * The session as it is read from a `spawn.ini`.
  *
  * The file is read leniently: a missing section means there is no session,
- * and a value that is not a number means the value is absent rather than
- * zero, because a zero port or a zero game identifier would be a session
- * to the wrong place.
+ * and a missing optional setting is not converted to zero. An explicitly
+ * malformed routing field (including a zero port) invalidates the session.
  */
 export function parseCnCNetSession(
     readSection: (name: string) => Map<string, string> | undefined,
 ): CnCNetMatchSession | undefined {
-    const settings = readSection("Settings");
+    const settings = readSection('Settings');
     if (!settings) {
         return undefined;
     }
-    const gameId = readNumber(settings, "GameID");
-    const port = readNumber(settings, "Port");
-    if (gameId === undefined || port === undefined) {
-        // Without the session's identifier and port there is no session to
-        // join, however the file is otherwise filled in.
-        return undefined;
-    }
-    const tunnelSection = readSection("Tunnel");
-    const tunnelIp = tunnelSection ? readString(tunnelSection, "Ip") : undefined;
-    const tunnelPort = tunnelSection ? readNumber(tunnelSection, "Port") : undefined;
-
+    const gameId = readInteger(settings, 'GameID', 0, 0x7fffffff);
+    const port = readInteger(settings, 'Port', 1, 65535);
+    if (gameId === undefined || port === undefined) return undefined;
+    const endpoint = readSection('Tunnel');
+    const ip = endpoint && readString(endpoint, 'Ip');
+    const tunnelPort = endpoint && readInteger(endpoint, 'Port', 1, 65535);
+    if (endpoint && (!ip || tunnelPort === undefined)) return undefined;
+    const host = readBoolean(settings, 'Host');
+    const protocol = readInteger(settings, 'Protocol', 0, 0x7fffffff);
+    const frameSendRate = readInteger(settings, 'FrameSendRate', 1, 0x7fffffff);
+    const maxAhead = readInteger(settings, 'MaxAhead', 0, 0x7fffffff);
+    for (const [key, val] of [
+        ['Host', host],
+        ['Protocol', protocol],
+        ['FrameSendRate', frameSendRate],
+        ['MaxAhead', maxAhead],
+    ] as const)
+        if (getValue(settings, key) !== undefined && val === undefined) return undefined;
     return {
-        ...(tunnelIp !== undefined && tunnelPort !== undefined
-            ? { tunnel: { ip: tunnelIp, port: tunnelPort } }
-            : {}),
+        ...(ip !== undefined && tunnelPort !== undefined ? { tunnel: { ip, port: tunnelPort } } : {}),
         gameId,
-        isHost: readBoolean(settings, "Host") === true,
         port,
-        protocol: readNumber(settings, "Protocol") ?? CNC_NET_DEFAULT_PROTOCOL,
-        ...(readNumber(settings, "FrameSendRate") === undefined
-            ? {}
-            : { frameSendRate: readNumber(settings, "FrameSendRate") }),
-        ...(readNumber(settings, "MaxAhead") === undefined
-            ? {}
-            : { maxAhead: readNumber(settings, "MaxAhead") }),
+        isHost: host === true,
+        protocol: protocol ?? CNC_NET_DEFAULT_PROTOCOL,
+        ...(frameSendRate === undefined ? {} : { frameSendRate }),
+        ...(maxAhead === undefined ? {} : { maxAhead }),
     };
 }
 
+function getValue(section: Map<string, string>, key: string): string | undefined {
+    const folded = key.toLowerCase(),
+        direct = section.get(key) ?? section.get(folded);
+    if (direct !== undefined) return direct;
+    for (const [name, value] of section) if (name.toLowerCase() === folded) return value;
+}
 function readString(section: Map<string, string>, key: string): string | undefined {
-    const value = section.get(key);
+    const value = getValue(section, key);
     if (value === undefined) {
         return undefined;
     }
@@ -111,13 +115,15 @@ function readString(section: Map<string, string>, key: string): string | undefin
     return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function readNumber(section: Map<string, string>, key: string): number | undefined {
+function readInteger(section: Map<string, string>, key: string, min: number, max: number): number | undefined {
     const value = readString(section, key);
     if (value === undefined) {
         return undefined;
     }
     const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
+    return /^\d+$/.test(value) && Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
+        ? parsed
+        : undefined;
 }
 
 function readBoolean(section: Map<string, string>, key: string): boolean | undefined {
@@ -125,8 +131,8 @@ function readBoolean(section: Map<string, string>, key: string): boolean | undef
     if (value === undefined) {
         return undefined;
     }
-    const lower = value.toLocaleLowerCase("en-US");
-    if (lower === "yes" || lower === "true" || lower === "1") return true;
-    if (lower === "no" || lower === "false" || lower === "0") return false;
+    const lower = value.toLocaleLowerCase('en-US');
+    if (lower === 'yes' || lower === 'true' || lower === '1') return true;
+    if (lower === 'no' || lower === 'false' || lower === '0') return false;
     return undefined;
 }

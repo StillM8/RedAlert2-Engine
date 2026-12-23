@@ -1,0 +1,182 @@
+/** Local XNA launcher checks. Never resolve a file-supplied URL, path or peer. */
+import { parseCnCNetSession, type CnCNetMatchSession } from './CnCNetSession';
+export const MAX_SPAWN_BYTES = 256 * 1024,
+    MAX_MAP_BYTES = 64 * 1024 * 1024;
+export interface LaunchPlayer {
+    name: string;
+    side: number;
+    color: number;
+    spectator: boolean;
+}
+export interface LaunchCheck {
+    session: CnCNetMatchSession;
+    mapName: string;
+    gameMode: string;
+    scenario: string;
+    seed: number;
+    aiCount: number;
+    players: LaunchPlayer[];
+    otherGamePorts: (number | undefined)[];
+    mapSha1?: string;
+    packedOptions?: string;
+    extraSettings: Map<string, string>;
+    houseSettings: Map<string, string>;
+}
+function isHouse(s: string) {
+    return /^(spawnlocations|isspectator|househandicaps|housecountries|housecolors|multi[1-8]_alliances)$/.test(s);
+}
+function fields(text: string) {
+    if (text.length > MAX_SPAWN_BYTES) throw new Error('Launch file is too large (256 KiB limit).');
+    const sections = new Map<string, Map<string, string>>();
+    let current: Map<string, string> | undefined;
+    for (const raw of text.split(/\r\n|\n|\r/)) {
+        const line = raw.trim();
+        if (!line || /^[;#]/.test(line)) continue;
+        if (line.startsWith('[')) {
+            const header = /^\[([^\]]+)\]\s*(?:;.*)?$/.exec(line);
+            if (!header) throw new Error('Invalid section header.');
+            const name = header[1].trim().toLowerCase();
+            current = undefined;
+            if (/^other\d+$/.test(name) && !/^other[1-7]$/.test(name))
+                throw new Error('Invalid remote player slot.');
+            if (name !== 'settings' && name !== 'tunnel' && !/^other[1-7]$/.test(name) && !isHouse(name)) continue;
+            if (sections.has(name)) throw new Error('Duplicate launch section: ' + name);
+            current = new Map();
+            sections.set(name, current);
+        } else if (current) {
+            const at = line.indexOf('=');
+            if (at < 1) throw new Error('Invalid launch setting.');
+            const key = line.slice(0, at).trim().toLowerCase();
+            if (current.has(key)) throw new Error('Duplicate launch setting: ' + key);
+            current.set(key, line.slice(at + 1).trim());
+        }
+    }
+    return sections;
+}
+function integer(s: string | undefined, name: string, min: number, max: number) {
+    if (s === undefined || !/^-?\d+$/.test(s) || !Number.isSafeInteger(+s) || +s < min || +s > max)
+        throw new Error('Invalid or missing ' + name + '.');
+    return Number(s);
+}
+function required(f: Map<string, string>, name: string) {
+    const s = f.get(name.toLowerCase());
+    if (!s || s.length > 512 || /[\u0000-\u001f\u007f]/.test(s))
+        throw new Error('Invalid or missing ' + name + '.');
+    return s;
+}
+function flag(s: string | undefined, name: string) {
+    if (/^(true|yes|1)$/i.test(s ?? '')) return true;
+    if (/^(false|no|0)$/i.test(s ?? '')) return false;
+    throw new Error('Invalid or missing ' + name + '.');
+}
+function player(f: Map<string, string>): LaunchPlayer {
+    return {
+        name: required(f, 'Name'),
+        side: integer(f.get('side'), 'Side', -1, 0x7fffffff),
+        color: integer(f.get('color'), 'Color', -1, 0x7fffffff),
+        spectator: flag(f.get('isspectator'), 'IsSpectator'),
+    };
+}
+const knownSettings = new Set(
+    'name scenario uigamemode uimapname mapid playercount side isspectator color customloadscreen aiplayers seed port host gameid protocol framesendrate maxahead mapsha1 broadcastedgameoptionvalues enablereplayrecording replayfileout'.split(
+        ' ',
+    ),
+);
+export function inspectCnCNetLaunch(text: string): LaunchCheck {
+    const sections = fields(text),
+        f = sections.get('settings'),
+        session = parseCnCNetSession((n) => sections.get(n.toLowerCase()));
+    if (!f || !session)
+        throw new Error('No valid multiplayer launch session (check GameID, Port and network settings).');
+    flag(f.get('host'), 'Host');
+    if (!f.has('protocol') || (session.protocol !== 0 && session.protocol !== 2))
+        throw new Error('Unsupported or missing game protocol (expected 0 or 2).');
+    const count = integer(f.get('playercount'), 'PlayerCount', 2, 8),
+        aiCount = integer(f.get('aiplayers'), 'AIPlayers', 0, 8 - count);
+    const players = [player(f)],
+        otherGamePorts: (number | undefined)[] = [];
+    for (let i = 1; i < 8; i++) {
+        const p = sections.get('other' + i);
+        if (i < count !== !!p) throw new Error('PlayerCount disagrees with [Other' + i + '].');
+        if (p) {
+            players.push(player(p));
+            otherGamePorts.push(
+                p.has('port') ? integer(p.get('port'), 'Other' + i + '.Port', 1, 65535) : undefined,
+            );
+        }
+    }
+    if (new Set(players.map((p) => p.name.toLowerCase())).size !== players.length)
+        throw new Error('Duplicate player names in launch roster.');
+    const sha = f.get('mapsha1'),
+        extraSettings = new Map([...f].filter(([k]) => !knownSettings.has(k))),
+        houseSettings = new Map<string, string>();
+    for (const [name, entries] of sections)
+        if (isHouse(name)) for (const [k, v] of entries) houseSettings.set('[' + name + '].' + k, v);
+    return {
+        session,
+        players,
+        otherGamePorts,
+        aiCount,
+        extraSettings,
+        houseSettings,
+        mapName: required(f, 'UIMapName'),
+        gameMode: required(f, 'UIGameMode'),
+        scenario: required(f, 'Scenario'),
+        seed: integer(f.get('seed'), 'Seed', -2147483648, 2147483647),
+        mapSha1: sha && /^[a-f0-9]{40}$/i.test(sha) ? sha.toLowerCase() : undefined,
+        packedOptions: f.get('broadcastedgameoptionvalues'),
+    };
+}
+export function compareCnCNetLaunches(a: LaunchCheck, b: LaunchCheck) {
+    const differences: string[] = [],
+        unchecked: string[] = [];
+    const eq = (label: string, x: unknown, y: unknown) => {
+        if (x !== y) differences.push(label);
+    };
+    if (a.players[0].name.toLowerCase() === b.players[0].name.toLowerCase())
+        differences.push('Both files describe the same local player');
+    if (a.session.isHost && b.session.isHost) differences.push('Both players claim host');
+    if (a.players.length === 2 && b.players.length === 2 && !a.session.isHost && !b.session.isHost)
+        differences.push('Neither player is host in this two-player match');
+    eq('game ID', a.session.gameId, b.session.gameId);
+    eq('game protocol', a.session.protocol, b.session.protocol);
+    eq('seed', a.seed, b.seed);
+    eq('game mode', a.gameMode, b.gameMode);
+    eq('scenario', a.scenario, b.scenario);
+    eq('AI count', a.aiCount, b.aiCount);
+    eq('frame send rate', a.session.frameSendRate, b.session.frameSendRate);
+    eq('maximum lead', a.session.maxAhead, b.session.maxAhead);
+    if (!a.mapSha1 || !b.mapSha1) unchecked.push('original map digest');
+    else eq('original map digest', a.mapSha1, b.mapSha1);
+    if (a.packedOptions === undefined || b.packedOptions === undefined) unchecked.push('broadcast game options');
+    else eq('broadcast game options', a.packedOptions, b.packedOptions);
+    const roster = (p: LaunchPlayer[]) =>
+        JSON.stringify([...p].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)));
+    eq('human roster (names, sides, colors, spectators)', roster(a.players), roster(b.players));
+    const compare = (x: Map<string, string>, y: Map<string, string>, label: string) => {
+        for (const k of [...new Set([...x.keys(), ...y.keys()])].sort()) eq(label + ': ' + k, x.get(k), y.get(k));
+    };
+    compare(a.extraSettings, b.extraSettings, 'launch option');
+    compare(a.houseSettings, b.houseSettings, 'house setup');
+    return { differences, unchecked };
+}
+export async function readLocalLaunchFile(file: File) {
+    if (file.size > MAX_SPAWN_BYTES) throw new Error('Launch file is too large (256 KiB limit).');
+    const bytes = await file.arrayBuffer();
+    let text: string;
+    try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        text = new TextDecoder('windows-1252').decode(bytes);
+    }
+    return inspectCnCNetLaunch(text);
+}
+export async function checkLocalOriginalMap(launch: LaunchCheck, file: File) {
+    if (!launch.mapSha1) throw new Error('This launch file has no usable original-map fingerprint.');
+    if (/^spawnmap\.ini$/i.test(file.name))
+        throw new Error('Choose the original map, not the generated spawnmap.ini.');
+    if (file.size > MAX_MAP_BYTES) throw new Error('Original map is too large (64 MiB limit).');
+    if (!globalThis.crypto?.subtle) throw new Error('Map verification requires HTTPS or localhost.');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer()));
+    return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('') === launch.mapSha1;
+}
