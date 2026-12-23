@@ -136,6 +136,15 @@ export const GAME_PROFILES: Record<GameProfileId, GameProfileDescriptor> = {
         },
         replaceRuleSections: ["Countries"],
         optionalFileNameOverrides: {
+            // All six MO 3.3.6 theaters ship as profile-specific INIs in
+            // expandmo99.mix (not loose files). Without these, the stock YR
+            // tile count rejects otherwise valid MO mission terrain.
+            "temperatmd.ini": "temperatmo.ini",
+            "snowmd.ini": "snowmo.ini",
+            "urbanmd.ini": "urbanmo.ini",
+            "urbannmd.ini": "urbannmo.ini",
+            "desertmd.ini": "desertmo.ini",
+            "lunarmd.ini": "lunarmo.ini",
             // MO 3.3.6 uses the standard YR `md` UI filename. It is packed
             // in expandmo##.mix, so this remains an optional profile alias
             // rather than a required loose file.

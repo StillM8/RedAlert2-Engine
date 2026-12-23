@@ -447,8 +447,13 @@ export class Engine {
         this.palettes.clear("radary.pal");
     }
     static getTheaterIni(engineType: EngineType, theaterType: TheaterType): IniFile {
-        const iniFileName = this.getTheaterSettings(engineType, theaterType).theaterIni;
-        return this.getIni(iniFileName);
+        const base = this.getTheaterSettings(engineType, theaterType).theaterIni;
+        return this.getIni(this.resolveTheaterIniName(engineType, base));
+    }
+    private static resolveTheaterIniName(engineType: EngineType, base: string): string {
+        // Theater settings already contain the engine suffix. Resolve only the
+        // active content profile's optional alias, never append another "md".
+        return this.activeProfile.engine === engineType ? this.getFileNameVariant(base) : base;
     }
     static loadRules(): void {
         const rulesFileName = this.getFileNameVariant("rules.ini");
@@ -520,7 +525,7 @@ export class Engine {
         for (const setting of theaterSettingsForEngine) {
             // theaterSettings are already engine-specific (YR entries carry the
             // "md" names) — re-applying the variant suffix produces *mdmd.ini.
-            filesToHash.push(setting.theaterIni);
+            filesToHash.push(this.resolveTheaterIniName(currentEngine, setting.theaterIni));
         }
         const mpModes = this.getMpModes();
         for (const mode of mpModes.getAll()) {

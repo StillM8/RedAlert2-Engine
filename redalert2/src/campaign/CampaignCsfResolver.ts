@@ -101,9 +101,12 @@ export function resolveCampaignLabel(
             resolved: true,
         };
     }
-    if (resolver) {
+    // BattleClient accepts inline briefing prose as well as CSF labels.
+    // Do not pass a known miss (which may be a whole paragraph) to the
+    // logging Strings.get API. A legacy resolver with only get still works.
+    const known = resolver?.has?.(label);
+    if (resolver && known !== false) {
         const resolved = resolver.get(label);
-        const known = resolver.has?.(label) ?? resolved !== label;
         if (known || resolved !== label) {
             return {
                 label,
