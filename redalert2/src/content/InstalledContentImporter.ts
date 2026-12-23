@@ -1,3 +1,4 @@
+import { IniFile } from "@/data/IniFile";
 import { gamePathKey, normalizeGamePath } from "@/engine/GamePath";
 import {
     allocateContentId,
@@ -300,11 +301,44 @@ function expectedDirectoryPaths(files: readonly ImportedFile[]): Set<string> {
     return directories;
 }
 
+interface SdkIdentity { id: string; name: string; version?: string; bytes: Uint8Array<ArrayBuffer> }
+
+/** Read only the SDK manifest before choosing the installation id; payloads may be gigabytes. */
+async function readSdkIdentity(source: ImportedContentSource, files: readonly ImportedFile[]): Promise<SdkIdentity | undefined> {
+    const manifest = files.find((file) => gamePathKey(file.normalizedPath) === "modcd.ini");
+    if (!manifest) return undefined;
+    // 256 KiB is solely a limit on the small identity manifest, never on rules or game content.
+    if (manifest.size > 256 * 1024) throw new Error("Mod SDK manifest exceeds 256 KiB");
+    const reader = (await source.readFile(manifest.normalizedPath)).getReader();
+    const bytes = new Uint8Array(manifest.size);
+    let used = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value.length > bytes.length - used) {
+                await reader.cancel();
+                throw new Error("Mod SDK manifest size changed during import");
+            }
+            bytes.set(value, used);
+            used += value.length;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    if (used !== bytes.length) throw new Error("Incomplete mod SDK manifest");
+    const header = new IniFile(new TextDecoder().decode(bytes)).getSection("General");
+    const id = header?.getString("ID"), name = header?.getString("Name");
+    if (!id || !/^[a-z0-9_-]+$/i.test(id) || !name?.trim()) throw new Error("Invalid modcd.ini: expected [General] with ID and Name");
+    return { id, name: name.trim(), version: header?.getString("Version") || undefined, bytes };
+}
+
 function createExpectedContent(
     contentId: string,
     source: ImportedContentSource,
     files: readonly ImportedFile[],
     metadataInput?: InstalledContentImportMetadataInput,
+    sdk?: SdkIdentity,
 ): ExpectedContent {
     const sourceWithMetadata = source;
     const suppliedMetadata = metadataInput
@@ -330,8 +364,8 @@ function createExpectedContent(
         (isMentalOmega ? ["ares"] : []);
     const metadata = createInstalledContentMetadata({
         id: contentId,
-        name: source.name ?? contentId,
-        version: suppliedMetadata?.version ?? sourceWithMetadata.version ?? "imported",
+        name: sdk?.name ?? source.name ?? contentId,
+        version: suppliedMetadata?.version ?? sourceWithMetadata.version ?? sdk?.version ?? "imported",
         sourceName: source.name,
         sourceKind: source.kind,
         baseProfile,
@@ -1307,11 +1341,14 @@ export async function importContentSourceToOpfs(
             existingIds.push(entry);
         }
     }
-    let contentId = allocateContentId(requestedId ?? source.name, existingIds, {
+    const files = prepareImportedFiles(source);
+    const sdk = await readSdkIdentity(source, files);
+    const candidateId = requestedId ?? sdk?.id ?? source.name;
+    let contentId = allocateContentId(candidateId, existingIds, {
         reuseExisting: requestedId !== undefined,
     });
     if (requestedId === undefined && source.name) {
-        const candidateKey = gamePathKey(normalizeContentId(source.name));
+        const candidateKey = gamePathKey(normalizeContentId(candidateId));
         const existingCandidate = existingIds.find((id) => gamePathKey(id) === candidateKey);
         if (existingCandidate) {
             try {
@@ -1331,7 +1368,6 @@ export async function importContentSourceToOpfs(
             }
         }
     }
-    const files = prepareImportedFiles(source);
     const stagingName = await createUniqueTransactionName(
         modsDirectory,
         CONTENT_IMPORT_STAGING_PREFIX,
@@ -1347,7 +1383,9 @@ export async function importContentSourceToOpfs(
         let copiedBytes = 0;
         for (const file of files) {
             const location = await directoryAndFileName(stagingDirectory, file.normalizedPath, true);
-            const stream = await source.readFile(file.normalizedPath);
+            // Commit the exact manifest whose identity was validated, even if the source changes.
+            const stream = sdk && gamePathKey(file.normalizedPath) === "modcd.ini"
+                ? new Blob([sdk.bytes]).stream() : await source.readFile(file.normalizedPath);
             if (file.size > MAX_STORED_FILE_BYTES) {
                 // The browser refuses to store a file this large, so the
                 // archive is written as numbered parts and reassembled when it
@@ -1361,7 +1399,7 @@ export async function importContentSourceToOpfs(
             copiedBytes += file.size;
             onProgress?.(`Importing content... ${(copiedBytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`);
         }
-        const expected = createExpectedContent(contentId, source, files, options?.metadata);
+        const expected = createExpectedContent(contentId, source, files, options?.metadata, sdk);
         const metadataFile = await stagingDirectory.getFileHandle(INSTALLED_CONTENT_METADATA_FILE, { create: true });
         await writeFileContents(metadataFile, JSON.stringify(expected.metadata, null, 2));
         await validateDirectory(stagingDirectory, expected, { allowUnexpected: false, marker: "required" });

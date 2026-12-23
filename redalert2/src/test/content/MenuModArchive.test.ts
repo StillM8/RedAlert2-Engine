@@ -1,0 +1,163 @@
+import { describe, expect, test } from "bun:test";
+import { ContentRegistry } from "@/content/ContentRegistry";
+import { INSTALLED_CONTENT_METADATA_FILE } from "@/content/ContentIdentity";
+import { zipBytes } from "./zipFixture";
+import { ModImporter } from "@/gui/screen/mainMenu/modSel/ModImporter";
+import { ModManager } from "@/gui/screen/mainMenu/modSel/ModManager";
+import { DuplicateModError } from "@/gui/screen/mainMenu/modSel/DuplicateModError";
+import { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
+import { MemArchive } from "@/data/vfs/MemArchive";
+import { VirtualFile } from "@/data/vfs/VirtualFile";
+import { VirtualFileSystem } from "@/data/vfs/VirtualFileSystem";
+import { ResourceLayer } from "@/data/vfs/ResourceLayer";
+import { IniSourceLoader } from "@/engine/IniSourceLoader";
+import { gamePathKey } from "@/engine/GamePath";
+
+// A directory adapter only; the ZIP, production 7-Zip WASM, manifest parser,
+// Mods library, VFS and effective rules reader used below are real.
+class Directory {
+    readonly kind = "directory";
+    readonly files = new Map<string, VirtualFile>();
+    readonly directories = new Map<string, Directory>();
+    constructor(readonly name = "mods") {}
+    async *entries() {
+        for (const dir of this.directories.values()) yield [dir.name, dir];
+        for (const file of this.files.values()) yield [file.filename, { kind: "file" }];
+    }
+    async getDirectoryHandle(name: string) {
+        if (!this.directories.has(gamePathKey(name))) throw new DOMException("Not found", "NotFoundError");
+        return this.getDirectory(name);
+    }
+    async getFileHandle(name: string) {
+        if (!this.files.has(gamePathKey(name))) throw new DOMException("Not found", "NotFoundError");
+        return { getFile: async () => this.getRawFile(name) };
+    }
+    async listEntries() { return [...this.directories.values()].map((d) => d.name); }
+    async *getEntries() { yield* await this.listEntries(); }
+    async containsEntry(name: string) {
+        return this.files.has(gamePathKey(name)) || this.directories.has(gamePathKey(name));
+    }
+    async getDirectory(name: string) {
+        const dir = this.directories.get(gamePathKey(name));
+        if (!dir) throw new Error("Directory not found: " + name);
+        return dir;
+    }
+    async getOrCreateDirectory(name: string) {
+        const key = gamePathKey(name);
+        if (!this.directories.has(key)) this.directories.set(key, new Directory(name));
+        return this.directories.get(key)!;
+    }
+    async deleteDirectory(name: string) { this.directories.delete(gamePathKey(name)); }
+    async *getFileHandles() { for (const file of this.files.values()) yield { name: file.filename }; }
+    async deleteFile(name: string) { this.files.delete(gamePathKey(name)); }
+    async writeFile(file: VirtualFile) { this.files.set(gamePathKey(file.filename), file); }
+    async getRawFile(name: string) {
+        const file = this.files.get(gamePathKey(name));
+        if (!file) throw new Error("File not found: " + name);
+        return { text: async () => file.readAsString("utf-8") };
+    }
+}
+const binary = Bun.file(new URL("../../../public/7zz.wasm", import.meta.url)).arrayBuffer();
+const strings = { get: (key: string) => key };
+const manifest = "[General]\nID=fixture-pack\nName=Fixture Pack\nVersion=1.0\n";
+const encode = (s: string) => new TextEncoder().encode(s);
+
+async function makeImporter(confirm: () => Promise<boolean> = async () => {
+    throw new Error("Recognized SDK packages must not need generic-mod confirmation");
+}) {
+    return new ModImporter(strings, { alert: async () => {}, confirm }, {}, await binary);
+}
+function archive(files: Record<string, string>) {
+    const data = zipBytes(files);
+    const file = new File([data as BlobPart], "fixture.zip");
+    let disposed = 0;
+    return { name: file.name, stream: () => file.stream(), size: file.size, dispose: () => { disposed++; }, get disposed() { return disposed; } };
+}
+
+describe("Main Menu → Mods archive import", () => {
+    test.each(["", "Example-release/"])("lists a packaged SDK mod and resolves its nested rules (wrapper %j)", async (prefix) => {
+        const dir = new Directory();
+        const zip = archive({
+            [prefix + "MODCD.INI"]: manifest,
+            [prefix + "RULESMD.INI"]: "[#include]\n1=Rules/Units.ini\n[FixtureUnit]\nStrength=25\n",
+            [prefix + "Rules/Units.ini"]: "[FixtureUnit]\nStrength=150\n",
+            [prefix + "Maps/Standard/Example.map"]: "[Basic]\nName=Example\n",
+        });
+        const imported = await (await makeImporter()).import(zip, dir, false, () => {});
+        expect(imported?.id).toBe("fixture-pack");
+        expect(zip.disposed).toBe(1);
+        const [listed] = await new ModManager({ href: "" }, dir, { loadText: async () => "" }).listLocal();
+        expect([listed.id, listed.name, listed.supported, listed.version]).toEqual(["fixture-pack", "Fixture Pack", true, "1.0"]);
+        const installed = await dir.getDirectory("fixture-pack");
+        expect(installed.files.get("modcd.ini")?.filename).toBe("modcd.ini");
+        expect(await installed.containsEntry("Maps/Standard/Example.map")).toBe(true);
+        const layer = new MemArchive();
+        for (const file of installed.files.values()) layer.addFile(file);
+        const base = new MemArchive();
+        base.addFile(VirtualFile.fromBytes(encode("[FixtureUnit]\nStrength=10\n"), "rulesmd.ini"));
+        const vfs = new VirtualFileSystem(undefined as any, { info() {}, warn() {}, error() {} });
+        vfs.addArchive(base, "fixture-base", { layer: ResourceLayer.BaseGame });
+        vfs.addArchive(layer, "fixture-mod", { layer: ResourceLayer.LooseOverride });
+        const rules = new IniSourceLoader(vfs).loadEffectiveIni("rulesmd.ini");
+        expect(rules?.graph.diagnostics).toEqual([]);
+        expect(rules?.ini.getSection("FixtureUnit")?.getNumber("Strength")).toBe(150);
+    });
+
+    test("cold-start library selects a YR overlay only after its base is present", async () => {
+        const root = new Directory("root");
+        const dir = await root.getOrCreateDirectory("mods");
+        const importer = await makeImporter();
+        await importer.import(archive({ "Release/modcd.ini": manifest, "Release/rulesmd.ini": "[General]" }),
+            dir, false, () => {});
+        const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+        Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { getDirectory: async () => root } } });
+        try {
+            const find = async () => (await new ContentRegistry().listLibrary()).find(item => item.id === "mod:fixture-pack");
+            expect(await find()).toMatchObject({ name: "Fixture Pack", version: "1.0", profileId: "yr", baseProfile: "yr", status: "needs-base" });
+            // Names only: this exercises the library's readiness gate, not retail content loading.
+            for (const name of ["ra2.mix", "language.mix", "multi.mix", "ra2md.mix", "langmd.mix", "multimd.mix"]) {
+                await root.writeFile(VirtualFile.fromBytes(new Uint8Array(), name));
+            }
+            expect(await find()).toMatchObject({ profileId: "yr", status: "ready" });
+        } finally {
+            if (saved) Object.defineProperty(globalThis, "navigator", saved);
+            else delete (globalThis as { navigator?: unknown }).navigator;
+        }
+    });
+
+    test("a wrapped SDK update cannot quietly create a generic mod or replace an existing install", async () => {
+        const dir = new Directory();
+        const existing = await dir.getOrCreateDirectory("FIXTURE-PACK");
+        await existing.writeFile(VirtualFile.fromBytes(encode("kept"), "marker.txt"));
+        const importer = await makeImporter();
+        const zip = archive({ "release/modcd.ini": manifest, "release/rulesmd.ini": "[General]" });
+        await expect(importer.import(zip, dir, false, () => {})).rejects.toBeInstanceOf(DuplicateModError);
+        expect(await (await existing.getRawFile("marker.txt")).text()).toBe("kept");
+        expect(await dir.listEntries()).toEqual(["FIXTURE-PACK"]);
+        expect(zip.disposed).toBe(1);
+    });
+
+    test("a wrapped manifest-less mod retains its opt-in behavior and does not overwrite a case variant", async () => {
+        const dir = new Directory();
+        await dir.getOrCreateDirectory("IMPORTED-MOD");
+        const source = () => archive({ "release/rules.ini": "[General]\n", "release/Ini/Catalog.ini": "[List]\n" });
+        const declined = source();
+        expect(await (await makeImporter(async () => false)).import(declined, dir, false, () => {})).toBeUndefined();
+        expect(declined.disposed).toBe(1);
+        const imported = await (await makeImporter(async () => true)).import(source(), dir, false, () => {});
+        expect(imported?.id).toBe("imported-mod-1");
+        const installed = await dir.getDirectory("imported-mod-1");
+        expect([...installed.files.keys()].sort()).toEqual([INSTALLED_CONTENT_METADATA_FILE, "ini/catalog.ini", "rules.ini"]);
+        expect(await dir.containsEntry("IMPORTED-MOD")).toBe(true);
+    });
+
+    test("the two importers share conservative layout rules for authored and mixed roots", () => {
+        for (const path of ["MapsMO/Standard/Arena.map", "INI/BattleClient.ini", "MissionsMD/Story.map", "Resources/theme.ini", "Rules/Extra.ini"]) {
+            expect(stripCommonArchiveRoot([path])).toEqual([path]);
+        }
+        const mixed = ["A/rules.ini", "B/modcd.ini"];
+        expect(stripCommonArchiveRoot(mixed)).toEqual(mixed);
+        expect(stripCommonArchiveRoot(["release/rules.ini"], ["release", "other"])).toEqual(["release/rules.ini"]);
+        expect(stripCommonArchiveRoot(["release/INI/BattleClient.ini"])).toEqual(["INI/BattleClient.ini"]);
+    });
+});

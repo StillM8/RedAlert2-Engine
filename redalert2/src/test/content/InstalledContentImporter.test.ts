@@ -325,6 +325,26 @@ async function expectOldInstallationPreserved(
 }
 
 describe("transactional installed content import", () => {
+    test("the archive/directory picker uses the SDK name, id and version, not its ZIP label", async () => {
+        const root = new MemoryDirectory();
+        await withNavigator(root, async () => {
+            const files = { "MODCD.INI": bytes("[General]\nID=sample-mod\nName=Sample Mod\nVersion=2.1\n"),
+                "rulesmd.ini": bytes("[General]") };
+            const source = sourceFromFiles({ name: "Archive release 123.zip", files });
+            const result = await importContentSourceToOpfs(source);
+            expect(result).toMatchObject({ id: "sample-mod", name: "Sample Mod", version: "2.1", runtimeProfile: "yr", baseProfile: "yr" });
+            const entries = await new ContentRegistry().listLibrary();
+            expect(entries.find(item => item.modId === "sample-mod")).toMatchObject({ name: "Sample Mod", version: "2.1", status: "needs-base" });
+            const other = await importContentSourceToOpfs(sourceFromFiles({ name: "Unrelated.zip", files }));
+            expect(other.id).toBe("sample-mod-2");
+            const explicit = await importContentSourceToOpfs(sourceFromFiles({ name: "Archive release 123.zip", files }), "custom-location");
+            expect(explicit).toMatchObject({ id: "custom-location", name: "Sample Mod", version: "2.1" });
+            const malformed = sourceFromFiles({ name: "bad", files: { "modcd.ini": bytes("[General]\nName=No ID") } });
+            await expect(importContentSourceToOpfs(malformed)).rejects.toThrow("Invalid modcd.ini");
+            expect((await new ContentRegistry().listLibrary()).some(item => item.modId === "bad")).toBe(false);
+        });
+    });
+
     test("copies extracted Mental Omega files and commits profile metadata", async () => {
         const root = new MemoryDirectory();
         const source = sourceFromFiles();
