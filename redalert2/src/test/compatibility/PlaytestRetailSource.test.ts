@@ -30,3 +30,77 @@ test('retail smoke reads the allowed archives without modifying or publishing th
         expect(await readFile(join(root,'RA2.MIX'),'utf8')).toBe('RA2.MIX');
     } finally { await rm(root, { recursive:true, force:true }); }
 });
+
+const base = ['language.mix', 'multi.mix', 'ra2.mix'];
+const baseExtras = ['maps01.mix', 'maps02.mix', 'theme.mix'];
+const expansion = ['langmd.mix', 'multimd.mix', 'ra2md.mix'];
+const expansionExtras = ['mapsmd03.mix', 'thememd.mix'];
+
+test('the explicit original YR source requires both base and expansion archives, never unrelated packages', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'yr-retail-fixture-'));
+    try {
+        const unrelated = ['gamemd.exe', 'ares.dll', 'rulesmo.ini', 'expandmo60.mix', 'expandmd99.mix', 'mapsmd99.mix', 'thumb.png'];
+        const write = (name: string) => writeFile(join(root, name), 'synthetic: ' + name);
+        // A folder that has only the expansion is not a complete YR install.
+        await Promise.all([...expansion, ...expansionExtras, ...unrelated].map(write));
+        await expect(startRetailSource(root, origin, 'yr')).rejects.toThrow('Missing required yr archive: language.mix');
+        await Promise.all([...base, ...baseExtras].map(write));
+        const headers = { Origin: origin };
+        for (const profile of ['ra2', 'yr'] as const) {
+            const source = await startRetailSource(root, origin, profile);
+            try {
+                const expected = [...base, ...baseExtras, ...(profile === 'yr' ? [...expansion, ...expansionExtras] : [])].sort();
+                const opaque = (name: string) => fetch(source.url + '/' + name, { headers });
+                expect((await (await opaque('manifest.json')).json()).files).toEqual(expected);
+                for (const name of expected) {
+                    const response = await opaque(name);
+                    expect(response.status).toBe(200);
+                    expect(await response.text()).toBe('synthetic: ' + name);
+                }
+                for (const other of [...unrelated, ...(profile === 'ra2' ? [...expansion, ...expansionExtras] : [])])
+                    expect((await opaque(other)).status).toBe(404);
+                expect((await fetch(source.url + '/manifest.json')).status).toBe(403);
+                expect((await fetch(source.url + '/ra2md.mix', { headers, method: 'POST' })).status).toBe(403);
+            } finally { await source.close(); }
+        }
+        // A vanilla-only installation cannot silently qualify for YR.
+        for (const name of expansion) {
+            await rm(join(root, name));
+            await expect(startRetailSource(root, origin, 'yr')).rejects.toThrow('Missing required yr archive: ' + name);
+            await write(name);
+        }
+        for (const profile of ['mental-omega', 'ra2,yr', '', 'YR', 'constructor', null])
+            // JS consumers and environment strings are validated even if the TS annotation is bypassed.
+            await expect(startRetailSource(root, origin, profile as 'yr')).rejects.toThrow('exactly ra2 or yr');
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('required case variants resolve canonically; differently-cased duplicates are rejected on case-sensitive volumes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'yr-case-fixture-'));
+    try {
+        for (const name of [...base, ...expansion]) await writeFile(join(root, name.toUpperCase()), 'synthetic');
+        const canonical = await startRetailSource(root, origin, 'yr');
+        try {
+            const response = await fetch(canonical.url + '/ra2md.mix', { headers: { Origin: origin } });
+            expect(await response.text()).toBe('synthetic');
+        } finally { await canonical.close(); }
+        await writeFile(join(root, 'ra2md.mix'), 'second spelling');
+        // Windows/macOS volumes may natively fold case and have no duplicate.
+        if ((await readdir(root)).filter(n => n.toLowerCase() === 'ra2md.mix').length === 2)
+            await expect(startRetailSource(root, origin, 'yr')).rejects.toThrow('Ambiguous casing for ra2md.mix');
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a file changed after startup is not served as the originally qualified archive', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'yr-change-fixture-'));
+    try {
+        for (const name of [...base, ...expansion]) await writeFile(join(root, name), 'initial synthetic bytes');
+        const source = await startRetailSource(root, origin, 'yr');
+        try {
+            await writeFile(join(root, 'ra2md.mix'), 'changed synthetic archive, different length');
+            const response = await fetch(source.url + '/ra2md.mix', { headers: { Origin: origin } });
+            expect(response.status).toBe(404);
+            expect(await response.text()).toBe('');
+        } finally { await source.close(); }
+    } finally { await rm(root, { recursive: true, force: true }); }
+});

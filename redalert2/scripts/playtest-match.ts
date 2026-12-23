@@ -21,12 +21,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRetailSource } from "./playtest-retail-source";
 import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
+import { EngineType } from "../src/engine/EngineType";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
 const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
+const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
+if (retailProfile !== "ra2" && retailProfile !== "yr") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2 or yr.");
+if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
 const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
-if (referenceMod && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
+if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile !== "ra2")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
 const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
 
@@ -49,7 +53,7 @@ try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
     if (process.env.PLAYTEST_RETAIL_DIR) {
         const origin = new URL(gameUrl).origin;
-        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin);
+        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile);
         const source = retail.url;
         await context.route("**/*", async route => {
             const url = new URL(route.request().url());
@@ -160,6 +164,22 @@ try {
         throw error;
     });
     console.log("the game is running");
+    if (process.env.PLAYTEST_RETAIL_DIR) {
+        const runtime = await page.evaluate(async ({ type, yr }) => {
+            const path = "/src/engine/Engine.ts";
+            const { Engine } = await import(path);
+            const game = (window as any).__ra2debug.game;
+            // PCV is the Yuri MCV. A base RA2 match mislabeled as YR must not pass.
+            return { profile: Engine.getActiveProfile().id, engine: Engine.getActiveEngine(),
+                yuriMcvStrength: yr ? game.rules.getObject("PCV", type)?.strength : undefined };
+        }, { type: ObjectType.Vehicle, yr: retailProfile === "yr" });
+        const expectedEngine = retailProfile === "yr" ? EngineType.YurisRevenge : EngineType.RedAlert2;
+        if (runtime.profile !== retailProfile || runtime.engine !== expectedEngine ||
+            (retailProfile === "yr" && !(runtime.yuriMcvStrength > 0))) {
+            throw new Error("Wrong retail simulation profile: " + JSON.stringify(runtime));
+        }
+        console.log("retail runtime: " + JSON.stringify(runtime));
+    }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
 
     // Snapshot immediately, then observe without injecting resources, spawning
