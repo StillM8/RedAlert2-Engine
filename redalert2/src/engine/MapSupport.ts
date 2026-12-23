@@ -17,7 +17,7 @@ export class MapSupport {
     static check(map: MapFile, translator: Strings, gameOpts?: unknown): string | undefined {
         const hasReference = (value: string | undefined): value is string =>
             !!value && value.toLowerCase() !== "none";
-        const campaign = Boolean(map.isCampaign || map.player || isCampaignGameOpts(gameOpts));
+        const campaign = Boolean(map.isCampaign || isCampaignGameOpts(gameOpts));
         const campaignError = campaign ? validateCampaignMapSupport(map, translator, getCampaignSession(gameOpts)) : undefined;
         if (campaignError) {
             return campaignError;
