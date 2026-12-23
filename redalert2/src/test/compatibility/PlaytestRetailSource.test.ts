@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startRetailSource } from '../../../scripts/playtest-retail-source';
@@ -71,7 +71,7 @@ test('the explicit original YR source requires both base and expansion archives,
         }
         for (const profile of ['mental-omega', 'ra2,yr', '', 'YR', 'constructor', null])
             // JS consumers and environment strings are validated even if the TS annotation is bypassed.
-            await expect(startRetailSource(root, origin, profile as 'yr')).rejects.toThrow('exactly ra2 or yr');
+            await expect(startRetailSource(root, origin, profile as 'yr')).rejects.toThrow('exactly ra2, yr or mo-3.3.6');
     } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -102,5 +102,29 @@ test('a file changed after startup is not served as the originally qualified arc
             expect(response.status).toBe(404);
             expect(await response.text()).toBe('');
         } finally { await source.close(); }
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('Mental Omega 3.3.6 is opt-in, version-checked and serves only its campaign data, never native code', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mo-campaign-fixture-'));
+    try {
+        const archives = ['expandmo94.mix', 'expandmo95.mix', 'expandmo96.mix', 'expandmo97.mix', 'expandmo99.mix'];
+        for (const name of [...base, ...expansion, ...archives, 'ares.dll', 'gamemd.exe', 'thememo.mix'])
+            await writeFile(join(root, name), 'synthetic');
+        await mkdir(join(root, 'INI'));
+        await writeFile(join(root, 'INI', 'BattleClient.ini'), 'synthetic catalog');
+        await writeFile(join(root, 'version'), '[DTA]\r\nVersion=3.3.5\r\n[Other]\r\nVersion=3.3.6\r\n');
+        await expect(startRetailSource(root, origin, 'mo-3.3.6')).rejects.toThrow('does not identify');
+        await writeFile(join(root, 'version'), '[DTA]\r\nVersion=3.3.6\r\n[Other]\r\nVersion=other\r\n');
+        const source = await startRetailSource(root, origin, 'mo-3.3.6');
+        try {
+            const get = (path: string) => fetch(source.url + '/' + path, { headers: {Origin: origin} });
+            expect((await (await get('manifest.json')).json()).files).toEqual([...base, ...expansion, ...archives, 'ini/battleclient.ini'].sort());
+            expect(await (await get('ini/battleclient.ini')).text()).toBe('synthetic catalog');
+            for (const path of ['version', 'ares.dll', 'gamemd.exe', 'thememo.mix', 'ini/another.ini'])
+                expect((await get(path)).status).toBe(404);
+        } finally { await source.close(); }
+        await rm(join(root, archives[0]));
+        await expect(startRetailSource(root, origin, 'mo-3.3.6')).rejects.toThrow('Missing required');
     } finally { await rm(root, { recursive: true, force: true }); }
 });

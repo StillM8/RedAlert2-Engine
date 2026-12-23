@@ -19,6 +19,8 @@ import { chromium } from "@playwright/test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
+import { verifyRetailCampaign } from "./playtest-campaign";
 import { startRetailSource } from "./playtest-retail-source";
 import { verifySaveResumeAndOutcome } from "./playtest-save-outcome";
 import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
@@ -28,12 +30,15 @@ import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
 const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
 const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
-if (retailProfile !== "ra2" && retailProfile !== "yr") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2 or yr.");
+if (retailProfile !== "ra2" && retailProfile !== "yr" && retailProfile !== "mo-3.3.6") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2, yr or mo-3.3.6.");
 if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
 const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1";
 if (saveOutcome && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("Save/outcome qualification requires an explicitly owned retail source.");
 const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
 if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile !== "ra2")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
+const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
+if (retailProfile === "mo-3.3.6" && !campaign) throw new Error("The MO gate currently qualifies only its named campaign scenario.");
+if (campaign && (!process.env.PLAYTEST_RETAIL_DIR || referenceMod || saveOutcome)) throw new Error("Campaign qualification needs an explicit retail install and cannot be combined with skirmish fixtures.");
 const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
 
@@ -52,7 +57,7 @@ const browser = await chromium.launch({
     ],
 });
 let retail: Awaited<ReturnType<typeof startRetailSource>> | undefined;
-try {
+async function playtest() {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
     if (process.env.PLAYTEST_RETAIL_DIR) {
         const origin = new URL(gameUrl).origin;
@@ -120,6 +125,16 @@ try {
     console.log("the main menu is showing");
     await dismissDialogs();
 
+    if (campaign) {
+        try {
+            if (retailProfile === "mo-3.3.6") await verifyMentalOmegaCampaign(page, pageErrors);
+            else await verifyRetailCampaign(page, retailProfile, pageErrors);
+        } catch (error) {
+            for (const message of errors.slice(-6)) console.error("  " + message.slice(0, 180));
+            throw error;
+        }
+        return;
+    }
     // The Skirmish entry is drawn into the canvas, so the screen is reached
     // through the menu router.
     await page.evaluate(() => {
@@ -236,6 +251,9 @@ try {
         if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
         console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
     }
+}
+try {
+    await playtest();
 } finally {
     try { await browser.close(); } finally { await retail?.close(); }
 }
