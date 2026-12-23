@@ -61,8 +61,7 @@ export class VxlFile {
         }
         let totalVoxelCount = 0;
         for (let i = 0; i < header.headerCount; ++i) {
-            stream.seek(bodyStartPosition);
-            totalVoxelCount += this.readSectionBodySpans(this.sections[i], tailers[i], stream);
+            totalVoxelCount += this.readSectionBodySpans(this.sections[i], tailers[i], bodyStartPosition, stream);
         }
         this.voxelCount = totalVoxelCount;
     }
@@ -98,32 +97,22 @@ export class VxlFile {
         matrix.push(0, 0, 0, 1);
         return new THREE.Matrix4().fromArray(matrix).transpose();
     }
-    private readSectionBodySpans(section: Section, tailer: SectionTailer, stream: DataStream): number {
-        stream.seek(stream.position + tailer.startingSpanOffset);
+    private readSectionBodySpans(section: Section, tailer: SectionTailer, bodyStart: number, stream: DataStream): number {
         const { sizeX, sizeY, sizeZ } = section;
-        const startingOffsets: number[][] = new Array(sizeY);
-        for (let y = 0; y < sizeY; ++y) {
-            startingOffsets[y] = new Array(sizeX);
-            for (let x = 0; x < sizeX; ++x) {
-                startingOffsets[y][x] = stream.readInt32();
-            }
-        }
-        const endingOffsets: number[][] = new Array(sizeY);
-        for (let y = 0; y < sizeY; ++y) {
-            endingOffsets[y] = new Array(sizeX);
-            for (let x = 0; x < sizeX; ++x) {
-                endingOffsets[y][x] = stream.readInt32();
-            }
-        }
+        // Each tailer address is relative to the entire body, not to the previous table.
+        stream.seek(bodyStart + tailer.startingSpanOffset);
+        const starts = stream.readInt32Array(sizeX * sizeY);
+        stream.seek(bodyStart + tailer.endingSpanOffset);
+        const ends = stream.readInt32Array(sizeX * sizeY);
+        const dataStart = bodyStart + tailer.dataSpanOffset;
         const spans: Span[] = section.spans = [];
         let voxelCount = 0;
         for (let y = 0; y < sizeY; ++y) {
             for (let x = 0; x < sizeX; ++x) {
-                const span: Span = {
-                    x: x,
-                    y: y,
-                    voxels: this.readSpanVoxels(startingOffsets[y][x], endingOffsets[y][x], x, y, sizeZ, stream)
-                };
+                const i = y * sizeX + x;
+                const voxels = starts[i] === -1 || ends[i] === -1 ? [] :
+                    this.readSpanVoxels(dataStart + starts[i], dataStart + ends[i], x, y, sizeZ, stream);
+                const span: Span = { x, y, voxels };
                 spans.push(span);
                 voxelCount += span.voxels.length;
             }
@@ -131,12 +120,12 @@ export class VxlFile {
         return voxelCount;
     }
     private readSpanVoxels(startOffset: number, endOffset: number, x: number, y: number, sizeZ: number, stream: DataStream): Voxel[] {
-        if (startOffset === -1 || endOffset === -1) {
-            return [];
-        }
+        // A column may be anywhere in the span data; its end offset is inclusive.
+        stream.seek(startOffset);
         const voxels: Voxel[] = [];
-        for (let z = 0; z < sizeZ;) {
+        for (let z = 0; z < sizeZ && stream.position <= endOffset;) {
             z += stream.readUint8();
+            if (z >= sizeZ) break; // Remaining space above the final voxel is empty.
             const voxelCount = stream.readUint8();
             for (let i = 0; i < voxelCount; ++i) {
                 const voxel: Voxel = {

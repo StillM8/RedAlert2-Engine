@@ -1,3 +1,4 @@
+import { isLooseVisualResource, looseVisualExtensions } from "../LooseVisualResources";
 import { MixFile } from '../../data/MixFile';
 import { Engine, EngineType } from '../Engine';
 import { sleep } from '../../util/time';
@@ -83,6 +84,37 @@ function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Arr
 }
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
+
+/** Import supported root artwork and audio from an original installation, not from our bundle.
+ * Do not descend into mod folders or import arbitrary install entries in this legacy importer.
+ */
+export async function copyRootLooseGameFiles(
+    sourceRoot: RealFileSystemDir, targetRoot: RealFileSystemDir,
+    onImport?: (name: string) => void,
+): Promise<string[]> {
+    const names: string[] = [];
+    for await (const handle of sourceRoot.getFileHandles()) {
+        if (isRootFileName(handle.name) && (isLooseAudioResource(handle.name) || isLooseVisualResource(handle.name))) {
+            names.push(handle.name);
+        }
+    }
+    const imported = new Set<string>();
+    for (const name of names.sort()) {
+        const key = name.toLowerCase();
+        if (imported.has(key)) continue;
+        let file: VirtualFile;
+        try {
+            file = await sourceRoot.openFile(name);
+        } catch (error) {
+            if (error instanceof VfsFileNotFoundError) continue;
+            throw error;
+        }
+        onImport?.(name);
+        await targetRoot.writeFile(file, key);
+        imported.add(key);
+    }
+    return [...imported];
+}
 
 /** Copy profile-declared loose support files beside imported game archives. */
 export async function copyProfileLooseResourceFiles(
@@ -279,6 +311,10 @@ export class GameResImporter {
             }
             const extractionPlans = [
                 { entryName: "*.mix", matches: (name: string) => /\.mix$/i.test(name) },
+                ...looseVisualExtensions.map(ext => ({
+                    entryName: "*." + ext,
+                    matches: (name: string) => isRootFileName(name) && name.toLowerCase().endsWith("." + ext),
+                })),
                 { entryName: "audio*.bag", matches: (name: string) => /^audio.*\.bag$/i.test(name) },
                 { entryName: "audio*.idx", matches: (name: string) => /^audio.*\.idx$/i.test(name) },
                 { entryName: "ares*.bag", matches: (name: string) => /^ares.*\.bag$/i.test(name) },
@@ -396,21 +432,8 @@ export class GameResImporter {
                 }
                 await this.importMixArchive(virtualFile, targetRfsRootDir, onProgress, S);
             }
-            for (const resourceName of sourceEntries.filter(isLooseAudioResource)) {
-                const actualFileName = sourceEntries.find(entry => stringUtils.equalsIgnoreCase(entry, resourceName)) || resourceName;
-                try {
-                    onProgress(S.get("ts:import_importing", actualFileName));
-                    const virtualFile = await sourceDirWrapper.openFile(actualFileName);
-                    await targetRfsRootDir.writeFile(virtualFile, actualFileName.toLocaleLowerCase("en-US"));
-                }
-                catch (e: any) {
-                    if (e instanceof VfsFileNotFoundError) {
-                        console.warn(`Loose audio resource "${actualFileName}" disappeared during import. Skipping.`);
-                        continue;
-                    }
-                    throw e;
-                }
-            }
+            await copyRootLooseGameFiles(sourceDirWrapper, targetRfsRootDir,
+                name => onProgress(S.get("ts:import_importing", name)));
             const detectedSourceProfile = detectContentProfile(sourceEntries);
             const looseResourceProfile = detectedSourceProfile === "mental-omega"
                 ? detectedSourceProfile

@@ -115,9 +115,15 @@ describe('GameProfile detection', () => {
     test('detects campaign signatures and retail aliases', () => {
         expect(detectContentProfile(['package/missionmo.ini'])).toBe('mental-omega');
         expect(detectContentProfile(['package/mapselmo.ini'])).toBe('mental-omega');
-        expect(detectContentProfile(['package/INI/BattleClient07.ini'])).toBe('mental-omega');
+        expect(detectContentProfile(['package/INI/BattleClient07.ini'])).toBe('ra2');
         expect(detectContentProfile(['package/missionsmo.mix'])).toBe('mental-omega');
-        expect(detectContentProfile(['package/Campaigns/Chapter01/mission.map'])).toBe('mental-omega');
+        expect(detectContentProfile(['package/Campaigns/Chapter01/mission.map'])).toBe('ra2');
+        for (const marker of ["rulesmd.ini", "elocalmd10.mix", "ecachemd03.mix", "RA2MD.CSF", "MissionsMD/a.map"]) {
+            expect(detectContentProfile(["INI/BattleClient.ini", "Campaigns/ch1/a.map", marker])).toBe("yr");
+        }
+        for (const marker of ["ecachemo03.mix", "elocalmo01.mix", "MapsMO5/a.map", "MissionsMO/chapter/a.map"]) {
+            expect(detectContentProfile(["INI/BattleClient.ini", marker])).toBe("mental-omega");
+        }
         expect(detectContentProfile(['battle.ini'])).toBe('ra2');
         expect(detectContentProfile(['battlemd.ini'])).toBe('yr');
         expect(detectContentProfile(['mission.ini'])).toBe('ra2');

@@ -205,6 +205,29 @@ describe("VirtualFileSystem resource precedence", () => {
         expect(vfs.openFile("radar.shp").getBytes()).toEqual(new Uint8Array([4, 5, 6]));
     });
 
+    test("mounts loose models and animations independently ahead of packed counterparts", async () => {
+        const files = new Map([["Split/Folder/MCV.VXL", "loose body"], ["Tank.HVA", "loose transforms"],
+            ["Vehicle.vxl.bak", "not a resource"], ["run.dll", "not a resource"]]);
+        const fs = {
+            async *getEntriesRecursive() { yield* files.keys(); },
+            async openFile(name: string) { return VirtualFile.fromBytes(new TextEncoder().encode(files.get(name)), name); },
+        };
+        const vfs = new VirtualFileSystem(fs as any, { info() {}, warn() {}, error() {} });
+        const packed = archiveWith("mcv.vxl", "packed body");
+        for (const [key, val] of [["mcv.hva", "packed transforms"], ["tank.hva", "old transforms"]]) {
+            packed.addFile(VirtualFile.fromBytes(new TextEncoder().encode(val), key));
+        }
+        vfs.addArchive(packed, "base.mix", { layer: ResourceLayer.BaseGame });
+        await vfs.loadStandaloneFiles();
+        expect(vfs.openFile("mcv.vxl").readAsString()).toBe("loose body");
+        expect(vfs.openFile("folder/mcv.vxl").readAsString()).toBe("loose body");
+        expect(vfs.openFile("mcv.hva").readAsString()).toBe("packed transforms");
+        expect(vfs.openFile("tank.hva").readAsString()).toBe("loose transforms");
+        expect(vfs.explain("mcv.vxl").shadowed.map(r => r.archive)).toContain("base.mix");
+        expect(vfs.explain("vehicle.vxl.bak").found).toBe(false);
+        expect(vfs.explain("run.dll").found).toBe(false);
+    });
+
     test("resolves standalone collisions by mounted layer and coherent duplicate-copy generation", async () => {
         const files = new Map([
             ["INI/Map Code/Free For All.ini", VirtualFile.fromBytes(new TextEncoder().encode("base"), "Free For All.ini")],

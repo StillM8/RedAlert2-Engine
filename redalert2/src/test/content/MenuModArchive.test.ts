@@ -107,13 +107,14 @@ describe("Main Menu → Mods archive import", () => {
         const root = new Directory("root");
         const dir = await root.getOrCreateDirectory("mods");
         const importer = await makeImporter();
-        await importer.import(archive({ "Release/modcd.ini": manifest, "Release/rulesmd.ini": "[General]" }),
+        await importer.import(archive({ "Release/modcd.ini": manifest, "Release/rulesmd.ini": "[General]",
+            "Release/INI/BattleClient01.ini": "[Battles]", "Release/Campaigns/First.map": "[Basic]" }),
             dir, false, () => {});
         const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
         Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { getDirectory: async () => root } } });
         try {
             const find = async () => (await new ContentRegistry().listLibrary()).find(item => item.id === "mod:fixture-pack");
-            expect(await find()).toMatchObject({ name: "Fixture Pack", version: "1.0", profileId: "yr", baseProfile: "yr", status: "needs-base" });
+            expect(await find()).toMatchObject({ name: "Fixture Pack", version: "1.0", profileId: "yr", baseProfile: "yr", extensions: [], status: "needs-base" });
             // Names only: this exercises the library's readiness gate, not retail content loading.
             for (const name of ["ra2.mix", "language.mix", "multi.mix", "ra2md.mix", "langmd.mix", "multimd.mix"]) {
                 await root.writeFile(VirtualFile.fromBytes(new Uint8Array(), name));
