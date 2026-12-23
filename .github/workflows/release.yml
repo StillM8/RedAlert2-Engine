@@ -513,6 +513,11 @@ jobs:
           p.write_text(json.dumps(cfg, indent=2) + '\n')
           PY
 
+      - name: Stamp source identity in the app before signing
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 ../scripts/stamp-macos-release.py "$SOURCE_SHA"
+
       - name: Build DMG and application bundle
         shell: bash
         run: |

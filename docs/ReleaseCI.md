@@ -6,6 +6,8 @@ clean inputs, but local Vite builds copy all files in `redalert2/public/`,
 including any locally extracted CSF tables. Inspect build inputs and final
 artifacts before distribution; gitignore is not a packaging filter.
 
+For a ready-to-play Apple Silicon release, see the [native Mac candidate and player gates](MACOS_ARM64_PLAYER_RELEASE.md). A cross-build and a checksum are not native gameplay evidence.
+
 ## Known-asset staging guard
 
 The release workflow checks the built `redalert2/dist` before uploading the

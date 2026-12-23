@@ -938,22 +938,65 @@ fn recover_mod_imports<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
+// A stock installation can contain several GiB. Keep its staging/copy off
+// the AppKit event loop so opening the native folder does not freeze the UI.
 #[tauri::command(rename_all = "camelCase")]
-fn import_game_directory(app: AppHandle, source_path: String) -> Result<ImportResult, String> {
-    let destination_root = game_res_root(&app)?;
-    if let Some(parent) = destination_root.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create the app data folder: {error}"))?;
+async fn import_game_directory(app: AppHandle, source_path: String) -> Result<ImportResult, String> {
+    let root = game_res_root(&app)?;
+    // Only one base install may stage/commit at a time. Do not serialize
+    // independent mod imports or change the atomic swap/restore protocol.
+    static IMPORTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = IMPORTING
+            .try_lock()
+            .map_err(|_| "A desktop game import is already running.".to_string())?;
+        if let Some(parent) = root.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Could not create the app data folder: {error}"))?;
+        }
+        let result = copy_game_directory(Path::new(&source_path), &root)?;
+        log::info!("Imported {} desktop game files ({} bytes)", result.file_count, result.total_bytes);
+        Ok(result)
+    })
+    .await
+    .map_err(|error| format!("Desktop game import task failed: {error}"))?
+}
+
+#[cfg(test)]
+mod desktop_import_qa {
+    use super::*;
+
+    #[test]
+    fn nested_install_stays_read_only_and_bad_reimport_keeps_last_manifest() {
+        let tmp = std::env::temp_dir().join(format!("open-rts-import-{}-{}", std::process::id(), unique_suffix()));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let _scratch = Scratch(tmp.clone());
+        let nested = tmp.join("selected").join("My Game");
+        let bad = tmp.join("incomplete");
+        let dest = tmp.join("App Support").join("gameres");
+        for path in [nested.as_path(), bad.as_path(), dest.parent().unwrap()] { fs::create_dir_all(path).unwrap(); }
+        // Invented bytes with the expected filenames. No retail content.
+        fs::write(nested.join("LANGUAGE.MIX"), b"fixture A").unwrap();
+        fs::write(nested.join("multi.mix"), b"fixture B").unwrap();
+        fs::write(nested.join("ra2.mix"), b"fixture C").unwrap();
+        fs::write(bad.join("ra2.mix"), b"incomplete").unwrap();
+        let first = copy_game_directory(&tmp.join("selected"), &dest).unwrap();
+        assert_eq!(first.file_count, 3);
+        assert_eq!(first.total_bytes, 27);
+        let manifest = fs::read(dest.join("manifest.json")).unwrap();
+        assert_eq!(fs::read(dest.join("LANGUAGE.MIX")).unwrap(), b"fixture A");
+        assert!(copy_game_directory(&bad, &dest).is_err());
+        assert_eq!(fs::read(dest.join("manifest.json")).unwrap(), manifest);
+        assert_eq!(fs::read(nested.join("ra2.mix")).unwrap(), b"fixture C");
+        assert!(!nested.join("manifest.json").exists());
+        fs::write(nested.join("ra2.mix"), b"second").unwrap();
+        copy_game_directory(&tmp.join("selected"), &dest).unwrap();
+        assert_eq!(fs::read(dest.join("ra2.mix")).unwrap(), b"second");
+        assert_ne!(fs::read(dest.join("manifest.json")).unwrap(), manifest);
     }
-    log::info!("Importing desktop game resources from {source_path}");
-    let result = copy_game_directory(Path::new(&source_path), &destination_root)?;
-    log::info!(
-        "Imported {} game files ({} bytes) into {}",
-        result.file_count,
-        result.total_bytes,
-        destination_root.display()
-    );
-    Ok(result)
 }
 
 #[tauri::command(rename_all = "camelCase")]
