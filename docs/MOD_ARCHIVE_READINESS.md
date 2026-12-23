@@ -49,6 +49,8 @@ and the runtime VFS/INI loader. Only the file picker and menu frame are
 substituted. Nothing is written to a player's library and no game assets are
 downloaded or distributed.
 
+The [real retail skirmish gate](RETAIL_SKIRMISH_GATE.md) covers the next step from import to match start and observed computer-opponent production.
+
 ## Gates before expanding any compatibility claim
 
 1. From clean storage, import a **personally owned** RA2 install and a YR

@@ -8,7 +8,7 @@
  * drawn into the canvas and cannot be clicked by their text.
  *
  * What it reports is what matters: the tick counter has to advance, the
- * state fingerprint has to change every tick, and the built-in opponent has
+ * state fingerprint has to change across observations, and the built-in opponent has
  * to build a base and field an army. A screen that renders is not enough.
  *
  * Run from the redalert2 directory:
@@ -16,10 +16,19 @@
  *   PLAYTEST_URL="http://127.0.0.1:4000/" bun scripts/playtest-match.ts
  */
 import { chromium } from "@playwright/test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startRetailSource } from "./playtest-retail-source";
+import { ObjectType } from "../src/engine/type/ObjectType";
+import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
-const URL = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
-const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 6);
+const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
+const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
+
+if (!Number.isSafeInteger(SAMPLES) || SAMPLES < 1 || !Number.isFinite(SAMPLE_INTERVAL_MILLIS) || SAMPLE_INTERVAL_MILLIS < 1)
+    throw new Error("PLAYTEST_SAMPLES and PLAYTEST_INTERVAL must be positive (integer sample count).");
 
 const browser = await chromium.launch({
     headless: true,
@@ -32,119 +41,152 @@ const browser = await chromium.launch({
         "--enable-unsafe-swiftshader",
     ],
 });
-const page = await browser.newPage({ ignoreHTTPSErrors: true });
-
-const errors: string[] = [];
-page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-});
-page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
-
-console.log(`opening ${URL}`);
-await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
-
-// The playtest starts from an empty storage, so a run is not affected by the
-// remains of an earlier one.
-await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    for await (const name of root.keys()) {
-        await root.removeEntry(name, { recursive: true }).catch(() => { });
+let retail: Awaited<ReturnType<typeof startRetailSource>> | undefined;
+try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
+    if (process.env.PLAYTEST_RETAIL_DIR) {
+        const origin = new URL(gameUrl).origin;
+        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin);
+        const source = retail.url;
+        await context.route("**/*", async route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== origin && url.origin !== new URL(source).origin) return route.abort();
+            if (url.origin === origin && url.pathname === "/config.ini") {
+                const response = await route.fetch({ maxRedirects: 0 });
+                if (!response.ok()) return route.abort();
+                const ini = await response.text();
+                if (!/^gameResHttpBaseUrl=.*$/m.test(ini)) throw new Error("Missing gameResHttpBaseUrl in dev config.");
+                return route.fulfill({ status: response.status(), contentType: "text/plain; charset=utf-8", body: ini.replace(/^gameResHttpBaseUrl=.*$/m, `gameResHttpBaseUrl=${source}`) });
+            }
+            return route.continue();
+        });
     }
-});
+    const page = await context.newPage();
 
-/** Wait for the main menu, which takes a while when the content is served. */
-async function waitForScreen(name: string, timeout = 240_000): Promise<boolean> {
-    try {
-        await page.waitForFunction((expected) => {
-            const controller = (window as any).__ra2debug?.mainMenuController;
-            return controller?.getCurrentScreen?.()?.constructor?.name === expected;
-        }, name, { timeout });
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-
-/** Answer any modal dialog, because a modal blocks the canvas. */
-async function dismissDialogs(): Promise<void> {
-    for (let attempt = 0; attempt < 5; attempt++) {
-        const open = await page.locator(".message-box").count();
-        if (open === 0) return;
-        const ok = page.locator(".message-box-footer button").first();
-        if (await ok.count() === 0) return;
-        await ok.click().catch(() => { });
-        await page.waitForTimeout(1000);
-    }
-}
-
-if (!await waitForScreen("HomeScreen")) {
-    console.error("The main menu never appeared.");
-    for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
-    await browser.close();
-    process.exit(1);
-}
-console.log("the main menu is showing");
-await dismissDialogs();
-
-// The Skirmish entry is drawn into the canvas, so the screen is reached
-// through the menu router.
-await page.evaluate(() => {
-    (window as any).__ra2debug.mainMenuController.goToScreen(1);
-});
-if (!await waitForScreen("SkirmishScreen")) {
-    console.error("The skirmish lobby never appeared.");
-    await browser.close();
-    process.exit(1);
-}
-console.log("the skirmish lobby is showing");
-
-// The lobby keeps its own start handler for the automated playtests.
-await page.waitForFunction(() => {
-    return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
-}, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
-await page.evaluate(() => {
-    (window as any).__ra2debug.skirmishLobby.startGame();
-});
-console.log("the match was started");
-
-if (!await page.waitForFunction(() => {
-    return !!(window as any).__ra2debug?.game;
-}, undefined, { timeout: 300_000 })) {
-    console.error("The game never started.");
-    for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
-    await browser.close();
-    process.exit(1);
-}
-console.log("the game is running");
-
-/** Report what the simulation is doing. */
-for (let sample = 0; sample < SAMPLES; sample++) {
-    await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
-    const state = await page.evaluate(() => {
-        const game = (window as any).__ra2debug?.game;
-        if (!game) return { missing: true };
-        const objects = game.getWorld?.().getAllObjects?.() ?? [];
-        const combatants = game.playerList?.getCombatants?.() ?? [];
-        return {
-            tick: game.currentTick,
-            objects: objects.length,
-            hash: game.getHash?.(),
-            perPlayer: combatants.map((player: any) => ({
-                house: player.houseName ?? player.country?.id ?? "?",
-                ai: !!player.isAi,
-                units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
-                buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
-                credits: Math.round(player.credits ?? 0),
-            })),
-        };
+    const errors: string[] = [];
+    page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
     });
-    console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => { pageErrors.push(error.message); errors.push(`pageerror: ${error.message}`); });
+
+    console.log(`opening ${gameUrl}`);
+    await page.goto(gameUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+
+    // The playtest starts from an empty storage, so a run is not affected by the
+    // remains of an earlier one.
+    await page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        for await (const name of root.keys()) {
+            await root.removeEntry(name, { recursive: true }).catch(() => { });
+        }
+    });
+
+    /** Wait for the main menu, which takes a while when the content is served. */
+    async function waitForScreen(name: string, timeout = 240_000): Promise<boolean> {
+        try {
+            await page.waitForFunction((expected) => {
+                const controller = (window as any).__ra2debug?.mainMenuController;
+                return controller?.getCurrentScreen?.()?.constructor?.name === expected;
+            }, name, { timeout });
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    /** Answer any modal dialog, because a modal blocks the canvas. */
+    async function dismissDialogs(): Promise<void> {
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const open = await page.locator(".message-box").count();
+            if (open === 0) return;
+            const ok = page.locator(".message-box-footer button").first();
+            if (await ok.count() === 0) return;
+            await ok.click().catch(() => { });
+            await page.waitForTimeout(1000);
+        }
+    }
+
+    if (!await waitForScreen("HomeScreen")) {
+        console.error("The main menu never appeared.");
+        for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
+        throw new Error("Playtest stopped before match observation.");
+    }
+    console.log("the main menu is showing");
+    await dismissDialogs();
+
+    // The Skirmish entry is drawn into the canvas, so the screen is reached
+    // through the menu router.
+    await page.evaluate(() => {
+        (window as any).__ra2debug.mainMenuController.goToScreen(1);
+    });
+    if (!await waitForScreen("SkirmishScreen")) {
+        console.error("The skirmish lobby never appeared.");
+        throw new Error("Playtest stopped before match observation.");
+    }
+    console.log("the skirmish lobby is showing");
+
+    // The lobby keeps its own start handler for the automated playtests.
+    await page.waitForFunction(() => {
+        return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
+    }, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
+    const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
+    console.log(`selected map: ${selectedMap ?? "unknown"}`);
+    await page.evaluate(() => {
+        (window as any).__ra2debug.skirmishLobby.startGame();
+    });
+    console.log("requested match start");
+
+    await page.waitForFunction(() => {
+        const game = (window as any).__ra2debug?.game;
+        return game?.getWorld?.()?.getAllObjects?.().length > 0 && game.playerList.getCombatants().length > 1;
+    }, undefined, { timeout: Number(process.env.PLAYTEST_GAME_TIMEOUT ?? 300_000) }).catch((error) => {
+        for (const message of errors.slice(-8)) console.error(`  ${message.slice(0, 200)}`);
+        throw error;
+    });
+    console.log("the game is running");
+
+    // Snapshot immediately, then observe without injecting resources, spawning
+    // units or running debug simulation steps. The first snapshot is the baseline.
+    const samples: SkirmishSample[] = [];
+    for (let sample = 0; sample <= SAMPLES; sample++) {
+        if (sample) await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
+        const state = await page.evaluate((types): SkirmishSample => {
+            const game = (window as any).__ra2debug?.game;
+            if (!game) return { missing: true };
+            const objects = game.getWorld?.().getAllObjects?.() ?? [];
+            const combatants = game.playerList?.getCombatants?.() ?? [];
+            return {
+                tick: game.currentTick,
+                objects: objects.length,
+                hash: game.getHash?.(),
+                perPlayer: combatants.map((player: any) => ({
+                    slot: player.playerListIndex,
+                    buildingsBuilt: player.getUnitsBuilt?.(types.building) ?? NaN,
+                    unitsBuilt: types.mobile.reduce((n, type) => n + (player.getUnitsBuilt?.(type) ?? NaN), 0),
+                    house: player.houseName ?? player.country?.id ?? "?",
+                    ai: !!player.isAi,
+                    units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
+                    buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
+                    credits: Math.round(player.credits ?? 0),
+                })),
+            };
+        }, { building: ObjectType.Building, mobile: [ObjectType.Infantry, ObjectType.Vehicle, ObjectType.Aircraft] });
+        samples.push(state);
+        console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
+        if (sample && !assessSkirmish(samples, pageErrors).length) break;
+    }
+
+    const screenshot = process.env.PLAYTEST_SCREENSHOT || join(await mkdtemp(join(tmpdir(), "ra2-skirmish-")), "match.png");
+    await page.screenshot({ path: screenshot });
+    console.log(`screenshot: ${screenshot}`);
+    console.log(`console errors: ${errors.length}`);
+    for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
+
+    const failures = assessSkirmish(samples, pageErrors);
+    if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
+    console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
+} finally {
+    try { await browser.close(); } finally { await retail?.close(); }
 }
-
-await page.screenshot({ path: "/tmp/playtest-match.png" });
-console.log("screenshot: /tmp/playtest-match.png");
-console.log(`console errors: ${errors.length}`);
-for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
-
-await browser.close();

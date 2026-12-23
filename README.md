@@ -72,7 +72,7 @@ for code to respond to declared rules and capabilities rather than to hardcode
 one mod's name.
 
 See the [mod archive qualification matrix](docs/MOD_ARCHIVE_READINESS.md) for
-the exact import, restart, and game-rules checks and what still needs a real playthrough.
+the exact import, restart, and game-rules checks. The [retail skirmish gate](docs/RETAIL_SKIRMISH_GATE.md) also runs a match against your own RA2 files and checks actual AI production.
 
 ## Branch policy
 
