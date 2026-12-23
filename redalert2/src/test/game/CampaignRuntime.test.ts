@@ -286,7 +286,7 @@ describe("campaign outcomes and ownership", () => {
 });
 
 describe("campaign map support", () => {
-    test("accepts one-human high-home missions and rejects multiple humans", () => {
+    test("accepts an explicit human house among multiple controllable houses, but rejects an ambiguous map", () => {
         const translator: any = { get: (key: string) => key };
         const map = new MapFile({
             Basic: { Player: "Player", HomeCell: "99", NewINIFormat: "4" },
@@ -296,8 +296,16 @@ describe("campaign map support", () => {
         } as any);
         expect(validateCampaignMapSupport(map, translator)).toBeUndefined();
 
+        const multiple = new MapFile({
+            Basic: { Player: "Other", HomeCell: "99", NewINIFormat: "4" },
+            Houses: { "0": "Player", "1": "Other" },
+            Player: { Country: "Americans", PlayerControl: "1" },
+            Other: { Country: "Russians", PlayerControl: "1" },
+            Waypoints: { "99": "100003" },
+        } as any);
+        expect(validateCampaignMapSupport(multiple, translator)).toBeUndefined();
         const invalid = new MapFile({
-            Basic: { Player: "Player", HomeCell: "99", NewINIFormat: "4" },
+            Basic: { HomeCell: "99", NewINIFormat: "4" },
             Houses: { "0": "Player", "1": "Other" },
             Player: { Country: "Americans", PlayerControl: "1" },
             Other: { Country: "Russians", PlayerControl: "1" },

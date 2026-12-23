@@ -520,6 +520,7 @@ export class GameScreen extends RootScreen {
         }
         const keysToClear = [
             'gameScreen',
+            'matchContent',
             'worldView',
             'worldScene',
             'mapRenderable',
@@ -827,6 +828,9 @@ export class GameScreen extends RootScreen {
         const renderableManager = uiInitResult.worldViewInitResult?.renderableManager;
         const worldInteraction = this.playerUi?.worldInteraction;
         debugRoot.gameScreen = this;
+        // Match-local evidence: hot-reloaded dev imports can create a different Engine singleton.
+        debugRoot.matchContent = { profile: Engine.getActiveProfile().id, engine: Engine.getActiveEngine(),
+            mod: Engine.getActiveMod() ?? null };
         debugRoot.renderer = this.renderer;
         debugRoot.uiScene = this.uiScene;
         debugRoot.worldScene = worldScene;

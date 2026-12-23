@@ -1,4 +1,5 @@
 import { readCnCNetSessionFromVfs } from "@/network/cncnet/CnCNetSpawnIni";
+import { IniFile } from '@/data/IniFile';
 import { DataStream } from '@/data/DataStream';
 import { Palette } from '@/data/Palette';
 import { PcxFile } from '@/data/PcxFile';
@@ -326,8 +327,10 @@ export class GameLoader {
         game: any;
         theater: any;
     }> {
-        const rulesIni = Engine.getIni(this.gameModes.getById(gameOptions.gameMode).rulesOverride);
-        const mixinRulesInis = MixinRules.getTypes(gameOptions)
+        // Campaigns use the profile rules plus scenario overrides, never a multiplayer playlist.
+        const campaign = isCampaignGameOpts(gameOptions) || Boolean(mapFile.isCampaign);
+        const rulesIni = campaign ? new IniFile() : Engine.getIni(this.gameModes.getById(gameOptions.gameMode).rulesOverride);
+        const mixinRulesInis = (campaign ? [] : MixinRules.getTypes(gameOptions))
             .map(type => Engine.mixinRulesFileNames.get(type))
             .filter(isNotNullOrUndefined)
             .map(fileName => Engine.getIni(fileName));

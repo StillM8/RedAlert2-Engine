@@ -1,4 +1,5 @@
 import React from 'react';
+import { isCampaignGameOpts } from '@/game/gameopts/GameOpts';
 import { AllianceStatus } from '@/game/Alliances';
 import { OBS_COUNTRY_NAME, aiUiNames } from '@/game/gameopts/constants';
 import { CountryIcon } from '@/gui/component/CountryIcon';
@@ -91,7 +92,7 @@ const PlayerConnectionStatus = {
     Lagging: 'Lagging'
 };
 export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, localPlayer, taunts, singlePlayer, alliancesAllowed, gameModes, gameOpts, mapName, messages, chatHistory, conInfos, onToggleTaunts, onToggleAlliance, onToggleChat, onSendMessage, onCancelMessage, }) => {
-    const gameTypeLabel = strings.get(gameModes.getById(gameOpts.gameMode).label);
+    const gameTypeLabel = strings.get(isCampaignGameOpts(gameOpts) ? "GUI:Campaign" : gameModes.getById(gameOpts.gameMode).label);
     const formatBoolean = (value: boolean): string => value ? strings.get("TXT_ON") : strings.get("TXT_OFF");
     const localPlayerPing = conInfos?.find((info) => info.name === localPlayer?.name)?.ping;
     return (<div className="diplo-form">

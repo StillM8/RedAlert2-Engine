@@ -1,3 +1,4 @@
+import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { MapFile } from "@/data/MapFile";
 import { Strings } from "@/data/Strings";
 import { Rules } from "@/game/rules/Rules";
@@ -111,27 +112,7 @@ export class MapSupport {
     }
 }
 export function validateCampaignMapSupport(map: MapFile, translator: Strings, session?: { playerHouse?: string }): string | undefined {
-    const houses = map.houses ?? [];
-    const basicPlayer = String(map.player ?? "").trim();
-    const controlled = houses.filter((house) => house.playerControl);
-    const normalizedBasic = basicPlayer.toLocaleLowerCase("en-US");
-    const basicIndex = /^\d+$/.test(basicPlayer) ? Number(basicPlayer) : undefined;
-    const basicHouse = basicPlayer
-        ? houses.find((house) =>
-            house.name.toLocaleLowerCase("en-US") === normalizedBasic ||
-            house.sectionName.toLocaleLowerCase("en-US") === normalizedBasic ||
-            house.index === basicIndex)
-        : undefined;
-    const requestedHouse = session?.playerHouse
-        ? houses.find((house) => {
-            const requested = session.playerHouse!.toLocaleLowerCase("en-US");
-            return house.name.toLocaleLowerCase("en-US") === requested ||
-                house.sectionName.toLocaleLowerCase("en-US") === requested ||
-                house.country?.toLocaleLowerCase("en-US") === requested;
-        })
-        : undefined;
-    const humanHouses = controlled.length ? controlled : basicHouse ? [basicHouse] : requestedHouse ? [requestedHouse] : [];
-    if (humanHouses.length !== 1) {
+    if (!resolveCampaignPlayerHouse(map.houses ?? [], map.player, session?.playerHouse)) {
         return translator.get("TS:MapCampaignRequiresOneHuman");
     }
     const home = map.getHomeLocation(false) ?? map.getHomeLocation(true);
