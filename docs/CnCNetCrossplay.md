@@ -9,7 +9,9 @@
 3. Optionally load another player’s `spawn.ini` from the same match. We compare match ID, seed, game protocol and timing, roster (including spectators), AI count, house assignments and alliances, scenario, declared game options, and map fingerprint when supplied. The two players’ local names/host flags and endpoint settings differ by design. Unknown Settings options are compared conservatively and named; unverified fields are not silently declared compatible. Locale/display labels and options outside the supported sections can require manual review. Each match may have 2–8 human slots, including observers; humans and AI together cannot exceed eight. Files are limited to 256 KiB (INI) and 64 MiB (map).
 4. **Server directory** → **Load public tunnel list** is optional and requests only the public directory and aggregate status; selecting a relay does **not** open a game connection. The launch-file check needs neither a server nor an account.
 
-**Replay traces** now compares two local per-turn command/state observations and identifies the first mismatch. A 304-turn project LAN and native-project-replay round trip is qualified; a stock-client match is not. [Reproduce and understand the replay gate](CnCNetReplayParity.md).
+**Native recording** opens a YRRP v1 replay and checks the launch setup that was actually recorded. Unlike the original-map fingerprint, it can compare the **generated map bytes** that the game received. Open `/?tool=cncnet` to use these same tools before installing any retail assets. [Inspect recordings offline](CnCNetNativeRecordings.md).
+
+**Replay traces** compares two local per-turn command/state observations and identifies the first mismatch. A 304-turn project LAN and native-project-replay round trip is qualified; a stock-client match is not. [Reproduce and understand the replay gate](CnCNetReplayParity.md).
 
 ### Boundaries that matter
 
@@ -42,7 +44,7 @@ bun scripts/playtest-cncnet.ts
 PLAYTEST_RETAIL_DIR=/path/to/owned/RA2 bun scripts/playtest-cncnet.ts
 ```
 
-The default browser gate mounts the real panel on a synthetic, asset-free page. Both browser modes intercept the public directory with fixtures and deny nonlocal traffic. Chromium defaults to `/usr/bin/chromium`; override using `PLAYTEST_CHROME`. All checked-in sample maps, launches and game payloads are synthetic. No official binaries, artwork, user launch files or service credentials are distributed.
+The default browser gate uses the production `/?tool=cncnet` entry with authored, asset-free files. Both browser modes intercept the public directory with fixtures and deny nonlocal traffic. Chromium defaults to `/usr/bin/chromium`; override using `PLAYTEST_CHROME`. All checked-in sample maps, launches and game payloads are synthetic. No official binaries, artwork, user launch files or service credentials are distributed.
 
 ### What would qualify an actual match
 

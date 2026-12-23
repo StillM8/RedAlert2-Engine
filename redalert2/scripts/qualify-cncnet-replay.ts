@@ -9,6 +9,7 @@ import {
     compareTraces,
     describeTraceResult,
 } from '../src/network/cncnet/CnCNetReplayTrace';
+import { readNativeRecording, compareNativeSetups } from '../src/network/cncnet/CnCNetNativeReplay';
 import { expectedTrace, recordFixture, playFixture } from './cncnet-replay-scenario';
 async function read(path: string) {
     const f = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
@@ -29,7 +30,97 @@ async function read(path: string) {
         await f.close();
     }
 }
+async function native(path: string) {
+    const f = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+        const before = await f.stat();
+        if (!before.isFile()) throw new Error('Choose a regular local recording file.');
+        // An fd-backed Bun.file().slice() can share a moving read cursor across slices.
+        // Use absolute, bounded reads for the two overlapping header ranges and both payloads.
+        const range = async (start: number, end: number) => {
+            if (
+                !Number.isSafeInteger(start) ||
+                !Number.isSafeInteger(end) ||
+                start < 0 ||
+                end < start ||
+                end > before.size
+            )
+                throw new Error('Invalid recording range.');
+            const out = new Uint8Array(end - start);
+            for (let i = 0; i < out.length; ) {
+                const n = (await f.read(out, i, out.length - i, start + i)).bytesRead;
+                if (!n) throw new Error('Recording changed while reading.');
+                i += n;
+            }
+            return out;
+        };
+        const record = await readNativeRecording({
+            size: before.size,
+            slice(start, end) {
+                return {
+                    arrayBuffer: async () => (await range(start, end)).buffer,
+                    stream: () => {
+                        let at = start;
+                        return new ReadableStream<Uint8Array<ArrayBuffer>>({
+                            async pull(ctl) {
+                                if (at === end) {
+                                    ctl.close();
+                                    return;
+                                }
+                                const until = Math.min(at + 64 * 1024, end);
+                                ctl.enqueue(await range(at, until));
+                                at = until;
+                            },
+                        });
+                    },
+                };
+            },
+        });
+        const after = await f.stat();
+        if (
+            before.size !== after.size ||
+            before.mtimeMs !== after.mtimeMs ||
+            before.ctimeMs !== after.ctimeMs
+        )
+            throw new Error('Recording changed while reading; close the match before comparing.');
+        if (record.kind === 'unknown-version')
+            throw new Error(
+                'YRRP version ' + record.version + ' is not supported; this reader implements version 1.',
+            );
+        return record;
+    } finally {
+        await f.close();
+    }
+}
 async function main(args: string[]) {
+    if (args[0] === 'native-setup' && (args.length === 2 || args.length === 3)) {
+        const a = await native(args[1]);
+        console.log(
+            'YRRP v1: ' +
+                (a.closedCleanly ? a.frames + ' recorded frames' : 'unclean close; frame count unavailable') +
+                ', ' +
+                a.players.length +
+                ' recorded player slots, ' +
+                (a.effectiveMap?.length ?? 0) +
+                ' embedded map bytes, ' +
+                (a.trackedFiles
+                    ? a.trackedFiles.size + ' declared file fingerprints.'
+                    : 'no usable declared file list.'),
+        );
+        if (args.length === 3) {
+            const b = await native(args[2]);
+            const { different, unchecked } = compareNativeSetups(a, b);
+            if (different.length) console.log('Setup differs: ' + different.join(', ') + '.');
+            if (unchecked.length) console.log('Not checked: ' + unchecked.join(', ') + '.');
+            if (!different.length && !unchecked.length) console.log('Recorded setup agrees.');
+            if (!b.closedCleanly || !a.closedCleanly)
+                console.log('At least one recording reports an unclean close.');
+            console.log('Commands and simulation were not compared.');
+            return different.length || unchecked.length ? 1 : 0;
+        }
+        console.log('Setup only. Commands and simulation were not compared.');
+        return 0;
+    }
     if (args[0] === 'compare' && args.length === 3) {
         const d = compareTraces(await read(args[1]), await read(args[2]));
         console.log(describeTraceResult(d));
@@ -37,7 +128,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl]]',
         );
     const ref = expectedTrace(),
         live = recordFixture(),

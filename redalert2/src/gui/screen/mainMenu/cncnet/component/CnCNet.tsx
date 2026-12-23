@@ -1,3 +1,4 @@
+import { NativeRecordingPanel } from './NativeRecordingPanel';
 import { ReplayTracePanel } from './ReplayTracePanel';
 import React, { useEffect, useRef, useState } from 'react';
 import { List, ListItem } from '@/gui/component/List';
@@ -195,12 +196,15 @@ function Directory() {
     );
 }
 export function CnCNet() {
-    const [page, setPage] = useState<'launch' | 'directory' | 'traces'>('launch');
+    const [page, setPage] = useState<'launch' | 'directory' | 'traces' | 'native'>('launch');
     return (
         <div className="cncnet-panel">
             <nav aria-label="CnCNet tools">
                 <button type="button" aria-pressed={page === 'launch'} onClick={() => setPage('launch')}>
                     Match files
+                </button>
+                <button type="button" aria-pressed={page === 'native'} onClick={() => setPage('native')}>
+                    Native recording
                 </button>
                 <button type="button" aria-pressed={page === 'traces'} onClick={() => setPage('traces')}>
                     Replay traces
@@ -211,6 +215,9 @@ export function CnCNet() {
             </nav>
             <div hidden={page !== 'launch'}>
                 <LaunchPanel />
+            </div>
+            <div hidden={page !== 'native'}>
+                <NativeRecordingPanel />
             </div>
             <div hidden={page !== 'traces'}>
                 <ReplayTracePanel />

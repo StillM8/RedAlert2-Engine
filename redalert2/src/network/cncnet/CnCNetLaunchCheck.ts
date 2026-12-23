@@ -25,7 +25,7 @@ export interface LaunchCheck {
 function isHouse(s: string) {
     return /^(spawnlocations|isspectator|househandicaps|housecountries|housecolors|multi[1-8]_alliances)$/.test(s);
 }
-function fields(text: string) {
+export function readLaunchSections(text: string, withReplayManifest = false) {
     if (text.length > MAX_SPAWN_BYTES) throw new Error('Launch file is too large (256 KiB limit).');
     const sections = new Map<string, Map<string, string>>();
     let current: Map<string, string> | undefined;
@@ -39,7 +39,8 @@ function fields(text: string) {
             current = undefined;
             if (/^other\d+$/.test(name) && !/^other[1-7]$/.test(name))
                 throw new Error('Invalid remote player slot.');
-            if (name !== 'settings' && name !== 'tunnel' && !/^other[1-7]$/.test(name) && !isHouse(name)) continue;
+            if (name !== 'settings' && name !== 'tunnel' && !/^other[1-7]$/.test(name) && !isHouse(name)
+                && !(withReplayManifest && name === 'replayfilehashes')) continue;
             if (sections.has(name)) throw new Error('Duplicate launch section: ' + name);
             current = new Map();
             sections.set(name, current);
@@ -83,7 +84,7 @@ const knownSettings = new Set(
     ),
 );
 export function inspectCnCNetLaunch(text: string): LaunchCheck {
-    const sections = fields(text),
+    const sections = readLaunchSections(text),
         f = sections.get('settings'),
         session = parseCnCNetSession((n) => sections.get(n.toLowerCase()));
     if (!f || !session)
@@ -127,17 +128,23 @@ export function inspectCnCNetLaunch(text: string): LaunchCheck {
         packedOptions: f.get('broadcastedgameoptionvalues'),
     };
 }
-export function compareCnCNetLaunches(a: LaunchCheck, b: LaunchCheck) {
+export function compareCnCNetLaunches(
+    a: LaunchCheck, b: LaunchCheck, perspective: 'peers' | 'recordings' = 'peers',
+) {
     const differences: string[] = [],
         unchecked: string[] = [];
     const eq = (label: string, x: unknown, y: unknown) => {
         if (x !== y) differences.push(label);
     };
-    if (a.players[0].name.toLowerCase() === b.players[0].name.toLowerCase())
-        differences.push('Both files describe the same local player');
-    if (a.session.isHost && b.session.isHost) differences.push('Both players claim host');
-    if (a.players.length === 2 && b.players.length === 2 && !a.session.isHost && !b.session.isHost)
-        differences.push('Neither player is host in this two-player match');
+    const sameLocal = a.players[0].name.toLowerCase() === b.players[0].name.toLowerCase();
+    if (sameLocal && perspective === 'recordings') {
+        eq('recorder host role', a.session.isHost, b.session.isHost);
+    } else {
+        if (sameLocal) differences.push('Both files describe the same local player');
+        if (a.session.isHost && b.session.isHost) differences.push('Both players claim host');
+        if (a.players.length === 2 && b.players.length === 2 && !a.session.isHost && !b.session.isHost)
+            differences.push('Neither player is host in this two-player match');
+    }
     eq('game ID', a.session.gameId, b.session.gameId);
     eq('game protocol', a.session.protocol, b.session.protocol);
     eq('seed', a.seed, b.seed);

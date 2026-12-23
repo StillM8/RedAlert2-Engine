@@ -2,12 +2,17 @@
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { yrRecording, withRecordedPackage, generatedMap } from './fixtures/yr-recording';
 import { startRetailSource } from './playtest-retail-source';
 
 const app = new URL(process.env.PLAYTEST_URL ?? 'http://127.0.0.1:4000/');
-if (!['http:', 'https:'].includes(app.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(app.hostname))
+if (
+    !['http:', 'https:'].includes(app.protocol) ||
+    !['127.0.0.1', 'localhost', '[::1]'].includes(app.hostname)
+)
     throw new Error('Use a loopback PLAYTEST_URL.');
-const fixture = (name: string) => fileURLToPath(new URL('../src/test/network/fixtures/' + name, import.meta.url));
+const fixture = (name: string) =>
+    fileURLToPath(new URL('../src/test/network/fixtures/' + name, import.meta.url));
 const header =
     'address;country;countrycode;name;password;clients;maxclients;official;latitude;longitude;version;distance';
 const tunnel = header + '\n127.0.0.1:50000;Local;XX;Loopback fixture;0;0;8;0;0;0;3;0';
@@ -33,7 +38,8 @@ try {
         ignoreHTTPSErrors: true,
         viewport: { width: 1280, height: 850 },
     });
-    let publicFixtureReads = 0;
+    let publicFixtureReads = 0,
+        blockedNonlocal = 0;
     await context.route('**/*', async (route) => {
         const u = new URL(route.request().url());
         if (u.href === 'https://cncnet.org/master-list') {
@@ -44,7 +50,10 @@ try {
             publicFixtureReads++;
             return route.fulfill({ contentType: 'application/json', body: '{"yr":2}' });
         }
-        if (u.origin !== app.origin && (!retail || u.origin !== new URL(retail.url).origin)) return route.abort();
+        if (u.origin !== app.origin && (!retail || u.origin !== new URL(retail.url).origin)) {
+            blockedNonlocal++;
+            return route.abort();
+        }
         if (retail && u.origin === app.origin && u.pathname === '/config.ini') {
             const response = await route.fetch({ maxRedirects: 0 }),
                 ini = await response.text();
@@ -77,10 +86,19 @@ try {
         }, action);
         if (slot < 0) throw new Error('No actual sidebar action: ' + action);
     };
-    await page.goto(retail ? app.href : new URL('/scripts/fixtures/cncnet-panel.html', app).href, {
+    const offlineTools = new URL(app);
+    offlineTools.searchParams.set('tool', 'cncnet');
+    await page.goto(retail ? app.href : offlineTools.href, {
         waitUntil: 'domcontentloaded',
         timeout: 60000,
     });
+    if (!retail) {
+        await expect(page.getByRole('heading', { name: 'CnCNet match tools' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Return to game' })).toHaveAttribute(
+            'href',
+            app.pathname + app.search + app.hash,
+        );
+    }
     if (retail) {
         await waitForHome();
         for (let i = 0; i < 4; i++) {
@@ -163,6 +181,62 @@ try {
     });
     await expect(page.getByText(/Need tick 0 and/)).toBeVisible();
     await expect(page.getByText(/First difference at tick 1/)).toHaveCount(0);
+    const beforeNative = blockedNonlocal;
+    await page.getByRole('button', { name: 'Native recording', exact: true }).click();
+    const native = page.getByRole('region', { name: 'Native recording setup' }),
+        recording = native.getByLabel('Open native recording'),
+        second = native.getByLabel('Compare another native recording'),
+        effective = native.getByLabel('Compare generated spawnmap.ini');
+    const asFile = (buffer: Buffer, name = 'private.yrpl') => ({
+        name,
+        mimeType: 'application/octet-stream',
+        buffer,
+    });
+    const local = withRecordedPackage(await readFile(fixture('cncnet-host.ini'), 'utf8')),
+        remote = withRecordedPackage(guest, true),
+        changed = Buffer.from(generatedMap);
+    changed[changed.length - 3] ^= 1;
+    await recording.setInputFiles(asFile(yrRecording(local, generatedMap, { extension: 28 })));
+    await expect(native.getByRole('heading', { name: 'West Relay Fixture' })).toBeVisible();
+    await expect(native.getByText(/304 recorded frames at 20 FPS/)).toBeVisible();
+    await expect(native.getByText(/Indigo \(recorder\) · Gold/)).toBeVisible();
+    await second.setInputFiles(asFile(yrRecording(remote, generatedMap)));
+    await expect(
+        native.getByText(/Recorded setup agrees:.*Commands and simulation were not compared/),
+    ).toBeVisible();
+    await effective.setInputFiles(asFile(generatedMap, 'spawnmap.ini'));
+    await expect(native.getByText('Generated map is byte-for-byte identical.')).toBeVisible();
+    if (process.env.PLAYTEST_NATIVE_SCREENSHOT)
+        await page.screenshot({ path: process.env.PLAYTEST_NATIVE_SCREENSHOT });
+    if (!retail) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(native.getByText(/Recorded setup agrees:/)).toBeVisible();
+        const overflow = await native.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        if (overflow) throw new Error('Native recording panel overflows the phone viewport.');
+        await page.setViewportSize({ width: 1280, height: 850 });
+    }
+    await effective.setInputFiles(asFile(changed, 'spawnmap.ini'));
+    await expect(native.getByText('Generated map differs from the recording.')).toBeVisible();
+    await second.setInputFiles(asFile(yrRecording(remote, changed)));
+    await expect(native.getByText(/Setup differs: generated map bytes\./)).toBeVisible();
+    await second.setInputFiles(asFile(yrRecording(remote.replace('Seed=104', 'Seed=105'), generatedMap)));
+    await expect(native.getByText(/Setup differs: seed\./)).toBeVisible();
+    await recording.setInputFiles(
+        asFile(
+            yrRecording('[Settings]\nIsSinglePlayer=yes\nUIMapName=Training', undefined, { clean: false }),
+        ),
+    );
+    await expect(native.getByRole('heading', { name: 'Training' })).toBeVisible();
+    await expect(native.getByText(/Incomplete recording: no verified total frame count/)).toBeVisible();
+    await expect(effective).toHaveCount(0);
+    await expect(native.getByText(/Setup differs:/)).toHaveCount(0);
+    await recording.setInputFiles(asFile(Buffer.from('5952525009000000ffffffff', 'hex')));
+    await expect(native.getByText(/Recognized YRRP version 9/)).toBeVisible();
+    await expect(second).toHaveCount(0);
+    await recording.setInputFiles(asFile(Buffer.alloc(12)));
+    await expect(native.getByText('Not a native CnCNet YRRP recording.')).toBeVisible();
+    if (publicFixtureReads || beforeNative !== blockedNonlocal)
+        throw new Error('Native inspector attempted a nonlocal request.');
     await page.getByRole('button', { name: 'Server directory' }).click();
     if (publicFixtureReads) throw new Error('Selecting the directory fetched data before clicking Load.');
     await page.getByRole('button', { name: 'Load public tunnel list' }).click();
@@ -172,11 +246,18 @@ try {
     if (retail) {
         await sidebar('back');
         await waitForHome();
+    } else {
+        await page.getByRole('link', { name: 'Return to game' }).click();
+        await page.waitForFunction(() => Boolean((window as any).__ra2debug?.config), undefined, {
+            timeout: 120000,
+        });
+        if (new URL(page.url()).searchParams.has('tool'))
+            throw new Error('Standalone tools failed to return to game startup.');
     }
     console.log(
         'PASS ' +
-            (retail ? 'Home → CnCNet → Back → Home' : 'isolated real CnCNet panel') +
-            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, local trace match and first divergence, opt-in fixture directory; no public traffic.',
+            (retail ? 'Home → CnCNet → Back → Home' : 'production browser entry → CnCNet match tools') +
+            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, local trace match and first divergence, native YRRP roster, exact and altered generated map/seed, incomplete and unknown recording, opt-in fixture directory; no public traffic.',
     );
 } finally {
     await browser.close();
