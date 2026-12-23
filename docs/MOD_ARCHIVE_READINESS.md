@@ -9,6 +9,20 @@ combine several independent packages in one ZIP or put the manifest several
 wrappers deep. Known game directories such as `INI/` and `MapsMO/` aren't
 packaging wrappers.
 
+See [the release-by-release compatibility matrix](DROP_IN_COMPATIBILITY.md) for original art, generic mod precedence, native extension limits, and Reborn.
+
+**Original-install loose art (browser gate).** From `redalert2/`, start
+`RA2_HTTP=1 bun run dev --host 127.0.0.1`; in another terminal run
+`bun scripts/qualify-owned-art-import.ts` (optional: `RA2_CHROMIUM` and a
+loopback `RA2_PLAYTEST_URL`). The gate calls the same public importer as the
+picker, using a real OPFS directory handle and a ZIP File in fresh Chromium
+storage. Both routes preserve the authored VXL/HVA/SHP/PAL bytes and skip the
+unrelated .exe; the model and animation readers find the expected Body
+section. A complete splash still produces a PNG; missing cosmetic art is
+optional, while a missing local.mix or malformed index is rejected. Real
+same-origin 7z WASM, no retail files or third-party page requests. This tests
+import, not a native picker dialog, retail gameplay, or arbitrary mod compatibility.
+
 ## What is tested
 
 | Scenario | Evidence | Boundary |

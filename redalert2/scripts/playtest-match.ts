@@ -35,7 +35,8 @@ if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) thr
 const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1";
 if (saveOutcome && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("Save/outcome qualification requires an explicitly owned retail source.");
 const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
-if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile !== "ra2")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 installation.");
+if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3.3.6")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 or YR installation, not a mod install.");
+if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
 if (retailProfile === "mo-3.3.6" && !campaign) throw new Error("The MO gate currently qualifies only its named campaign scenario.");
 if (campaign && (!process.env.PLAYTEST_RETAIL_DIR || referenceMod || saveOutcome)) throw new Error("Campaign qualification needs an explicit retail install and cannot be combined with skirmish fixtures.");
@@ -151,14 +152,14 @@ async function playtest() {
         return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
     }, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
     let referenceBaseline: Baseline | undefined;
-    if (referenceMod) {
-        referenceBaseline = await installReferenceMod(page);
+    if (referenceMod && retailProfile !== "mo-3.3.6") {
+        referenceBaseline = await installReferenceMod(page, retailProfile);
         if (!await waitForScreen("HomeScreen")) throw new Error("Mod selection did not return to main menu.");
         // Remove the explicit ?content route. The mod must survive an independent cold start.
         const clean = new URL(gameUrl); clean.searchParams.delete("content"); clean.searchParams.delete("mod");
         await page.goto(clean.href, { waitUntil: "domcontentloaded" });
         if (!await waitForScreen("HomeScreen")) throw new Error("Cold restart of imported mod did not reach Home.");
-        await verifyRestoredReference(page);
+        await verifyRestoredReference(page, referenceBaseline);
         await dismissDialogs();
         await page.evaluate(() => (window as any).__ra2debug.mainMenuController.goToScreen(1));
         if (!await waitForScreen("SkirmishScreen")) throw new Error("Modded skirmish lobby did not open.");

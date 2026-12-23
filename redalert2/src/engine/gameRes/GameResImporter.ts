@@ -348,23 +348,24 @@ export class GameResImporter {
                 const extractedNames = extractedEntryNames.filter(matches);
                 for (const extractedName of extractedNames) {
                     onProgress(S.get("ts:import_importing", extractedName));
+                    let fileData: VirtualFile;
                     try {
-                        const fileData = this.readFileFromEmFs(sevenZipModule.FS, extractedName);
+                        fileData = this.readFileFromEmFs(sevenZipModule.FS, extractedName);
                         sevenZipModule.FS.unlink(extractedName);
-                        if (/\.mix$/i.test(extractedName)) {
-                            importedMixes.add(extractedName.toLocaleLowerCase("en-US"));
-                            await this.importMixArchive(fileData, targetRfsRootDir, onProgress, S);
-                        }
-                        else {
-                            await targetRfsRootDir.writeFile(fileData, extractedName.toLocaleLowerCase("en-US"));
-                        }
                     }
                     catch (e: any) {
-                        if (e.errno === 44 && entryName !== "*.mix") {
-                            console.warn(`Resource "${extractedName}" disappeared from the archive extraction FS. Skipping.`);
-                            continue;
-                        }
-                        throw new GameResFileNotFoundError(extractedName);
+                        if (e?.errno !== 44 && !(e instanceof VfsFileNotFoundError)) throw e;
+                        if (entryName === "*.mix") throw new GameResFileNotFoundError(extractedName);
+                        console.warn(`Resource "${extractedName}" disappeared from the archive extraction FS. Skipping.`);
+                        continue;
+                    }
+                    // Nested MIX errors and storage failures are not a missing ZIP entry.
+                    if (/\.mix$/i.test(extractedName)) {
+                        importedMixes.add(extractedName.toLocaleLowerCase("en-US"));
+                        await this.importMixArchive(fileData, targetRfsRootDir, onProgress, S);
+                    }
+                    else {
+                        await targetRfsRootDir.writeFile(fileData, extractedName.toLocaleLowerCase("en-US"));
                     }
                 }
             }
@@ -786,18 +787,16 @@ export class GameResImporter {
     }
     private async importSplashImage(ra2MixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<Blob | undefined> {
         console.log('[GameResImporter] Starting splash image import from ra2.mix...');
-        const ra2Mix = new MixFile(ra2MixVirtualFile.stream as DataStream);
+        const ra2Mix = new MixFile(ra2MixVirtualFile.stream as DataStream, { strictIndex: true });
         if (!ra2Mix.containsFile("local.mix")) {
             throw new GameResFileNotFoundError("local.mix");
         }
         console.log('[GameResImporter] Found local.mix, opening...');
         const localMixFile = ra2Mix.openFile("local.mix");
-        const localMix = new MixFile(localMixFile.stream);
-        if (!localMix.containsFile("glsl.shp")) {
-            throw new GameResFileNotFoundError("glsl.shp");
-        }
-        if (!localMix.containsFile("gls.pal")) {
-            throw new GameResFileNotFoundError("gls.pal");
+        const localMix = new MixFile(localMixFile.stream, { strictIndex: true });
+        if (!localMix.containsFile("glsl.shp") || !localMix.containsFile("gls.pal")) {
+            console.info("[GameResImporter] No complete splash image in local.mix; skipping the optional splash.");
+            return undefined;
         }
         console.log('[GameResImporter] Found glsl.shp and gls.pal, extracting...');
         const glslShpFile = localMix.openFile("glsl.shp");
