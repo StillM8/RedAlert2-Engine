@@ -1,4 +1,4 @@
-import { resolveTeamType } from "@/game/trigger/TeamReference";
+import { resolveTeamType, scriptedTaskForceMembers } from "@/game/trigger/TeamReference";
 import { resolveHousePlayer, resolveTriggerHousePlayer } from "@/game/trigger/HouseReference";
 import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
 
@@ -26,7 +26,11 @@ export class TeamActionExecutor extends TriggerExecutor {
             ? resolveHousePlayer(context, house)
             : resolveTriggerHousePlayer(context, this.trigger);
         if (owner) {
-            runtime.recruit(context, teamType, owner);
+            const members = scriptedTaskForceMembers(context, teamType, owner);
+            if (members && !members.length) return;
+            if (!members || !runtime.startScript?.(context, teamType, members)) {
+                runtime.recruit(context, teamType, owner);
+            }
         }
     }
 }

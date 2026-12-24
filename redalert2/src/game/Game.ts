@@ -1540,6 +1540,7 @@ export class Game {
             callback();
         }
         this.afterTickCallbacks.length = 0;
+        this.teamRuntime?.update(this);
         this.triggers.update(this);
         this.completePendingCampaignOutcome();
         this.countdownTimer.update(this);

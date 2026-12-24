@@ -2,16 +2,18 @@ name: Pull request checks
 
 on:
   push:
-    branches:
-      - "**"
+    branches: [beta, main]
   pull_request:
+    branches: [beta, main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a qualification already running on this ref. GitHub can coalesce
+  # queued updates; an active run should finish rather than produce false reds.
+  cancel-in-progress: false
 
 env:
   BUN_VERSION: "1.3.10"

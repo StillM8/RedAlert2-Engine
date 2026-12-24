@@ -1,14 +1,18 @@
+import { join } from "node:path";
 // Opt-in gate for a disposable browser context and a genuine two-player short-game
 // skirmish. A deliberate player sale produces a real defeat, not a simulated victory.
 // No world mutation, replay editing, synthetic resources, or native DLL calls.
 import type { Page } from "@playwright/test";
 import { ActionType } from "../src/game/action/ActionType";
 
+import { beginPartialBuild, finishRestoredBuild } from "./playtest-save-production";
+
 type Yard = { id: number; name: string; slot: number; rx: number; ry: number };
 type Stamp = { gameId: string; timestamp: number; map: string; identity: string; version: string; slot: number; credits: number; yard: Yard };
 export interface SaveOutcomeReport {
     map: string; savedTick: number; resumedTick: number; endedTick: number; checkpointId: string;
     yard: Yard; savedCredits: number; winningAiSlot: number; result: "local-defeat";
+    production?: Awaited<ReturnType<typeof finishRestoredBuild>>;
 }
 const liveTimeout = 65_000;
 const loadTimeout = 240_000;
@@ -34,7 +38,7 @@ async function menuButton(page: Page, id: string): Promise<void> {
     }, id);
 }
 
-export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcomeReport> {
+export async function verifySaveResumeAndOutcome(page: Page, withProduction = false): Promise<SaveOutcomeReport> {
     // No inject/spawn/remove/end shortcuts. Selection + deploy use the game's own
     // player order path; the simulated player never constructs a second building.
     console.log("save gate: issuing the human MCV deploy order");
@@ -68,6 +72,10 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
         }
         return { id: o.id, name: o.name, slot: p.playerListIndex, rx: o.tile.rx, ry: o.tile.ry };
     }, { before: seed.before, order: ActionType.OrderUnits });
+    if (process.env.PLAYTEST_PRIVATE_SHOTS) await page.screenshot({path: join(process.env.PLAYTEST_PRIVATE_SHOTS,"engine-yard.png")});
+    const build = withProduction ? await beginPartialBuild(page) : undefined;
+    if (process.env.PLAYTEST_PRIVATE_SHOTS) await page.screenshot({path: join(process.env.PLAYTEST_PRIVATE_SHOTS,"engine-hold.png")});
+    if (build) console.log("save gate: partially paid sidebar build held: " + JSON.stringify(build));
     // loadList(true) is NOT read-only: it can rebuild _index.json while the writer
     // is still finishing. Observe only the already-open OPFS directory, without
     // creating files, truncating, deleting or attempting to repair its manifest.
@@ -122,7 +130,7 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
     } finally { await dir.dispose(); }
     if (!entry || !entry.keep || !entry.id || !entry.name) throw new Error("Manual save never committed its named manifest entry.");
     console.log("save gate: committed manual entry " + JSON.stringify({ id: entry.id, name: entry.name, keep: entry.keep, timestamp: entry.timestamp }) + "; checking its saved world");
-    const stored = await page.evaluate(async ({ entry, yard }) => {
+    const stored = await page.evaluate(async ({ entry, yard, build }) => {
         const d = (window as any).__ra2debug, g = d.game, s = d.gameScreen;
         const save = await s.replayManager.loadReplay(entry), w = save.worldState;
         const o = w?.objects?.find((v: any) => v.id === yard.id), p = w?.players?.find((v: any) => v.index === yard.slot);
@@ -135,10 +143,15 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
             save.gameTimestamp !== s.replay.gameTimestamp || save.gameOpts?.mapName !== g.gameOpts.mapName) {
             throw new Error("Durable save lacks the correct content, tick, player, yard or founding tile.");
         }
+        if (build) {
+            const onDisk = save.extensionState?.players?.find((v: any) => v.playerListIndex === yard.slot)?.productionState
+                ?.queues?.find((q: any) => q.type === build.held.type);
+            if (JSON.stringify(onDisk) !== JSON.stringify(build.held)) throw new Error("Saved file lost the partially paid queue");
+        }
         const stamp: Stamp = { gameId: save.gameId, timestamp: save.gameTimestamp, map: save.gameOpts.mapName,
             identity: save.modHash, version: save.engineVersion, slot: yard.slot, credits: p.credits, yard };
         return { id: entry.id as string, name: entry.name as string, tick: save.finishedTick as number, stamp };
-    }, { entry, yard });
+    }, { entry, yard, build });
     console.log(`saved live ${seed.mcv} → ${yard.name}#${yard.id} at tick ${stored.tick}`);
     // Leave the original session normally before the cold reload so background
     // auto-resume cannot be mistaken for successful Load Game. This quit is
@@ -176,13 +189,16 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
             s?.gameTurnMgr?.isResuming?.() === false && d.game.getWorld().hasObjectId(data.id);
     }, { tick: stored.tick, time: stored.stamp.timestamp, id: yard.id }, { timeout: loadTimeout });
     console.log("save gate: fresh game caught up; checking world against disk and selling restored yard");
-    const resumed = await page.evaluate(({ stamp, ai, soldAction }) => {
+    const finished = build ? await finishRestoredBuild(page, build, stored.stamp.credits) : undefined;
+    if (finished) console.log("production gate: exact held queue restored and completed " + JSON.stringify(finished));
+    const expectedFunds = finished?.ready.credits ?? stored.stamp.credits;
+    const resumed = await page.evaluate(({ stamp, ai, soldAction, expectedFunds }) => {
         const d = (window as any).__ra2debug, g = d.game, s = d.gameScreen, p = d.localPlayer;
         const o = g.getObjectById(stamp.yard.id), foe = g.playerList.getCombatants().find((p: any) => p.playerListIndex === ai);
         const own = p.getOwnedObjects(true).filter((v: any) => v.isBuilding() && !v.rules.insignificant || g.rules.general.baseUnit.includes(v.name));
         if (String(s.replay.gameId) !== String(stamp.gameId) || s.replay.gameTimestamp !== stamp.timestamp ||
             s.replay.modHash !== stamp.identity || s.replay.engineVersion !== stamp.version ||
-            g.gameOpts.mapName !== stamp.map || p.playerListIndex !== stamp.slot || p.credits !== stamp.credits ||
+            g.gameOpts.mapName !== stamp.map || p.playerListIndex !== stamp.slot || p.credits !== expectedFunds ||
             !foe?.isAi || foe.defeated || own.length !== 1 || own[0] !== o || !o?.isSpawned ||
             o.name !== stamp.yard.name || o.owner !== p || o.tile.rx !== stamp.yard.rx || o.tile.ry !== stamp.yard.ry ||
             !s.playerUi.sellMode.isRefundableObject(o)) throw new Error("Restored match disagrees with the persisted yard/house/credits/content.");
@@ -196,7 +212,7 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
         if (!d.helpers.isSellModeActive()) throw new Error("Normal sell mode did not activate.");
         s.playerUi.sellMode.execute({ tile: o.tile, gameObject: o }, false);
         return { tick };
-    }, { stamp: stored.stamp, ai: seed.ai, soldAction: ActionType.SellObject });
+    }, { stamp: stored.stamp, ai: seed.ai, soldAction: ActionType.SellObject, expectedFunds });
     console.log("outcome gate: recorded HUD input submitted; waiting for actual defeat");
     const outcome = await page.waitForFunction(({ human, ai, order, after, yardId }) => {
         const d = (window as any).__ra2debug, g = d?.game, s = d?.gameScreen;
@@ -214,7 +230,8 @@ export async function verifySaveResumeAndOutcome(page: Page): Promise<SaveOutcom
     await page.waitForFunction(() => (window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.()?.constructor?.name === "ScoreScreen",
         undefined, { timeout: liveTimeout });
     const report: SaveOutcomeReport = { map: stored.stamp.map, checkpointId: stored.id, savedTick: stored.tick,
-        resumedTick: resumed.tick, endedTick, yard, savedCredits: stored.stamp.credits, winningAiSlot: seed.ai, result: "local-defeat" };
+        resumedTick: finished?.restoreTick ?? resumed.tick, endedTick, yard, savedCredits: stored.stamp.credits,
+        winningAiSlot: seed.ai, result: "local-defeat", ...(finished ? { production: finished } : {}) };
     console.log("PASS: saved skirmish, cold-loaded its yard, resumed play and reached the real local-defeat score screen: " + JSON.stringify(report));
     return report;
 }

@@ -32,7 +32,8 @@ const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
 const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
 if (retailProfile !== "ra2" && retailProfile !== "yr" && retailProfile !== "mo-3.3.6") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2, yr or mo-3.3.6.");
 if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
-const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1";
+const saveProduction = process.env.PLAYTEST_SAVE_PRODUCTION === "1";
+const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1" || saveProduction;
 if (saveOutcome && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("Save/outcome qualification requires an explicitly owned retail source.");
 const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
 if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3.3.6")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 or YR installation, not a mod install.");
@@ -168,6 +169,34 @@ async function playtest() {
         const mode = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts.gameMode);
         if (mode !== referenceBaseline.mode) throw new Error("Game mode changed during cold restore.");
     }
+    if (process.env.PLAYTEST_STOCK_YR === "1") {
+        if (retailProfile !== "yr" || !process.env.PLAYTEST_RETAIL_DIR || referenceMod) throw new Error("Matched stock fixture needs original YR without a mod overlay.");
+        const matched = await page.evaluate(() => {
+            const d = (window as any).__ra2debug, lobby = d.mainMenuController.getCurrentScreen();
+            const props = () => lobby.buildFormProps();
+            const before = {unitCount: props().unitCount, gameSpeed: props().gameSpeed, credits: props().credits, crates:props().cratesAppear, superWeapons:props().superWeapons};
+            if(before.unitCount!==10 || before.gameSpeed!==5 || before.credits!==10000 || !before.crates || !before.superWeapons)
+                throw Error("Clean YR retail lobby does not match the stock defaults: " + JSON.stringify(before));
+            const yuri = props().availablePlayerCountries.find((n: string) => n.toLowerCase() === "yuricountry");
+            const amer = props().availablePlayerCountries.find((n: string) => n.toLowerCase() === "americans");
+            if (!yuri || !amer) throw Error("Missing original country names: " + props().availablePlayerCountries.join());
+            props().onSlotChange(3, 1, 2); // occupied, easy AI; same callbacks as lobby controls
+            props().onCountrySelect(yuri,0); props().onCountrySelect(amer,1);
+            props().onStartPosSelect(0,0); props().onStartPosSelect(1,1);
+            props().onChangeCredits(10000); props().onChangeUnitCount(0); props().onChangeGameSpeed(5);
+            props().onToggleShortGame(true); props().onToggleMcvRepacks(true); props().onToggleCratesAppear(true);
+            props().onToggleSuperWeapons(true); props().onToggleBuildOffAlly(true);
+            const l = d.skirmishLobby, form = props(); const g = lobby.pregameController.getGameOpts();
+            if (g.mapName.toLowerCase() !== "xmp29u2.map" || g.unitCount !== 0 || g.credits !== 10000 ||
+                form.playerSlots[0].country !== yuri || form.playerSlots[1].country !== amer ||
+                g.aiPlayers[1].difficulty !== 2 || g.humanPlayers[0].startPos !== 0 || g.aiPlayers[1].startPos !== 1)
+                throw Error("Original lobby condition did not stick");
+            return {before, map:g.mapName, gameSpeed:g.gameSpeed, unitCount:g.unitCount,credits:g.credits,
+                human:form.playerSlots[0].country, ai:form.playerSlots[1].country, startPositions:[0,1], easy:true};
+        });
+        console.log("Matched original YR retail lobby: " + JSON.stringify(matched));
+        if (process.env.PLAYTEST_PRIVATE_SHOTS) await page.screenshot({path: join(process.env.PLAYTEST_PRIVATE_SHOTS,"engine-lobby.png")});
+    }
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     await page.evaluate(() => {
@@ -208,7 +237,7 @@ async function playtest() {
             const d = (window as any).__ra2debug;
             return d?.game?.currentTick > 5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
         }, undefined, { timeout: 65000 });
-        await verifySaveResumeAndOutcome(page);
+        await verifySaveResumeAndOutcome(page, saveProduction);
         if (pageErrors.length) throw new Error("Uncaught error during save/outcome gate: " + pageErrors.join("; "));
     } else {
         // Snapshot immediately, then observe without injecting resources, spawning

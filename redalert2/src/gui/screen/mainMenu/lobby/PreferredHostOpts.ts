@@ -4,10 +4,10 @@ export class PreferredHostOpts {
     credits: number = 10000;
     unitCount: number = 10;
     shortGame: boolean = true;
-    superWeapons: boolean = false;
+    superWeapons: boolean = true;
     buildOffAlly: boolean = true;
     mcvRepacks: boolean = true;
-    cratesAppear: boolean = false;
+    cratesAppear: boolean = true;
     hostTeams: boolean = false;
     destroyableBridges: boolean = true;
     multiEngineer: boolean = false;
@@ -50,10 +50,7 @@ export class PreferredHostOpts {
         return this;
     }
     applyMpDialogSettings(mpDialogSettings: any): this {
-        // MultiplayerDialogSettings stores the user-facing slider value. The
-        // network serializer performs the legacy `6 - speed` conversion when
-        // it writes the wire format; applying that conversion here inverted
-        // the local slider and made the default speed 6 load as speed 0.
+        // MpDialogSettings normalizes original INI speeds to the UI's scale.
         this.gameSpeed = mpDialogSettings.gameSpeed ?? this.gameSpeed;
         this.credits = mpDialogSettings.money ?? this.credits;
         this.unitCount = mpDialogSettings.unitCount ?? this.unitCount;

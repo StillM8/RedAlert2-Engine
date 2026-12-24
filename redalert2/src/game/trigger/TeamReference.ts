@@ -1,3 +1,4 @@
+import { validTeamProgram } from "./TeamScriptProgram";
 import type { IniSection } from "@/data/IniSection";
 import { ObjectType } from "@/engine/type/ObjectType";
 
@@ -103,4 +104,63 @@ export function parseTeamWaypoint(value: unknown): number | undefined {
     }
     const waypoint = column - 1;
     return waypoint >= 0 ? waypoint : undefined;
+}
+
+/** Script programs use the same map-first lookup as TaskForces. */
+export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{action: number; argument: number}> {
+    const reference = sectionValue(team.section, "Script");
+    if (!reference) return [];
+    const script = resolveListedSection(context, "ScriptTypes", reference)?.section;
+    if (!script) return [];
+    const lines = [...script.entries]
+        .filter(([key]) => /^\d+$/.test(key))
+        .sort(([a], [b]) => Number(a) - Number(b));
+    const steps = [];
+    // Do not silently skip a malformed instruction and execute its successors.
+    for (const [, raw] of lines) {
+        const values = (Array.isArray(raw) ? raw : String(raw).split(",")).map(value => String(value).trim());
+        if (values.length !== 2 || values.some(value =>
+            !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) return [];
+        steps.push({action: Number(values[0]), argument: Number(values[1])});
+    }
+    return steps;
+}
+
+/** CreateTeam recruits the named task force from existing units of its owner.
+ * It must not steal a unit, spawn a replacement, or commit a partial formation. */
+export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, owner: any): any[] | undefined {
+    if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(teamScriptSteps(context, team))) return undefined;
+    // Explicit mission/group recruitment still uses the existing runtime.
+    const group = sectionValue(team.section, "Group");
+    if ((group && group !== "-1") || sectionValue(team.section, "Mission")) return undefined;
+    const specs = taskForceEntries(context, team);
+    if (!specs.length) return [];
+    const free = (context.world?.getAllObjects?.() ?? [])
+        .filter((unit: any) => unit?.owner === owner && unit.isSpawned &&
+            !unit.isDestroyed && !unit.isDisposed && !unit.limboData &&
+            !context.teamRuntime?.getTeamForObject?.(unit.id))
+        .sort((a: any, b: any) => a.id - b.id);
+    const selected: any[] = [];
+    for (const spec of specs) {
+        const matches = free.filter((unit: any) => String(unit.name).toUpperCase() === spec.type.toUpperCase() &&
+            !selected.includes(unit));
+        if (matches.length < spec.count) return [];
+        selected.push(...matches.slice(0, spec.count));
+    }
+    return selected;
+}
+
+/** An arriving team with an unload before any explicit boarding order carries
+ * compatible members in real cargo. Walking units and excess cargo stay on foot. */
+export function boardReinforcementCargo(context: any, team: ResolvedTeamType, members: readonly any[]): void {
+    const firstCargoStep = teamScriptSteps(context, team).find(step => step.action === 8 || step.action === 14);
+    if (firstCargoStep?.action !== 8 || !context.limboObject) return;
+    const carriers = members.filter(unit => (unit.transportTrait?.getMaxCapacity?.() ?? 0) > 0);
+    for (const unit of members) {
+        if (carriers.includes(unit) || !unit.isSpawned || unit.limboData) continue;
+        const carrier = carriers.find(candidate => candidate.transportTrait.unitFitsInside(unit));
+        if (!carrier) continue;
+        context.limboObject(unit, {selected: false, inTransport: true});
+        carrier.transportTrait.units.push(unit);
+    }
 }

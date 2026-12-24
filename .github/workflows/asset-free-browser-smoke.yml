@@ -2,12 +2,16 @@ name: Asset-free browser smoke
 
 on:
   push:
-    branches: [beta]
+    branches: [beta, main]
   pull_request:
-    branches: [beta]
+    branches: [beta, main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: browser-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   import-prompt:

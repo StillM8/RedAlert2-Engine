@@ -1,11 +1,17 @@
 import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 
+import { teamScriptSteps } from "./TeamReference";
+import { validTeamProgram } from "./TeamScriptProgram";
+import { copyTeamScript, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
+
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
 
 export interface TeamRuntimeState {
     version: typeof TEAM_RUNTIME_STATE_VERSION;
     teams: { id: string; memberIds: number[] }[];
+    /** Optional: old saves and games with no active ScriptType remain unchanged. */
+    scripts?: TeamScriptState[];
 }
 
 function normalized(value: unknown): string {
@@ -51,14 +57,44 @@ function sectionNumber(section: any, key: string, fallback: number): number {
 export class TeamRuntime {
     private readonly memberships = new Map<string, Set<number>>();
 
+    private readonly scripts = new Map<number, TeamScriptState>();
+
+    /** Multiple simultaneous formations may execute the same TeamType independently. */
+    startScript(context: any, team: any, memberObjects: readonly any[]): boolean {
+        const teamId = String(team?.id ?? "");
+        if (!teamId || !memberObjects.length) return false;
+        const steps = teamScriptSteps(context, team);
+        if (!validTeamProgram(steps)) return false;
+        const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
+        if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
+            [...this.memberships].some(([other, set]) => other !== teamId && set.has(id)))) return false;
+        const recruited = this.memberships.get(teamId);
+        if (recruited) {
+            for (const id of members) recruited.delete(id);
+            if (!recruited.size) this.memberships.delete(teamId);
+        }
+        let instance = 0;
+        while(this.scripts.has(instance)) instance++;
+        this.scripts.set(instance, {instance, team:teamId, steps, pc:0, lastOrderTick:null, members});
+        return true;
+    }
+
+    update(context: any): void {
+        if (!this.scripts.size) return;
+        for (const [id, run] of [...this.scripts].sort(([a],[b]) => a-b)) {
+            if (this.scripts.get(id) === run && tickTeamScript(context,run) && this.scripts.get(id) === run) this.scripts.delete(id);
+        }
+    }
+
     getMembers(teamId: string): number[] {
-        return [...(this.memberships.get(teamId) ?? [])].sort((a, b) => a - b);
+        const memberIds = [...(this.memberships.get(teamId) ?? [])];
+        for (const run of this.scripts.values()) if (run.team === teamId) memberIds.push(...run.members);
+        return memberIds.sort((a,b) => a-b);
     }
 
     getTeamForObject(objectId: number): string | undefined {
-        for (const [teamId, members] of this.memberships) {
-            if (members.has(objectId)) return teamId;
-        }
+        for (const [teamId, members] of this.memberships) if (members.has(objectId)) return teamId;
+        for (const run of this.scripts.values()) if (run.members.includes(objectId)) return run.team;
         return undefined;
     }
 
@@ -94,10 +130,9 @@ export class TeamRuntime {
     }
 
     destroy(teamId: string): number {
-        const members = this.memberships.get(String(teamId));
-        if (!members) return 0;
-        const count = members.size;
-        this.memberships.delete(String(teamId));
+        const count = this.getMembers(teamId).length;
+        this.memberships.delete(teamId);
+        for (const [id, run] of this.scripts) if (run.team === teamId) this.scripts.delete(id);
         return count;
     }
 
@@ -107,6 +142,7 @@ export class TeamRuntime {
             teams: [...this.memberships.entries()]
                 .map(([id, members]) => ({ id, memberIds: [...members].sort((a, b) => a - b) }))
                 .sort((a, b) => a.id.localeCompare(b.id)),
+            ...(this.scripts.size ? {scripts: [...this.scripts.values()].sort((a,b) => a.instance-b.instance).map(copyTeamScript)} : {}),
         };
     }
 
@@ -135,6 +171,11 @@ export class TeamRuntime {
                 seenObjects.add(id);
             }
         }
+        if (candidate.scripts !== undefined) {
+            if (!Array.isArray(candidate.scripts)) throw new Error("Invalid campaign team scripts");
+            const instances = new Set<number>();
+            for (const run of candidate.scripts) validateTeamScript(run, seenObjects, instances);
+        }
         return candidate;
     }
 
@@ -152,14 +193,28 @@ export class TeamRuntime {
             }
             memberships.set(team.id, members);
         }
+        const scripts = new Map<number, TeamScriptState>();
+        for (const source of parsed.scripts ?? []) {
+            const run = copyTeamScript(source);
+            run.members = run.members.filter(id => {
+                const obj = options.resolveObjectById?.(id);
+                if (!obj && options.strict) throw new Error(`Cannot restore scripted team member ${id}: unresolved`);
+                return Boolean(obj);
+            });
+            if (run.members.length) scripts.set(run.instance, run);
+        }
+        this.scripts.clear();
+        for (const [id, run] of scripts) this.scripts.set(id, run);
         this.memberships.clear();
         for (const [id, members] of memberships) this.memberships.set(id, members);
     }
 
     getHash(): number {
+        const state = this.captureState();
         return fnv32aStrings([
             "TeamRuntime",
-            ...this.captureState().teams.flatMap(team => [team.id, team.memberIds.length, ...team.memberIds]),
+            ...state.teams.flatMap(team => [team.id, team.memberIds.length, ...team.memberIds]),
+            ...(state.scripts ? ["CampaignTeamScripts", JSON.stringify(state.scripts)] : []),
         ]);
     }
 }

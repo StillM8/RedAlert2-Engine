@@ -1,6 +1,7 @@
 // An actual campaign route. Only the menu router and ordinary local selection are used for input.
 // No scenario flag, object, economy, clock or match result is synthesized.
 import type { Page } from "@playwright/test";
+import { playBootCamp } from "./playtest-boot-camp";
 import { MainMenuScreenType } from "../src/gui/screen/ScreenType";
 import { TriggerEventType } from "../src/data/map/trigger/TriggerEventType";
 import { TriggerActionType } from "../src/data/map/trigger/TriggerActionType";
@@ -84,6 +85,7 @@ export async function verifyRetailCampaign(page: Page, profile: "ra2" | "yr", pa
                 branches.every((key: string) => { const v = instances.get(key); return v && !v.disabled; });
         }, observed, { timeout: 20000, polling: 25 });
         console.log("Boot Camp selection:", JSON.stringify({ selectedGI: observed.unit, selectionTick: observed.tick, followupsEnabled: observed.branches.length }));
+        if (process.env.PLAYTEST_BOOT_CAMP === "1") await playBootCamp(page, observed.unit);
     } else {
         // A version-pinned original YR briefing chain, not a synthetic scenario or an injected event.
         const observed = await page.evaluate(({ elapsed, enable }) => {

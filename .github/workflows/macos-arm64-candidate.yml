@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: macos-arm64-candidate-${{ github.ref }}
-  cancel-in-progress: true
+  # A native install/launch qualification already running should finish.
+  cancel-in-progress: false
 
 jobs:
   smoke:

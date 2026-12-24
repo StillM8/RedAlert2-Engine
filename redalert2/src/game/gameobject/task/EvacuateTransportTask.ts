@@ -7,7 +7,8 @@ import { Task } from './system/Task';
 import { TurnTask } from './TurnTask';
 import { WaitMinutesTask } from './system/WaitMinutesTask';
 import { ZoneType } from '../unit/ZoneType';
-import { CallbackTask } from './system/CallbackTask';
+import { WaitTicksTask } from './system/WaitTicksTask';
+import { registerTaskStateFactory, type TaskStateContext } from './TaskStateRegistry';
 enum EvacuationState {
     None = 0,
     OnlyPassengers = 1,
@@ -85,6 +86,7 @@ interface Game {
     unlimboObject(obj: any, tile: any): void;
 }
 export class EvacuateTransportTask extends Task {
+    public readonly deterministicType = "evacuate-transport";
     private game: Game;
     private soft: boolean;
     private evacState: EvacuationState = EvacuationState.None;
@@ -95,6 +97,20 @@ export class EvacuateTransportTask extends Task {
         super();
         this.game = game;
         this.soft = soft;
+    }
+    getDeterministicState(): Record<string, unknown> {
+        return {...super.getDeterministicState(), soft: this.soft, evacState: this.evacState,
+            evacTries: this.evacTries, turnPerformed: this.turnPerformed};
+    }
+    static fromState(state: any, context: TaskStateContext): EvacuateTransportTask {
+        if (!context.game || typeof state?.soft !== "boolean" || typeof state.turnPerformed !== "boolean" ||
+            !Number.isInteger(state.evacState) || state.evacState < EvacuationState.None || state.evacState > EvacuationState.All ||
+            !Number.isSafeInteger(state.evacTries) || state.evacTries < 0) throw new Error("Invalid unload task state");
+        const task = new EvacuateTransportTask(context.game, state.soft);
+        task.evacState = state.evacState;
+        task.evacTries = state.evacTries;
+        task.turnPerformed = state.turnPerformed;
+        return task;
     }
     forceEvac(): void {
         this.evacState = EvacuationState.All;
@@ -117,7 +133,8 @@ export class EvacuateTransportTask extends Task {
             return true;
         }
         if (transport.zone === ZoneType.Air) {
-            this.children.push(new CallbackTask(() => transport.zone !== ZoneType.Air));
+            // Yield one child tick, as before, but without an unserializable closure.
+            this.children.push(new WaitTicksTask(0));
             return false;
         }
         const units = transport.transportTrait.units;
@@ -241,3 +258,5 @@ export class EvacuateTransportTask extends Task {
             !map.terrain.findObstacles({ tile, onBridge }, unit).length;
     }
 }
+
+registerTaskStateFactory("evacuate-transport", EvacuateTransportTask.fromState);

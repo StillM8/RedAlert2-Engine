@@ -55,3 +55,53 @@ The restored match must agree with the on-disk checkpoint about the match and co
 Large JSON snapshot sections now use a versioned 32-bit byte length where necessary. The older small valid v1–v3 layouts remain readable. Earlier builds could lose a 65,536-byte block or truncate a 70,000-byte block before JSON parsing. Only the format changed: no original game assets or native plugins are required for the boundary regressions.
 
 Verified on owned vanilla `mp21s2.map`: the real manual checkpoint held the human Soviet construction yard (`NACNST`, object 691, human slot 0, tile 66/80) and **10,000 credits** at tick **107**. After closing the original match and a cold reload, Load Game restored those exact values at tick **107**. A normal Sell on the restored yard ended the match at tick **172** with local defeat, AI slot 1 surviving, and the actual Score screen. No debug victory, object destruction, or forced end was used. The optional startup locale also stopped logging the spurious HTML-as-CSF parsing error during both boots of this check.
+
+### Hold a paid Yuri production queue across save and reload
+
+Run the Vite dev server locally, then in `redalert2`:
+```sh
+PLAYTEST_URL=http://127.0.0.1:4000/ PLAYTEST_RETAIL_DIR="/path/to/owned/install" \
+PLAYTEST_RETAIL_PROFILE=yr PLAYTEST_STOCK_YR=1 PLAYTEST_SAVE_PRODUCTION=1 bun scripts/playtest-match.ts
+```
+
+The fixture uses the original **The Alamo (2)** map, the ordinary skirmish lobby callbacks,
+Yuri at start 1, an Easy American opponent at start 2, $10,000, and zero extra units.
+It deploys the player's MCV, left-clicks the sidebar Bio Reactor and right-clicks to
+hold it **after** part has been paid. A real manual save is cold-loaded; every field of
+the held queue (including fractional production credit), the yard location, and player
+funds must match before resuming. Another sidebar click must finish the paid building.
+Selling the player's sole yard must end at the normal local-defeat score screen. This
+does not validate stock save-file interchange. `PLAYTEST_PRIVATE_SHOTS` may name an
+existing private folder for local lobby, yard and held-queue screenshots; never publish
+owned artwork or redistribute the installation.
+
+**Evidence, 0431f7d (with the test harness only):** a $600 YAPOWR was held at 16.83%,
+$101 paid; exact save and resumed tick 906, $9,899 remaining. It completed at tick 1276
+with $9,400 remaining. The sale ended the game at tick 1332, with the AI the sole survivor.
+These ticks are observations for this run, not timing-parity criteria.
+
+**Original comparison:** an independently run original Westwood Yuri’s Revenge **1.001**
+(`RA2MD.exe` / `gamemd.exe`, not a spawner) displayed Single Player → Skirmish, The
+Alamo, both selected factions/starts and the matching economy. In a fresh profile it
+offered **10** starting units; the replacement offered **0** before matching settings.
+Native lobby game speed showed **5** (its INI stored 1); the replacement default was 1
+on its own lobby slider. This is a UI comparison, not proof that default tick rates differ.
+The original entered its match loading screen. The isolated Linux/Wine graphics backend
+then presented a black surface; another renderer could not present to that isolated
+display. Original in-match input, AI, construction timing and win/loss are **not**
+compared. A repeat on supported native Windows graphics is still required. No seed
+was selectable in the original lobby, and no public CnCNet traffic or mod DLL was used.
+
+**Default discrepancy fixed:** the bundled override forced zero troops/no crates/no
+superweapons regardless of what the original or mod rules specified. That override
+is gone. The original YR INI encodes speed 1 for the visible speed 5; this inversion
+now happens when reading the INI only, never on a saved preference. A fresh, owned YR
+Chromium lobby displayed **10, 5, $10,000, crates on, superweapons on** before the
+matched scenario selected zero extra units. On this rerun the live $600 Bio Reactor
+was held at 17.5% ($105 paid); the save at tick 1098 restored that exact held queue
+and $9,895. Resuming finished at tick 1535 with $9,400; sale produced local defeat
+at tick 1602. Saving is independent of the time taken to repaint the load UI.
+
+**What the two lobbies visibly shared and did not share:** Both displayed The Alamo's road pattern and both player starts in the right-hand preview. The observed original YR 1.001 screen (1024×768) had a purple parachute backdrop; the browser's 800×600 menu centered in a 1280×720 window had a red map backdrop. Resolution and possible menu-background variation were not controlled, so this comparison does not identify which original image should be used in every configuration. The browser also exposed Upload AI Bot, Destroyable Bridges, Multi Engineer and No Dog Engineer Kills, which were not visible in that stock lobby. These are presentation differences, not reasons to disable mod-defined rules. The stock image and owned game files are not part of this repository.
+
+**Subsequent matched run on beta base 23133e9 plus the three owned-data changes**, runtime tree `057f46e8104a1619ad769b9a89bb34cca788ef53`: the initial browser defaults matched the original's 10 units, speed 5, $10,000, crates on and supers on. After explicitly matching the MCV-only scenario, yard #936 at (51,96) held `YAPOWR` 13.83% complete, $83 paid, $9,917 remaining. The manual save and cold restore both showed tick 411. Resuming completed the $600 reactor at tick 794, and normal HUD sale of the yard produced the local-defeat score at tick 859. These are actual browser outcomes; the original Windows battle's timing and outcome remain unmeasured.

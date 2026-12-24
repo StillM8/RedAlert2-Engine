@@ -33,7 +33,12 @@ export class MpDialogSettings {
         this.unitCount = this.readOptionalNumber(section, "UnitCount");
         this.maxUnitCount = this.readOptionalNumber(section, "MaxUnitCount");
         this.crates = this.readOptionalBool(section, "Crates");
-        this.gameSpeed = this.readOptionalNumber(section, "GameSpeed");
+        // Westwood's INIs use 0=fastest, while the visible slider and
+        // the simulation use 6=fastest. Convert only at the file boundary;
+        // persisted GUI preferences and network serialization have their own domain.
+        const iniSpeed = this.readOptionalNumber(section, "GameSpeed");
+        this.gameSpeed = iniSpeed !== undefined && Number.isInteger(iniSpeed) && iniSpeed >= 0 && iniSpeed <= 6
+            ? 6 - iniSpeed : undefined;
         this.mcvRedeploys = this.readOptionalBool(section, "MCVRedeploys");
         this.shortGame = this.readOptionalBool(section, "ShortGame");
         this.superWeapons = this.readOptionalBool(section, "SuperWeapons");

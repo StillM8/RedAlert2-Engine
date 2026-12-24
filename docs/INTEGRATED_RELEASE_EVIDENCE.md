@@ -54,3 +54,48 @@ With an existing Chromium, set `RA2_CHROMIUM` to its executable. The optional `R
 2. On that Mac, use the native picker to import the player's own installation. Cold-start offline afterward. Check the game's own palette, terrain, unit sprites/models and sound in a real match rather than a menu frame.
 3. Play a representative skirmish to an outcome, save midgame, quit, reopen and resume. Complete a scripted campaign mission. Repeat relevant gates with YR when claiming expansion support.
 4. Claim a particular mod only after that exact release draws its own art, runs a mod-specific mechanic and reaches its own outcome. Only claim network compatibility once the separate controlled multiplayer milestone passes.
+
+## Later beta qualification: original tutorial, matched YR lobby and CI lifecycle
+
+The earlier evidence table above remains a snapshot of the first integrated
+candidate. Beta `23133e9` reconciled all seven historical playable-beta
+qualification commits. The next checked runtime tree
+`5baeadd8bb410de587daab749725f760e1ddcef5` adds original-data skirmish defaults,
+scripted campaign team handoffs, and CI trigger/concurrency policy. The
+cloud check on that runtime passed **2,386 tests, 21 owned-content skips,
+0 failures**, 305 independent replay checkpoints, both typechecks, eleven
+real Chromium gates, the seven Mac evidence contracts, the production build
+and the asset staging check. A fresh asset-free Playwright smoke also passed
+after the victory documentation was added.
+
+Independently, on the owned-data runtime tree
+`057f46e8104a1619ad769b9a89bb34cca788ef53`, the original Boot Camp mission
+reached its authored victory after normal movement, reinforcement handoff,
+bridge repair and range combat. A matched original YR skirmish cold-loaded
+its actual paid production queue, finished the building, and reached the
+normal defeat score screen. See [campaign evidence](RETAIL_CAMPAIGN_GATE.md)
+and [matched Yuri skirmish evidence](RETAIL_SKIRMISH_GATE.md) for scope and
+observed ticks. The original stock Windows battlefield was not successfully
+rendered in the isolated comparison environment. This does not establish
+stock-game combat/timing parity, native save interoperability, stock
+multiplayer, or a complete campaign.
+
+CI investigation distinguished actual failures from lost runner
+qualifications. The older December 17 beta had one failed locale test;
+its missing keys have been corrected. On
+[the earlier integration CI run](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51532120685)
+and [the native-order CI run](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51532428958),
+eight jobs each succeeded but their iOS jobs were canceled without a
+recorded failed step. Their canceled jobs' logs were not available, so the
+precise runner reason is unconfirmed. The previous beta's
+[native Apple Silicon run](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51533392036)
+did build, mount, copy, eject and launch its installed ad-hoc app. That
+receipt is specific to that earlier source and binary.
+
+Routine pushes and PRs now target the maintained beta/main branches for
+the generic and asset-free checks, while the no-upload native candidate
+remains beta-only. Per-ref concurrency retains a running check;
+GitHub may still replace a pending run with a newer pending run. All
+existing job steps, release guards, permissions and manual/tag release
+routes remain unchanged. No build or retail assets were distributed by
+these qualification changes.

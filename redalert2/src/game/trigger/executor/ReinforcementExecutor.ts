@@ -2,6 +2,7 @@ import { TriggerEvaEvent } from "@/game/event/TriggerEvaEvent";
 import { findDeliveryTile } from "@/game/superweapon/UnitDeliveryEffect";
 import { resolveHousePlayer, resolveTriggerHousePlayer } from "@/game/trigger/HouseReference";
 import {
+    boardReinforcementCargo,
     parseTeamWaypoint,
     resolveTeamType,
     taskForceEntries,
@@ -31,7 +32,7 @@ export class ReinforcementExecutor extends TriggerExecutor {
         if (!owner || !tile) {
             return;
         }
-        let spawned = 0;
+        const spawned: any[] = [];
         for (const entry of taskForceEntries(context, teamType)) {
             const rules = resolveUnitRules(context, entry.type);
             if (!rules) {
@@ -46,10 +47,13 @@ export class ReinforcementExecutor extends TriggerExecutor {
                 context.spawnObject(unit, placement);
                 unit.guardMode = !owner.isAi;
                 unit.guardArea = { tile: placement, onBridge: false };
-                spawned++;
+                spawned.push(unit);
             }
         }
-        if (spawned) {
+        if (spawned.length) {
+            if (context.teamRuntime?.startScript?.(context, teamType, spawned)) {
+                boardReinforcementCargo(context, teamType, spawned);
+            }
             context.events.dispatch(new TriggerEvaEvent("EVA_ReinforcementsHaveArrived"));
         }
     }

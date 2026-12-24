@@ -1,0 +1,114 @@
+import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
+import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
+import { resolveHousePlayer } from "./HouseReference";
+
+import { validTeamProgram, type TeamScriptStep } from "./TeamScriptProgram";
+
+export interface TeamScriptState {
+    instance: number;
+    team: string;
+    steps: TeamScriptStep[];
+    pc: number;
+    lastOrderTick: number | null;
+    members: number[];
+}
+
+export function copyTeamScript(run: TeamScriptState): TeamScriptState {
+    return {...run, steps: run.steps.map(({action,argument}) => ({action,argument})), members: [...run.members]};
+}
+
+export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>): void {
+    if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
+        typeof run.team !== "string" || !run.team || !validTeamProgram(run.steps) ||
+        !Number.isSafeInteger(run.pc) || run.pc < 0 || run.pc >= run.steps.length ||
+        !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
+            [3, 8].includes(run.steps[run.pc].action)) ||
+        !Array.isArray(run.members) || !run.members.length) throw new Error("Invalid campaign team script state");
+    let previous = -1;
+    for (const id of run.members) {
+        if (!Number.isSafeInteger(id) || id <= previous || used.has(id)) throw new Error("Invalid campaign team script member");
+        previous = id;
+        used.add(id);
+    }
+    instances.add(run.instance);
+}
+
+function resolve(context: any, id: number): any {
+    const world = context.world;
+    if (world?.hasObjectId?.(id)) return world.getObjectById(id);
+    // A boarded object leaves World but remains in the owning house's index.
+    for (const p of context.getAllPlayers?.() ?? []) {
+        const owned = p.getOwnedObjectById?.(id);
+        if (owned) return owned;
+    }
+    return undefined;
+}
+
+/** Runs at most one authored instruction per simulation tick, independent of FPS. */
+export function tickTeamScript(context: any, run: TeamScriptState): boolean {
+    const live = run.members.map(id => resolve(context, id)).filter(u => u && !u.isDestroyed && !u.isDisposed);
+    run.members = live.map(u => u.id);
+    if (!live.length) return true;
+    const spawned = live.filter(u => u.isSpawned);
+    if (!spawned.length) return false;
+    const step = run.steps[run.pc];
+    switch (step.action) {
+        case 3: { // Move to waypoint. Limbo passengers travel with their carrier.
+            const tile = context.map?.getTileAtWaypoint?.(step.argument);
+            if (!tile) return false;
+            const atDestination = (u: any) => {
+                const distance = Math.max(Math.abs(u.tile.rx - tile.rx), Math.abs(u.tile.ry - tile.ry));
+                // A formation cannot always occupy exactly the same cell.
+                return distance === 0 || (spawned.length > 1 && distance === 1 && u.unitOrderTrait?.isIdle());
+            };
+            const away = spawned.filter(u => !atDestination(u));
+            if (!away.length) break;
+            if (run.lastOrderTick === null || context.currentTick - run.lastOrderTick >= 30) {
+                for (const u of away) {
+                    if (u.unitOrderTrait && (run.lastOrderTick === null || u.unitOrderTrait.isIdle())) {
+                        u.unitOrderTrait.addTask(new MoveTask(context, tile, false));
+                    }
+                }
+                run.lastOrderTick = context.currentTick;
+            }
+            return false;
+        }
+        case 8: { // Unload; the argument specifies which members stay assigned.
+            const carriers = spawned.filter(u => u.transportTrait);
+            const loaded = carriers.filter(u => u.transportTrait.units.length > 0);
+            if (loaded.length) {
+                if (run.lastOrderTick === null || context.currentTick - run.lastOrderTick >= 30) {
+                    for (const carrier of loaded) {
+                        if (!carrier.unitOrderTrait?.isIdle()) continue;
+                        const task = new EvacuateTransportTask(context, true);
+                        task.forceEvac(); // also unload a last gunner
+                        carrier.unitOrderTrait.addTask(task);
+                    }
+                    run.lastOrderTick = context.currentTick;
+                }
+                return false; // do not signal delivery until the hold is really empty
+            }
+            const transports = new Set(carriers.map(u => u.id));
+            run.members = run.members.filter(id => step.argument === 0 ||
+                (step.argument === 1 && transports.has(id)) || (step.argument === 2 && !transports.has(id)));
+            if (!run.members.length) return true;
+            break;
+        }
+        case 20: { // Change only the members still in the team.
+            const owner = resolveHousePlayer(context, step.argument);
+            if (!owner) return false;
+            for (const u of live) if (u.owner !== owner) context.changeObjectOwner(u, owner);
+            break;
+        }
+        case 39:
+            context.triggers.toggleLocalVariable(step.argument, true);
+            break;
+        case 50:
+            for (const u of spawned) u.flashTrait?.flash(step.argument);
+            break;
+        default:
+            return true; // defensive; start/restore reject unsupported scripts
+    }
+    run.lastOrderTick = null;
+    return ++run.pc >= run.steps.length;
+}
