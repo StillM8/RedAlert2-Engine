@@ -4,6 +4,9 @@ No game binary, recording, assets, network, or installation is used.
 """
 import pathlib, subprocess, sys, tempfile
 
+if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] != "--target-orders"):
+    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders]")
+
 pin = "c69d7d723e4a36759a216e1c59c7bc1c0e475b19"
 root = pathlib.Path(sys.argv[1]).resolve()
 def source(path):
@@ -68,6 +71,16 @@ int main() {
     return !writer.WriteEndMarker(file);
 }
 """
+    if len(sys.argv)==3:
+        a=driver.index("    emit({ev(14")
+        b=driver.index("    return !writer.WriteEndMarker(file);",a)
+        driver=driver[:a]+r"""
+    frame.SelectedObjectIDs.clear();
+    frame.FrameNumber=10;
+    emit({ev(21,3,10,{3,2,1,0,52})});
+    frame.FrameNumber=15;
+    emit({ev(22,3,15,{3,2,1,0,52})});
+"""+driver[b:]
     (p/"fixture.cpp").write_text(shim+append+write+driver)
     subprocess.run(["c++","-std=c++17","-fshort-wchar","-I",td,str(p/"fixture.cpp"),"-o",str(p/"emit")],check=True)
     print(subprocess.check_output([str(p/"emit")]).hex())

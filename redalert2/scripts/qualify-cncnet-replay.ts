@@ -9,6 +9,11 @@ import {
     compareTraces,
     describeTraceResult,
 } from '../src/network/cncnet/CnCNetReplayTrace';
+import {
+    bindNativeTargets,
+    encodeBoundTarget,
+    type TargetBindings,
+} from '../src/network/cncnet/CnCNetNativeTargetPlan';
 import { describeOrder, readNativeEvents } from '../src/network/cncnet/CnCNetNativeEvents';
 import {
     readNativeRecording,
@@ -105,12 +110,72 @@ function supported<T extends { kind: 'setup' | 'timeline' }>(
         );
     return record;
 }
+async function smallFile(path: string, limit: number) {
+    const f = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+        const before = await f.stat();
+        if (!before.isFile() || before.size > limit)
+            throw new Error('Expected a regular local file within the size limit.');
+        const b = Buffer.alloc(before.size);
+        for (let i = 0; i < b.length; ) {
+            const n = (await f.read(b, i, b.length - i, i)).bytesRead;
+            if (!n) throw new Error('Local file changed while reading.');
+            i += n;
+        }
+        const after = await f.stat();
+        if (
+            before.size !== after.size ||
+            before.ctimeMs !== after.ctimeMs ||
+            before.mtimeMs !== after.mtimeMs
+        )
+            throw new Error('Local file changed while reading.');
+        return b;
+    } finally {
+        await f.close();
+    }
+}
 async function main(args: string[]) {
+    if (args[0] === 'native-target-plan' && args.length === 4) {
+        const context = await native(args[1], async (source) => {
+            const setup = supported(await readNativeRecording(source));
+            const timeline = supported(await readNativeEvents(source, undefined, 'target-orders'));
+            return { kind: 'target-context', setup, timeline };
+        });
+        if (!context.setup.effectiveMap)
+            throw new Error(
+                'This offline gate requires the locally generated map embedded in the recording.',
+            );
+        const map = await smallFile(args[3], 32 * 1024 * 1024);
+        if (!Buffer.from(context.setup.effectiveMap).equals(map))
+            throw new Error('Generated map differs from recording; no plan emitted.');
+        const bindings = JSON.parse(
+            (await smallFile(args[2], 128 * 1024)).toString('utf8'),
+        ) as TargetBindings;
+        const plan = bindNativeTargets(context.setup, context.timeline, bindings);
+        console.log(
+            JSON.stringify(
+                {
+                    scope: 'local repair/sell projection only; not playback',
+                    otherEvents: plan.otherEvents,
+                    orders: plan.orders.map((o) => {
+                        const action = encodeBoundTarget(o);
+                        return { ...o, engineAction: action.type, engineBytes: Array.from(action.bytes) };
+                    }),
+                },
+                null,
+                2,
+            ),
+        );
+        return 0;
+    }
+
     if (args[0] === 'native-setup' && (args.length === 2 || args.length === 3)) {
         const a = supported(await native(args[1], readNativeRecording));
         console.log(
             'YRRP v1: ' +
-                (a.closedCleanly ? a.frames + ' recorded frames' : 'unclean close; frame count unavailable') +
+                (a.closedCleanly
+                    ? 'last recorded frame ' + a.frames
+                    : 'unclean close; frame count unavailable') +
                 ', ' +
                 a.players.length +
                 ' recorded player slots, ' +
@@ -175,7 +240,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini]',
         );
     const ref = expectedTrace(),
         live = recordFixture(),

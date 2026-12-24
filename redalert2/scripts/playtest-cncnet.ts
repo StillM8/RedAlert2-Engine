@@ -3,7 +3,7 @@ import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { yrRecording, withRecordedPackage, generatedMap } from './fixtures/yr-recording';
-import { writerTail } from './fixtures/yr-events';
+import { nativeTargetBytes, eventRecording, writerTail } from './fixtures/yr-events';
 import { startRetailSource } from './playtest-retail-source';
 
 const app = new URL(process.env.PLAYTEST_URL ?? 'http://127.0.0.1:4000/');
@@ -201,7 +201,7 @@ try {
         asFile(yrRecording(local, generatedMap, { extension: 28, frames: 144, tail: writerTail })),
     );
     await expect(native.getByRole('heading', { name: 'West Relay Fixture' })).toBeVisible();
-    await expect(native.getByText(/144 recorded frames at 20 FPS/)).toBeVisible();
+    await expect(native.getByText(/last recorded frame 144 at 20 FPS/)).toBeVisible();
     await expect(native.getByText(/Indigo \(recorder\) · Gold/)).toBeVisible();
     const inspect = native.getByRole('button', { name: 'Inspect recorded orders' }),
         orders = native.getByRole('region', { name: 'Recorded orders' });
@@ -247,6 +247,13 @@ try {
     await expect(orders).toHaveCount(0);
     await expect(effective).toHaveCount(0);
     await expect(native.getByText(/Setup differs:/)).toHaveCount(0);
+    await recording.setInputFiles(
+        asFile(eventRecording(nativeTargetBytes, true, 15), 'private-target-order.yrrp'),
+    );
+    await inspect.click();
+    await expect(orders.getByText('2 decoded orders · 2 total events · 2 recorded frames.')).toBeVisible();
+    await expect(orders.getByText('Frame 10 · house 3 · Repair: target 66051 (kind 52)')).toBeVisible();
+    await expect(orders.getByText('Frame 15 · house 3 · Sell: target 66051 (kind 52)')).toBeVisible();
     await recording.setInputFiles(asFile(Buffer.from('5952525009000000ffffffff', 'hex')));
     await expect(native.getByText(/Recognized YRRP version 9/)).toBeVisible();
     await expect(second).toHaveCount(0);

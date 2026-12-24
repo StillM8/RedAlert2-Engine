@@ -169,9 +169,9 @@ export function NativeRecordingPanel() {
                     )}
                     <p>
                         {record.closedCleanly
-                            ? 'Header reports a clean close: ' +
+                            ? 'Header reports a clean close: last recorded frame ' +
                               record.frames +
-                              ' recorded frames at ' +
+                              ' at ' +
                               record.fps +
                               ' FPS.'
                             : 'Incomplete recording: no verified total frame count.'}

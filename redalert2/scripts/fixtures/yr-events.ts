@@ -7,6 +7,10 @@ export const writerBytes = Buffer.from(
     'hex',
 );
 export const writerTail = deflateRawSync(writerBytes);
-export function eventRecording(raw: Uint8Array = writerBytes, clean = true) {
-    return yrRecording('', undefined, { frames: 144, tail: deflateRawSync(raw), clean });
+export function eventRecording(raw: Uint8Array = writerBytes, clean = true, lastFrame = 144) {
+    return yrRecording('', undefined, { frames: lastFrame, tail: deflateRawSync(raw), clean });
 }
+export const nativeTargetBytes = Buffer.from(
+    '17341201010200000201000015030003020100340b34120100160300030201003400',
+    'hex',
+);

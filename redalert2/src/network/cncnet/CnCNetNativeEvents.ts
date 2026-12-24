@@ -295,7 +295,11 @@ async function inflate(block: Pick<Blob, 'stream'>, signal?: AbortSignal) {
     return result;
 }
 
-export async function readNativeEvents(file: NativeRecordingSource, signal?: AbortSignal) {
+export async function readNativeEvents(
+    file: NativeRecordingSource,
+    signal?: AbortSignal,
+    projection: 'preview' | 'target-orders' = 'preview',
+) {
     const h = await readNativeHeader(file, signal);
     if (h.kind === 'unknown-version') return h;
     const end = bounds(h.view, h.end, file.size);
@@ -368,7 +372,11 @@ export async function readNativeEvents(file: NativeRecordingSource, signal?: Abo
             if (unknown) out.extensionEvents++;
             if (decodedTypes.has(type)) {
                 out.decodedOrders++;
-                if (out.preview.length < ORDER_PREVIEW)
+                if (
+                    projection === 'preview'
+                        ? out.preview.length < ORDER_PREVIEW
+                        : (type === 21 || type === 22) && out.preview.length < 1024
+                )
                     out.preview.push({
                         capture: current,
                         execute,
