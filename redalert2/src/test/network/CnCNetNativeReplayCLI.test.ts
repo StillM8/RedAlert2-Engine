@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { eventRecording } from '../../../scripts/fixtures/yr-events';
 import { generatedMap, yrRecording, withRecordedPackage } from '../../../scripts/fixtures/yr-recording';
 
 test('actual CLI reads independent offsets, reports setup only, and returns distinct status codes', async () => {
@@ -35,6 +36,30 @@ test('actual CLI reads independent offsets, reports setup only, and returns dist
         const invalid = await run('invalid.yrpl');
         expect(invalid[0]).toBe(2);
         expect(invalid[2]).toContain('Not a native CnCNet YRRP');
+    } finally {
+        await rm(temp, { recursive: true, force: true });
+    }
+});
+
+test('event CLI decodes native writer-produced orders without a public connection, rejects malformed input', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'yr-events-'));
+    try {
+        const path = join(temp, 'private.yrrp');
+        const cli = fileURLToPath(new URL('../../../scripts/qualify-cncnet-replay.ts', import.meta.url));
+        async function run(data: Uint8Array) {
+            await writeFile(path, data);
+            const p = Bun.spawn([process.execPath, cli, 'native-events', path], {
+                stdout: 'pipe',
+                stderr: 'pipe',
+            });
+            return Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+        }
+        const ok = await run(eventRecording());
+        expect(ok[0]).toBe(0);
+        expect(ok[1]).toContain('5 decoded orders; 9 total events; 3 recorded frames.');
+        expect(ok[1]).toContain('Frame 130 / scheduled 129 / house 2: Deploy; target 4660');
+        expect(ok[1]).toContain('no simulation or crossplay verified');
+        expect((await run(yrRecording()))[0]).toBe(2);
     } finally {
         await rm(temp, { recursive: true, force: true });
     }

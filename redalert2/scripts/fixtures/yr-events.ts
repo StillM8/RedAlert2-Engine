@@ -1,0 +1,12 @@
+/** Actual upstream FrameWriter output for authored actions, not a recording of a real match.
+ * Reproduce with emit-yrrp-golden.py; no production reader or encoder was used. */
+import { deflateRawSync } from 'node:zlib';
+import { yrRecording } from './yr-recording';
+export const writerBytes = Buffer.from(
+    '03341203010200000203018104000e0106070000002a000000010000001cff00080003026002006855aa000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000840205020100000902013412000001030200050000000b0104070000002a00000000000000fdff12003003000901310200000000000000000000000000000000001c0105040264c90100040002630000000102000000000000543000000b00000000000100',
+    'hex',
+);
+export const writerTail = deflateRawSync(writerBytes);
+export function eventRecording(raw: Uint8Array = writerBytes, clean = true) {
+    return yrRecording('', undefined, { frames: 144, tail: deflateRawSync(raw), clean });
+}

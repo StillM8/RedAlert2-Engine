@@ -9,7 +9,12 @@ import {
     compareTraces,
     describeTraceResult,
 } from '../src/network/cncnet/CnCNetReplayTrace';
-import { readNativeRecording, compareNativeSetups } from '../src/network/cncnet/CnCNetNativeReplay';
+import { describeOrder, readNativeEvents } from '../src/network/cncnet/CnCNetNativeEvents';
+import {
+    readNativeRecording,
+    compareNativeSetups,
+    type NativeRecordingSource,
+} from '../src/network/cncnet/CnCNetNativeReplay';
 import { expectedTrace, recordFixture, playFixture } from './cncnet-replay-scenario';
 async function read(path: string) {
     const f = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
@@ -30,7 +35,10 @@ async function read(path: string) {
         await f.close();
     }
 }
-async function native(path: string) {
+async function native<T extends { kind: string }>(
+    path: string,
+    decode: (s: NativeRecordingSource) => Promise<T>,
+) {
     const f = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
         const before = await f.stat();
@@ -54,7 +62,7 @@ async function native(path: string) {
             }
             return out;
         };
-        const record = await readNativeRecording({
+        const record = await decode({
             size: before.size,
             slice(start, end) {
                 return {
@@ -83,18 +91,23 @@ async function native(path: string) {
             before.ctimeMs !== after.ctimeMs
         )
             throw new Error('Recording changed while reading; close the match before comparing.');
-        if (record.kind === 'unknown-version')
-            throw new Error(
-                'YRRP version ' + record.version + ' is not supported; this reader implements version 1.',
-            );
         return record;
     } finally {
         await f.close();
     }
 }
+function supported<T extends { kind: 'setup' | 'timeline' }>(
+    record: T | { kind: 'unknown-version'; version: number },
+): T {
+    if (record.kind === 'unknown-version')
+        throw new Error(
+            'YRRP version ' + record.version + ' is not supported; this reader implements version 1.',
+        );
+    return record;
+}
 async function main(args: string[]) {
     if (args[0] === 'native-setup' && (args.length === 2 || args.length === 3)) {
-        const a = await native(args[1]);
+        const a = supported(await native(args[1], readNativeRecording));
         console.log(
             'YRRP v1: ' +
                 (a.closedCleanly ? a.frames + ' recorded frames' : 'unclean close; frame count unavailable') +
@@ -108,7 +121,7 @@ async function main(args: string[]) {
                     : 'no usable declared file list.'),
         );
         if (args.length === 3) {
-            const b = await native(args[2]);
+            const b = supported(await native(args[2], readNativeRecording));
             const { different, unchecked } = compareNativeSetups(a, b);
             if (different.length) console.log('Setup differs: ' + different.join(', ') + '.');
             if (unchecked.length) console.log('Not checked: ' + unchecked.join(', ') + '.');
@@ -121,6 +134,40 @@ async function main(args: string[]) {
         console.log('Setup only. Commands and simulation were not compared.');
         return 0;
     }
+    if (args[0] === 'native-events' && args.length === 2) {
+        const t = supported(await native(args[1], readNativeEvents));
+        console.log(
+            t.decodedOrders +
+                ' decoded orders; ' +
+                t.events +
+                ' total events; ' +
+                t.records +
+                ' recorded frames.' +
+                (t.clean ? '' : ' Header reports an unclean close.'),
+        );
+        for (const o of t.preview)
+            console.log(
+                'Frame ' +
+                    o.capture +
+                    ' / scheduled ' +
+                    o.execute +
+                    ' / house ' +
+                    o.house +
+                    ': ' +
+                    o.name +
+                    '; ' +
+                    describeOrder(o.action),
+            );
+        if (t.decodedOrders > t.preview.length)
+            console.log('Showing first ' + t.preview.length + ' decoded orders.');
+        console.log(
+            t.otherEvents +
+                ' other events (' +
+                t.extensionEvents +
+                ' unknown extensions). Recorded inputs only; no simulation or crossplay verified.',
+        );
+        return 0;
+    }
     if (args[0] === 'compare' && args.length === 3) {
         const d = compareTraces(await read(args[1]), await read(args[2]));
         console.log(describeTraceResult(d));
@@ -128,7 +175,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl]]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp]',
         );
     const ref = expectedTrace(),
         live = recordFixture(),

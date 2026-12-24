@@ -3,6 +3,7 @@ import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { yrRecording, withRecordedPackage, generatedMap } from './fixtures/yr-recording';
+import { writerTail } from './fixtures/yr-events';
 import { startRetailSource } from './playtest-retail-source';
 
 const app = new URL(process.env.PLAYTEST_URL ?? 'http://127.0.0.1:4000/');
@@ -196,10 +197,22 @@ try {
         remote = withRecordedPackage(guest, true),
         changed = Buffer.from(generatedMap);
     changed[changed.length - 3] ^= 1;
-    await recording.setInputFiles(asFile(yrRecording(local, generatedMap, { extension: 28 })));
+    await recording.setInputFiles(
+        asFile(yrRecording(local, generatedMap, { extension: 28, frames: 144, tail: writerTail })),
+    );
     await expect(native.getByRole('heading', { name: 'West Relay Fixture' })).toBeVisible();
-    await expect(native.getByText(/304 recorded frames at 20 FPS/)).toBeVisible();
+    await expect(native.getByText(/144 recorded frames at 20 FPS/)).toBeVisible();
     await expect(native.getByText(/Indigo \(recorder\) · Gold/)).toBeVisible();
+    const inspect = native.getByRole('button', { name: 'Inspect recorded orders' }),
+        orders = native.getByRole('region', { name: 'Recorded orders' });
+    await expect(orders).toHaveCount(0); // Loading metadata does not inflate the event stream.
+    await inspect.click();
+    await expect(orders.getByText('5 decoded orders · 9 total events · 3 recorded frames.')).toBeVisible();
+    await expect(
+        orders.getByText('Frame 0 · house 1 · Produce: type 7, index 42, naval (scheduled 3)'),
+    ).toBeVisible();
+    await expect(orders.getByText(/Frame 130 · house 2 · Deploy: target 4660 .*scheduled 129/)).toBeVisible();
+    await expect(orders.getByText(/Frame 144 · house 0 · Unit mission: Move/)).toBeVisible();
     await second.setInputFiles(asFile(yrRecording(remote, generatedMap)));
     await expect(
         native.getByText(/Recorded setup agrees:.*Commands and simulation were not compared/),
@@ -228,6 +241,10 @@ try {
     );
     await expect(native.getByRole('heading', { name: 'Training' })).toBeVisible();
     await expect(native.getByText(/Incomplete recording: no verified total frame count/)).toBeVisible();
+    await expect(orders).toHaveCount(0);
+    await inspect.click();
+    await expect(native.getByText(/Unable to decompress|Truncated YRRP/)).toBeVisible();
+    await expect(orders).toHaveCount(0);
     await expect(effective).toHaveCount(0);
     await expect(native.getByText(/Setup differs:/)).toHaveCount(0);
     await recording.setInputFiles(asFile(Buffer.from('5952525009000000ffffffff', 'hex')));
@@ -257,7 +274,7 @@ try {
     console.log(
         'PASS ' +
             (retail ? 'Home → CnCNet → Back → Home' : 'production browser entry → CnCNet match tools') +
-            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, local trace match and first divergence, native YRRP roster, exact and altered generated map/seed, incomplete and unknown recording, opt-in fixture directory; no public traffic.',
+            ': local file import, peers agree/disagree, original map matches/mismatch, invalid file, local trace match and first divergence, native YRRP roster, exact and altered generated map/seed, upstream-produced sparse frame orders, malformed event tail, incomplete and unknown recording, opt-in fixture directory; no public traffic.',
     );
 } finally {
     await browser.close();

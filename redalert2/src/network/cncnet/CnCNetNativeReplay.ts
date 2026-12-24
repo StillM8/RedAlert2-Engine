@@ -111,17 +111,15 @@ function readTime(v: DataView) {
         ? new Date(Number(seconds) * 1000).toISOString()
         : undefined;
 }
-export async function readNativeRecording(
-    file: NativeRecordingSource,
-    signal?: AbortSignal,
-): Promise<NativeRecording> {
+/** Range reads shared by setup and optional event inspection. No event or trailer data is fetched here. */
+export async function readNativeHeader(file: NativeRecordingSource, signal?: AbortSignal) {
     abortIfNeeded(signal);
     if (file.size < PREFIX) throw new Error('Not a YRRP recording: missing file header.');
     const prefix = new DataView(await file.slice(0, PREFIX).arrayBuffer());
     if (u32(prefix, 0) !== 0x50525259) throw new Error('Not a native CnCNet YRRP recording.');
     const ver = u32(prefix, 4);
     // Future formats guarantee only the prefix. Don't inspect their fields.
-    if (ver !== 1) return { kind: 'unknown-version', version: ver };
+    if (ver !== 1) return { kind: 'unknown-version' as const, version: ver };
     const headerBytes = u32(prefix, 8);
     if (headerBytes < V1_BYTES || headerBytes > HEADER_LIMIT || headerBytes > file.size)
         throw new Error('Invalid YRRP v1 header length.');
@@ -135,6 +133,16 @@ export async function readNativeRecording(
     const mapAt = headerBytes + iniStored,
         end = mapAt + mapStored;
     if (end > file.size) throw new Error('Recording ends before its embedded setup files.');
+    abortIfNeeded(signal);
+    return { kind: 'header' as const, view, headerBytes, mapAt, end, iniRaw, mapRaw };
+}
+export async function readNativeRecording(
+    file: NativeRecordingSource,
+    signal?: AbortSignal,
+): Promise<NativeRecording> {
+    const header = await readNativeHeader(file, signal);
+    if (header.kind === 'unknown-version') return header;
+    const { view, headerBytes, mapAt, end, iniRaw, mapRaw } = header;
     const closedCleanly = (u32(view, 1056) & 1) !== 0;
     const speed = Math.min(u32(view, 1040), 6);
     const info: NativeSetup = {

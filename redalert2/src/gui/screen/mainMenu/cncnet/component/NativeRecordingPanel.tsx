@@ -6,6 +6,8 @@ import {
     type NativeSetup,
 } from '@/network/cncnet/CnCNetNativeReplay';
 
+import { describeOrder, readNativeEvents, type NativeTimeline } from '@/network/cncnet/CnCNetNativeEvents';
+
 function Picker({ title, accept, onSelect }: { title: string; accept: string; onSelect: (f: File) => void }) {
     return (
         <label className="cncnet-file">
@@ -27,14 +29,23 @@ function Picker({ title, accept, onSelect }: { title: string; accept: string; on
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Unable to read recording.');
 export function NativeRecordingPanel() {
+    const referenceFile = useRef<File | undefined>(undefined);
+    const [timeline, setTimeline] = useState<NativeTimeline>();
+    const [eventStatus, setEventStatus] = useState('');
     const [record, setRecord] = useState<NativeSetup>();
     const [status, setStatus] = useState(''),
         [comparison, setComparison] = useState(''),
         [map, setMap] = useState('');
-    const active = useRef<{ reference?: AbortController; other?: AbortController; map: number }>({ map: 0 });
+    const active = useRef<{
+        reference?: AbortController;
+        events?: AbortController;
+        other?: AbortController;
+        map: number;
+    }>({ map: 0 });
     useEffect(
         () => () => {
             active.current.reference?.abort();
+            active.current.events?.abort();
             active.current.other?.abort();
             active.current.map++;
         },
@@ -46,8 +57,12 @@ export function NativeRecordingPanel() {
         active.current[side] = task;
         const note = side === 'reference' ? setStatus : setComparison;
         if (side === 'reference') {
+            active.current.events?.abort();
             active.current.other?.abort();
             active.current.map++;
+            referenceFile.current = undefined;
+            setTimeline(undefined);
+            setEventStatus('');
             setRecord(undefined);
             setComparison('');
             setMap('');
@@ -61,6 +76,7 @@ export function NativeRecordingPanel() {
                 return;
             }
             if (side === 'reference') {
+                referenceFile.current = file;
                 setRecord(r);
                 note('');
                 return;
@@ -84,6 +100,24 @@ export function NativeRecordingPanel() {
             if (!task.signal.aborted) note(errorText(e));
         }
     }
+    async function inspectEvents() {
+        const file = referenceFile.current;
+        if (!file) return;
+        active.current.events?.abort();
+        const task = new AbortController();
+        active.current.events = task;
+        setTimeline(undefined);
+        setEventStatus('Reading recorded events…');
+        try {
+            const result = await readNativeEvents(file, task.signal);
+            if (task.signal.aborted) return;
+            if (result.kind === 'unknown-version') throw new Error('Unsupported recording version.');
+            setTimeline(result);
+            setEventStatus('');
+        } catch (e) {
+            if (!task.signal.aborted) setEventStatus(errorText(e));
+        }
+    }
     async function checkMap(file: File) {
         if (!record) return;
         const version = ++active.current.map;
@@ -104,8 +138,8 @@ export function NativeRecordingPanel() {
         <section aria-label="Native recording setup">
             <h2>Native recording</h2>
             <p>
-                Open a YR spawner recording (.yrpl) to inspect the setup used by that game. Nothing is
-                uploaded. Orders and playback are not available.
+                Open a YR spawner recording (.yrpl or .yrrp) to see its setup and inspect recorded orders. The
+                file stays on this device. This does not play the match.
             </p>
             <Picker title="Open native recording" accept="" onSelect={(f) => void open('reference', f)} />
             <p role="status">{status}</p>
@@ -142,6 +176,37 @@ export function NativeRecordingPanel() {
                               ' FPS.'
                             : 'Incomplete recording: no verified total frame count.'}
                     </p>
+                    <button type="button" onClick={() => void inspectEvents()}>
+                        Inspect recorded orders
+                    </button>
+                    <p role="status">{eventStatus}</p>
+                    {timeline && (
+                        <section aria-label="Recorded orders">
+                            <h3>Recorded orders</h3>
+                            <p>
+                                {timeline.decodedOrders} decoded orders · {timeline.events} total events ·{' '}
+                                {timeline.records} recorded frames.
+                            </p>
+                            <p>
+                                {timeline.otherEvents} other events, including {timeline.extensionEvents}{' '}
+                                unknown extensions. These are recorded inputs, not verified match outcomes.
+                            </p>
+                            {timeline.preview.length > 0 && (
+                                <ol>
+                                    {timeline.preview.map((o, index) => (
+                                        <li key={index}>
+                                            Frame {o.capture} · house {o.house} · {o.name}:{' '}
+                                            {describeOrder(o.action)}
+                                            {o.execute !== o.capture ? ' (scheduled ' + o.execute + ')' : ''}
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                            {timeline.decodedOrders > timeline.preview.length && (
+                                <p>Showing the first {timeline.preview.length} decoded orders.</p>
+                            )}
+                        </section>
+                    )}
                     {record.effectiveMap ? (
                         <>
                             <Picker
