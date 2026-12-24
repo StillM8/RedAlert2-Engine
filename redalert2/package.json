@@ -8,13 +8,18 @@
     "dev": "node ./node_modules/vite/bin/vite.js",
     "dev:bun": "bun --bun vite",
     "build": "bun --bun vite build",
-    "test": "bun test",
+    "test": "bun test ./src/test",
     "typecheck:entry": "bun --bun tsc -p tsconfig.build.json",
+    "typecheck:e2e": "bun --bun tsc -p tsconfig.e2e.json",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri:beta:check": "bun run typecheck:entry && bun run build",
-    "preview": "bun --bun vite preview"
+    "preview": "bun --bun vite preview",
+    "test:e2e": "bunx playwright test --config playwright.config.ts --project=smoke",
+    "test:e2e:assets": "bunx playwright test --config playwright.config.ts --project=assets",
+    "test:soak": "bunx playwright test --config playwright.config.ts --project=soak",
+    "test:simulation:perf": "bun ../scripts/simulation-perf.ts"
   },
   "dependencies": {
     "7z-wasm": "^1.1.0",
@@ -46,6 +51,7 @@
   "devDependencies": {
     "@playwright/test": "1.58.2",
     "@tauri-apps/cli": "2.11.4",
+    "@types/node": "^22.12.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@types/sprintf-js": "^1.1.4",

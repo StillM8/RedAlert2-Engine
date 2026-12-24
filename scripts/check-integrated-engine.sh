@@ -41,6 +41,7 @@ run unit bun test
 run replay-oracle bun scripts/qualify-cncnet-replay.ts
 run mac-release-contracts python3 -B -m unittest discover -s "$root/scripts/tests" -p test_macos_release_gate.py -v
 run typecheck bun run typecheck:entry
+run e2e-typecheck bun run typecheck:e2e
 run build bun run build
 run staging python3 "$root/scripts/check-release-assets.py" dist
 run plain-dist-boot bun scripts/qualify-clean-boot.ts

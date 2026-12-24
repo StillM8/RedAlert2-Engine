@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { serveE2eAssets } from './e2e/fixtureServer';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import fs from 'fs';
@@ -132,12 +133,13 @@ const tauriBuildTarget = process.env.TAURI_ENV_PLATFORM === 'windows'
     : isTauriBuild
         ? 'safari13'
         : undefined;
-export default defineConfig({
+export default defineConfig(({ command }) => ({
     clearScreen: false,
     define: {
         __RA2_TAURI_BUILD__: JSON.stringify(isTauriBuild),
+        __RA2_E2E_ENABLED__: JSON.stringify(command === "serve" && process.env.RA2_E2E_MODE === "1" && !isTauriBuild),
     },
-    plugins: [react(), serveGameResDev(), serveGameResHttpDev(), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
+    plugins: [react(), serveGameResDev(), serveGameResHttpDev(), ...(command === "serve" && !isTauriBuild && process.env.RA2_E2E_MODE === "1" ? [serveE2eAssets()] : []), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
     server: {
         // Browser QA checks errors on the page. Vite's optional console forwarding
         // can recursively report its own websocket errors on intercepted HMR sockets.
@@ -183,4 +185,4 @@ export default defineConfig({
         ...(process.env.TAURI_ENV_DEBUG ? { minify: false, sourcemap: true } : {}),
     },
     assetsInclude: ['**/*.wasm']
-});
+}));

@@ -112,9 +112,34 @@ certificate if prompted.
 Build and type-check the engine:
 
 ```sh
+bun run typecheck:e2e
 bun run typecheck:entry
 bun run build
 ```
+
+Run the browser qualification smoke test (it does not need game files and
+only verifies that the legal user-content import prompt appears):
+
+```sh
+bun run test:e2e
+```
+
+The playable qualification and AI soak tests use a directory containing your
+own installed Red Alert 2 or Yuri's Revenge files. The directory is exposed
+read-only by the test server for the duration of the run; it is not copied
+into this repository, included in a bundle, or committed:
+
+```sh
+RA2_E2E_ASSETS="/path/to/your/game" RA2_E2E_PROFILE=ra2 bun run test:e2e:assets
+RA2_E2E_ASSETS="/path/to/your/game" RA2_E2E_PROFILE=ra2 bun run test:soak
+```
+
+Use `RA2_E2E_PROFILE=yr` for a Yuri's Revenge installation. The qualification
+suite drives the real import, Mods/menu, skirmish lobby, map, economy,
+production, combat, victory, and score-screen paths. The soak suite advances
+an accelerated three-AI match and emits tick, seed, map, object, player,
+hash, and recent-action diagnostics on failure. Install the Playwright browser
+once with `bunx playwright install chromium` when setting up a new machine.
 
 For a local asset-backed setup, run the importer from the repository root:
 
@@ -222,6 +247,7 @@ redalert2/       Shared TypeScript/React/Vite/Three.js engine and Tauri shell
 android/         Kotlin/WebView Android shell
 ios/             Swift/WKWebView iOS and iPadOS shell
 scripts/         Import, build, and regression tooling
+redalert2/e2e/   Playwright browser qualification and AI soak harness
 docs/            Compatibility and engineering notes
 gameres-export/  Local imported resources; gitignored and not distributed
 ```
@@ -244,12 +270,13 @@ Before submitting engine changes:
 
 ```sh
 cd redalert2
+bun run typecheck:e2e
 bun run typecheck:entry
-bun test
+bun test ./src/test
 bun run build
 ```
 
-The `bun test` suite is the automated regression gate. It covers the engine's
+The `bun test ./src/test` suite is the automated regression gate. It covers the engine's
 rules parsing, simulation, determinism, Ares compatibility layer, and the
 release asset guards.
 
@@ -259,8 +286,17 @@ release asset guards.
 > directory, so the `package.json` entries pointed at files that did not exist.
 > The rule is now scoped to build output, and the dead `package.json`
 > entries have been removed rather than left pointing at missing files.
-> Reintroducing browser-level flows is tracked as follow-up work.
+> The new Playwright browser harness replaces those missing scripts.
 
+Run the separately scoped browser qualification harness:
+
+```sh
+bun run test:e2e
+RA2_E2E_ASSETS="/path/to/your/game" RA2_E2E_PROFILE=ra2 bun run test:e2e:assets
+RA2_E2E_ASSETS="/path/to/your/game" RA2_E2E_PROFILE=ra2 bun run test:soak
+```
+
+The asset-backed tests are local-only; see [the harness instructions](redalert2/e2e/README.md).
 A passing type-check, test suite, or build does not imply complete retail,
 Ares, or Mental Omega compatibility. Automated coverage is selective; imported
 resources, gameplay, network sessions, and platform-specific workflows still

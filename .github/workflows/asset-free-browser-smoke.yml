@@ -1,0 +1,30 @@
+name: Asset-free browser smoke
+
+on:
+  push:
+    branches: [beta]
+  pull_request:
+    branches: [beta]
+
+permissions:
+  contents: read
+
+jobs:
+  import-prompt:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: redalert2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.10'
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run typecheck:e2e
+      - run: bun run test:e2e

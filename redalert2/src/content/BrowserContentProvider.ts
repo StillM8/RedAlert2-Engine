@@ -1,4 +1,6 @@
 import { gamePathKey, normalizeGamePath } from "@/engine/GamePath";
+import { browserFileSystemAccess } from "@/engine/gameRes/browserFileSystemAccess";
+import { isE2eQualificationEnabled } from "@/engine/gameRes/e2eMode";
 import { extractArchiveContentSource } from "@/content/ArchiveContentSource";
 import type {
     ContentImportFile,
@@ -161,7 +163,9 @@ export class BrowserContentProvider implements PlatformContentProvider {
     }
 
     private async pickDirectory(): Promise<ContentImportSource | undefined> {
-        const pickerWindow = globalThis as DirectoryPickerWindow;
+        const pickerWindow = isE2eQualificationEnabled() && typeof (globalThis as any).__RA2_E2E_PICK_DIRECTORY__ === "function"
+            ? browserFileSystemAccess as DirectoryPickerWindow
+            : globalThis as DirectoryPickerWindow;
         if (pickerWindow.showDirectoryPicker) {
             try {
                 return await sourceFromDirectory(await pickerWindow.showDirectoryPicker());

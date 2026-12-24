@@ -30,6 +30,7 @@ to HTTPS and may prompt you to accept a local development certificate.
 Type-check and build the web engine:
 
 ```sh
+bun run typecheck:e2e
 bun run typecheck:entry
 bun run build
 ```
@@ -70,11 +71,13 @@ src/extensions/ares/    Generic Ares compatibility parsers and adapters
 src/gui/                Main menu, Mods menu, lobby, HUD, and game UI
 src/network/            Multiplayer and lockstep infrastructure
 src/tools/              Asset, mechanics, and scene tester entry points
-scripts/                Browser regression and development tooling
+e2e/                    Playwright browser qualification and AI soak harness
 src-tauri/              Tauri desktop shell
 ```
 
-`bun test` is the regression gate; run it together with the type-check and
+`bun test ./src/test` is the unit regression gate; run it together with the type-check and
 production build. Browser-level flow scripts (`bun run debug:*`) are not
 currently present in the tree — see the note in the top-level
 [README](../README.md#verification).
+
+Run the separate asset-free browser smoke test with `bun run test:e2e`. See [the browser qualification harness](e2e/README.md) for local, user-owned installation tests and the cumulative AI soak.
