@@ -1,6 +1,6 @@
-import { TriggerCondition } from "@/game/trigger/TriggerCondition";
+import { StatefulTriggerCondition } from "@/game/trigger/TriggerCondition";
 
-export class AmbientLightCondition extends TriggerCondition {
+export class AmbientLightCondition extends StatefulTriggerCondition {
     private previousAmbient?: number;
 
     constructor(
@@ -13,6 +13,17 @@ export class AmbientLightCondition extends TriggerCondition {
     }
 
     private readonly threshold: number;
+
+    captureProgress() { return { previousAmbient: this.previousAmbient ?? null }; }
+
+    prepareProgressRestore(value: unknown): () => void {
+        const { previousAmbient } = this.progressFields(value, "previousAmbient");
+        if (previousAmbient !== null && (typeof previousAmbient !== "number" || !Number.isFinite(previousAmbient))) {
+            return this.invalidProgress();
+        }
+        const ambient = typeof previousAmbient === "number" ? previousAmbient : undefined;
+        return () => { this.previousAmbient = ambient; };
+    }
 
     check(context: any, events: any[]): boolean {
         const previousAmbient = this.previousAmbient;

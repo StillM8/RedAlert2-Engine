@@ -1,0 +1,397 @@
+/** Offline inspector for the documented YRRP v1 frame layout at spawner c69d7d7.
+ * A recorded order is evidence of bytes in a DoList, not that our simulation produced the same state.
+ */
+import { readNativeHeader, type NativeRecordingSource } from './CnCNetNativeReplay';
+
+const MiB = 1024 * 1024;
+const MAX_COMPRESSED = 24 * MiB,
+    MAX_INFLATED = 48 * MiB;
+const MAX_RECORDS = 600_000,
+    MAX_EVENTS = 300_000,
+    MAX_BLOCKS = 1_800_000;
+export const ORDER_PREVIEW = 64;
+
+// Vanilla EventClass wire payload sizes. FrameInfo (0x1c) is FOUR bytes in recordings, not seven.
+const sizes = [
+    0, 5, 5, 4, 23, 24, 5, 5, 0, 5, 5, 16, 0, 4, 12, 12, 12, 5, 8, 0, 16, 5, 5, 4, 4, 0, 0, 1, 4, 0, 10, 4, 5,
+    2, 0, 4, 4, 104, 64, 0, 4, 5, 10, 0, 5, 4, 12,
+];
+const names = [
+    'Empty',
+    'Power on',
+    'Power off',
+    'Alliance',
+    'Unit mission',
+    'Formation mission',
+    'Idle',
+    'Scatter',
+    'Destruct',
+    'Deploy',
+    'Detonate',
+    'Place',
+    'Options',
+    'Game speed',
+    'Produce',
+    'Suspend',
+    'Abandon',
+    'Primary factory',
+    'Special placement',
+    'Exit',
+    'Animation',
+    'Repair',
+    'Sell',
+    'Sell cell',
+    'Special',
+    'Frame sync',
+    'Message',
+    'Response time',
+    'Frame info',
+    'Save',
+    'Archive',
+    'Add player',
+    'Timing',
+    'Process time',
+    'Page user',
+    'Remove player',
+    'Latency adjustment',
+    'Mega frame info',
+    'Packet timing',
+    'About to exit',
+    'Fallback host',
+    'Address change',
+    'Plan connect',
+    'Plan commit',
+    'Plan node delete',
+    'All cheer',
+    'Abandon all',
+];
+const targetTypes = new Set([1, 2, 6, 7, 9, 10, 17, 21, 22, 44]);
+const productionTypes = new Set([11, 14, 15, 16]);
+const missionNames: Record<number, string> = {
+    1: 'Attack',
+    2: 'Move',
+    3: 'Queued move',
+    5: 'Guard',
+    7: 'Enter',
+    8: 'Capture',
+    10: 'Harvest',
+    11: 'Area guard',
+    13: 'Stop',
+    25: 'Patrol',
+    29: 'Attack move',
+};
+
+export interface NativeTarget {
+    id: number;
+    rtti: number;
+}
+export type NativeAction =
+    | { kind: 'alliance'; house: number }
+    | { kind: 'target'; target: NativeTarget }
+    | { kind: 'production'; rtti: number; index: number; naval: boolean; cell?: { x: number; y: number } }
+    | { kind: 'sell-cell'; x: number; y: number }
+    | { kind: 'special-place'; index: number; x: number; y: number }
+    | {
+          kind: 'mission';
+          mission: number;
+          unit: NativeTarget;
+          target: NativeTarget;
+          destination: NativeTarget;
+          follow: NativeTarget;
+          planning: number;
+      }
+    | {
+          kind: 'formation-mission';
+          mission: number;
+          unit: NativeTarget;
+          target: NativeTarget;
+          destination: NativeTarget;
+          speed: number;
+          maxSpeed: number;
+      }
+    | { kind: 'two-targets'; from: NativeTarget; to: NativeTarget };
+export interface NativeOrder {
+    capture: number;
+    execute: number;
+    house: number;
+    type: number;
+    name: string;
+    action: NativeAction;
+}
+export interface NativeTimeline {
+    kind: 'timeline';
+    clean: boolean;
+    records: number;
+    events: number;
+    decodedOrders: number;
+    otherEvents: number;
+    extensionEvents: number;
+    firstFrame?: number;
+    lastFrame?: number;
+    stateSamples: number;
+    preview: NativeOrder[];
+    histogram: { type: number; name: string; count: number }[];
+}
+const eventName = (type: number) =>
+    names[type] ??
+    (type === 48 ? 'Response time 2' : type === 49 ? 'Chat metadata' : 'Extension 0x' + type.toString(16));
+class Cursor {
+    at = 0;
+    constructor(readonly bytes: Uint8Array) {}
+    take(n: number) {
+        if (n > this.bytes.length - this.at) throw new Error('Truncated YRRP frame or event.');
+        const pos = this.at;
+        this.at += n;
+        return pos;
+    }
+    byte() {
+        return this.bytes[this.take(1)];
+    }
+    uint() {
+        let n = 0;
+        for (let i = 0; i < 5; i++) {
+            const b = this.byte();
+            if (i === 4 && b > 15) break;
+            n += (b & 127) * 2 ** (7 * i);
+            if (b < 128) return n;
+        }
+        throw new Error('Invalid YRRP 32-bit integer.');
+    }
+}
+const decodedTypes = new Set([...targetTypes, ...productionTypes, 3, 4, 5, 18, 23, 30, 42]);
+function readOrder(type: number, view: DataView, p: number): NativeAction {
+    const i32 = (n: number) => view.getInt32(p + n, true),
+        short = (n: number) => view.getInt16(p + n, true),
+        u8 = (n: number) => view.getUint8(p + n);
+    const target = (n: number): NativeTarget => ({ id: i32(n), rtti: u8(n + 4) });
+    if (type === 3) return { kind: 'alliance', house: i32(0) };
+    if (targetTypes.has(type)) return { kind: 'target', target: target(0) };
+    if (productionTypes.has(type))
+        return {
+            kind: 'production',
+            rtti: i32(0),
+            index: i32(4),
+            naval: !!i32(8),
+            ...(type === 11 ? { cell: { x: short(12), y: short(14) } } : {}),
+        };
+    if (type === 23) return { kind: 'sell-cell', x: short(0), y: short(2) };
+    if (type === 18) return { kind: 'special-place', index: i32(0), x: short(4), y: short(6) };
+    // The standard mission has a gap before Target; formation orders do not.
+    if (type === 4)
+        return {
+            kind: 'mission',
+            mission: u8(5),
+            unit: target(0),
+            target: target(7),
+            destination: target(12),
+            follow: target(17),
+            planning: u8(22),
+        };
+    if (type === 5)
+        return {
+            kind: 'formation-mission',
+            mission: u8(5),
+            unit: target(0),
+            target: target(6),
+            destination: target(11),
+            speed: i32(16),
+            maxSpeed: i32(20),
+        };
+    if (type === 30 || type === 42) return { kind: 'two-targets', from: target(0), to: target(5) };
+    throw new Error('Unsupported recorded order.');
+}
+export function describeOrder(o: NativeAction) {
+    const target = (t: NativeTarget) => t.id + ' (kind ' + t.rtti + ')';
+    switch (o.kind) {
+        case 'alliance':
+            return 'house ' + o.house;
+        case 'target':
+            return 'target ' + target(o.target);
+        case 'production':
+            return (
+                'type ' +
+                o.rtti +
+                ', index ' +
+                o.index +
+                (o.naval ? ', naval' : '') +
+                (o.cell ? ' at cell ' + o.cell.x + ', ' + o.cell.y : '')
+            );
+        case 'sell-cell':
+            return 'cell ' + o.x + ', ' + o.y;
+        case 'special-place':
+            return 'index ' + o.index + ' at cell ' + o.x + ', ' + o.y;
+        case 'mission':
+        case 'formation-mission':
+            return (
+                (missionNames[o.mission] ?? 'Mission ' + o.mission) +
+                '; unit ' +
+                target(o.unit) +
+                ', target ' +
+                target(o.target) +
+                ', destination ' +
+                target(o.destination) +
+                (o.kind === 'mission'
+                    ? ', follow ' + target(o.follow) + ', planning ' + o.planning
+                    : ', speed ' + o.speed + ', max ' + o.maxSpeed)
+            );
+        case 'two-targets':
+            return 'from ' + target(o.from) + ' to ' + target(o.to);
+    }
+}
+function bounds(view: DataView, start: number, size: number) {
+    // Never inflate the trailing checkpoint archive or statistics (both are optional).
+    const ranges: { start: number; end: number }[] = [];
+    for (const at of [1060, 1072]) {
+        const off = view.getBigUint64(at, true),
+            count = view.getUint32(at + 8, true);
+        if (!count && !off) continue;
+        if (!count || !off || off < BigInt(start) || off + BigInt(count) > BigInt(size))
+            throw new Error('Invalid YRRP trailer range.');
+        ranges.push({ start: Number(off), end: Number(off) + count });
+    }
+    if (ranges.length === 2 && ranges[0].end > ranges[1].start)
+        throw new Error('Overlapping or out-of-order YRRP trailers.');
+    const end = ranges[0]?.start ?? size;
+    if (end <= start || end - start > MAX_COMPRESSED)
+        throw new Error('Missing or oversized compressed frame stream (24 MiB limit).');
+    return end;
+}
+async function inflate(block: Pick<Blob, 'stream'>, signal?: AbortSignal) {
+    let stream: DecompressionStream;
+    try {
+        stream = new DecompressionStream('deflate-raw');
+    } catch {
+        throw new Error('Raw DEFLATE is not available in this browser.');
+    }
+    const reader = block.stream().pipeThrough(stream, { signal }).getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            signal?.throwIfAborted();
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value.length > MAX_INFLATED - total)
+                throw new RangeError('Expanded frame stream exceeds 48 MiB.');
+            chunks.push(value);
+            total += value.length;
+        }
+    } catch (e) {
+        try {
+            await reader.cancel();
+        } catch {}
+        signal?.throwIfAborted();
+        if (e instanceof RangeError) throw e;
+        throw new Error('Unable to decompress the YRRP frame stream.');
+    } finally {
+        reader.releaseLock();
+    }
+    const result = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+        result.set(chunk, at);
+        at += chunk.length;
+    }
+    return result;
+}
+
+export async function readNativeEvents(
+    file: NativeRecordingSource,
+    signal?: AbortSignal,
+    projection: 'preview' | 'target-orders' = 'preview',
+) {
+    const h = await readNativeHeader(file, signal);
+    if (h.kind === 'unknown-version') return h;
+    const end = bounds(h.view, h.end, file.size);
+    const bytes = await inflate(file.slice(h.end, end), signal);
+    const c = new Cursor(bytes),
+        view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    const out: NativeTimeline = {
+        kind: 'timeline',
+        clean: !!(h.view.getUint32(1056, true) & 1),
+        records: 0,
+        events: 0,
+        decodedOrders: 0,
+        otherEvents: 0,
+        extensionEvents: 0,
+        stateSamples: 0,
+        preview: [],
+        histogram: [],
+    };
+    const histogram = new Uint32Array(256);
+    let current = -1,
+        blocks = 0,
+        operations = 0;
+    // Yield to rendering and replacement-file selection even for a replay with many tiny records.
+    const yieldEvery = async () => {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        signal?.throwIfAborted();
+    };
+    for (;;) {
+        signal?.throwIfAborted();
+        const head = c.uint();
+        if (head === 0) {
+            if (c.at !== bytes.length) throw new Error('Unexpected bytes after the YRRP end marker.');
+            break;
+        }
+        const delta = head >>> 1;
+        if (!delta || delta > 0x3fffffff || current + delta > 0x7fffffff)
+            throw new Error('Invalid YRRP frame advance.');
+        current += delta;
+        out.firstFrame ??= current;
+        out.lastFrame = current;
+        if (++out.records > MAX_RECORDS) throw new Error('Frame inspection limit reached.');
+        if (head & 1) {
+            c.take(2);
+            out.stateSamples++;
+        }
+        const n = c.uint();
+        if (n > 16_384 || n > MAX_EVENTS - out.events)
+            throw new Error('YRRP event count exceeds the inspection limit.');
+        out.events += n;
+        for (;;) {
+            const tag = c.uint();
+            if (!tag) break;
+            if (++blocks > MAX_BLOCKS) throw new Error('Frame block count exceeds the inspection limit.');
+            const len = c.uint();
+            if (len > MiB) throw new Error('Invalid YRRP frame block size.');
+            c.take(len); // Skip all viewer data (including chat), statistics and additive tags.
+            if ((++operations & 8191) === 0) await yieldEvery();
+        }
+        for (let i = 0; i < n; i++) {
+            const type = c.byte(),
+                code = c.byte(),
+                who = code >= 128 ? code - 256 : code;
+            const z = c.uint(),
+                execute = (current + ((z >>> 1) ^ -(z & 1))) >>> 0;
+            const unknown = type >= sizes.length && type !== 48 && type !== 49;
+            const length = unknown ? c.uint() : (sizes[type] ?? (type === 48 ? 2 : 16));
+            if (length > 104) throw new Error('Invalid YRRP extension-event size.');
+            const p = c.take(length);
+            histogram[type]++;
+            if (unknown) out.extensionEvents++;
+            if (decodedTypes.has(type)) {
+                out.decodedOrders++;
+                if (
+                    projection === 'preview'
+                        ? out.preview.length < ORDER_PREVIEW
+                        : (type === 21 || type === 22) && out.preview.length < 1024
+                )
+                    out.preview.push({
+                        capture: current,
+                        execute,
+                        house: who,
+                        type,
+                        name: eventName(type),
+                        action: readOrder(type, view, p),
+                    });
+            } else out.otherEvents++;
+            if ((++operations & 8191) === 0) await yieldEvery();
+        }
+        if ((++operations & 8191) === 0) await yieldEvery();
+    }
+    out.histogram = Array.from(histogram, (count, type) => ({ type, name: eventName(type), count })).filter(
+        (x) => x.count,
+    );
+    return out;
+}

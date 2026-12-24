@@ -333,7 +333,10 @@ export class GameScreen extends RootScreen {
         const replay = this.replay = new Replay();
         replay.gameId = gameId;
         replay.gameTimestamp = Math.floor(timestamp / 1000);
-        replay.gameOpts = gameOpts;
+        // Replays have no separate network/skirmish field. Preserve the effective
+        // choice even for a network match with a single human; do not copy session details.
+        replay.gameOpts = gameOpts.multiEngineer === game.gameOpts.multiEngineer ? gameOpts
+            : { ...gameOpts, multiEngineer: game.gameOpts.multiEngineer };
         replay.engineVersion = this.engineVersion;
         replay.modHash = this.engineModHash;
         replay.timestamp = Date.now();
@@ -520,6 +523,7 @@ export class GameScreen extends RootScreen {
         }
         const keysToClear = [
             'gameScreen',
+            'matchContent',
             'worldView',
             'worldScene',
             'mapRenderable',
@@ -827,6 +831,9 @@ export class GameScreen extends RootScreen {
         const renderableManager = uiInitResult.worldViewInitResult?.renderableManager;
         const worldInteraction = this.playerUi?.worldInteraction;
         debugRoot.gameScreen = this;
+        // Match-local evidence: hot-reloaded dev imports can create a different Engine singleton.
+        debugRoot.matchContent = { profile: Engine.getActiveProfile().id, engine: Engine.getActiveEngine(),
+            mod: Engine.getActiveMod() ?? null };
         debugRoot.renderer = this.renderer;
         debugRoot.uiScene = this.uiScene;
         debugRoot.worldScene = worldScene;

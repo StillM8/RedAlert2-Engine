@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { GarrisonTrait } from "@/game/gameobject/trait/GarrisonTrait";
 import { TransportTrait } from "@/game/gameobject/trait/TransportTrait";
@@ -53,8 +54,10 @@ export enum BuildStatus {
     BuildDown = 2
 }
 export class Building extends Techno {
-    /** Ares FactoryOwners uses the factory's initial country after capture. */
-    public readonly initialFactoryOwnerId?: string;
+    /** First owning country for Ares FactoryOwners and engineer tech classification.
+     * Player.addOwnedObject assigns it once; null is an explicitly unknown original house.
+     */
+    public readonly initialFactoryOwnerId?: string | null;
     public showWeaponRange: boolean = false;
     public direction: number = 0;
     private _buildStatus: BuildStatus;
@@ -92,8 +95,8 @@ export class Building extends Techno {
     public laserFenceTrait?: AresLaserFenceTrait;
     /** Antares tunnel network membership for a tunnel building. */
     public tunnelTrait?: AresTunnelTrait;
-    static factory(owner: any, rules: TechnoRules, gameRules: any, art: any, world: any, coords: any): Building {
-        const building = new this(owner, rules, art);
+    static factory(name: string, rules: TechnoRules, gameRules: any, art: any, world: any, coords: any): Building {
+        const building = new this(name, rules, art);
         if (rules.canBeOccupied) {
             building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants);
             building.traits.add(building.garrisonTrait);
@@ -250,11 +253,17 @@ export class Building extends Techno {
         }
         return building;
     }
-    constructor(owner: any, rules: TechnoRules, art: any) {
-        super(ObjectType.Building as any, owner, rules, art);
-        this.initialFactoryOwnerId = owner?.country?.id ?? owner?.country?.name;
+    constructor(name: string, rules: TechnoRules, art: any) {
+        super(ObjectType.Building as any, name, rules, art);
         this._buildStatus = BuildStatus.BuildUp;
         this.lastBuildStatus = this.buildStatus;
+    }
+    getHash(): number {
+        const base = super.getHash();
+        const initial = this.initialFactoryOwnerId ?? null;
+        const current = this.owner?.country?.id || this.owner?.country?.name || null;
+        // Stock, never-transferred buildings keep their existing state fingerprint.
+        return initial === current ? base : fnv32aStrings([base, "building-initial-country", initial ?? ""]);
     }
     isBuilding(): boolean {
         return true;

@@ -138,6 +138,12 @@ export class SoundHandler {
             case EventType.AresSilosNeeded:
                 this.handleAresSilosNeededMessage(event);
                 break;
+            case EventType.TriggerText: {
+                // Scenario action 11 names a CSF entry. Use the active profile's translations.
+                const label = typeof event.label === "string" ? event.label.trim() : "";
+                if (label) this.messageList.addSystemMessage(this.strings.get(label), this.player ?? "grey");
+                break;
+            }
             case EventType.TriggerEva:
                 // Trigger/script "play speech" actions (including Ares
                 // restored triggers) reference an EVA dialog name; route it

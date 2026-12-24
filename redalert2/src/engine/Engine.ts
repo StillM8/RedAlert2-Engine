@@ -1,3 +1,4 @@
+import { ThemeAudioFiles } from "./sound/ThemeAudioFiles";
 import { IniFile } from '../data/IniFile';
 import { ShpFile } from '../data/ShpFile';
 import { VxlFile } from '../data/VxlFile';
@@ -26,6 +27,7 @@ import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
 import { gamePathKey } from './GamePath';
 import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
+import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
 type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
     type: TheaterType;
@@ -299,27 +301,12 @@ export class Engine {
         this.voxelAnims.setVfs(this.vfs);
         this.tileData.setVfs(this.vfs);
         this.sounds.setVfs(this.vfs);
-        const musicDirPath = Engine.rfsSettings.musicDir;
-        if (Engine.rfs && (await Engine.rfs.containsEntry(musicDirPath))) {
-            const musicDir = await Engine.rfs.getDirectory(musicDirPath);
-            console.log('[Engine] Setting themes directory for music files');
-            try {
-                const handle = musicDir.getNativeHandle();
-                if (handle) {
-                    Engine.themes.setDir(handle);
-                    console.log('[Engine] Themes directory set successfully');
-                }
-                else {
-                    console.warn('[Engine] Failed to get native handle for music directory');
-                }
-            }
-            catch (error) {
-                console.error('[Engine] Failed to set themes directory:', error);
-            }
-        }
-        else {
-            console.warn('[Engine] Music directory not found in RFS');
-        }
+        // The converted retail library belongs to this installation, not the
+        // previous mount. Loose/mod sounds are resolved through the active VFS.
+        this.themes.clearAll();
+        this.themes.setDir(undefined);
+        const musicDir = await rfsInstance?.findDirectory(this.rfsSettings.musicDir);
+        if (musicDir) this.themes.setDir(musicDir.getNativeHandle());
         const tauntsDir = await this.rfs?.findDirectory(this.rfsSettings.tauntsDir);
         this.taunts.setDir(tauntsDir?.getNativeHandle());
         return this.vfs;
@@ -447,8 +434,13 @@ export class Engine {
         this.palettes.clear("radary.pal");
     }
     static getTheaterIni(engineType: EngineType, theaterType: TheaterType): IniFile {
-        const iniFileName = this.getTheaterSettings(engineType, theaterType).theaterIni;
-        return this.getIni(iniFileName);
+        const base = this.getTheaterSettings(engineType, theaterType).theaterIni;
+        return this.getIni(this.resolveTheaterIniName(engineType, base));
+    }
+    private static resolveTheaterIniName(engineType: EngineType, base: string): string {
+        // Theater settings already contain the engine suffix. Resolve only the
+        // active content profile's optional alias, never append another "md".
+        return this.activeProfile.engine === engineType ? this.getFileNameVariant(base) : base;
     }
     static loadRules(): void {
         const rulesFileName = this.getFileNameVariant("rules.ini");
@@ -520,7 +512,7 @@ export class Engine {
         for (const setting of theaterSettingsForEngine) {
             // theaterSettings are already engine-specific (YR entries carry the
             // "md" names) — re-applying the variant suffix produces *mdmd.ini.
-            filesToHash.push(setting.theaterIni);
+            filesToHash.push(this.resolveTheaterIniName(currentEngine, setting.theaterIni));
         }
         const mpModes = this.getMpModes();
         for (const mode of mpModes.getAll()) {
@@ -545,6 +537,10 @@ export class Engine {
                 ? stringUtils.binaryStringToUint8Array(effective.ini.toString())
                 : this.vfs.openFile(fileName).getBytes());
         }
+        // This formerly cosmetic UI setting now affects simulation. Hash its effective
+        // meaning for modded releases, without changing unchanged vanilla identities.
+        const engineerPolicy = this.getMultiEngineerPolicy();
+        if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
@@ -579,6 +575,12 @@ export class Engine {
     }
     static getMpModes(): GameModes {
         return new GameModes(this.getIni(this.customMpModesFileName), (fileName: string) => this.getIni(fileName));
+    }
+    static getMultiEngineerPolicy(): MultiEngineerPolicy {
+        if (this.getActiveEngine() !== EngineType.YurisRevenge) return "legacy";
+        const file = this.getFileNameVariant("ui.ini");
+        const settings = this.vfs?.fileExists(file) ? this.getIni(file).getSection("UISettings") : undefined;
+        return readMultiEngineerPolicy(true, this.activeProfile.extensionRuntime, settings);
     }
     static getUiIni(): IniFile {
         const uiIniFileName = this.getFileNameVariant("ui.ini");
@@ -764,8 +766,8 @@ export class Engine {
     static getSounds(): LazyResourceCollection<WavFile> {
         return this.sounds;
     }
-    static getThemes(): LazyAsyncResourceCollection<Mp3File> {
-        return this.themes;
+    static getThemes(): ThemeAudioFiles {
+        return new ThemeAudioFiles(this.vfs, this.themes);
     }
     static getTaunts(): LazyAsyncResourceCollection<WavFile> {
         return this.taunts;

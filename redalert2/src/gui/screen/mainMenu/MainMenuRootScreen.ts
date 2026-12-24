@@ -77,7 +77,7 @@ export class MainMenuRootScreen extends RootScreen {
     private async getRules(): Promise<any> {
         if (!this.rules) {
             const { Rules } = await import('../../../game/rules/Rules.js');
-            this.rules = new Rules(Engine.getRules());
+            this.rules = new Rules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy());
         }
         return this.rules;
     }
@@ -242,8 +242,7 @@ export class MainMenuRootScreen extends RootScreen {
             );
         }
         else if (screenType === MainMenuScreenType.CnCNet) {
-            const { CnCNetScreen } = await import('./cncnet/CnCNetScreen.js');
-            screen = new CnCNetScreen(this.strings, this.jsxRenderer);
+            screen = new screenClass(this.strings, this.jsxRenderer);
         }
         else if (screenType === MainMenuScreenType.ReplaySelection) {
             const { ErrorHandler } = await import('../../../ErrorHandler.js');

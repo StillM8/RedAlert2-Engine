@@ -31,6 +31,10 @@ export class BotManager {
         this.disposables = new CompositeDisposable();
     }
     init(game: any): void {
+        // Missions own their houses through scenario scripts/teams. A prop-only house
+        // is a valid opponent there; a skirmish bot would resign and destroy its props.
+        // A mission House.IQ is not a lobby difficulty or permission to run a custom bot.
+        if (game.campaignMode) return;
         this.gameApi = new GameApi(game, true);
         const eventsApi = new EventsApi(game.events);
         const aiCombatants = game.getCombatants().filter((c: any) => c.isAi);
@@ -83,6 +87,7 @@ export class BotManager {
         logger.info(`[BotManager] Initialization complete. ${this.bots.size} bot(s) active.`);
     }
     update(gameState: any): void {
+        if (gameState.campaignMode) return;
         for (const action of this.actionQueue.dequeueAll()) {
             try {
                 (action as any).process();

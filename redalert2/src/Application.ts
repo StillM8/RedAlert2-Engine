@@ -6,10 +6,8 @@ import { IniFile } from './data/IniFile';
 import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
-import { CsfFile, CsfLanguage, csfLocaleMap } from './data/CsfFile';
+import { fetchOptionalStartupCsf } from './data/StartupCsf';
 import { Strings } from './data/Strings';
-import { VirtualFile } from './data/vfs/VirtualFile';
-import { DataStream } from './data/DataStream';
 import { version as appVersion } from './version';
 import { MixFile } from './data/MixFile';
 import { GameRes } from './engine/gameRes/GameRes';
@@ -222,29 +220,19 @@ export class Application {
             this.currentLocale = 'en-US';
             return;
         }
-        let csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
+        const csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
         const csfFileName = Array.isArray(csfFileValue) ? csfFileValue[0] : csfFileValue;
-        console.log(`[Application] Attempting to load CSF file: ${csfFileName}`);
+        this.strings = new Strings();
+        this.currentLocale = currentConfig.defaultLocale;
         try {
-            const csfResponse = await fetch(`/${csfFileName}`);
-            if (!csfResponse.ok) {
-                throw new Error(`Failed to fetch CSF file ${csfFileName}: ${csfResponse.status} ${csfResponse.statusText}`);
+            const csf = await fetchOptionalStartupCsf(csfFileName);
+            if (csf) {
+                this.strings.fromCsf(csf, 'application-fallback', { file: csfFileName });
+                this.currentLocale = csf.getIsoLocale() || this.currentLocale;
             }
-            const arrayBuffer = await csfResponse.arrayBuffer();
-            const dataStream = new DataStream(arrayBuffer, 0, DataStream.LITTLE_ENDIAN);
-            dataStream.dynamicSize = false;
-            const virtualFile = new VirtualFile(dataStream, csfFileName);
-            const csfFileInstance = new CsfFile(virtualFile);
-            this.strings = new Strings();
-            this.strings.fromCsf(csfFileInstance, 'application-fallback', { file: csfFileName });
-            this.currentLocale = csfFileInstance.getIsoLocale() || currentConfig.defaultLocale;
-            console.log(`[Application] CSF file "${csfFileName}" loaded. Detected/Set Locale: ${this.currentLocale}. Loaded ${Object.keys(this.strings.getKeys()).length} keys from CSF.`);
         }
         catch (error) {
-            console.error(`[Application] Failed to load or parse CSF file "${csfFileName}":`, error);
-            console.warn('[Application] Falling back to empty Strings object for CSF part.');
-            this.strings = new Strings();
-            this.currentLocale = currentConfig.defaultLocale;
+            console.warn(`[Application] Optional startup CSF "${csfFileName}" unavailable; using configured locale.`, error);
         }
         const jsonLocaleFile = `res/locale/${this.currentLocale}.json?v=${this.getVersion()}`;
         console.log(`[Application] Attempting to load JSON locale file: ${jsonLocaleFile}`);

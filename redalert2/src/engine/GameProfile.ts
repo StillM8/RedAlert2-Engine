@@ -136,6 +136,16 @@ export const GAME_PROFILES: Record<GameProfileId, GameProfileDescriptor> = {
         },
         replaceRuleSections: ["Countries"],
         optionalFileNameOverrides: {
+            "theme.ini": "thememo.ini",
+            // All six MO 3.3.6 theaters ship as profile-specific INIs in
+            // expandmo99.mix (not loose files). Without these, the stock YR
+            // tile count rejects otherwise valid MO mission terrain.
+            "temperatmd.ini": "temperatmo.ini",
+            "snowmd.ini": "snowmo.ini",
+            "urbanmd.ini": "urbanmo.ini",
+            "urbannmd.ini": "urbannmo.ini",
+            "desertmd.ini": "desertmo.ini",
+            "lunarmd.ini": "lunarmo.ini",
             // MO 3.3.6 uses the standard YR `md` UI filename. It is packed
             // in expandmo##.mix, so this remains an optional profile alias
             // rather than a required loose file.
@@ -197,20 +207,7 @@ export function isGameProfileId(value: string | null | undefined): value is Game
     return value === "ra2" || value === "yr" || value === "mental-omega";
 }
 
-const mentalOmegaCampaignLeafPattern = /^(?:missionmo|mapselmo|battlemo|battleclient[^/]*)\.ini$/i;
-const campaignDirectoryPattern = /^(?:campaign|campaigns|missions?|missionsmd|missionsmo|mapsmo|mapsmo\d+)$/i;
-const battleClientPathPattern = /(?:^|\/)ini\/battleclient[^/]*\.ini$/i;
-
-function isCampaignDirectoryPath(path: string): boolean {
-    const segments = path.toLocaleLowerCase("en-US").split("/");
-    return segments.some((segment) => campaignDirectoryPattern.test(segment));
-}
-
-function isBattleClientIniPath(path: string): boolean {
-    const lower = path.toLocaleLowerCase("en-US");
-    return battleClientPathPattern.test(lower) || /(?:^|\/)battleclient[^/]*\.ini$/i.test(lower);
-}
-
+// Campaigns/, Missions/ and the CnCNet BattleClient INI format are shared by many mods.
 export function isMentalOmegaCampaignPath(path: string): boolean {
     const normalized = tryNormalizeGamePath(path);
     if (!normalized) {
@@ -218,11 +215,10 @@ export function isMentalOmegaCampaignPath(path: string): boolean {
     }
     const lower = normalized.toLocaleLowerCase("en-US");
     const leaf = gamePathKey(gamePathLeaf(normalized));
-    return /^expandmo\d{2}\.mix$/.test(leaf) ||
-        /^(?:missions?mo|battlemo|campaignmo|movmo|mapsmo\d*|multimo)\d*\.mix$/.test(leaf) ||
-        mentalOmegaCampaignLeafPattern.test(leaf) ||
-        isBattleClientIniPath(lower) ||
-        isCampaignDirectoryPath(lower);
+    return /^(?:expand|ecache|elocal)mo\d{2}\.mix$/.test(leaf) ||
+        /^(?:missions?mo|battlemo|campaignmo|movmo|mapsmo|multimo)\d*\.mix$/.test(leaf) ||
+        /^(?:missionmo|mapselmo|battlemo)\.ini$/.test(leaf) ||
+        /(?:^|\/)(?:missionsmo|mapsmo\d*)(?:\/|$)/.test(lower);
 }
 
 export function hasMentalOmegaCampaignSignature(paths: Iterable<string>): boolean {
@@ -239,7 +235,7 @@ function hasYuriCampaignSignature(paths: readonly string[]): boolean {
         const lower = path.toLocaleLowerCase("en-US");
         const leaf = gamePathKey(gamePathLeaf(lower));
         return /^(?:battlemd|missionmd|mapselmd)\.ini$/.test(leaf) ||
-            lower.endsWith(".yro");
+            /(?:^|\/)missionsmd(?:\/|$)/.test(lower) || lower.endsWith(".yro");
     });
 }
 
@@ -369,14 +365,14 @@ export function detectContentProfile(paths: Iterable<string>): GameProfileId {
         .filter((path): path is string => !!path);
     const lowerPaths = normalizedPaths.map((path) => path.toLocaleLowerCase("en-US"));
     const hasMentalOmega = hasMentalOmegaCampaignSignature(normalizedPaths) ||
-        lowerPaths.some((path, index) =>
+        lowerPaths.some((path) =>
             /(?:^|\/)rulesmo\.ini$/.test(path) || /(?:^|\/)artmo\.ini$/.test(path));
     if (hasMentalOmega) {
         return "mental-omega";
     }
     const hasYuriOverlay = hasYuriCampaignSignature(lowerPaths) || lowerPaths.some((path) =>
         /(?:^|\/)(?:rulesmd|artmd|aimd|uimd|evamd|soundmd)\.ini$/.test(path) ||
-        /(?:^|\/)(?:langmd|multimd|ra2md|expandmd\d{2})\.mix$/.test(path));
+        /(?:^|\/)(?:langmd|multimd|ra2md|(?:expand|ecache|elocal)md\d{2})\.mix$/.test(path) || /(?:^|\/)ra2md\.csf$/.test(path));
     if (hasYuriOverlay) {
         return "yr";
     }

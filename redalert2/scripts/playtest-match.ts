@@ -8,7 +8,7 @@
  * drawn into the canvas and cannot be clicked by their text.
  *
  * What it reports is what matters: the tick counter has to advance, the
- * state fingerprint has to change every tick, and the built-in opponent has
+ * state fingerprint has to change across observations, and the built-in opponent has
  * to build a base and field an army. A screen that renders is not enough.
  *
  * Run from the redalert2 directory:
@@ -16,10 +16,35 @@
  *   PLAYTEST_URL="http://127.0.0.1:4000/" bun scripts/playtest-match.ts
  */
 import { chromium } from "@playwright/test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
+import { verifyRetailCampaign } from "./playtest-campaign";
+import { startRetailSource } from "./playtest-retail-source";
+import { verifySaveResumeAndOutcome } from "./playtest-save-outcome";
+import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
+import { EngineType } from "../src/engine/EngineType";
+import { ObjectType } from "../src/engine/type/ObjectType";
+import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
-const URL = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
-const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 6);
+const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
+const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
+if (retailProfile !== "ra2" && retailProfile !== "yr" && retailProfile !== "mo-3.3.6") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2, yr or mo-3.3.6.");
+if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
+const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1";
+if (saveOutcome && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("Save/outcome qualification requires an explicitly owned retail source.");
+const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
+if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3.3.6")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 or YR installation, not a mod install.");
+if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
+const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
+if (retailProfile === "mo-3.3.6" && !campaign) throw new Error("The MO gate currently qualifies only its named campaign scenario.");
+if (campaign && (!process.env.PLAYTEST_RETAIL_DIR || referenceMod || saveOutcome)) throw new Error("Campaign qualification needs an explicit retail install and cannot be combined with skirmish fixtures.");
+const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
+
+if (!Number.isSafeInteger(SAMPLES) || SAMPLES < 1 || !Number.isFinite(SAMPLE_INTERVAL_MILLIS) || SAMPLE_INTERVAL_MILLIS < 1)
+    throw new Error("PLAYTEST_SAMPLES and PLAYTEST_INTERVAL must be positive (integer sample count).");
 
 const browser = await chromium.launch({
     headless: true,
@@ -32,119 +57,204 @@ const browser = await chromium.launch({
         "--enable-unsafe-swiftshader",
     ],
 });
-const page = await browser.newPage({ ignoreHTTPSErrors: true });
-
-const errors: string[] = [];
-page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-});
-page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
-
-console.log(`opening ${URL}`);
-await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
-
-// The playtest starts from an empty storage, so a run is not affected by the
-// remains of an earlier one.
-await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    for await (const name of root.keys()) {
-        await root.removeEntry(name, { recursive: true }).catch(() => { });
+let retail: Awaited<ReturnType<typeof startRetailSource>> | undefined;
+async function playtest() {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
+    if (process.env.PLAYTEST_RETAIL_DIR) {
+        const origin = new URL(gameUrl).origin;
+        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile);
+        const source = retail.url;
+        await context.route("**/*", async route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== origin && url.origin !== new URL(source).origin) return route.abort();
+            if (url.origin === origin && url.pathname === "/config.ini") {
+                const response = await route.fetch({ maxRedirects: 0 });
+                if (!response.ok()) return route.abort();
+                const ini = await response.text();
+                if (!/^gameResHttpBaseUrl=.*$/m.test(ini)) throw new Error("Missing gameResHttpBaseUrl in dev config.");
+                return route.fulfill({ status: response.status(), contentType: "text/plain; charset=utf-8", body: ini.replace(/^gameResHttpBaseUrl=.*$/m, `gameResHttpBaseUrl=${source}`) });
+            }
+            return route.continue();
+        });
     }
-});
+    const page = await context.newPage();
 
-/** Wait for the main menu, which takes a while when the content is served. */
-async function waitForScreen(name: string, timeout = 240_000): Promise<boolean> {
-    try {
-        await page.waitForFunction((expected) => {
-            const controller = (window as any).__ra2debug?.mainMenuController;
-            return controller?.getCurrentScreen?.()?.constructor?.name === expected;
-        }, name, { timeout });
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-
-/** Answer any modal dialog, because a modal blocks the canvas. */
-async function dismissDialogs(): Promise<void> {
-    for (let attempt = 0; attempt < 5; attempt++) {
-        const open = await page.locator(".message-box").count();
-        if (open === 0) return;
-        const ok = page.locator(".message-box-footer button").first();
-        if (await ok.count() === 0) return;
-        await ok.click().catch(() => { });
-        await page.waitForTimeout(1000);
-    }
-}
-
-if (!await waitForScreen("HomeScreen")) {
-    console.error("The main menu never appeared.");
-    for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
-    await browser.close();
-    process.exit(1);
-}
-console.log("the main menu is showing");
-await dismissDialogs();
-
-// The Skirmish entry is drawn into the canvas, so the screen is reached
-// through the menu router.
-await page.evaluate(() => {
-    (window as any).__ra2debug.mainMenuController.goToScreen(1);
-});
-if (!await waitForScreen("SkirmishScreen")) {
-    console.error("The skirmish lobby never appeared.");
-    await browser.close();
-    process.exit(1);
-}
-console.log("the skirmish lobby is showing");
-
-// The lobby keeps its own start handler for the automated playtests.
-await page.waitForFunction(() => {
-    return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
-}, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
-await page.evaluate(() => {
-    (window as any).__ra2debug.skirmishLobby.startGame();
-});
-console.log("the match was started");
-
-if (!await page.waitForFunction(() => {
-    return !!(window as any).__ra2debug?.game;
-}, undefined, { timeout: 300_000 })) {
-    console.error("The game never started.");
-    for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
-    await browser.close();
-    process.exit(1);
-}
-console.log("the game is running");
-
-/** Report what the simulation is doing. */
-for (let sample = 0; sample < SAMPLES; sample++) {
-    await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
-    const state = await page.evaluate(() => {
-        const game = (window as any).__ra2debug?.game;
-        if (!game) return { missing: true };
-        const objects = game.getWorld?.().getAllObjects?.() ?? [];
-        const combatants = game.playerList?.getCombatants?.() ?? [];
-        return {
-            tick: game.currentTick,
-            objects: objects.length,
-            hash: game.getHash?.(),
-            perPlayer: combatants.map((player: any) => ({
-                house: player.houseName ?? player.country?.id ?? "?",
-                ai: !!player.isAi,
-                units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
-                buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
-                credits: Math.round(player.credits ?? 0),
-            })),
-        };
+    const errors: string[] = [];
+    page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
     });
-    console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => { pageErrors.push(error.message); errors.push(`pageerror: ${error.message}`); });
+
+    console.log(`opening ${gameUrl}`);
+    await page.goto(gameUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+
+    // The fresh nonpersistent browser context has an empty storage sandbox.
+    // Do not clear OPFS while the application is already starting.
+
+    /** Wait for the main menu, which takes a while when the content is served. */
+    async function waitForScreen(name: string, timeout = 240_000): Promise<boolean> {
+        try {
+            await page.waitForFunction((expected) => {
+                const controller = (window as any).__ra2debug?.mainMenuController;
+                return controller?.getCurrentScreen?.()?.constructor?.name === expected;
+            }, name, { timeout });
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    /** Answer any modal dialog, because a modal blocks the canvas. */
+    async function dismissDialogs(): Promise<void> {
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const open = await page.locator(".message-box").count();
+            if (open === 0) return;
+            const ok = page.locator(".message-box-footer button").first();
+            if (await ok.count() === 0) return;
+            await ok.click().catch(() => { });
+            await page.waitForTimeout(1000);
+        }
+    }
+
+    if (!await waitForScreen("HomeScreen")) {
+        console.error("The main menu never appeared.");
+        for (const error of errors.slice(0, 8)) console.error(`  ${error.slice(0, 200)}`);
+        throw new Error("Playtest stopped before match observation.");
+    }
+    console.log("the main menu is showing");
+    await dismissDialogs();
+
+    if (campaign) {
+        try {
+            if (retailProfile === "mo-3.3.6") await verifyMentalOmegaCampaign(page, pageErrors);
+            else await verifyRetailCampaign(page, retailProfile, pageErrors);
+        } catch (error) {
+            for (const message of errors.slice(-6)) console.error("  " + message.slice(0, 180));
+            throw error;
+        }
+        return;
+    }
+    // The Skirmish entry is drawn into the canvas, so the screen is reached
+    // through the menu router.
+    await page.evaluate(() => {
+        (window as any).__ra2debug.mainMenuController.goToScreen(1);
+    });
+    if (!await waitForScreen("SkirmishScreen")) {
+        console.error("The skirmish lobby never appeared.");
+        throw new Error("Playtest stopped before match observation.");
+    }
+    console.log("the skirmish lobby is showing");
+
+    // The lobby keeps its own start handler for the automated playtests.
+    await page.waitForFunction(() => {
+        return typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function";
+    }, undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
+    let referenceBaseline: Baseline | undefined;
+    if (referenceMod && retailProfile !== "mo-3.3.6") {
+        referenceBaseline = await installReferenceMod(page, retailProfile);
+        if (!await waitForScreen("HomeScreen")) throw new Error("Mod selection did not return to main menu.");
+        // Remove the explicit ?content route. The mod must survive an independent cold start.
+        const clean = new URL(gameUrl); clean.searchParams.delete("content"); clean.searchParams.delete("mod");
+        await page.goto(clean.href, { waitUntil: "domcontentloaded" });
+        if (!await waitForScreen("HomeScreen")) throw new Error("Cold restart of imported mod did not reach Home.");
+        await verifyRestoredReference(page, referenceBaseline);
+        await dismissDialogs();
+        await page.evaluate(() => (window as any).__ra2debug.mainMenuController.goToScreen(1));
+        if (!await waitForScreen("SkirmishScreen")) throw new Error("Modded skirmish lobby did not open.");
+        await page.waitForFunction(() => typeof (window as any).__ra2debug?.skirmishLobby?.startGame === "function",
+            undefined, { timeout: Number(process.env.PLAYTEST_LOBBY_TIMEOUT ?? 300_000) });
+        const mode = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts.gameMode);
+        if (mode !== referenceBaseline.mode) throw new Error("Game mode changed during cold restore.");
+    }
+    const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
+    console.log(`selected map: ${selectedMap ?? "unknown"}`);
+    await page.evaluate(() => {
+        (window as any).__ra2debug.skirmishLobby.startGame();
+    });
+    console.log("requested match start");
+
+    await page.waitForFunction(() => {
+        const game = (window as any).__ra2debug?.game;
+        return game?.getWorld?.()?.getAllObjects?.().length > 0 && game.playerList.getCombatants().length > 1;
+    }, undefined, { timeout: Number(process.env.PLAYTEST_GAME_TIMEOUT ?? 300_000) }).catch((error) => {
+        for (const message of errors.slice(-8)) console.error(`  ${message.slice(0, 200)}`);
+        throw error;
+    });
+    console.log("the game is running");
+    if (process.env.PLAYTEST_RETAIL_DIR) {
+        const runtime = await page.evaluate(async ({ type, yr }) => {
+            const path = "/src/engine/Engine.ts";
+            const { Engine } = await import(path);
+            const game = (window as any).__ra2debug.game;
+            // PCV is the Yuri MCV. A base RA2 match mislabeled as YR must not pass.
+            return { profile: Engine.getActiveProfile().id, engine: Engine.getActiveEngine(),
+                yuriMcvStrength: yr ? game.rules.getObject("PCV", type)?.strength : undefined };
+        }, { type: ObjectType.Vehicle, yr: retailProfile === "yr" });
+        const expectedEngine = retailProfile === "yr" ? EngineType.YurisRevenge : EngineType.RedAlert2;
+        if (runtime.profile !== retailProfile || runtime.engine !== expectedEngine ||
+            (retailProfile === "yr" && !(runtime.yuriMcvStrength > 0))) {
+            throw new Error("Wrong retail simulation profile: " + JSON.stringify(runtime));
+        }
+        console.log("retail runtime: " + JSON.stringify(runtime));
+    }
+    if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
+
+    if (saveOutcome) {
+        // Separate acceptance criterion: do not spend two minutes re-proving AI
+        // production on every save/restore diagnosis. Enter once real actors exist.
+        await page.waitForFunction(() => {
+            const d = (window as any).__ra2debug;
+            return d?.game?.currentTick > 5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
+        }, undefined, { timeout: 65000 });
+        await verifySaveResumeAndOutcome(page);
+        if (pageErrors.length) throw new Error("Uncaught error during save/outcome gate: " + pageErrors.join("; "));
+    } else {
+        // Snapshot immediately, then observe without injecting resources, spawning
+        // units or running debug simulation steps. The first snapshot is the baseline.
+        const samples: SkirmishSample[] = [];
+        for (let sample = 0; sample <= SAMPLES; sample++) {
+            if (sample) await page.waitForTimeout(SAMPLE_INTERVAL_MILLIS);
+            const state = await page.evaluate((types): SkirmishSample => {
+                const game = (window as any).__ra2debug?.game;
+                if (!game) return { missing: true };
+                const objects = game.getWorld?.().getAllObjects?.() ?? [];
+                const combatants = game.playerList?.getCombatants?.() ?? [];
+                return {
+                    tick: game.currentTick,
+                    objects: objects.length,
+                    hash: game.getHash?.(),
+                    perPlayer: combatants.map((player: any) => ({
+                        slot: player.playerListIndex,
+                        buildingsBuilt: player.getUnitsBuilt?.(types.building) ?? NaN,
+                        unitsBuilt: types.mobile.reduce((n, type) => n + (player.getUnitsBuilt?.(type) ?? NaN), 0),
+                        house: player.houseName ?? player.country?.id ?? "?",
+                        ai: !!player.isAi,
+                        units: objects.filter((object: any) => object.owner === player && object.isUnit?.()).length,
+                        buildings: objects.filter((object: any) => object.owner === player && object.isBuilding?.()).length,
+                        credits: Math.round(player.credits ?? 0),
+                    })),
+                };
+            }, { building: ObjectType.Building, mobile: [ObjectType.Infantry, ObjectType.Vehicle, ObjectType.Aircraft] });
+            samples.push(state);
+            console.log(`  sample ${sample}: ${JSON.stringify(state)}`);
+            if (sample && !assessSkirmish(samples, pageErrors).length) break;
+        }
+
+        const screenshot = process.env.PLAYTEST_SCREENSHOT || join(await mkdtemp(join(tmpdir(), "ra2-skirmish-")), "match.png");
+        await page.screenshot({ path: screenshot });
+        console.log(`screenshot: ${screenshot}`);
+        console.log(`console errors: ${errors.length}`);
+        for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
+
+        const failures = assessSkirmish(samples, pageErrors);
+        if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
+        console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
+    }
 }
-
-await page.screenshot({ path: "/tmp/playtest-match.png" });
-console.log("screenshot: /tmp/playtest-match.png");
-console.log(`console errors: ${errors.length}`);
-for (const error of errors.slice(0, 8)) console.log(`  ${error.slice(0, 200)}`);
-
-await browser.close();
+try {
+    await playtest();
+} finally {
+    try { await browser.close(); } finally { await retail?.close(); }
+}

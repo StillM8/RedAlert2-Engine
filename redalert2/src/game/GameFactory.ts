@@ -1,8 +1,10 @@
+import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { Rules } from './rules/Rules';
 import { Art } from './art/Art';
 import { IniFile } from '../data/IniFile';
 import { Country } from './Country';
 import { ObjectFactory } from './gameobject/ObjectFactory';
+import { GameModeType } from './ini/GameModeType';
 import { World } from './World';
 import { GameMap } from './GameMap';
 import { GameOpts } from './gameopts/GameOpts';
@@ -38,6 +40,7 @@ import { BotManager } from './BotManager';
 import { getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from './gameopts/GameOpts';
 import type { CampaignSession } from './gameopts/GameOpts';
 import { TheaterType } from '@/engine/TheaterType';
+import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/MultiEngineerPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -78,7 +81,7 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, skipStalemate: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy"): Game {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
@@ -88,7 +91,13 @@ export class GameFactory {
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
-        const rules: Rules = new Rules(mergedRules, debugFlags);
+        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy);
+        if (engineerPolicy !== "legacy") {
+            // The existing single-player flag is supplied by the launch path; never count
+            // players to decide the rules of a live network session with one human.
+            const session = campaignMode ? "campaign" : isSinglePlayer ? "skirmish" : "network";
+            gameOpts = { ...gameOpts, multiEngineer: resolveMultiEngineerMode(engineerPolicy, session, gameOpts.multiEngineer) };
+        }
         const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags);
         const ai: Ai = new Ai(aiConfig);
         if (mapFile.specialFlags) {
@@ -102,7 +111,7 @@ export class GameFactory {
         const prng: Prng = Prng.factory(randomSeed1, randomSeed2);
         const gameMap: GameMap = new GameMap(mapFile, mapData, rules, prng.generateRandomInt.bind(prng));
         const world: World = new World();
-        const gameMode: GameMode = gameModeRegistry.getById(gameOpts.gameMode as any);
+        const gameModeType = campaignMode ? GameModeType.Campaign : gameModeRegistry.getById(gameOpts.gameMode).type;
         const playerList: PlayerList = new PlayerList();
         const alliances: Alliances = new Alliances(playerList);
         const unitSelection: UnitSelection = new UnitSelection();
@@ -111,10 +120,10 @@ export class GameFactory {
         const actionFactory: ActionFactory = new ActionFactory();
         const botFactory: BotFactory = new BotFactory(botConfig);
         const botManager: BotManager = BotManager.factory(actionFactory, botFactory, debugBotIndex, actionLogger);
-        const game: Game = new Game(world, gameMap, rules, art, ai, randomSeed1, randomSeed2, gameOpts, gameMode.type, playerList, unitSelection, alliances, tickCounter, objectFactory, botManager);
+        const game: Game = new Game(world, gameMap, rules, art, ai, randomSeed1, randomSeed2, gameOpts, gameModeType, playerList, unitSelection, alliances, tickCounter, objectFactory, botManager);
         game.configureCampaign(mapFile, campaignSession, campaignMode);
         new ActionFactoryReg().register(actionFactory, game, undefined);
-        this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, skipStalemate, speedCheat);
+        this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);
         const productionTrait: ProductionTrait = game.traits.get(ProductionTrait) as ProductionTrait;
         const theaterType = gameMap.getTheaterType();
         const theaterName = theaterType !== undefined
@@ -152,11 +161,9 @@ export class GameFactory {
     private static createCampaignPlayers(game: Game, mapFile: any, rules: Rules, playerFactory: PlayerFactory, session?: CampaignSession): void {
         const houses = Array.isArray(mapFile.houses) ? mapFile.houses : [];
         const basicPlayer = String(mapFile.player ?? "").trim();
-        const basicPlayerIndex = /^\d+$/.test(basicPlayer) ? Number(basicPlayer) : undefined;
-        const requestedPlayerHouse = String(session?.playerHouse ?? "").trim();
+        const humanHouse = resolveCampaignPlayerHouse(houses, basicPlayer, session?.playerHouse);
         const requestedPlayerName = String(session?.playerName ?? game.gameOpts.humanPlayers?.[0]?.name ?? basicPlayer).trim();
         const alternate = this.useAlternateStart(session);
-        let humanAssigned = false;
         if (houses.length) {
             for (const house of houses) {
                 const resolved = this.resolveCampaignCountry(house.country || house.name, house.name, rules, house.actsLike);
@@ -164,21 +171,7 @@ export class GameFactory {
                     continue;
                 }
                 const houseName = String(house.name ?? house.sectionName ?? "");
-                const requestedHouseMatch = requestedPlayerHouse && (
-                    this.normalizeIdentity(requestedPlayerHouse) === this.normalizeIdentity(houseName) ||
-                    this.normalizeIdentity(requestedPlayerHouse) === this.normalizeIdentity(house.country) ||
-                    this.normalizeIdentity(requestedPlayerHouse) === this.normalizeIdentity(house.index)
-                );
-                const basicHouseMatch = basicPlayer && (
-                    this.normalizeIdentity(basicPlayer) === this.normalizeIdentity(houseName) ||
-                    this.normalizeIdentity(basicPlayer) === this.normalizeIdentity(house.country) ||
-                    house.index === basicPlayerIndex
-                );
-                const isHuman = !humanAssigned && (
-                    Boolean(house.playerControl) ||
-                    basicHouseMatch ||
-                    (!basicPlayer && Boolean(requestedHouseMatch))
-                );
+                const isHuman = house === humanHouse;
                 const startIndex = this.resolveCampaignStartIndex(house, mapFile, isHuman, alternate);
                 const startLocation = mapFile.startingLocationsByWaypoint?.get(startIndex) ??
                     mapFile.getWaypointLocation?.(startIndex) ??
@@ -205,9 +198,6 @@ export class GameFactory {
                     },
                 );
                 game.addPlayer(player);
-                if (isHuman) {
-                    humanAssigned = true;
-                }
             }
         }
         if (!game.getNonNeutralPlayers().length) {
@@ -255,8 +245,8 @@ export class GameFactory {
                 if (!ally || ally === owner || ally.isNeutral || owner.isNeutral || game.alliances.areAllied(owner, ally)) {
                     continue;
                 }
-                const alliance = game.alliances.forceAlliance(owner, ally);
-                game.onAllianceChange(alliance, owner, true);
+                // Initial map diplomacy precedes shroud creation and spawning. It is not an in-game change.
+                game.alliances.forceAlliance(owner, ally);
             }
         }
     }

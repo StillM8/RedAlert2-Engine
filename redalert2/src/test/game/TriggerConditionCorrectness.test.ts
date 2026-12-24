@@ -172,6 +172,43 @@ describe("trigger condition API", () => {
         expect(countTwo.check(context, [])).toBe(false);
     });
 
+    test("named techno references observe real rules identity, all four categories, scoped ownership and actual absence", () => {
+        const { player, context } = houseContext();
+        const other = {name: "Other"}, types = [{}, {}, {}, {}];
+        const names = ["NorthWing", "Scout", "Carrier", "Drone"];
+        Object.assign(context.rules, {
+            buildingRules: new Map([[names[0],types[0]]]), infantryRules: new Map([[names[1],types[1]]]),
+            vehicleRules: new Map([[names[2],types[2]]]), aircraftRules: new Map([[names[3],types[3]]]),
+            terrainRules: new Map([["Tree",{}]]),
+            getTechnoByIndex: (n: number) => n === 17 ? types[0] : undefined,
+        });
+        const world = types.map((rules,i) => ({rules, owner:i === 0 ? other : player}));
+        (context as any).getWorld = () => ({getAllObjects: () => world});
+        const check = (type: TriggerEventType, ref: string | number, limit = 1) => {
+            const cond = new TriggerConditionFactory().create({type, params:[2,limit,ref]}, {houseName:"Alpha"});
+            cond.init(context);
+            return () => cond.check(context, []);
+        };
+        const absent = check(TriggerEventType.TechTypeDoesNotExist, "NorthWing", 0);
+        const indexed = check(TriggerEventType.TechTypeExists, "17");
+        for (const name of names) expect(check(TriggerEventType.TechTypeExists, name.toLowerCase())()).toBe(true);
+        expect(absent()).toBe(false);
+        expect(indexed()).toBe(true);
+        expect(check(TriggerEventType.HouseOwnsTechnoType, "NorthWing")()).toBe(false);
+        expect(check(TriggerEventType.HouseOwnsTechnoType, "Scout")()).toBe(true);
+        world.shift();
+        expect(absent()).toBe(true);
+        expect(indexed()).toBe(false);
+        for (const invalid of ["Missing", "Tree", "", -1, 999])
+            for (const type of [TriggerEventType.TechTypeExists,TriggerEventType.TechTypeDoesNotExist,
+                TriggerEventType.HouseOwnsTechnoType,TriggerEventType.HouseDoesNotOwnTechnoType,TriggerEventType.TechnoTypeDoesNotExistMoreThan])
+                expect(check(type, invalid, 0)()).toBe(false);
+        // Ambiguous identifiers must not count an unrelated category as a valid target.
+        (context.rules as any).vehicleRules.set("scout", types[2]);
+        expect(check(TriggerEventType.TechTypeDoesNotExist, "scout")()).toBe(false);
+        expect(check(TriggerEventType.TechTypeExists, "scout")()).toBe(false);
+    });
+
     test("Ares techno count events scope 81/82 to the trigger house and 86 globally", () => {
         const { player, context } = houseContext();
         const enemy = { name: "Enemy" };

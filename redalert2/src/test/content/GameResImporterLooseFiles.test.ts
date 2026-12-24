@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyProfileLooseMapFiles, copyProfileLooseResourceFiles } from "@/engine/gameRes/GameResImporter";
+import { copyRootLooseGameFiles, copyProfileLooseMapFiles, copyProfileLooseResourceFiles } from "@/engine/gameRes/GameResImporter";
 import { RealFileSystemDir } from "@/data/vfs/RealFileSystemDir";
 
 type TestEntry = TestDirectory | TestFile;
@@ -51,6 +51,8 @@ class TestDirectory {
         return child;
     }
 
+    async *values() { yield* this.children.values(); }
+
     async *entries(): AsyncIterableIterator<[string, FileSystemHandle]> {
         for (const [name, child] of this.children) {
             yield [name, child as unknown as FileSystemHandle];
@@ -81,6 +83,23 @@ async function readText(root: RealFileSystemDir, path: string): Promise<string> 
 }
 
 describe("Game resource import profile loose files", () => {
+    test("original-install folder copies independent root artwork and ignores incidental entries", async () => {
+        const src = new TestDirectory("source"), dst = new TestDirectory("target");
+        for (const [name, data] of Object.entries({
+            "mcv.vxl": "later duplicate", "MCV.VXL": "preferred", "Bus.HVA": "body transforms",
+            "hud.SHP": "sprite", "unit.PAL": "colors", "brief.PCX": "image", "pop.wav": "sound",
+            "ordinary.dll": "not art", "side.vxl.bak": "not art",
+        })) src.addFile(name, data);
+        src.addDirectory("not-a-file.shp").addFile("inner.vxl", "not at root");
+        src.addDirectory("other").addFile("other.hva", "not at root");
+        const source = new RealFileSystemDir(src as unknown as FileSystemDirectoryHandle, true);
+        const target = new RealFileSystemDir(dst as unknown as FileSystemDirectoryHandle);
+        const files = await copyRootLooseGameFiles(source, target);
+        expect(files.sort()).toEqual(["brief.pcx", "bus.hva", "hud.shp", "mcv.vxl", "pop.wav", "unit.pal"]);
+        expect(await readText(target, "mcv.vxl")).toBe("preferred");
+        expect(await readText(target, "bus.hva")).toBe("body transforms");
+    });
+
     test("copies known MO catalogs with case-insensitive paths and skips absent optional files", async () => {
         const source = new TestDirectory("source");
         const ini = source.addDirectory("ini");

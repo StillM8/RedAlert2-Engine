@@ -5,6 +5,8 @@ import { ScreenType, MainMenuScreenType } from '@/gui/screen/ScreenType';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { MainMenuScreen } from '@/gui/screen/mainMenu/MainMenuScreen';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
+import { Engine } from '@/engine/Engine';
+import { version as appVersion } from '@/version';
 
 interface SaveMeta {
     id: string;
@@ -26,11 +28,15 @@ export class LoadGameScreen extends MainMenuScreen {
     private availableSaves: SaveMeta[] = [];
     private selectedSave?: SaveMeta;
     private form?: any;
+    private loadAttempt?: symbol;
     constructor(private rootController: any, private strings: any, private jsxRenderer: any, private errorHandler: any, private messageBoxApi: any, private replayManager: any) {
         super();
         this.title = this.strings?.get('GUI:LoadGame') || 'Load Game';
     }
     private handleSelectSave = (save: SaveMeta, doubleClick?: boolean): void => {
+        if (save !== this.selectedSave) {
+            this.loadAttempt = undefined;
+        }
         this.selectedSave = save;
         this.updateSidebarButtons();
         this.form?.applyOptions((options: any) => {
@@ -42,6 +48,8 @@ export class LoadGameScreen extends MainMenuScreen {
         }
     };
     async onEnter(): Promise<void> {
+        this.loadAttempt = undefined;
+        this.selectedSave = undefined;
         this.availableSaves = [];
         this.controller?.toggleMainVideo(false);
         this.controller?.setMainComponent(this.jsxRenderer.render(jsx(HtmlView, {
@@ -80,9 +88,7 @@ export class LoadGameScreen extends MainMenuScreen {
             {
                 label: this.strings.get('GUI:LoadGame') || 'Load Game',
                 disabled: !this.selectedSave,
-                onClick: () => {
-                    this.loadSelectedSave();
-                },
+                onClick: () => this.loadSelectedSave(),
             },
             {
                 label: this.strings.get('GUI:DeleteReplay') || 'Delete',
@@ -124,38 +130,76 @@ export class LoadGameScreen extends MainMenuScreen {
     }
     private async loadSelectedSave(): Promise<void> {
         const save = this.selectedSave;
-        if (!save) {
+        if (!save || this.loadAttempt) {
             return;
         }
-        let replay: any;
+        // Mounting deferred content can take time. A selected save must not
+        // start a game after the player leaves or selects a different save.
+        const attempt = this.loadAttempt = Symbol('load-save');
+        const isCurrent = () => this.loadAttempt === attempt && this.selectedSave === save;
         try {
-            replay = await this.replayManager.loadReplay(save);
+            // ReplayManager parses the real serialized Replay once. These
+            // fields come from its binary header, not the editable list name
+            // or a manifest entry that might refer to different bytes.
+            const replay = await this.replayManager.loadReplay(save);
+            if (!isCurrent()) return;
+            if (typeof replay?.engineVersion !== 'string' || !replay.engineVersion.trim() ||
+                typeof replay.modHash !== 'string' || !replay.modHash.trim()) {
+                throw new Error('Save has no valid engine/content identity');
+            }
+            // GameScreen records the full app version. Engine.getVersion()
+            // is only the major/minor input to the content fingerprint and
+            // is insufficient to identify a compatible save format/runtime.
+            if (replay.engineVersion !== appVersion) {
+                this.messageBoxApi.show(this.strings.get('GUI:ReplayVersionMismatch', replay.engineVersion), this.strings.get('GUI:Ok'));
+                return;
+            }
+            // The menu's initial hash can change when deferred archives are
+            // mounted. Compare the identity of the prepared match graph,
+            // never a stale menu-only hash or a bare historical CRC.
+            await Engine.prepareMatchContent();
+            if (!isCurrent()) return;
+            const currentIdentity = Engine.getContentIdentity();
+            if (typeof currentIdentity !== 'string' || !currentIdentity.trim()) {
+                throw new Error('Current match content identity unavailable');
+            }
+            if (replay.modHash !== currentIdentity) {
+                this.messageBoxApi.show(this.strings.get('GUI:ReplayModMismatch'), this.strings.get('GUI:Ok'));
+                return;
+            }
+            const playerName = replay.gameOpts?.humanPlayers?.[0]?.name;
+            if (!playerName) {
+                throw new Error('Save has no human player');
+            }
+            this.rootController.goToScreen(ScreenType.Game, {
+                create: true,
+                gameId: replay.gameId,
+                timestamp: replay.gameTimestamp * 1000,
+                playerName,
+                gameOpts: replay.gameOpts,
+                singlePlayer: true,
+                tournament: false,
+                mapTransfer: false,
+                createPrivateGame: false,
+                gservUrl: '',
+                resumeReplay: replay,
+                returnTo: new MainMenuRoute(MainMenuScreenType.Home, {}),
+            });
         }
         catch (error: any) {
-            this.errorHandler.handle(error, this.strings.get('GUI:ReplayError'), () => { });
-            return;
+            if (isCurrent()) {
+                this.errorHandler.handle(error, this.strings.get('GUI:ReplayError'), () => { });
+            }
         }
-        const playerName = replay.gameOpts?.humanPlayers?.[0]?.name;
-        if (!playerName) {
-            this.errorHandler.handle(new Error('Save has no human player'), this.strings.get('GUI:ReplayError'), () => { });
-            return;
+        finally {
+            if (this.loadAttempt === attempt) {
+                this.loadAttempt = undefined;
+            }
         }
-        this.rootController.goToScreen(ScreenType.Game, {
-            create: true,
-            gameId: replay.gameId,
-            timestamp: replay.gameTimestamp * 1000,
-            playerName,
-            gameOpts: replay.gameOpts,
-            singlePlayer: true,
-            tournament: false,
-            mapTransfer: false,
-            createPrivateGame: false,
-            gservUrl: '',
-            resumeReplay: replay,
-            returnTo: new MainMenuRoute(MainMenuScreenType.Home, {}),
-        });
     }
     async onLeave(): Promise<void> {
+        this.loadAttempt = undefined;
+        this.selectedSave = undefined;
         this.availableSaves.length = 0;
         this.form = undefined;
         this.disposables.dispose();

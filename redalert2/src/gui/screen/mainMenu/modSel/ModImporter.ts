@@ -11,6 +11,9 @@ import { VirtualFile } from "@/data/vfs/VirtualFile";
 import type { ArchiveSource } from "@/data/ArchiveSource";
 import { gamePathKey, gamePathLeaf, normalizeGamePath } from "@/engine/GamePath";
 import sevenZipFactory from "7z-wasm";
+import { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
+import { detectContentProfile } from "@/engine/GameProfile";
+import { CONTENT_IMPORT_IN_PROGRESS_FILE, INSTALLED_CONTENT_METADATA_FILE, createInstalledContentMetadata } from "@/content/ContentIdentity";
 interface MessageBoxApi {
     alert(message: string, buttonText: string): Promise<void>;
     confirm(message: string, confirmText: string, cancelText: string): Promise<boolean>;
@@ -57,7 +60,7 @@ export class ModImporter {
     private strings: any;
     private messageBoxApi: MessageBoxApi;
     private storage: Storage;
-    constructor(strings: any, messageBoxApi: MessageBoxApi, storage: Storage) {
+    constructor(strings: any, messageBoxApi: MessageBoxApi, storage: Storage, private readonly wasmBinary?: ArrayBuffer) {
         this.strings = strings;
         this.messageBoxApi = messageBoxApi;
         this.storage = storage;
@@ -81,6 +84,7 @@ export class ModImporter {
             // module graph so a locked/background WebView does not need to
             // fetch a late importer chunk.
             sevenZipModule = await (sevenZipFactory as any)({
+                ...(this.wasmBinary ? { wasmBinary: this.wasmBinary } : {}),
                 locateFile: (path: string) => path === "7zz.wasm" ? "/7zz.wasm" : path,
                 quit: (code: number, error: any) => {
                     exitCode = code;
@@ -138,7 +142,18 @@ export class ModImporter {
             });
         }
         sevenZipModule.FS.unlink(fileName);
-        let extractedFiles = this.listExtractedFiles(sevenZipModule.FS);
+        const { files: extractedFiles, directories } = this.listExtractedFiles(sevenZipModule.FS);
+        // Read the original archive path, but install and discover the mod at the game path.
+        const targetPaths = stripCommonArchiveRoot(extractedFiles, directories);
+        const sourcesByTarget = new Map<string, string>();
+        for (let i = 0; i < extractedFiles.length; i++) {
+            const key = gamePathKey(targetPaths[i]);
+            if (key === INSTALLED_CONTENT_METADATA_FILE || key === CONTENT_IMPORT_IN_PROGRESS_FILE) {
+                throw new BadModArchiveError("Archive contains a reserved content-library file");
+            }
+            if (sourcesByTarget.has(key)) throw new BadModArchiveError("Duplicate game path in mod archive");
+            sourcesByTarget.set(key, extractedFiles[i]);
+        }
         const modMeta = new ModMeta();
         const cleanup = () => {
             for (const filename of extractedFiles) {
@@ -174,7 +189,7 @@ export class ModImporter {
         try {
             const existingEntries = await modDirectory.listEntries();
             let modId: string;
-            const metaPath = extractedFiles.find((filename) => gamePathKey(filename) === gamePathKey(ModManager.modMetaFileName));
+            const metaPath = sourcesByTarget.get(gamePathKey(ModManager.modMetaFileName));
             if (metaPath) {
                 const metaFile = this.readFileFromEmFs(sevenZipModule.FS, metaPath);
                 try {
@@ -208,11 +223,14 @@ export class ModImporter {
                 await modDirectory.deleteDirectory(modId, true);
             }
             const targetDirectory = await modDirectory.getOrCreateDirectory(modId);
-            for (const filename of extractedFiles) {
-                onProgress(strings.get("ts:import_importing", filename));
+            for (let i = 0; i < extractedFiles.length; i++) {
+                const filename = extractedFiles[i];
+                const destination = gamePathKey(targetPaths[i]) === gamePathKey(ModManager.modMetaFileName)
+                    ? ModManager.modMetaFileName : targetPaths[i];
+                onProgress(strings.get("ts:import_importing", destination));
                 try {
                     const normalizedFilename = normalizeGamePath(filename);
-                    const virtualFile = this.readFileFromEmFs(sevenZipModule.FS, normalizedFilename);
+                    const virtualFile = this.readFileFromEmFs(sevenZipModule.FS, normalizedFilename, destination);
                     await targetDirectory.writeFile(virtualFile);
                 }
                 catch (error) {
@@ -229,6 +247,28 @@ export class ModImporter {
                     }
                 }
             }
+            // The library only treats an installation as complete once this record
+            // exists. Without it, a newly imported mod disappeared on cold start
+            // or selected the wrong base game. Write last, never trust an archive's
+            // own completion marker, and use the same profile detector as shell imports.
+            const profile = detectContentProfile(targetPaths);
+            modMeta.runtimeProfile = profile;
+            modMeta.baseProfile = profile === "ra2" ? "ra2" : "yr";
+            modMeta.extensions = profile === "mental-omega" ? ["ares"] : [];
+            const metadata = createInstalledContentMetadata({
+                id: modId, name: modMeta.name, version: modMeta.version, sourceName: fileName,
+                sourceKind: "archives", baseProfile: modMeta.baseProfile,
+                runtimeProfile: profile, extensions: modMeta.extensions,
+            });
+            try {
+                await targetDirectory.writeFile(VirtualFile.fromBytes(
+                    new TextEncoder().encode(JSON.stringify(metadata, null, 2)), INSTALLED_CONTENT_METADATA_FILE,
+                ));
+            }
+            catch (error) {
+                await modDirectory.deleteDirectory(targetDirectory.name, true);
+                throw error;
+            }
             return modMeta;
         }
         catch (error) {
@@ -236,7 +276,8 @@ export class ModImporter {
             throw error;
         }
     }
-    private listExtractedFiles(fs: EmscriptenFS): string[] {
+    private listExtractedFiles(fs: EmscriptenFS): { files: string[]; directories: string[] } {
+        const directories: string[] = [];
         const files: string[] = [];
         const root = fs.lookupPath(fs.cwd()).node;
         const visit = (node: any, prefix: string) => {
@@ -245,6 +286,7 @@ export class ModImporter {
                 const childContents = child?.contents;
                 const isDirectory = childContents && typeof childContents === "object" && !ArrayBuffer.isView(childContents);
                 if (isDirectory) {
+                    directories.push(path);
                     visit(child, path);
                 }
                 else {
@@ -253,9 +295,9 @@ export class ModImporter {
             }
         };
         visit(root, "");
-        return files.sort((a, b) => a.localeCompare(b));
+        return { files: files.sort((a, b) => a.localeCompare(b)), directories };
     }
-    private readFileFromEmFs(fs: EmscriptenFS, filename: string): VirtualFile {
+    private readFileFromEmFs(fs: EmscriptenFS, filename: string, destination = filename): VirtualFile {
         const stat = fs.stat(filename);
         const fd = fs.open(filename, "r");
         try {
@@ -268,7 +310,7 @@ export class ModImporter {
                 }
                 offset += bytesRead;
             }
-            return VirtualFile.fromBytes(buffer, filename);
+            return VirtualFile.fromBytes(buffer, destination);
         }
         finally {
             fs.close(fd);
@@ -278,7 +320,8 @@ export class ModImporter {
         const baseName = "imported-mod";
         let counter = 1;
         let proposedName = baseName;
-        while (existingEntries.includes(proposedName)) {
+        const ids = new Set(existingEntries.map((entry) => gamePathKey(entry)));
+        while (ids.has(gamePathKey(proposedName))) {
             proposedName = `${baseName}-${counter}`;
             counter++;
         }

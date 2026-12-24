@@ -1,0 +1,63 @@
+name: Native Apple Silicon candidate (not a release)
+
+on:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-arm64-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # Standard hosted macos-15 is ARM64 and free on public repositories.
+    # No secrets, signing service, paid larger runner, upload or publishing.
+    if: github.event.repository.private == false && github.ref == 'refs/heads/beta'
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify runner and source
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(sysctl -n hw.optional.arm64)" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.10"
+      - name: Validate the bundled web build
+        working-directory: redalert2
+        run: |
+          bun install --frozen-lockfile
+          bun test
+          bun run typecheck:entry
+          bun run build
+          python3 ../scripts/check-release-assets.py dist
+      - name: Verify release evidence contracts
+        run: python3 -m unittest discover -s scripts/tests -p 'test_macos_release_gate.py' -v
+      - name: Build the native app and candidate disk image
+        working-directory: redalert2
+        run: |
+          python3 ../scripts/stamp-macos-release.py "$GITHUB_SHA"
+          rustup target add aarch64-apple-darwin
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked --lib --target aarch64-apple-darwin --features tauri/custom-protocol desktop_import_qa
+          bun run tauri:build -- --config ../.github/tauri-ci.conf.json --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' --target aarch64-apple-darwin --ci --bundles app,dmg -- --locked
+      - name: Mount, copy, eject and launch the installed application
+        run: |
+          shopt -s nullglob
+          images=(redalert2/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
+          test "${#images[@]}" -eq 1
+          dmg="${images[0]}"
+          digest="$(shasum -a 256 "$dmg" | awk '{print $1}')"
+          python3 scripts/macos-arm64-gate.py --mode smoke --source-sha "$GITHUB_SHA" --dmg "$dmg" --expected-sha256 "$digest" --receipt "$RUNNER_TEMP/mac-smoke.json"
+          echo 'Native Apple Silicon candidate smoke only. Not a distributable release or gameplay certification.' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/mac-smoke.json" >> "$GITHUB_STEP_SUMMARY"

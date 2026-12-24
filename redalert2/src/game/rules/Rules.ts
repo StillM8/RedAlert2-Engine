@@ -5,6 +5,7 @@ import { SideType } from "@/game/SideType";
 import { WeaponRules } from "@/game/rules/WeaponRules";
 import { AudioVisualRules } from "@/game/rules/AudioVisualRules";
 import { GeneralRules } from "@/game/rules/GeneralRules";
+import type { MultiEngineerPolicy } from "./MultiEngineerPolicy";
 import { MpDialogSettings } from "@/game/rules/MpDialogSettings";
 import { LandType } from "@/game/type/LandType";
 import { LandRules } from "@/game/rules/LandRules";
@@ -200,7 +201,7 @@ export class Rules {
     public readonly aresParticleSystemRules: ReadonlyMap<string, AresParticleSystemRules>;
     /** Parsed Ares Particle definitions referenced by ParticleSystems. */
     public readonly aresParticleTypeRules: ReadonlyMap<string, AresParticleTypeRules>;
-    constructor(ini: IniFile, logger?: Logger) {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy") {
         this.ini = ini;
         this.logger = logger;
         this.armorRegistry = ArmorRegistry.fromIni(ini);
@@ -680,7 +681,7 @@ export class Rules {
         if (!section) {
             throw new Error("Missing [General] section");
         }
-        this.general.readIni(section as any, this.sideRegistry, this.ini);
+        this.general.readIni(section as any, this.sideRegistry, this.ini, this.multiEngineerPolicy);
         this.general.readAresSpecialWeapons(this.ini.getSection("SpecialWeapons") as any);
     }
     private readAi(): void {

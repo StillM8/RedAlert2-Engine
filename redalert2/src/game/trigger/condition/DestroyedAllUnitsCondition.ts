@@ -1,10 +1,9 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 import { EventType } from "@/game/event/EventType";
 import { resolveHousePlayer } from "@/game/trigger/HouseReference";
-import { TriggerCondition } from "@/game/trigger/TriggerCondition";
+import { LatchedDestructionCondition } from "@/game/trigger/condition/DestructionProgress";
 
-export class DestroyedAllUnitsCondition extends TriggerCondition {
-    private allDestroyed = false;
+export class DestroyedAllUnitsCondition extends LatchedDestructionCondition {
     private readonly houseReference: unknown;
 
     constructor(event: any, trigger: any) {

@@ -49,6 +49,17 @@ UnknownGameplayFlag=yes
         expect(report.unclassifiedUsage.find((item) => item.key === "Ares.CustomArmor")?.occurrences).toBe(1);
     });
 
+    test("engineer rules and UI settings require their documented sections; custom cursor art stays unverified", () => {
+        const report = scanMentalOmegaIniSources([
+            { name: "rulesmd.ini", contents: "[General]\nEngineerCaptureLevel=60%\nEngineerDamage=25%\nEngineerAlwaysCaptureTech=yes\n[Other]\nEngineerDamage=0" },
+            { name: "uimd.ini", contents: "[UISettings]\nAllowMultiEngineer=no\n[MouseCursors]\nEngineerDamage=1,2,3" },
+        ]);
+        const usage = (name: string) => report.featureUsage.find(row => row.featureId === name);
+        expect(usage("ares.docs.restored-multiengineer")?.occurrences).toBe(3);
+        expect(usage("ares.docs.restored-multiengineercheckbox")?.occurrences).toBe(1);
+        expect(usage("ares.docs.restored-multiengineer")?.support?.implemented).toBe(false);
+    });
+
     test("maps documented extension families to separate capabilities", () => {
         const report = scanMentalOmegaIniSources([
             {

@@ -20,7 +20,7 @@ interface AudioFile {
 interface MusicState {
     source: MediaElementAudioSourceNode;
     playing: boolean;
-    onEnd?: () => void;
+    release?: () => void;
 }
 export class AudioSystem {
     private mixer: Mixer;
@@ -87,6 +87,8 @@ export class AudioSystem {
         }
     }
     dispose(): void {
+        this.stopMusic();
+        this.musicState = undefined;
         this.disposables.dispose();
         if (this.audioContext) {
             const ctx = this.audioContext;
@@ -277,7 +279,7 @@ export class AudioSystem {
             this.initMusicNode();
         }
     }
-    async playMusicFile(file: AudioFile, repeat: boolean, onEnded?: () => void): Promise<void> {
+    async playMusicFile(file: Pick<AudioFile, "asFile">, repeat: boolean, onEnded?: () => void): Promise<void> {
         if (!this.isInitialized()) {
             throw new Error("Can't play audio file because audio system is not initialized");
         }
@@ -287,15 +289,26 @@ export class AudioSystem {
         const audioElement = musicState.source.mediaElement;
         audioElement.loop = repeat;
         const objectUrl = URL.createObjectURL(file.asFile());
-        audioElement.src = objectUrl;
-        audioElement.onended = audioElement.onpause = () => {
+        const release = () => {
+            if (musicState.release !== release) return;
+            musicState.release = undefined;
+            musicState.playing = false;
+            audioElement.removeEventListener("ended", ended);
+            audioElement.removeEventListener("error", release);
             URL.revokeObjectURL(objectUrl);
         };
-        if (onEnded) {
-            musicState.onEnd = onEnded;
-            audioElement.addEventListener("ended", musicState.onEnd, { once: true });
+        const ended = () => { release(); onEnded?.(); };
+        musicState.release = release;
+        audioElement.addEventListener("ended", ended);
+        audioElement.addEventListener("error", release);
+        try {
+            audioElement.src = objectUrl;
+            await audioElement.play();
+            if (musicState.release === release) musicState.playing = true;
+        } catch (error) {
+            release();
+            throw error;
         }
-        await this.playOrResumeMusic();
     }
     private initMusicNode(): MusicState {
         const audioContext = this.audioContext!;
@@ -308,41 +321,17 @@ export class AudioSystem {
         audioElement.loop = true;
         const sourceNode = audioContext.createMediaElementSource(audioElement);
         this.musicState = { source: sourceNode, playing: false };
-        sourceNode.addEventListener("ended", () => {
-            this.musicState!.playing = false;
-        });
         sourceNode
             .connect(panNode)
             .connect(gainNode)
             .connect(this.getChannel(ChannelType.Music));
         return this.musicState;
     }
-    private async playOrResumeMusic(): Promise<void> {
-        if (this.musicState && !this.musicState.playing) {
-            this.musicState.playing = true;
-            try {
-                await this.musicState.source.mediaElement.play()?.catch((error) => console.error(error));
-            }
-            catch (error) {
-                console.error(error);
-                this.musicState.playing = false;
-            }
-        }
-    }
     stopMusic(): void {
-        if (this.musicState?.playing) {
-            try {
-                if (this.musicState.onEnd) {
-                    this.musicState.source.mediaElement.removeEventListener("ended", this.musicState.onEnd);
-                }
-                this.musicState.source.mediaElement.pause();
-                this.musicState.source.mediaElement.src = SILENT_MP3;
-                this.musicState.playing = false;
-                this.musicState.onEnd = undefined;
-            }
-            catch (error) {
-                console.error(error);
-            }
-        }
+        const state = this.musicState;
+        if (!state?.release) return;
+        state.release();
+        state.source.mediaElement.pause();
+        state.source.mediaElement.src = SILENT_MP3;
     }
 }

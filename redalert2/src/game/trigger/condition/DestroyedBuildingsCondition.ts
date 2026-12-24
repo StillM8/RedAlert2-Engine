@@ -1,8 +1,7 @@
 import { EventType } from "@/game/event/EventType";
-import { TriggerCondition } from "@/game/trigger/TriggerCondition";
+import { CountedDestructionCondition } from "@/game/trigger/condition/DestructionProgress";
 
-export class DestroyedBuildingsCondition extends TriggerCondition {
-    private count = 0;
+export class DestroyedBuildingsCondition extends CountedDestructionCondition {
     private readonly threshold: number;
 
     constructor(event: any, trigger: any) {

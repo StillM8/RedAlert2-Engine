@@ -1,3 +1,4 @@
+import { isLooseVisualResource } from "../../engine/LooseVisualResources";
 import { AudioBagFile } from "../AudioBagFile";
 import { IdxFile } from "../IdxFile";
 import { MixFile } from "../MixFile";
@@ -1388,7 +1389,6 @@ export class VirtualFileSystem {
         // Ares/RA2 installations may overlay artwork outside MIX files too.
         // Keep the loose-resource set explicit so maps and large auxiliary
         // payloads are still handled by their dedicated loaders.
-        const extensionsToLoad = ["ini", "csf", "shp", "pal", "pcx"];
         const excludeSet = new Set<string>((options?.exclude || []).map((file) => gamePathKey(file)));
         const rfsIndex = await this.getRfsEntryIndex();
         const standaloneCandidates = new Map<string, {
@@ -1402,8 +1402,8 @@ export class VirtualFileSystem {
             const excluded = excludeSet.has(gamePathKey(normalizedEntryName)) ||
                 excludeSet.has(gamePathKey(gamePathLeaf(normalizedEntryName)));
             const isLooseRootWav = lowerEntryName.endsWith(".wav") && !normalizedEntryName.includes("/");
-            const isStandaloneResource = extensionsToLoad
-                .some((extension) => lowerEntryName.endsWith("." + extension));
+            const isStandaloneResource = lowerEntryName.endsWith(".ini") || lowerEntryName.endsWith(".csf") ||
+                isLooseVisualResource(lowerEntryName);
             if (!(isStandaloneResource || isLooseRootWav) || excluded) {
                 continue;
             }

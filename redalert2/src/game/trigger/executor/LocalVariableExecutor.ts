@@ -1,13 +1,14 @@
+import { scriptVariableId } from "@/game/trigger/MissionVariableId";
 import { TriggerExecutor } from '@/game/trigger/TriggerExecutor';
 export class LocalVariableExecutor extends TriggerExecutor {
     private value: boolean;
-    private variableIdx: number;
-    constructor(trigger: any, context: any, value: boolean) {
-        super(trigger, context);
+    private variableIdx: number | undefined;
+    constructor(action: any, context: any, value: boolean) {
+        super(action, context);
         this.value = value;
-        this.variableIdx = Number(trigger.params[1]);
+        this.variableIdx = scriptVariableId(action.params?.[1]);
     }
     execute(context: any): void {
-        context.triggers.toggleLocalVariable(this.variableIdx, this.value);
+        if (this.variableIdx !== undefined) context.triggers.toggleLocalVariable(this.variableIdx, this.value);
     }
 }

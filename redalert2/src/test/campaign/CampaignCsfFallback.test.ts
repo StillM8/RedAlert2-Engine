@@ -39,3 +39,14 @@ describe("campaign CSF and vanilla fallbacks", () => {
         });
     });
 });
+
+test("literal client briefing prose never reaches a missing-label logger; old translators still resolve keys", () => {
+    const prose = "Meet your team at the bridge.@@Then proceed to the checkpoint.";
+    const strict = { has: (key: string) => key === "briefing", get: (key: string) => {
+        if (key !== "briefing") throw new Error("unexpected missing-label logger call");
+        return "translated";
+    }};
+    expect(resolveCampaignLabel(prose, "unused", strict).value).toBe(prose);
+    expect(resolveCampaignLabel("briefing", "unused", strict).value).toBe("translated");
+    expect(resolveCampaignLabel("legacy-key", "unused", { get: key => key === "legacy-key" ? "legacy" : key }).value).toBe("legacy");
+});

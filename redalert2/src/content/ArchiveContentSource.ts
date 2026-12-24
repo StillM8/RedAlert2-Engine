@@ -1,4 +1,6 @@
 import sevenZipFactory from "7z-wasm";
+import { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
+export { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
 import { gamePathKey, gamePathLeaf, normalizeGamePath } from "@/engine/GamePath";
 import { ArchiveExtractionError } from "@/engine/gameRes/importError/ArchiveExtractionError";
 import { InvalidArchiveError } from "@/engine/gameRes/importError/InvalidArchiveError";
@@ -508,39 +510,6 @@ function parseArchiveListing(output: string, archivePath: string): ParsedArchive
 
 export function normalizeArchiveEntryPath(path: string): string {
     return normalizeGamePath(path);
-}
-
-export function stripCommonArchiveRoot(
-    paths: readonly string[],
-    directoryPaths: readonly string[] = [],
-): string[] {
-    const files = paths.map((path) => normalizeGamePath(path));
-    if (!files.length) {
-        return [];
-    }
-    const firstParts = files[0].split("/");
-    if (firstParts.length < 2) {
-        return files;
-    }
-    const rootKey = gamePathKey(firstParts[0]);
-    if (files.some((path) => {
-        const parts = path.split("/");
-        return parts.length < 2 || gamePathKey(parts[0]) !== rootKey;
-    })) {
-        return files;
-    }
-    const directories = directoryPaths.map((path) => normalizeGamePath(path));
-    const allEntriesUnderRoot = directories.every((path) => {
-        const parts = path.split("/");
-        if (parts.length === 1) {
-            return gamePathKey(parts[0]) === rootKey;
-        }
-        return gamePathKey(parts[0]) === rootKey;
-    });
-    if (!allEntriesUnderRoot) {
-        return files;
-    }
-    return files.map((path) => path.split("/").slice(1).join("/"));
 }
 
 function collectActualFiles(fs: ArchiveWasmFileSystem, rootPath: string): ActualArchiveFile[] {

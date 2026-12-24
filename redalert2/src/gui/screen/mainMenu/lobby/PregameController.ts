@@ -25,7 +25,10 @@ import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
 
+import { canChooseMultiEngineer, resolveMultiEngineerMode, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
+
 interface Rules {
+    multiEngineerPolicy?: MultiEngineerPolicy;
     getMultiplayerCountries(): any[];
     getMultiplayerColors(): Map<number, any>;
     mpDialogSettings: any;
@@ -325,6 +328,9 @@ export class PregameController {
     }
 
     createLobbyFormProps(options: PregameLobbyFormOptions): any {
+        const engineerPolicy = this.rules.multiEngineerPolicy ?? "legacy";
+        const session = options.lobbyType === LobbyType.Singleplayer ? "skirmish" : "network";
+        const showMultiEngineer = canChooseMultiEngineer(engineerPolicy, session);
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const mpDialogSettings = this.getEffectiveMpDialogSettings(gameOpts.gameMode);
@@ -369,9 +375,13 @@ export class PregameController {
             buildOffAlly: gameOpts.buildOffAlly,
             hostTeams: gameOpts.hostTeams ?? false,
             destroyableBridges: gameOpts.destroyableBridges,
-            multiEngineer: gameOpts.multiEngineer,
-            multiEngineerCount: Math.ceil((1 - ((this.rules as any).general?.engineerCaptureLevel || 0.5)) /
-                ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
+            showMultiEngineer,
+            multiEngineer: resolveMultiEngineerMode(engineerPolicy, session, gameOpts.multiEngineer),
+            // Ares damage/count depends on target HP and on the selected map or mode.
+            // A fixed count in the tooltip is particularly misleading for zero damage.
+            multiEngineerCount: engineerPolicy === "legacy"
+                ? Math.ceil((1 - (this.rules.general?.engineerCaptureLevel || 0.5)) /
+                    (this.rules.general?.engineerDamage || 0.25)) + 1 : undefined,
             noDogEngiKills: gameOpts.noDogEngiKills,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
@@ -430,6 +440,7 @@ export class PregameController {
                 onStateChange();
             },
             onToggleMultiEngineer: (value: boolean) => {
+                if (!showMultiEngineer || options.lobbyType === LobbyType.MultiplayerGuest) return;
                 this.applyGameOption((opts) => (opts.multiEngineer = value));
                 onStateChange();
             },

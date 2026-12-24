@@ -227,6 +227,11 @@ FactoryOwners.Forbidden=BetaCountry
             ...object,
             factoryOwnersForbidden: ["AlphaCountry"],
         })).toBe(false);
+        // A recreated old save with no original-country evidence is not evidence for Beta.
+        const factory = [...production.player.buildings][0] as any;
+        factory.initialFactoryOwnerId = null;
+        expect(production.hasFactoryFor({ ...object, factoryOwners: ["BetaCountry"] })).toBe(false);
+
     });
 
     test("uses active HasAllPlans buildings for every factory type", () => {

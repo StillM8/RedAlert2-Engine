@@ -139,6 +139,10 @@ export default defineConfig({
     },
     plugins: [react(), serveGameResDev(), serveGameResHttpDev(), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],
     server: {
+        // Browser QA checks errors on the page. Vite's optional console forwarding
+        // can recursively report its own websocket errors on intercepted HMR sockets.
+        // Keep normal development and Tauri server defaults untouched.
+        forwardConsole: process.env.RA2_BROWSER_QA === "1" ? false : undefined,
         host: tauriDevHost || '0.0.0.0',
         port: devPort,
         strictPort: true,

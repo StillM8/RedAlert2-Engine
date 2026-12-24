@@ -502,7 +502,8 @@ export class CombatantUi {
         const location = start && typeof start === "object" &&
             (start.x !== undefined || start.y !== undefined || start.rx !== undefined || start.ry !== undefined)
             ? start
-            : typeof start === "number" ? this.game.map?.startingLocations?.[start] : undefined;
+            : this.game.map?.getStartingLocation?.(start) ?? this.player?.startLocationPoint ??
+                (typeof start === "number" ? this.game.map?.startingLocations?.[start] : undefined);
         const x = location?.x ?? location?.rx;
         const y = location?.y ?? location?.ry;
         if (location && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) {
@@ -738,8 +739,10 @@ export class CombatantUi {
             selectNextUnitCmd.execute();
         });
         this.disposables.add(selectNextUnitCmd);
-        const startLocation = this.game.map.startingLocations[this.player.startLocation];
-        const startTile = this.game.map.tiles.getByMapCoords(startLocation.x, startLocation.y);
+        // Campaign HomeCell is a waypoint ID (often 98 or 99), not a skirmish spawn slot.
+        const startLocation = this.game.map.getStartingLocation?.(this.player.startLocation) ??
+            this.player.startLocationPoint ?? this.game.map.startingLocations?.[this.player.startLocation];
+        const startTile = startLocation && this.game.map.tiles.getByMapCoords(startLocation.x, startLocation.y);
         const defaultCameraLocation = startTile
             ? mapPanningHelper.computeCameraPanFromTile(startTile.rx, startTile.ry)
             : this.worldScene.cameraPan.getPan();

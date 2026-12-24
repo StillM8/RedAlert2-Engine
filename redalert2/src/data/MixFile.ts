@@ -12,10 +12,16 @@ export class MixFile {
     private headerStart = 84;
     private index: Map<number, MixEntry>;
     private dataStart: number = 0;
-    constructor(stream: DataStream) {
+    constructor(stream: DataStream, private readonly options: { strictIndex?: boolean } = {}) {
         this.stream = stream;
         this.index = new Map<number, MixEntry>();
         this.parseHeader();
+        if (this.options.strictIndex) {
+            const remaining = stream.byteLength - this.dataStart;
+            for (const entry of this.index.values()) {
+                if (entry.offset + entry.length > remaining) throw new RangeError("MIX index references data outside the archive");
+            }
+        }
     }
     private parseHeader(): void {
         const flags = this.stream.readUint32();
@@ -49,6 +55,9 @@ export class MixFile {
     private parseTdHeader(e: DataStream): number {
         var t = e.readUint16();
         e.readUint32();
+        // Tolerant runtime mounts may use a partial table. At import time a
+        // truncated table must not be mistaken for absent optional artwork.
+        if (this.options.strictIndex && e.position + t * MixEntry.size > e.byteLength) throw new RangeError("Truncated MIX index");
         for (let r = 0; r < t; r++) {
             try {
                 if (e.position + 12 > e.byteLength) {
@@ -59,6 +68,7 @@ export class MixFile {
                 this.index.set(i.hash, i);
             }
             catch (error) {
+                if (this.options.strictIndex) throw error;
                 console.warn(`[MixFile] Failed to read index entry ${r + 1}; stopping parse.`, error);
                 break;
             }

@@ -1,3 +1,4 @@
+import { variableKey } from "@/game/trigger/MissionVariableId";
 import { fnv32aStrings } from "@/util/math";
 import { scalarStateHash } from "@/util/stateHash";
 import { TagRepeatType } from "@/data/map/tag/TagRepeatType";
@@ -9,7 +10,9 @@ import {
     canRememberTriggerEvent,
     isPersistentTriggerEvent,
     isTemporalTriggerEvent,
+    StatefulTriggerCondition,
     TriggerCondition,
+    type TriggerConditionProgress,
 } from "@/game/trigger/TriggerCondition";
 import { TriggerConditionFactory } from "@/game/trigger/TriggerConditionFactory";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
@@ -45,6 +48,12 @@ type TagRuntime = {
 
 export const TRIGGER_MANAGER_STATE_VERSION = 1 as const;
 
+export interface TriggerManagerConditionState {
+    eventIndex: number;
+    eventType: number;
+    state: TriggerConditionProgress;
+}
+
 export interface TriggerManagerInstanceState {
     id: string;
     disabled: boolean;
@@ -52,6 +61,8 @@ export interface TriggerManagerInstanceState {
     remainingTargets: string[];
     eventMarks?: number[];
     markedForDestruction?: boolean;
+    /** Absent in legacy v1 saves: keep the progress reconstructed by replay. */
+    conditionProgress?: TriggerManagerConditionState[];
 }
 
 export interface TriggerManagerAllowWinHoldState {
@@ -63,6 +74,8 @@ export interface TriggerManagerAllowWinHoldState {
 export interface TriggerManagerState {
     version: typeof TRIGGER_MANAGER_STATE_VERSION;
     instances: TriggerManagerInstanceState[];
+    /** Completed one-shot actions may have no replay command (e.g. local unit selection). */
+    retired?: { triggers: string[]; tags: string[] };
     globalVariables: [string, boolean][];
     localVariables: [string, boolean][];
     pendingEventCount: number;
@@ -71,12 +84,15 @@ export interface TriggerManagerState {
 }
 
 type TriggerManagerRestorePlan = {
+    retiredTriggers: Set<string>;
+    retiredTags: Set<string>;
     restores: Array<{
         instance: TriggerInstance;
         disabled: boolean;
         finished: boolean;
         remaining: Set<MapObject>;
         eventMarks: Set<number>;
+        applyConditionProgress: Array<() => void>;
         markedForDestruction: boolean;
     }>;
     globalVariables: Map<string, Variable>;
@@ -266,6 +282,39 @@ function conditionEventIndexes(instance: TriggerInstance): Set<number> {
     return new Set(instance.conditions.map((condition, index) => conditionEventIndex(condition, index)));
 }
 
+function statefulConditions(instance: TriggerInstance) {
+    return (instance.conditions ?? []).flatMap((condition, index) =>
+        condition instanceof StatefulTriggerCondition ? [{
+            condition, eventIndex: conditionEventIndex(condition, index), eventType: condition.event.type as number,
+        }] : []);
+}
+
+function captureConditionProgress(instance: TriggerInstance): TriggerManagerConditionState[] {
+    // The manager evaluates conditions in reverse source order; the wire
+    // identity is the authored event index, including for repeated event types.
+    return statefulConditions(instance).sort((a, b) => a.eventIndex - b.eventIndex)
+        .map(({ condition, eventIndex, eventType }) => ({ eventIndex, eventType, state: condition.captureProgress() }));
+}
+
+function prepareConditionProgress(instance: TriggerInstance, entry: TriggerManagerInstanceState): Array<() => void> {
+    if (entry.conditionProgress === undefined) return [];
+    const expected = new Map(statefulConditions(instance).map(owner => [owner.eventIndex, owner]));
+    if (!Array.isArray(entry.conditionProgress) || entry.conditionProgress.length !== expected.size) {
+        throw new Error(`Invalid condition progress for trigger ${entry.id}: incomplete event list`);
+    }
+    const apply: Array<() => void> = [];
+    for (const item of entry.conditionProgress) {
+        const owner = item && expected.get(item.eventIndex);
+        if (!owner || !Number.isSafeInteger(item.eventIndex) || item.eventIndex < 0 ||
+            item.eventType !== owner.eventType || !Number.isSafeInteger(item.eventType)) {
+            throw new Error(`Invalid condition progress for trigger ${entry.id}: duplicate or mismatched event`);
+        }
+        apply.push(owner.condition.prepareProgressRestore(item.state));
+        expected.delete(item.eventIndex);
+    }
+    return apply;
+}
+
 function resolveDifficulty(context: any): "easy" | "medium" | "hard" {
     const raw = context.triggerDifficulty ?? context.difficulty ?? context.gameDifficulty ??
         context.campaignDifficulty ?? context.localPlayer?.difficulty ??
@@ -288,6 +337,7 @@ export function isTriggerEnabledForDifficulty(trigger: any, context: any): boole
 export class TriggerManager {
     private disposables: CompositeDisposable;
     private triggerInstances: Map<string, TriggerInstance>;
+    private readonly retiredTriggerIds = new Set<string>();
     private targetsByTag: Map<string, MapObject[]>;
     private tagRuntimes: Map<string, TagRuntime>;
     private conditionFactory: TriggerConditionFactory;
@@ -319,6 +369,7 @@ export class TriggerManager {
 
     init(context: GameContext): void {
         this.triggerInstances.clear();
+        this.retiredTriggerIds.clear();
         this.targetsByTag.clear();
         this.tagRuntimes.clear();
         this.pendingTagDestructions.clear();
@@ -364,7 +415,8 @@ export class TriggerManager {
         }
         for (const [id, variable] of context.map.getVariables?.() ?? []) {
             const target = variable.isGlobal ? this.globalVariables : this.localVariables;
-            target.set(String(id), variable.clone());
+            const key = variableKey(id);
+            if (key !== undefined) target.set(key, variable.clone());
         }
         for (const trigger of context.map.getTriggers?.() ?? []) {
             const tagRuntime = this.ensureTagRuntime(trigger.tag, this.targetsByTag.get(tagIdOf(trigger.tag)));
@@ -550,7 +602,8 @@ export class TriggerManager {
         const targets = [...(tagRuntime?.targets ?? this.targetsByTag.get(tagIdOf(firstTagForTrigger(trigger))) ?? [])];
         const conditions = trigger.events
             .map((event, index) => {
-                const condition = this.conditionFactory.create(event, trigger);
+                const authoredEvent = Number.isSafeInteger(event.eventIndex) ? event : { ...event, eventIndex: index };
+                const condition = this.conditionFactory.create(authoredEvent, trigger);
                 condition.setTargets(targets);
                 condition.init(context);
                 return { condition, index };
@@ -642,6 +695,8 @@ export class TriggerManager {
                 `rt:${remaining.join(",")}`,
                 `em:${eventMarks.join(",")}`,
             );
+            const progress = captureConditionProgress(instance);
+            if (progress.length) parts.push(scalarStateHash("conditionProgress", progress));
         }
         for (const id of [...this.globalVariables.keys()].sort(compareText)) {
             parts.push(`gv:${id}:${this.globalVariables.get(id)!.value ? 1 : 0}`);
@@ -654,18 +709,30 @@ export class TriggerManager {
             ? `${entry.house}:${entry.count}`
             : `${entry.playerIndex}:${entry.count}`).join(",")}`);
         parts.push(scalarStateHash("pendingGameEvents", this.pendingGameEvents));
+        const retired = this.retiredState();
+        if (retired) parts.push(scalarStateHash("retired", retired));
         return fnv32aStrings(parts);
     }
 
+    private retiredState() {
+        const triggers = [...this.retiredTriggerIds].sort(compareText);
+        const tags = [...this.tagRuntimes.values()].filter(tag => tag.destroyed).map(tag => tag.id).sort(compareText);
+        return triggers.length || tags.length ? { triggers, tags } : undefined;
+    }
+
     captureState(): TriggerManagerState {
+        const retired = this.retiredState();
         return {
+            ...(retired ? {retired} : {}),
             version: TRIGGER_MANAGER_STATE_VERSION,
             instances: [...this.triggerInstances.entries()]
                 .sort(([left], [right]) => compareText(left, right))
                 .map(([id, instance]) => {
                     this.normalizeInstance(instance);
+                    const conditionProgress = captureConditionProgress(instance);
                     return {
                         id,
+                        ...(conditionProgress.length ? { conditionProgress } : {}),
                         disabled: instance.disabled,
                         finished: instance.finished,
                         remainingTargets: [...instance.remainingTargets]
@@ -689,11 +756,24 @@ export class TriggerManager {
 
     restoreState(state: unknown, options: { strict?: boolean } = {}): void {
         const plan = this.prepareRestoreState(state, options);
+        // Apply only after all keys, condition state and referenced world targets validated.
+        // No gameplay actions or victory side effects should run a second time.
+        for (const id of plan.retiredTriggers) this.retireTrigger(id);
+        for (const id of plan.retiredTags) {
+            const runtime = this.tagRuntimes.get(id)!;
+            if (!runtime.destroyed) {
+                this.detachAllTargets(runtime);
+                runtime.destroyed = true; runtime.markedForDestruction = false;
+                if (runtime.tag && typeof runtime.tag === "object") runtime.tag.markedForDestruction = true;
+                this.targetsByTag.delete(id);
+            }
+        }
         for (const restore of plan.restores) {
             restore.instance.disabled = restore.disabled;
             restore.instance.finished = restore.finished;
             restore.instance.remainingTargets = restore.remaining;
             restore.instance.eventMarks = restore.eventMarks;
+            for (const apply of restore.applyConditionProgress) apply();
             restore.instance.markedForDestruction = restore.markedForDestruction;
             if (restore.markedForDestruction && restore.instance.trigger &&
                 typeof restore.instance.trigger === "object") {
@@ -861,17 +941,21 @@ export class TriggerManager {
             }
             seenTriggers.add(entry.id);
         }
-        const normalizeVariables = (entries: [string, boolean][], scope: string): Map<string, Variable> => {
+        const normalizeVariables = (entries: [string | number, boolean][], scope: string): Map<string, Variable> => {
             const variables = new Map<string, Variable>();
+            const inputTypes = new Map<string, Set<string>>();
             for (const entry of entries) {
-                if (!Array.isArray(entry) || typeof entry[0] !== "string" || entry[0].length === 0 ||
-                    typeof entry[1] !== "boolean") {
+                const key = Array.isArray(entry) ? variableKey(entry[0]) : undefined;
+                if (key === undefined || typeof entry[1] !== "boolean")
                     throw new Error(`Invalid trigger manager state: ${scope} variable`);
-                }
-                if (variables.has(entry[0])) {
-                    throw new Error(`Invalid trigger manager state: duplicate ${scope} variable ${entry[0]}`);
-                }
-                variables.set(entry[0], new Variable("No name", entry[1], scope === "global"));
+                const type = typeof entry[0];
+                const seen = inputTypes.get(key) ?? new Set<string>();
+                if (seen.has(type))
+                    throw new Error(`Invalid trigger manager state: duplicate ${scope} variable ${key}`);
+                // Pre-fix saves could contain both a declared string and a numeric slot
+                // written by a local script. Its runtime write wins in either tuple order.
+                if (!seen.has("number")) variables.set(key, new Variable("No name", entry[1], scope === "global"));
+                seen.add(type); inputTypes.set(key, seen);
             }
             return variables;
         };
@@ -934,13 +1018,35 @@ export class TriggerManager {
                 finished: entry.finished,
                 remaining,
                 eventMarks,
+                applyConditionProgress: prepareConditionProgress(instance, entry),
                 markedForDestruction: entry.markedForDestruction ?? false,
             });
         }
-        if (strict && seenTriggers.size !== this.triggerInstances.size) {
+        const retiredTriggers = new Set<string>(), retiredTags = new Set<string>();
+        if (candidate.retired !== undefined) {
+            const retired = candidate.retired;
+            if (!retired || !Array.isArray(retired.triggers) || !Array.isArray(retired.tags))
+                throw new Error("Invalid trigger manager state: retired collections");
+            for (const id of retired.triggers) {
+                if (typeof id !== "string" || !id || retiredTriggers.has(id) || seenTriggers.has(id) ||
+                    (!this.triggerInstances.has(id) && !this.retiredTriggerIds.has(id)))
+                    throw new Error("Invalid trigger manager state: retired trigger " + id);
+                retiredTriggers.add(id);
+            }
+            for (const id of retired.tags) {
+                if (typeof id !== "string" || !id || retiredTags.has(id) || !this.tagRuntimes.has(id) ||
+                    pendingTagDestructions.has(id) || restores.some(r => triggerBelongsToTag(r.instance.trigger, id)))
+                    throw new Error("Invalid trigger manager state: retired tag " + id);
+                retiredTags.add(id);
+            }
+            if (strict && ([...this.retiredTriggerIds].some(id => !retiredTriggers.has(id)) ||
+                [...this.tagRuntimes.values()].some(tag => tag.destroyed && !retiredTags.has(tag.id))))
+                throw new Error("Cannot restore trigger state: cannot revive a retired trigger or tag");
+        }
+        if (strict && [...this.triggerInstances.keys()].some(id => !seenTriggers.has(id) && !retiredTriggers.has(id))) {
             throw new Error("Cannot restore trigger state: trigger snapshot is incomplete");
         }
-        return { restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
+        return { retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
     }
 
     update(context: GameContext): void {
@@ -1260,13 +1366,17 @@ export class TriggerManager {
         }
     }
 
+    private retireTrigger(id: string): void {
+        if (this.triggerInstances.delete(id)) this.retiredTriggerIds.add(id);
+    }
+
     private processDeferredDestruction(): void {
         const markedTriggerIds = [...this.triggerInstances.entries()]
             .filter(([, instance]) => instance.markedForDestruction)
             .map(([id]) => id)
             .sort(compareText);
         for (const id of markedTriggerIds) {
-            this.triggerInstances.delete(id);
+            this.retireTrigger(id);
         }
         const tagIds = [...this.pendingTagDestructions].sort(compareText);
         for (const id of tagIds) {
@@ -1279,7 +1389,7 @@ export class TriggerManager {
                 .map(([triggerId]) => triggerId)
                 .sort(compareText);
             for (const triggerId of triggerIds) {
-                this.triggerInstances.delete(triggerId);
+                this.retireTrigger(triggerId);
             }
             if (runtime) {
                 this.detachAllTargets(runtime);
@@ -1343,12 +1453,14 @@ export class TriggerManager {
         if (!runtime) {
             const normalized = id.toLocaleLowerCase("en-US");
             runtime = [...this.tagRuntimes.values()].find(candidate =>
+                candidate.id.toLocaleLowerCase("en-US") === normalized ||
                 keyOf(candidate.tag?.name).toLocaleLowerCase("en-US") === normalized);
             if (runtime) {
                 id = runtime.id;
             }
         }
-        runtime ??= this.ensureTagRuntime(id);
+        // A bad DestroyTag operand is not an authored tag and must not produce a save tombstone.
+        if (!runtime || runtime.destroyed) return;
         this.markTagForDestruction(id, runtime);
         for (const instance of [...this.triggerInstances.values()]) {
             if (!triggerBelongsToTag(instance.trigger, id)) {
@@ -1367,28 +1479,34 @@ export class TriggerManager {
         }
     }
 
-    getGlobalVariable(id: string): boolean {
-        return !!this.globalVariables.get(id)?.value;
+    getGlobalVariable(id: string | number): boolean {
+        const key = variableKey(id);
+        return key !== undefined && !!this.globalVariables.get(key)?.value;
     }
 
-    toggleGlobalVariable(id: string, value: boolean): void {
-        const variable = this.globalVariables.get(id);
+    toggleGlobalVariable(id: string | number, value: boolean): void {
+        const key = variableKey(id);
+        if (key === undefined) return;
+        const variable = this.globalVariables.get(key);
         if (variable === undefined) {
-            this.globalVariables.set(id, new Variable("No name", value, true));
+            this.globalVariables.set(key, new Variable("No name", value, true));
         }
         else {
             variable.value = value;
         }
     }
 
-    getLocalVariable(id: string): boolean {
-        return !!this.localVariables.get(id)?.value;
+    getLocalVariable(id: string | number): boolean {
+        const key = variableKey(id);
+        return key !== undefined && !!this.localVariables.get(key)?.value;
     }
 
-    toggleLocalVariable(id: string, value: boolean): void {
-        const variable = this.localVariables.get(id);
+    toggleLocalVariable(id: string | number, value: boolean): void {
+        const key = variableKey(id);
+        if (key === undefined) return;
+        const variable = this.localVariables.get(key);
         if (variable === undefined) {
-            this.localVariables.set(id, new Variable("No name", value, false));
+            this.localVariables.set(key, new Variable("No name", value, false));
         }
         else {
             variable.value = value;

@@ -1,3 +1,4 @@
+import { mountStandaloneGameResources } from "./mountStandaloneGameResources";
 import { DataStream } from '../../data/DataStream';
 import { MixFile } from '../../data/MixFile';
 import { MixEntry } from '../../data/MixEntry';
@@ -275,7 +276,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const gameResBoxApi = new GameResBoxApi(this.strings, this.rootEl, this.fsAccessLib as any);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
@@ -714,9 +715,7 @@ export class GameRes {
                 console.info("Mixes are valid.");
             }
         }
-        await vfs.loadStandaloneFiles({
-            exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
-        });
+        await mountStandaloneGameResources(vfs);
         await vfs.loadExtraMixFiles(Engine.getActiveEngine(), GAME_PROFILES[this.profile], {
             deferMapArchives: true,
             deferAfterProfileFiles: true,

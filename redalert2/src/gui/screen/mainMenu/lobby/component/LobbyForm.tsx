@@ -28,6 +28,7 @@ interface LobbyFormProps {
     hostTeams?: boolean;
     destroyableBridges: boolean;
     multiEngineer: boolean;
+    showMultiEngineer?: boolean;
     multiEngineerCount?: number;
     noDogEngiKills: boolean;
     gameSpeed: number;
@@ -182,12 +183,13 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                 <span>{strings.get("GUI:DestroyableBridges")}</span>
               </label>
             </div>
-            <div data-r-tooltip={strings.get("STT:MultiEngineer", props.multiEngineerCount)}>
+            {props.showMultiEngineer !== false && <div data-r-tooltip={props.multiEngineerCount === undefined
+                ? undefined : strings.get("STT:MultiEngineer", props.multiEngineerCount)}>
               <label>
                 <input type="checkbox" name="multiEngineer" checked={props.multiEngineer} onChange={(e) => this.props.onToggleMultiEngineer?.(e.target.checked)} disabled={!isHost}/>{" "}
                 <span>{strings.get("GUI:MultiEngineer")}</span>
               </label>
-            </div>
+            </div>}
             <div data-r-tooltip={strings.get("STT:NoDogEngiKills")}>
               <label>
                 <input type="checkbox" name="noDogEngiKills" checked={props.noDogEngiKills} onChange={(e) => this.props.onToggleNoDogEngiKills?.(e.target.checked)} disabled={!isHost}/>{" "}

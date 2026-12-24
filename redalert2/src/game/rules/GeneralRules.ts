@@ -22,6 +22,7 @@ import {
 } from '@/extensions/ares/AresGeneralRules';
 import { parseAresAIGeneralRules, type AresAIGeneralRules } from '@/extensions/ares/AresAIGeneralRules';
 import { parseAresDegradeGeneralRules, type AresDegradeGeneralRules } from '@/extensions/ares/AresDegrade';
+import { readEngineerCaptureRules, type MultiEngineerPolicy } from "./MultiEngineerPolicy";
 export enum PrereqCategory {
     Power = 0,
     Factory = 1,
@@ -233,7 +234,7 @@ export class GeneralRules {
      */
     public empulseSparkles?: string;
     public veteran!: VeteranRules;
-    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader): void {
+    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader, engineerPolicy: MultiEngineerPolicy = "legacy"): void {
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
         this.secretLabRules = parseAresSecretLabRules(ini);
         // Ares `[General]` extension keys (self-heal defaults, special-unit
@@ -294,9 +295,7 @@ export class GeneralRules {
         this.hunterSeekerDescentSpeed = ini.getNumber('HunterSeekerDescentSpeed');
         this.hunterSeekerEmergeSpeed = ini.getNumber('HunterSeekerEmergeSpeed');
         this.engineer = ini.getString('Engineer');
-        this.engineerCaptureLevel = ini.getFixed('EngineerCaptureLevel', 0.25);
-        this.engineerDamage = ini.getFixed('EngineerDamage', 0.437);
-        this.engineerAlwaysCaptureTech = ini.getBool('EngineerAlwaysCaptureTech', true);
+        Object.assign(this, readEngineerCaptureRules(ini, engineerPolicy));
         this.enemyInsignia = ini.getBool('EnemyInsignia', true);
         this.flightLevel = ini.getNumber('FlightLevel');
         this.guardAreaTargetingDelay = ini.getNumber('GuardAreaTargetingDelay');

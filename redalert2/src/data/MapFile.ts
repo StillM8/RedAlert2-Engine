@@ -215,7 +215,10 @@ export class MapFile extends IniFile {
         this.specialFlags = new SpecialFlags().read(this.getOrCreateSection("SpecialFlags"));
         this.houses = this.readHouses();
         this.houseSections = new Map(this.houses.map((house) => [house.sectionName, house]));
-        this.isCampaign = Boolean(
+        // Retail multiplayer maps keep editor defaults such as OneTimeOnly
+        // (and sometimes a Player house). These are not mission launch data
+        // on a map explicitly authored for multiplayer.
+        this.isCampaign = !basic?.getBool("MultiplayerOnly", false) && Boolean(
             this.player ||
             this.nextScenario ||
             this.altNextScenario ||

@@ -7,6 +7,7 @@ import { getGameProfile } from "@/engine/GameProfile";
 import { Rules } from "@/game/rules/Rules";
 import { Art } from "@/game/art/Art";
 import { IniFile } from "@/data/IniFile";
+import { MapFile } from "@/data/MapFile";
 import { ObjectType } from "@/engine/type/ObjectType";
 
 /**
@@ -66,6 +67,16 @@ describe.skipIf(!RETAIL_AVAILABLE)("retail Red Alert 2 / Yuri's Revenge content"
         // The retail country catalog must be intact: the Mods menu and the
         // lobby select by country.
         expect(rules.getMultiplayerCountries().length).toBeGreaterThan(2);
+    }, 180_000);
+
+    test("official multiplayer maps keep their real starts instead of entering campaign validation", async () => {
+        const { vfs } = await createRetailVfs(RETAIL_INSTALL);
+        for (const [filename, starts] of [["mp02t2.map", 2], ["mp03t4.map", 4]] as const) {
+            const map = new MapFile(vfs.openFile(filename));
+            expect(map.getSection("Basic")?.getBool("MultiplayerOnly")).toBe(true);
+            expect(map.isCampaign).toBe(false);
+            expect(map.startingLocations).toHaveLength(starts);
+        }
     }, 180_000);
 
     test("every retail object type resolves to rules and to art", async () => {

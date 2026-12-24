@@ -15,6 +15,20 @@ export interface ExtensionFeature {
  */
 export const DEFAULT_ARES_FEATURES: readonly ExtensionFeature[] = [
     {
+        id: "ares.docs.restored-multiengineer",
+        description: "Authored engineer capture threshold, damage and original tech ownership",
+        implemented: false, parserImplemented: true, runtimeImplemented: true,
+        tests: ["AresEngineerCaptureRuntime.test.ts", "MultiEngineerScenario.test.ts", "WorldStateSnapshot.test.ts"],
+        notes: "Command, HP, owner, capture event and built-in cursor verified on authored fixtures. Custom cursor art, native release comparison and network play are open.",
+    },
+    {
+        id: "ares.docs.restored-multiengineercheckbox",
+        description: "AllowMultiEngineer skirmish menu policy",
+        implemented: false, parserImplemented: true, runtimeImplemented: true,
+        tests: ["AresMultiEngineerPolicy.test.ts", "MultiEngineerScenario.test.ts"],
+        notes: "Ares profile and explicit YR UI declarations select the effective policy. No native GUI, multiplayer or named release parity claimed.",
+    },
+    {
         id: "ares.additional-armor-types",
         description: "Additional ArmorTypes and per-armor Versus values",
         implemented: true,

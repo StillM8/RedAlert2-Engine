@@ -1,3 +1,4 @@
+import { isLooseVisualResource, looseVisualExtensions } from "../LooseVisualResources";
 import { MixFile } from '../../data/MixFile';
 import { Engine, EngineType } from '../Engine';
 import { sleep } from '../../util/time';
@@ -50,10 +51,11 @@ function collectRootResourceNames(sourceEntries: readonly string[]): string[] {
     return [...names.values()].sort((left, right) => left.localeCompare(right));
 }
 
+const themeSettings = ["theme.ini", "thememd.ini", "thememo.ini"];
 function isLooseAudioResource(filename: string): boolean {
     return isRootFileName(filename) && (
         /^(?:audio|ares)(?:\d{2})?\.(?:bag|idx)$/i.test(filename) ||
-        /\.wav$/i.test(filename)
+        /\.wav$/i.test(filename) || themeSettings.includes(filename.toLowerCase())
     );
 }
 function formatBytes(bytes: number): string {
@@ -83,6 +85,37 @@ function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Arr
 }
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
+
+/** Import supported root artwork and audio from an original installation, not from our bundle.
+ * Do not descend into mod folders or import arbitrary install entries in this legacy importer.
+ */
+export async function copyRootLooseGameFiles(
+    sourceRoot: RealFileSystemDir, targetRoot: RealFileSystemDir,
+    onImport?: (name: string) => void,
+): Promise<string[]> {
+    const names: string[] = [];
+    for await (const handle of sourceRoot.getFileHandles()) {
+        if (isRootFileName(handle.name) && (isLooseAudioResource(handle.name) || isLooseVisualResource(handle.name))) {
+            names.push(handle.name);
+        }
+    }
+    const imported = new Set<string>();
+    for (const name of names.sort()) {
+        const key = name.toLowerCase();
+        if (imported.has(key)) continue;
+        let file: VirtualFile;
+        try {
+            file = await sourceRoot.openFile(name);
+        } catch (error) {
+            if (error instanceof VfsFileNotFoundError) continue;
+            throw error;
+        }
+        onImport?.(name);
+        await targetRoot.writeFile(file, key);
+        imported.add(key);
+    }
+    return [...imported];
+}
 
 /** Copy profile-declared loose support files beside imported game archives. */
 export async function copyProfileLooseResourceFiles(
@@ -279,6 +312,11 @@ export class GameResImporter {
             }
             const extractionPlans = [
                 { entryName: "*.mix", matches: (name: string) => /\.mix$/i.test(name) },
+                ...themeSettings.map(entryName => ({ entryName, matches: (name: string) => name.toLowerCase() === entryName })),
+                ...[...looseVisualExtensions, "wav"].map(ext => ({
+                    entryName: "*." + ext,
+                    matches: (name: string) => isRootFileName(name) && name.toLowerCase().endsWith("." + ext),
+                })),
                 { entryName: "audio*.bag", matches: (name: string) => /^audio.*\.bag$/i.test(name) },
                 { entryName: "audio*.idx", matches: (name: string) => /^audio.*\.idx$/i.test(name) },
                 { entryName: "ares*.bag", matches: (name: string) => /^ares.*\.bag$/i.test(name) },
@@ -312,23 +350,24 @@ export class GameResImporter {
                 const extractedNames = extractedEntryNames.filter(matches);
                 for (const extractedName of extractedNames) {
                     onProgress(S.get("ts:import_importing", extractedName));
+                    let fileData: VirtualFile;
                     try {
-                        const fileData = this.readFileFromEmFs(sevenZipModule.FS, extractedName);
+                        fileData = this.readFileFromEmFs(sevenZipModule.FS, extractedName);
                         sevenZipModule.FS.unlink(extractedName);
-                        if (/\.mix$/i.test(extractedName)) {
-                            importedMixes.add(extractedName.toLocaleLowerCase("en-US"));
-                            await this.importMixArchive(fileData, targetRfsRootDir, onProgress, S);
-                        }
-                        else {
-                            await targetRfsRootDir.writeFile(fileData, extractedName.toLocaleLowerCase("en-US"));
-                        }
                     }
                     catch (e: any) {
-                        if (e.errno === 44 && entryName !== "*.mix") {
-                            console.warn(`Resource "${extractedName}" disappeared from the archive extraction FS. Skipping.`);
-                            continue;
-                        }
-                        throw new GameResFileNotFoundError(extractedName);
+                        if (e?.errno !== 44 && !(e instanceof VfsFileNotFoundError)) throw e;
+                        if (entryName === "*.mix") throw new GameResFileNotFoundError(extractedName);
+                        console.warn(`Resource "${extractedName}" disappeared from the archive extraction FS. Skipping.`);
+                        continue;
+                    }
+                    // Nested MIX errors and storage failures are not a missing ZIP entry.
+                    if (/\.mix$/i.test(extractedName)) {
+                        importedMixes.add(extractedName.toLocaleLowerCase("en-US"));
+                        await this.importMixArchive(fileData, targetRfsRootDir, onProgress, S);
+                    }
+                    else {
+                        await targetRfsRootDir.writeFile(fileData, extractedName.toLocaleLowerCase("en-US"));
                     }
                 }
             }
@@ -396,21 +435,8 @@ export class GameResImporter {
                 }
                 await this.importMixArchive(virtualFile, targetRfsRootDir, onProgress, S);
             }
-            for (const resourceName of sourceEntries.filter(isLooseAudioResource)) {
-                const actualFileName = sourceEntries.find(entry => stringUtils.equalsIgnoreCase(entry, resourceName)) || resourceName;
-                try {
-                    onProgress(S.get("ts:import_importing", actualFileName));
-                    const virtualFile = await sourceDirWrapper.openFile(actualFileName);
-                    await targetRfsRootDir.writeFile(virtualFile, actualFileName.toLocaleLowerCase("en-US"));
-                }
-                catch (e: any) {
-                    if (e instanceof VfsFileNotFoundError) {
-                        console.warn(`Loose audio resource "${actualFileName}" disappeared during import. Skipping.`);
-                        continue;
-                    }
-                    throw e;
-                }
-            }
+            await copyRootLooseGameFiles(sourceDirWrapper, targetRfsRootDir,
+                name => onProgress(S.get("ts:import_importing", name)));
             const detectedSourceProfile = detectContentProfile(sourceEntries);
             const looseResourceProfile = detectedSourceProfile === "mental-omega"
                 ? detectedSourceProfile
@@ -763,18 +789,16 @@ export class GameResImporter {
     }
     private async importSplashImage(ra2MixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<Blob | undefined> {
         console.log('[GameResImporter] Starting splash image import from ra2.mix...');
-        const ra2Mix = new MixFile(ra2MixVirtualFile.stream as DataStream);
+        const ra2Mix = new MixFile(ra2MixVirtualFile.stream as DataStream, { strictIndex: true });
         if (!ra2Mix.containsFile("local.mix")) {
             throw new GameResFileNotFoundError("local.mix");
         }
         console.log('[GameResImporter] Found local.mix, opening...');
         const localMixFile = ra2Mix.openFile("local.mix");
-        const localMix = new MixFile(localMixFile.stream);
-        if (!localMix.containsFile("glsl.shp")) {
-            throw new GameResFileNotFoundError("glsl.shp");
-        }
-        if (!localMix.containsFile("gls.pal")) {
-            throw new GameResFileNotFoundError("gls.pal");
+        const localMix = new MixFile(localMixFile.stream, { strictIndex: true });
+        if (!localMix.containsFile("glsl.shp") || !localMix.containsFile("gls.pal")) {
+            console.info("[GameResImporter] No complete splash image in local.mix; skipping the optional splash.");
+            return undefined;
         }
         console.log('[GameResImporter] Found glsl.shp and gls.pal, extracting...');
         const glslShpFile = localMix.openFile("glsl.shp");

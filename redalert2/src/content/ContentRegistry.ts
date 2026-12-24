@@ -4,7 +4,9 @@ import {
     isContentImportTransactionName,
     type InstalledContentMetadata,
 } from "@/content/ContentIdentity";
-import { gamePathKey } from "@/engine/GamePath";
+import { Config } from "@/Config";
+import { IniFile } from "@/data/IniFile";
+import { gamePathKey, tryNormalizeGamePath } from "@/engine/GamePath";
 import { detectContentProfile, GAME_PROFILES, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
 
 export type BuiltinContentId = "builtin:ra2" | "builtin:yr" | "builtin:mental-omega";
@@ -97,6 +99,30 @@ function metadataBaseProfile(metadata: Partial<InstalledContentMetadata> | undef
     return metadata?.baseProfile === "ra2" || metadata?.baseProfile === "yr"
         ? metadata.baseProfile
         : undefined;
+}
+
+function installedModProfiles(metadata: Partial<InstalledContentMetadata>): {
+    profileId: GameProfileId;
+    baseProfile: "ra2" | "yr";
+} {
+    const declaredBase = metadataBaseProfile(metadata);
+    const profileId = metadataProfile(metadata) ?? declaredBase ?? "ra2";
+    // Metadata selects a runtime, not a source of base archives. A stale or
+    // contradictory RA2 declaration must never make a YR/Ares runtime usable
+    // on a base that only supports the original game.
+    const baseProfile = declaredBase === "yr" ? "yr" : baseProfileForRuntime(profileId);
+    return { profileId, baseProfile };
+}
+
+type BaseProfile = "ra2" | "yr";
+
+interface ContentAvailability {
+    root?: FileSystemDirectoryHandle;
+    storageSupported: boolean;
+    inventoryKnown: boolean;
+    baseProfiles: Set<BaseProfile>;
+    isMentalOmegaInstalled: boolean;
+    detectedProfile: GameProfileId;
 }
 
 async function directoryEntries(directory: FileSystemDirectoryHandle): Promise<[string, FileSystemHandle][]> {
@@ -220,9 +246,10 @@ export class ContentRegistry {
         const explicitContent = parseContentSelectionId(url.searchParams.get("content"));
         const legacyMod = url.searchParams.get("mod");
         const requested = explicitContent ?? (legacyMod ? parseContentSelectionId(`mod:${legacyMod}`) : undefined);
+        const availability = await this.inspectAvailability();
         if (requested) {
-            const selection = await this.selectionFromId(requested, fallbackProfile);
-            if (selection && await this.isSelectionAvailable(selection.id) !== false) {
+            const selection = await this.availableSelectionFromId(requested, fallbackProfile, availability);
+            if (selection) {
                 persistContentSelection(selection.id, options.storage);
                 return selection;
             }
@@ -230,11 +257,10 @@ export class ContentRegistry {
 
         const persistedId = readPersistedContentSelection(options.storage);
         if (persistedId) {
-            const persistedSelection = await this.selectionFromId(persistedId, fallbackProfile);
-            const isAvailable = persistedSelection
-                ? await this.isSelectionAvailable(persistedSelection.id)
-                : false;
-            if (persistedSelection && isAvailable !== false) {
+            const persistedSelection = persistedId === requested
+                ? undefined // An unavailable explicit selection was already checked above.
+                : await this.availableSelectionFromId(persistedId, fallbackProfile, availability);
+            if (persistedSelection) {
                 return persistedSelection;
             }
             // A deleted mod or removed base game must not trap the next boot
@@ -245,7 +271,7 @@ export class ContentRegistry {
         // A complete installation can be selected as one game folder on
         // mobile. Once the native shell seeds it into OPFS, select its most
         // specific recognized profile without requiring a second import.
-        const detectedProfile = await this.detectImportedProfile();
+        const detectedProfile = availability.detectedProfile;
         const builtinId: BuiltinContentId = detectedProfile === "mental-omega"
             ? "builtin:mental-omega"
             : detectedProfile === "yr" ? "builtin:yr" : "builtin:ra2";
@@ -253,19 +279,11 @@ export class ContentRegistry {
     }
 
     async listLibrary(): Promise<ContentLibraryItem[]> {
-        if (typeof navigator.storage?.getDirectory !== "function") {
-            return this.builtinItems(new Set(), false);
-        }
-        const root = await navigator.storage.getDirectory();
-        const rootFiles: string[] = [];
-        for (const [name, handle] of await directoryEntries(root)) {
-            if (handle.kind === "file") {
-                rootFiles.push(name);
-            }
-        }
-        const baseProfiles = this.detectBaseProfiles(rootFiles);
-        const isMentalOmegaInstalled = baseProfiles.has("yr") && detectContentProfile(rootFiles) === "mental-omega";
+        const { root, baseProfiles, isMentalOmegaInstalled } = await this.inspectAvailability();
         const items = this.builtinItems(baseProfiles, isMentalOmegaInstalled);
+        if (!root) {
+            return items;
+        }
         let modsDirectory: FileSystemDirectoryHandle;
         try {
             modsDirectory = await root.getDirectoryHandle("mods");
@@ -285,10 +303,7 @@ export class ContentRegistry {
             if (!metadata || await hasImportInProgressMarker(modDirectory)) {
                 continue;
             }
-            const metadataBase = metadataBaseProfile(metadata);
-            const resolvedProfile = metadataProfile(metadata) ??
-                (metadataBase === "yr" ? "yr" : "ra2");
-            const baseProfile = metadataBase ?? baseProfileForRuntime(resolvedProfile);
+            const { profileId: resolvedProfile, baseProfile } = installedModProfiles(metadata);
             const extensions = Array.isArray(metadata?.extensions)
                 ? metadata.extensions.filter((extension): extension is string => typeof extension === "string")
                 : resolvedProfile === "mental-omega" ? ["ares"] : [];
@@ -308,86 +323,45 @@ export class ContentRegistry {
         return items;
     }
 
-    private async selectionFromId(id: ContentSelectionId, fallbackProfile: GameProfileId): Promise<ContentSelection | undefined> {
+    private async availableSelectionFromId(
+        id: ContentSelectionId,
+        fallbackProfile: GameProfileId,
+        availability: ContentAvailability,
+    ): Promise<ContentSelection | undefined> {
         if (isBuiltinContentId(id)) {
-            return { id, kind: "builtin", profileId: profileForBuiltin(id) };
+            const profileId = profileForBuiltin(id);
+            const available = id === "builtin:mental-omega"
+                ? availability.isMentalOmegaInstalled
+                : availability.baseProfiles.has(baseProfileForRuntime(profileId));
+            return available || !availability.inventoryKnown
+                ? { id, kind: "builtin", profileId }
+                : undefined;
         }
         const modId = id.slice("mod:".length);
         if (isContentImportTransactionName(modId)) {
             return undefined;
         }
-        const installed = await this.findInstalledMod(modId);
-        if (installed?.exists === false) {
-            return undefined;
-        }
-        return {
-            id,
-            kind: "mod",
-            modId,
-            profileId: metadataProfile(installed?.metadata) ?? installed?.profileId ?? fallbackProfile,
-        };
-    }
-
-    private async findInstalledMod(modId: string): Promise<{
-        exists: boolean;
-        metadata?: Partial<InstalledContentMetadata>;
-        profileId?: GameProfileId;
-    } | undefined> {
-        if (typeof navigator.storage?.getDirectory !== "function") {
-            return undefined;
+        if (!availability.root) {
+            // Keep the legacy route resolver usable where storage APIs are
+            // absent (e.g. unit tests or an embedded host), but a manifest
+            // alone cannot establish that an imported mod is installed.
+            return !availability.storageSupported && !availability.inventoryKnown
+                ? { id, kind: "mod", modId, profileId: fallbackProfile }
+                : undefined;
         }
         try {
-            const root = await navigator.storage.getDirectory();
-            const mods = await root.getDirectoryHandle("mods");
+            const mods = await availability.root.getDirectoryHandle("mods");
             const mod = await mods.getDirectoryHandle(modId);
             const metadata = await readGeneratedMetadata(mod);
             if (!metadata || await hasImportInProgressMarker(mod)) {
-                return { exists: false };
+                return undefined;
             }
-            return {
-                exists: true,
-                metadata,
-                profileId: metadataProfile(metadata),
-            };
-        }
-        catch {
-            return { exists: false };
-        }
-    }
-
-    private async isSelectionAvailable(id: ContentSelectionId): Promise<boolean | undefined> {
-        if (typeof navigator.storage?.getDirectory !== "function") {
-            return undefined;
-        }
-        try {
-            const root = await navigator.storage.getDirectory();
-            const rootFiles: string[] = [];
-            for (const [name, handle] of await directoryEntries(root)) {
-                if (handle.kind === "file") {
-                    rootFiles.push(name);
-                }
-            }
-            const baseProfiles = this.detectBaseProfiles(rootFiles);
-            if (id.startsWith("mod:")) {
-                const installed = await this.findInstalledMod(id.slice("mod:".length));
-                if (!installed) {
-                    return undefined;
-                }
-                if (!installed.exists) {
-                    return false;
-                }
-                const profileId = metadataProfile(installed.metadata) ?? installed.profileId;
-                const baseProfile = metadataBaseProfile(installed.metadata) ??
-                    (profileId ? baseProfileForRuntime(profileId) : undefined);
-                return baseProfile ? baseProfiles.has(baseProfile) : false;
-            }
-            if (!isBuiltinContentId(id)) {
-                return false;
-            }
-            if (id === "builtin:mental-omega") {
-                return baseProfiles.has("yr") && detectContentProfile(rootFiles) === "mental-omega";
-            }
-            return baseProfiles.has(baseProfileForRuntime(profileForBuiltin(id)));
+            const { profileId, baseProfile } = installedModProfiles(metadata);
+            // Unlike legacy builtin routes, an installed mod must have a
+            // proven base even if the root inventory could not be enumerated.
+            return availability.baseProfiles.has(baseProfile)
+                ? { id, kind: "mod", modId, profileId }
+                : undefined;
         }
         catch {
             return undefined;
@@ -395,74 +369,112 @@ export class ContentRegistry {
     }
 
     /**
-     * The profile of a game installation that is served over HTTP.
-     *
-     * The manifest names the files of the installation, so the profile is
-     * recognised the same way as for a local one.
+     * Take one fresh inventory of the local root and configured served game.
+     * Each source must independently contain its required base archives:
+     * combining two partial installs can select a runtime neither can boot.
+     * Only the independently complete profile sets are combined.
      */
-    private async detectServedProfile(): Promise<GameProfileId | undefined> {
-        const baseUrl = this.getGameResHttpBaseUrl();
-        if (!baseUrl) {
-            return undefined;
+    private async inspectAvailability(): Promise<ContentAvailability> {
+        const storageSupported = typeof globalThis.navigator?.storage?.getDirectory === "function";
+        let root: FileSystemDirectoryHandle | undefined;
+        let localFiles: string[] | undefined;
+        if (storageSupported) {
+            try {
+                root = await navigator.storage.getDirectory();
+                localFiles = (await directoryEntries(root))
+                    .filter(([, handle]) => handle.kind === "file")
+                    .map(([name]) => name);
+            }
+            catch {
+                // No usable local inventory. The served source may still
+                // independently prove that its own base files are complete.
+            }
         }
+        const baseUrl = await this.getGameResHttpBaseUrl();
+        const servedFiles = baseUrl ? await this.readServedFiles(baseUrl) : undefined;
+        const localProfiles = this.detectBaseProfiles(localFiles ?? []);
+        const servedProfiles = this.detectBaseProfiles(servedFiles ?? []);
+        const localMentalOmega = localProfiles.has("yr") && detectContentProfile(localFiles ?? []) === "mental-omega";
+        const servedMentalOmega = servedProfiles.has("yr") && detectContentProfile(servedFiles ?? []) === "mental-omega";
+        const baseProfiles = new Set([...localProfiles, ...servedProfiles]);
+        const isMentalOmegaInstalled = localMentalOmega || servedMentalOmega;
+
+        // An explicitly configured, complete served install is still the
+        // default for auto-boot (the player may be testing a different game
+        // from the local one). If it is incomplete/unreachable, fall back to
+        // the complete local profile instead of trusting a mod-only hint.
+        const detectedProfile = servedMentalOmega ? "mental-omega"
+            : servedProfiles.has("yr") ? "yr"
+            : servedProfiles.has("ra2") ? "ra2"
+            : localMentalOmega ? "mental-omega"
+            : localProfiles.has("yr") ? "yr" : "ra2";
+        return {
+            root,
+            storageSupported,
+            inventoryKnown: localFiles !== undefined || baseUrl !== undefined,
+            baseProfiles,
+            isMentalOmegaInstalled,
+            detectedProfile,
+        };
+    }
+
+    private async readServedFiles(baseUrl: string): Promise<string[] | undefined> {
         try {
-            const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/manifest.json`);
+            const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/manifest.json`, { cache: "no-store" });
             if (!response.ok) {
                 return undefined;
             }
-            const manifest = await response.json() as { files?: string[] };
-            if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+            const manifest: unknown = await response.json();
+            const files = manifest && typeof manifest === "object"
+                ? (manifest as { files?: unknown }).files
+                : undefined;
+            if (!Array.isArray(files) || files.length === 0 ||
+                !files.every((name): name is string => typeof name === "string" && !!tryNormalizeGamePath(name))) {
+                // The mount expects well-formed game paths. A corrupt entry
+                // invalidates the manifest instead of falsely reporting a
+                // ready library that cannot mount later in GameRes.init.
                 return undefined;
             }
-            return detectContentProfile(manifest.files);
+            return files;
         }
         catch {
             return undefined;
         }
     }
 
-    /** The address a game installation is served from, if one is configured. */
-    private getGameResHttpBaseUrl(): string | undefined {
+    /** App.tsx resolves its splash/profile before Application.loadConfig. */
+    private async getGameResHttpBaseUrl(): Promise<string | undefined> {
         try {
-            const url = (window as any).__ra2debug?.config?.gameResHttpBaseUrl;
-            if (typeof url === "string" && url) {
-                return url;
+            if (typeof window === "undefined") {
+                return undefined;
             }
-        }
-        catch {
-        }
-        return undefined;
-    }
-
-    private async detectImportedProfile(): Promise<GameProfileId> {
-        const servedProfile = await this.detectServedProfile();
-        if (servedProfile) {
-            return servedProfile;
-        }
-        if (typeof navigator.storage?.getDirectory !== "function") {
-            return "ra2";
-        }
-        try {
-            const root = await navigator.storage.getDirectory();
-            const rootFiles: string[] = [];
-            for (const [name, handle] of await directoryEntries(root)) {
-                if (handle.kind === "file") {
-                    rootFiles.push(name);
+            let config: Config | undefined = (window as any).__ra2debug?.config;
+            if (!config) {
+                // Avoid clearing a valid persisted HTTP-backed mod during
+                // cold boot merely because the live config is not loaded yet.
+                // Read the same config the application itself will use.
+                const response = await fetch("/config.ini", { cache: "no-store" });
+                if (!response.ok) {
+                    return undefined;
                 }
+                config = new Config();
+                config.load(new IniFile(await response.text()));
             }
-            const baseProfiles = this.detectBaseProfiles(rootFiles);
-            if (baseProfiles.has("yr")) {
-                return detectContentProfile(rootFiles) === "mental-omega" ? "mental-omega" : "yr";
-            }
-            return "ra2";
+            const url = config.gameResHttpBaseUrl;
+            return typeof url === "string" && url ? url : undefined;
         }
         catch {
-            return "ra2";
+            return undefined;
         }
     }
 
     private detectBaseProfiles(files: Iterable<string>): Set<"ra2" | "yr"> {
-        const names = new Set([...files].map((file) => gamePathKey(file)));
+        // GameRes checks root archive names at mount time. Nested entries
+        // may be useful to a profile, but must not satisfy the base check.
+        const names = new Set([...files].flatMap((file) => {
+            const normalized = tryNormalizeGamePath(file);
+            return normalized ? [gamePathKey(normalized)] : [];
+        }));
         const result = new Set<"ra2" | "yr">();
         if (GAME_PROFILES.ra2.requiredFiles.every((file) => names.has(gamePathKey(file)))) {
             result.add("ra2");

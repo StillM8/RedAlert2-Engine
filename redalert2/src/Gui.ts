@@ -26,7 +26,7 @@ import { AudioSystem } from './engine/sound/AudioSystem.js';
 import { Sound } from './engine/sound/Sound.js';
 import { SoundSpecs } from './engine/sound/SoundSpecs.js';
 import { Music } from './engine/sound/Music.js';
-import { MusicSpecs } from './engine/sound/MusicSpecs.js';
+import { createGameMusic } from './engine/sound/GameMusic';
 import { LocalPrefs, StorageKey } from './LocalPrefs.js';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions.js';
 import { FullScreen } from './gui/FullScreen.js';
@@ -398,6 +398,8 @@ export class Gui {
         const { TestEntryScreen } = await import('./gui/screen/mainMenu/main/TestEntryScreen.js');
         subScreens.set(MainMenuScreenType.TestEntry, TestEntryScreen);
         subScreens.set(MainMenuScreenType.LanSetup, LanSetupScreen);
+        const { CnCNetScreen } = await import('./gui/screen/mainMenu/cncnet/CnCNetScreen.js');
+        subScreens.set(MainMenuScreenType.CnCNet, CnCNetScreen);
         const { InfoAndCreditsScreen } = await import('./gui/screen/mainMenu/infoAndCredits/InfoAndCreditsScreen.js');
         const { CreditsScreen } = await import('./gui/screen/mainMenu/credits/CreditsScreen.js');
         subScreens.set(MainMenuScreenType.InfoAndCredits, InfoAndCreditsScreen);
@@ -430,7 +432,7 @@ export class Gui {
             const { ReplayStorageMemStorage } = await import('./gui/replay/ReplayStorageMemStorage.js');
             replayManager = new ReplayManager(new ReplayStorageMemStorage());
         }
-        const rules = new Rules(Engine.getRules(), undefined);
+        const rules = new Rules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy());
         const mainMenuRootScreen = new MainMenuRootScreen(subScreens, this.uiScene, this.strings, Engine.images, this.jsxRenderer, this.messageBoxApi, this.appVersion, this.config, videoSrc, this.sound, this.music, this.generalOptions, this.localPrefs, this.fullScreen, this.mixer, this.keyBinds, this.rootController, rules);
         (mainMenuRootScreen as any).replayManager = replayManager;
         this.rootController.addScreen(ScreenType.MainMenuRoot, mainMenuRootScreen);
@@ -761,49 +763,9 @@ export class Gui {
             return;
         }
         try {
-            let hasMusicDir = false;
-            try {
-                hasMusicDir = !!(await Engine.rfs?.containsEntry(Engine.rfsSettings.musicDir));
-            }
-            catch (error) {
-                console.warn('Could not check music directory:', error);
-                hasMusicDir = false;
-            }
-            if (hasMusicDir) {
-                const themeIniFileName = Engine.getFileNameVariant('theme.ini');
-                const themeIni = Engine.getIni(themeIniFileName);
-                const musicSpecs = new MusicSpecs(themeIni);
-                const musicAudioSystemAdapter = {
-                    playMusicFile: async (file: any, repeat: boolean, onEnded?: () => void): Promise<boolean> => {
-                        try {
-                            await this.audioSystem!.playMusicFile(file, repeat, onEnded);
-                            return true;
-                        }
-                        catch (error) {
-                            console.error('Failed to play music file:', error);
-                            return false;
-                        }
-                    },
-                    stopMusic: () => this.audioSystem!.stopMusic()
-                };
-                this.music = new Music(musicAudioSystemAdapter, Engine.getThemes(), musicSpecs);
-                const musicOptions = this.localPrefs.getItem(StorageKey.MusicOpts);
-                if (musicOptions) {
-                    try {
-                        this.music.unserializeOptions(musicOptions);
-                        console.log('[Gui] Loaded music options from local storage');
-                    }
-                    catch (error) {
-                        console.warn('Failed to read music options from local storage', error);
-                    }
-                }
-                const debugRoot = ((window as any).__ra2debug ??= {});
-                debugRoot.music = this.music;
-                console.log('[Gui] Music system initialized');
-            }
-            else {
-                console.warn('[Gui] No music directory found - music system disabled');
-            }
+            this.music = createGameMusic(this.audioSystem, this.localPrefs);
+            const debugRoot = ((window as any).__ra2debug ??= {});
+            debugRoot.music = this.music;
         }
         catch (error) {
             console.error('[Gui] Failed to initialize music system:', error);

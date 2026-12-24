@@ -274,6 +274,19 @@ interface CapabilityOverride {
 }
 
 const OVERRIDES: Readonly<Record<string, CapabilityOverride>> = {
+    "restored/multiengineer.rst": {
+        parserStatus: "partial", normalizedModelStatus: "partial", runtimeStatus: "partial",
+        presentationStatus: "partial", saveLoadStatus: "partial", multiplayerStatus: "missing",
+        verificationStatus: "synthetic", deterministic: true,
+        tests: ["AresEngineerCaptureRuntime.test.ts", "MultiEngineerScenario.test.ts", "WorldStateSnapshot.test.ts"],
+        notes: "Two authored skirmishes exercise select/order/move/enter and the built-in damage/capture cursor. Tech exemption follows the original MultiplayPassive country. Custom cursor assets, named mod and original session parity are not certified.",
+    },
+    "restored/multiengineercheckbox.rst": {
+        parserStatus: "complete", normalizedModelStatus: "complete", runtimeStatus: "partial",
+        presentationStatus: "partial", multiplayerStatus: "missing", verificationStatus: "synthetic",
+        deterministic: true, tests: ["AresMultiEngineerPolicy.test.ts", "MultiEngineerScenario.test.ts"],
+        notes: "The active content sets whether the skirmish checkbox is offered; if hidden, the authored rules win. Network mode selection is not a network interoperability test.",
+    },
     "new/secretlabs.rst": {
         capabilityId: "ares.secret-labs",
         parserStatus: "complete",

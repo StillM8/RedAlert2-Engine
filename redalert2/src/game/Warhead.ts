@@ -500,7 +500,8 @@ export class Warhead {
         damage = resolveAresLightningRodDamage(damage, target, isWeatherStorm, ignoreLightningRod);
         return damage > 0 ? Math.floor(damage) : Math.ceil(damage);
     }
-    inflictDamage(damage: number, target: GameObject, weaponInfo: WeaponInfo | undefined, gameWorld: GameWorld, isDirectHit = false): boolean {
+    inflictDamage(damage: number, target: GameObject, weaponInfo: WeaponInfo | undefined, gameWorld: GameWorld,
+        isDirectHit = false, options?: { fixedAmount?: boolean }): boolean {
         // A projectile/effect can retain a target reference after another
         // impact in the same simulation tick has removed that object.  The
         // retail engine treats that as a stale hit, not as a second death.
@@ -512,7 +513,8 @@ export class Warhead {
         if (damage === Number.POSITIVE_INFINITY) {
             damage = healthTrait.getHitPoints();
         }
-        else if (damage > 0) {
+        else if (damage > 0 && !options?.fixedAmount) {
+            // Fixed-HP interactions such as multi-engineer entry cannot roll a replacement lethal hit.
             // Antares `Culling`: a warhead may cull the victim outright, but
             // only inside the health band its rank-specific
             // `Culling.BelowHealth` allows, and only after the

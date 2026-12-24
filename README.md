@@ -71,6 +71,9 @@ separate DLL, a separate application, or a Mental Omega-only patch. The goal is
 for code to respond to declared rules and capabilities rather than to hardcode
 one mod's name.
 
+See the [mod archive qualification matrix](docs/MOD_ARCHIVE_READINESS.md) for
+the exact import, restart, and game-rules checks. The [retail skirmish gates](docs/RETAIL_SKIRMISH_GATE.md) run separate RA2 and Yuri’s Revenge matches against your own files, check actual opponent production, and verify an authored mod on a spawned unit. See [what has and has not been demonstrated](docs/PLAYABILITY_STATUS.md) before assuming compatibility.
+
 ## Branch policy
 
 - [`main`](https://github.com/StillM8/RedAlert2-Engine/tree/main) is the
