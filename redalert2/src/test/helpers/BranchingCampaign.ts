@@ -19,6 +19,7 @@ import { campaignLaunchToGameScreenParams } from "@/campaign/CampaignLaunch";
 import { ActionFactory } from "@/game/action/ActionFactory";
 import { ActionFactoryReg } from "@/game/action/ActionFactoryReg";
 import { ActionQueue } from "@/game/action/ActionQueue";
+import { ActionsApi } from "@/game/api/ActionsApi";
 import { ReplayRecorder } from "@/network/gamestate/ReplayRecorder";
 import { GameStatus } from "@/game/Game";
 
@@ -108,7 +109,8 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const replay = new Replay(); replay.gameOpts = options; replay.name = "Relay beacon";
     const factory = new ActionFactory();
     new ActionFactoryReg().register(factory, game, local.name);
-    const turns = new SoloPlayTurnManager(game, local, new ActionQueue(), undefined, new ReplayRecorder(game, replay),
+    const queue = new ActionQueue();
+    const turns = new SoloPlayTurnManager(game, local, queue, undefined, new ReplayRecorder(game, replay),
         resume ? {
             records: resume.actionRecords, untilTick: resume.finishedTick!, actionFactory: factory,
             extensionState: resume.extensionState, worldState: resume.worldState,
@@ -118,7 +120,7 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
                 spawnObject:(obj,tile)=>game.restoreSpawnedObject(obj,tile), unspawnObject:obj=>game.restoreUnspawnedObject(obj) }),
         } : undefined);
     turns.init();
-    return {game, local, replay,
+    return {game, local, replay, actions: new ActionsApi(game as any, factory, queue, local),
         status() {
             return { tick: game.currentTick, armed: game.triggers.getLocalVariable("7"),
                 alternate: game.isCampaignGlobalVariableEnabled(1), ended: game.status === GameStatus.Ended,

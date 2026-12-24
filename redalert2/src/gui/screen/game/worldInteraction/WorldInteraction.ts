@@ -216,6 +216,13 @@ export class WorldInteraction {
         }
     };
     private readonly handleMouseMove = (event: any): void => {
+        // Remember the first threshold crossing even if all moves and the release
+        // happen between two rendered frames (including an excursion back to origin).
+        if (this.mousePressed === 0 && this.minimapDragButton === undefined && !this.currentMode &&
+            !this.hasDragged && !this.isClickRange(event.pointer)) {
+            this.hasDragged = true;
+            this.unitSelectionHandler.startBoxSelect(this.clickOrigin);
+        }
         this.queuedMouseMoveEvent = event;
     };
     private readonly handleFrame = (time: number): void => {
@@ -249,6 +256,7 @@ export class WorldInteraction {
             event.button = 0;
         }
         this.mapScrollHandler.cancel();
+        this.queuedMouseMoveEvent = undefined; // do not treat a preceding hover as a drag
         if (event.button === 0 &&
             this.isMinimapHover &&
             this.minimapHandler.isTileWithinViewport(this.minimapHoverTile)) {
@@ -342,12 +350,13 @@ export class WorldInteraction {
             }
             return;
         }
-        let boxSelectionHandled = false;
-        if (event.button === 0 && this.hasDragged) {
-            boxSelectionHandled = this.unitSelectionHandler.finishBoxSelect(event.pointer, !event.shiftKey);
-            if (!boxSelectionHandled) {
-                this.mapHoverHandler.update(event.pointer, true);
-            }
+        if (event.button === 0 && (this.hasDragged || !this.isClickRange(event.pointer))) {
+            if (!this.hasDragged) this.unitSelectionHandler.startBoxSelect(this.clickOrigin);
+            this.unitSelectionHandler.finishBoxSelect(event.pointer, !event.shiftKey);
+            this.queuedMouseMoveEvent = undefined;
+            this.mapHoverHandler.update(event.pointer, true);
+            this.lastDefaultModeClickDetails = undefined;
+            return; // an empty marquee is still a drag, never a move/order click
         }
         if (event.button !== 0 && event.button !== 2) {
             return;
@@ -384,7 +393,7 @@ export class WorldInteraction {
             }
             this.unitSelectionHandler.deselectAll();
         }
-        if (!boxSelectionHandled && (rightClickMove ? executeDefaultClick : executeDefaultClick || event.button === 0)) {
+        if (executeDefaultClick || event.button === 0) {
             this.handleDefaultClickAction(rightClickMove, executeDefaultClick, isDoubleSameClick, isTouchLongPress, event, hover);
             if (this.lastDefaultModeClickDetails) {
                 this.lastDefaultModeClickDetails.selectionHash = this.unitSelectionHandler.getHash();

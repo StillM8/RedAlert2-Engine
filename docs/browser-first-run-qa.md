@@ -2,6 +2,8 @@
 
 The game still expects an owned installation. These tests ship no game data, use a new Chromium profile and can run without a mod download, a network account, or a live multiplayer service.
 
+For stock-input behavior inside an authored playable match (selection, Shift-click, group recall, movement, marquee, and a scripted victory), see [the independent offline match-controls gate](BROWSER_MATCH_CONTROLS.md).
+
 ## Reproduce
 
 From `redalert2/`, install the locked dependencies with Bun. Start the Vite dev server on loopback (`RA2_HTTP=1 bun run dev --host 127.0.0.1`), and in another terminal run:
