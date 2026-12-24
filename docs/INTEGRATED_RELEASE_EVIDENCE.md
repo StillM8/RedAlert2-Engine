@@ -99,3 +99,61 @@ GitHub may still replace a pending run with a newer pending run. All
 existing job steps, release guards, permissions and manual/tag release
 routes remain unchanged. No build or retail assets were distributed by
 these qualification changes.
+
+## Additional beta qualification: outcome UI, original menu art, mod production and recorded observations
+
+The next combined runtime tree
+`66244cf0de68670cc596abfbfdda98025e0943cf` builds on beta `a8ad68b`.
+Its fully sequential cloud run passed **2,416 tests, 21 owned-content skips,
+0 failures** (21,193 assertions in 387 files); 305 independent replay
+frames, entry and Playwright typechecks, the built frontend and local-asset
+staging check, 15 real Chromium gate invocations plus a separate
+asset-free Playwright smoke, and 27 portable Python regressions (including
+21 Mac release/player-route contracts). No hosted workflow or release
+route changed in this increment.
+
+- The actual score component now receives the authored outcome rather than
+  inferring victory from a surviving house. In Chromium the authored
+  two-courier mission cold-restored tick 43 and reached actual victory at
+  tick 84 along either route. Both uninterrupted and resumed results
+  displayed **Victory!**. A separate authored Lose trigger while the
+  local house survived displayed **Defeat!** and Retry. A direct score
+  route for a nonterminal local abort displayed **Match abandoned**.
+  These score tests mount the shipping HtmlView's React component in
+  an authored shell; the original-data Save/Quit/Load/Sell gate now also
+  asserts the actual score labels when rerun with the player's files.
+- [Original menu art scope](RETAIL_MENU_ART_GATE.md): stock YR uses a
+  mounted original SHP/palette pair rather than recoloring the shared
+  shell. Chromium's authored WebGL checks observed five cases, including
+  route return, invalid art and non-stock/mod fallback, with unchanged
+  geometry. The actual original art pixel check is still pending with
+  the owned installation. No retail art is in this patch.
+- [Ares production scope](ARES_PREREQUISITE_OVERRIDE_GATE.md): real
+  authored simulation/action paths produced four allowed Scouts and
+  rejected all five forbidden requests. The independent unchanged
+  baseline failed six regression cases; the candidate passed them.
+  Complete named-mod behavior, including Mental Omega and Reborn,
+  is not established by these authored fixtures.
+- [Native recording scope](CnCNetNativeRecordings.md): the compiled
+  inspector decodes independent original-format simple-deploy events
+  and house observations, with explicit object/house bindings, matching
+  sampled phase, and first differing credit/defeated state or coverage
+  diagnostics. The 305-frame same-engine oracle still passed. The
+  authored records are not a captured stock match, a live mixed-client
+  connection, or evidence of full simulation parity.
+- [Mac route protocol](MACOS_ARM64_PLAYER_RELEASE.md): the portable
+  contracts now cover opt-in installed-binary setup, user-selected
+  original import, save/relaunch/resume and a genuine named-map score
+  route. Current compiled browser tests observe an authored incomplete
+  directory through the ordinary file input and a stubbed native desktop
+  IPC rejection with its concrete missing-file error. These tests and
+  Python contracts do not execute an Apple picker, original Mac
+  gameplay, or a signed/notarized release. The previous beta's
+  [generic platform CI](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51537942716),
+  [browser smoke](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51537942812)
+  and [native ARM64 installer-launch smoke](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51537942719)
+  all completed successfully before starting this next increment.
+
+The currently unavailable owned-data cases remain skips, not passes. Do
+not promote to a player release until the real installed Apple Silicon
+playthrough and distribution criteria are independently met.

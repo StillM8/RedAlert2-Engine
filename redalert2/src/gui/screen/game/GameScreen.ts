@@ -1567,6 +1567,7 @@ export class GameScreen extends RootScreen {
                     game,
                     localPlayer,
                     singlePlayer: this.isSinglePlayer,
+                    aborted: this.isSinglePlayer,
                     tournament: this.isTournament,
                     returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
                 })

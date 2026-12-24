@@ -140,6 +140,7 @@
  "gui:botupload:hint": "Upload a .zip file containing bot.ts or index.ts",
  "stt:skirmishbuttonuploadbot": "Upload a custom AI bot script package",
  "gui:gameresultwaiting": "Waiting for server results...",
+ "gui:gameresultaborted": "Match abandoned",
  "gui:gameresultvictory": "Victory!",
  "gui:gameresultdefeat": "Defeat!",
  "gui:gameresultdraw": "Draw!",

@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
+import selectors
 import plistlib
 import re
 import subprocess
@@ -81,6 +83,61 @@ def acceptance(data, sha, digest, version):
                 'Missing observed playthrough evidence: ' + key)
 
 
+def installed_player_route(app, route, map_title, outcome):
+    """Private, optional, bounded. Never spawn a driver in the shipping app."""
+    from mac_player_route import run_route
+    # Use Swift shipped with the local developer tools. A stable, foreground QA
+    # session must already permit Accessibility. Never prompt for/modify TCC.
+    child = subprocess.Popen(['/usr/bin/xcrun', 'swift',
+                              str(Path(__file__).with_name('macos-arm64-ui.swift')),
+                              str(app), map_title or ''], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True, bufsize=1)
+    def call(cmd):
+        if child.poll() is not None:
+            raise GateError('Native UI helper exited before ' + cmd)
+        child.stdin.write(cmd + '\n')
+        child.stdin.flush()
+        # Guard against both Swift startup and a stalled native/AX service.
+        with selectors.DefaultSelector() as selector:
+            selector.register(child.stdout, selectors.EVENT_READ)
+            if not selector.select(90 if cmd == 'start' else 30):
+                raise GateError('Native UI helper timed out during ' + cmd)
+        msg = child.stdout.readline(65536)
+        require(msg.endswith('\n') and len(msg) < 65536, 'No bounded native UI response')
+        obj = json.loads(msg)
+        require(isinstance(obj, dict) and not obj.get('error'),
+                'Native observation failed: ' + str(obj.get('error') if isinstance(obj, dict) else 'invalid response'))
+        return obj
+    try:
+        fixture = None
+        if route == 'fixture':
+            fixture = app.parent.parent / 'authored-incomplete-folder'
+            fixture.mkdir(mode=0o700)
+            (fixture / 'QA-ONLY.txt').write_text('Authored test marker. Not game content.\n')
+        result = run_route(call, route, map_title, outcome, fixture=fixture,
+                           timeout={'setup':180, 'fixture':480, 'skirmish':45 * 60}[route],
+                           tell=lambda message: print(message, file=sys.stderr, flush=True))
+        require(call('quit').get('ok') is True, 'Final app did not quit normally')
+        return result
+    finally:
+        # On an ordinary failed observation EOF also asks Swift to quit the exact
+        # installed app it launched. It does not quit another engine/app instance.
+        try:
+            child.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            child.wait(timeout=18)
+        except subprocess.TimeoutExpired:
+            child.terminate()
+            try:
+                child.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        child.stdout.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--mode', choices=['smoke', 'distribution'], default='smoke')
@@ -90,6 +147,10 @@ def main():
     ap.add_argument('--receipt', type=Path, required=True, help='New private output file (must not exist)')
     ap.add_argument('--acceptance', type=Path, help='Private human playthrough evidence (distribution only)')
     ap.add_argument('--team-id', help='Expected Developer ID team (distribution only)')
+    ap.add_argument('--native-route', choices=('setup', 'fixture', 'skirmish'),
+                    help='Optional exact installed-app UI evidence in smoke mode. No release qualification.')
+    ap.add_argument('--map-title', help='Exact displayed English map title; skirmish route only')
+    ap.add_argument('--expected-outcome', choices=('Victory', 'Defeat'), help='Skirmish route only')
     args = ap.parse_args()
     release = args.mode == 'distribution'
     require(sys.platform == 'darwin' and platform.machine() == 'arm64',
@@ -103,10 +164,23 @@ def main():
     if release:
         require(args.team_id and re.fullmatch('[A-Z0-9]{10}', args.team_id), 'Expected Developer ID team required')
         require(args.acceptance is not None, 'Actual playthrough evidence is required')
+    require(not args.native_route or not release, 'Native UI smoke is not distribution acceptance')
+    if args.native_route == 'skirmish':
+        require(args.map_title and args.expected_outcome, 'Skirmish needs map title and expected result')
+    else:
+        require(args.map_title is None and args.expected_outcome is None, 'Map and outcome apply only to skirmish')
     # No deletion of an existing user profile, no disabling Gatekeeper or
     # clearing quarantine. The smoke launch WILL use this macOS user's app data.
     require(not (Path.home() / 'Library/Application Support' / BUNDLE_ID).exists(),
             'Use an unused macOS QA account, not an existing player profile')
+    if args.native_route:
+        # OPFS/storage can survive even when the native import directory is missing.
+        leftovers = [Path.home() / 'Library' / kind / (BUNDLE_ID + suffix)
+                     for kind, suffix in [('WebKit', ''), ('Containers', ''), ('Caches', ''),
+                                           ('HTTPStorages', ''), ('Preferences', '.plist'),
+                                           ('Saved Application State', '.savedState')]]
+        require(not any(p.exists() for p in leftovers),
+                'Existing WebKit/game profile; use a fresh English-language macOS QA account')
     image = str(args.dmg.resolve())
     run('/usr/bin/hdiutil', 'verify', image)
     if release:
@@ -145,13 +219,20 @@ def main():
             run('/usr/sbin/spctl', '--assess', '--type', 'execute', app)
             with args.acceptance.open() as f:
                 acceptance(json.load(f), args.source_sha, digest, version)
-        run('/usr/bin/xcrun', 'swift', Path(__file__).with_name('macos-arm64-window.swift'), app)
+        ui_evidence = None
+        if args.native_route:
+            ui_evidence = installed_player_route(app, args.native_route, args.map_title, args.expected_outcome)
+        else:
+            run('/usr/bin/xcrun', 'swift', Path(__file__).with_name('macos-arm64-window.swift'), app)
     report = dict(schema=1, mode=args.mode, source_sha=args.source_sha, dmg_sha256=digest,
                   version=version, macos_version=platform.mac_ver()[0], architecture='arm64',
                   observed='installed copy launched a native window and quit normally',
                   distribution_checks=release, gameplay_attestation_reviewed=release)
+    if ui_evidence is not None:
+        report['observed'] = 'Exact installed copy: see observed native player-route milestones'
+        report['player_route'] = ui_evidence
     # Never overwrite a prior failed/successful run's evidence.
-    with args.receipt.open('x') as f:
+    with open(args.receipt, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
         json.dump(report, f, indent=2)
         f.write('\n')
     print(json.dumps(report))

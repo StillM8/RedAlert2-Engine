@@ -1,7 +1,8 @@
 /** Offline binding only. No socket, file execution, live-game action queue or implicit ID matching. */
 import type { NativeSetup } from './CnCNetNativeReplay';
-import type { NativeTimeline } from './CnCNetNativeEvents';
+import { isNativeBoundTargetType, type NativeTimeline } from './CnCNetNativeEvents';
 import { ActionType } from '@/game/action/ActionType';
+import { OrderType } from '@/game/order/OrderType';
 import { DataStream } from '@/data/DataStream';
 
 export interface TargetBindings {
@@ -10,7 +11,7 @@ export interface TargetBindings {
     map: string;
     seed: number;
     houses: { stock: number; engine: number }[];
-    objects: { stock: number; engine: number }[];
+    objects: { stock: number; engine: number; simpleDeployer?: true }[];
 }
 export interface BoundTargetOrder {
     capturedFrame: number;
@@ -19,7 +20,7 @@ export interface BoundTargetOrder {
     nativeObject: number;
     enginePlayer: number;
     engineObject: number;
-    kind: 'repair' | 'sell';
+    kind: 'repair' | 'sell' | 'deploy';
 }
 export interface TargetPlan {
     orders: BoundTargetOrder[];
@@ -72,10 +73,11 @@ export function bindNativeTargets(
         throw new Error('Binding package, map or seed does not match the recording.');
     const houses = unique(b.houses, 32, 0, 31, 0, 31, 'house'),
         objects = unique(b.objects, 4096, 1, 0x7fffffff, 1, 0xffffffff, 'object');
+    const simpleDeployers = new Set(b.objects.filter((row) => row.simpleDeployer === true).map((row) => row.engine));
     const expected = timeline.histogram
-        .filter((e) => e.type === 21 || e.type === 22)
+        .filter((e) => isNativeBoundTargetType(e.type))
         .reduce((n, e) => n + e.count, 0);
-    const targeted = timeline.preview.filter((o) => o.type === 21 || o.type === 22);
+    const targeted = timeline.preview.filter((o) => isNativeBoundTargetType(o.type));
     if (expected !== targeted.length)
         throw new Error('Incomplete target order list; use a shorter recording (maximum 1024).');
     const orders = targeted.map((o) => {
@@ -89,6 +91,8 @@ export function bindNativeTargets(
             id = objects.get(o.action.target.id);
         if (slot === undefined || id === undefined)
             throw new Error('Missing explicit house or object binding at frame ' + o.capture + '.');
+        if (o.type === 9 && !simpleDeployers.has(id))
+            throw new Error('Deploy requires an independently identified simple-deployer at frame ' + o.capture + '.');
         return {
             capturedFrame: o.capture,
             scheduledFrame: o.execute,
@@ -96,13 +100,14 @@ export function bindNativeTargets(
             nativeObject: o.action.target.id,
             enginePlayer: slot,
             engineObject: id,
-            kind: (o.type === 21 ? 'repair' : 'sell') as 'repair' | 'sell',
+            kind: (o.type === 21 ? 'repair' : o.type === 22 ? 'sell' : 'deploy') as BoundTargetOrder['kind'],
         };
     });
     return { orders, otherEvents: timeline.events - orders.length };
 }
 /** Serialize with the same DataStream that the project engine-action factories consume. Does not process anything. */
 export function encodeBoundTarget(o: BoundTargetOrder) {
+    if (o.kind === 'deploy') throw new Error('A deploy projection requires the select/deploy action pair.');
     const data = new DataStream(4);
     data.dynamicSize = false;
     data.writeUint32(o.engineObject);
@@ -111,4 +116,20 @@ export function encodeBoundTarget(o: BoundTargetOrder) {
         player: o.enginePlayer,
         bytes: data.toUint8Array(),
     };
+}
+
+/** Native DEPLOY carries one explicit object, not the game's current selection.
+ * Return a scoped singleton selection followed by DeploySelected. The caller must
+ * rehearse only against an independently identified simple-deployer and its owner
+ * in an isolated offline order context. Do not use these bytes as a live action
+ * tape, and do not infer native execution timing from the captured frame. */
+export function encodeBoundTargetActions(o: BoundTargetOrder) {
+    if (o.kind !== 'deploy') return [encodeBoundTarget(o)];
+    const select = new DataStream(4);
+    select.dynamicSize = false;
+    select.writeUint32(o.engineObject);
+    return [
+        { type: ActionType.SelectUnits, player: o.enginePlayer, bytes: select.toUint8Array() },
+        { type: ActionType.OrderUnits, player: o.enginePlayer, bytes: Uint8Array.of(OrderType.DeploySelected, 0) },
+    ];
 }

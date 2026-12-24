@@ -45,7 +45,7 @@ Cloud Linux qualification for this implementation: the full suite passed 2,310 t
 
 ## Mapping an original object order into project actions (offline rehearsal)
 
-There is a narrow, inspectable bridge for the native **Repair** and **Sell** orders targeting an original generic object handle (RTTI 52). It never injects commands into a running match. You must independently identify both installations' corresponding **house slots and live object IDs**. A native file alone cannot tell you which project object has that identity.
+There is a narrow, inspectable bridge for the native **Repair**, **Sell** and **Deploy** orders targeting an original generic object handle (RTTI 52). It never injects commands into a running match. You must independently identify both installations' corresponding **house slots and live object IDs**. A native file alone cannot tell you which project object has that identity.
 
 For a short known local scenario, prepare a bindings file in this shape. These numbers match only the authored gate and must not be reused as real-match defaults:
 
@@ -65,8 +65,67 @@ bun scripts/qualify-cncnet-replay.ts native-target-plan match.yrrp bindings.json
 bun test src/test/network/CnCNetNativeTargetPlan.test.ts
 ```
 
-The CLI checks package, map label, seed, exact generated map bytes and clean closure. Duplicate/missing bindings, a non-object target, or more than 1,024 relevant orders stop the plan instead of silently accepting an ambiguous/partial result. Its output distinguishes captured frame, scheduled frame, original IDs, mapped IDs, and the project action bytes. Other events are counted but **not interpreted as part of this projection**. The output is not a complete action tape, and matching identifiers by number alone is not proof of object identity.
+The CLI checks package, map label, seed, exact generated map bytes and clean closure. Duplicate/missing bindings, a non-object target, or more than 1,024 relevant orders stop the plan instead of silently accepting an ambiguous/partial result. Its output distinguishes captured frame, scheduled frame, original IDs, mapped IDs, and the project action bytes. Other events are counted but **not interpreted as part of this projection**. A deploy binding must additionally state `"simpleDeployer": true` on that explicitly identified object. The projection does not derive that role from the native number, and refuses deploy if the role is not independently established. Deploy carries one target handle (see `EventClass.h` in the pinned YRpp definitions), not whatever the project player currently has selected. Its output is an ordered singleton selection + DeploySelected action pair rather than one action, with the original scheduling data still separate. Use an isolated action context, not a live player's selection. The output is not a complete action tape, and matching identifiers by number alone is not proof of object identity.
 
 The two-order fixture comes from the actual public recorder writer on authored data (reproduce with the fixture emitter's `--target-orders` argument). The test advances a real project `Game` with an authored building and a synchronous construction-animation stand-in. The existing project factories accept the mapped repair at tick 10 and sale at tick 15; an incorrect player can perform neither. Repair becomes enabled, sale removes the intended building, an unrelated object remains and the correct player receives the 200-credit refund. This covers only those two unambiguous orders with explicit bindings. It does not validate general turn synchronization, automatic original-object allocation, mixed-engine play or the result an actual stock recording achieved.
 
 Follow-up qualification on the cloud Linux PC: 2,314 tests passed, 21 owned-content cases skipped, zero failures. Typecheck and production build passed. Chromium opened both upstream-writer fixtures through the actual recording picker and showed the repair and sell with their original IDs. No public game, player or service was contacted.
+
+
+### Deploy and undeploy rehearsal
+
+The fixture emitter's `--deploy-orders` mode executes the same pinned public C++ writer with three authored native DEPLOY records (generic handle 66051, house 3 at frame 4, house 2 at frame 8, house 3 at frame 12). These records are **not from a running stock game**. The source declaration specifies `DEPLOY { TargetClass Whom; }`; the operation is projected only for independently identified ordinary simple-deploy units, not MCV morphology, embark/disembark, building factories or mod-specific behaviors. `native-target-plan` exposes the ordered select/deploy bytes and rejects missing role declarations. It does not execute them.
+
+The regression feeds those projected bytes through the actual SelectUnits and OrderUnits action factories, world, player ownership, unit task runner and deployer traits. In this authored fixture the recorded and scheduled frames coincide; the test deliberately does not generalize that timing to all native events. Actual project observations after each update:
+
+| Project tick | Mapped owner/unit | Three unrelated units |
+| --- | --- | --- |
+| 1–4 | Undeployed | Undeployed |
+| 5–12 | Deployed (frame 4 command) | Undeployed |
+| 9 | Wrong-owner frame 8 command leaves mapped unit deployed | Undeployed |
+| 13–15 | Undeployed (frame 12 command) | Undeployed |
+
+The fixture uses simple infantry traits with visible shroud, no-op guard reset, no weapon and no retail art. Previously the game dispatched the opposite action label after toggling deployment; the independent event check caught this and the engine now dispatches `deploy` at frame 4 and `undeploy` at frame 12. The production sound handler consumes this label, so the correction also fixes its direction choice; no stock audio is part of the test. The verification checks stance, deployed state and event identity/labels, not just a game hash. This is **project-only authored evidence**, not an original-client outcome.
+
+The remaining native mission mapping must distinguish target references, destination cells, planning and follow flags and qualify pathfinding and combat against an independently observed original scenario. In particular stock MCV deploy-to-building identity and placement are not established by the simple-deployer test. A native recording, original-client event timing and matched per-tick state are still required before attempting a private mixed-client match.
+
+Qualification at the beta baseline `23133e9` plus this patch: 2,379 passed, 21 owned-content skips, zero failures (382 files), entry typecheck and production build passed. Production Chromium reopened the generated native deploy fixture at 1280×850 and 390×844, identified all three recorded events and returned to normal startup; network requests were restricted to loopback and intercepted directory fixtures. This browser gate is a recording inspector, not a match or native replay execution.
+
+
+## Compare observed house state, independently from commands
+
+The format's optional frame block 6 carries `HouseStatsSample` directly from the YR simulation, in an 84-byte little-endian record, every 60 frames. See the [recorded sampling semantics](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/docs/replay-format.md#housestatssample), `ReplayFormat.h` and `FillHouseStats` in the same pinned source. Unlike recorded input commands, these are values the original game **would have observed at the sampling site** in a genuine recording. They are distinct from the full engine CRC, and check neither stock object positions nor event processing order. The ordinary browser inspector displays the first 32 house records without opening the trailing statistics/save archives.
+
+There are two important phase differences: the multiplayer sample follows the frame's logic update and precedes `Execute_DoList`; the single-player sample follows that event queue. A valid embedded multiplayer launch is required for the comparison below, and the candidate must declare the corresponding phase; an unverified mode or post-order candidate must not be treated as equivalent. Original frame numbers are not project ticks by default. More detailed instrumentation of the original/project phases must establish alignment for a real captured match.
+
+From `redalert2/`:
+
+```sh
+bun scripts/qualify-cncnet-replay.ts native-house-samples match.yrrp
+bun scripts/qualify-cncnet-replay.ts native-house-compare match.yrrp observations.json spawnmap.ini
+```
+
+The first command exports numerical samples and phase/seed/package labels without names or addresses. The second requires a cleanly closed recording, exact generated map bytes independently supplied, matching package/map/seed, and explicit observed unique house IDs. It compares **only** mapped house credits (stock Balance, not stored ore value) and the defeated flag. Both sides must provide coverage from native frame 0 every 60 frames through the last complete interval. A missing candidate sample is a coverage mismatch; no interpolation is performed. It prints the first differing sampled frame, native house, mapped project player and field. Status 0 means these two observable fields match for all mapped samples only, 1 a difference, 2 invalid/unqualified evidence.
+
+Example (fixture identifiers and values only; do not use as real stock defaults):
+
+```json
+{
+  "format": "ra2-native-house-observations-1",
+  "phase": "multiplayer-post-logic-pre-orders",
+  "package": "YR Synthetic 1.2",
+  "map": "West Relay Fixture",
+  "seed": 104, "build": "exact tested local engine build",
+  "houses": [{"stock":3,"engine":1}],
+  "samples": [
+    {"frame":0,"enginePlayer":1,"credits":10000,"defeated":false},
+    {"frame":60,"enginePlayer":1,"credits":10200,"defeated":false}
+  ]
+}
+```
+
+The `--house-samples` fixture was generated by the pinned public C++ FrameWriter with authored records, not captured from a stock game. Two sample frames and two independently bound houses bracket an explicit native Sell at frame 15. The actual project Game, World, SellObject action factory and SellTrait execute the order against an authored building, with a synchronous animation stand-in. The sample at frame 60 must show mapped cash 10000→10200, the unbound building remains, and the other player remains at 8000. The independent reference is encoded from authored constants, not generated by the project. Changing the project candidate by one credit identifies frame 60 / house 3 / credits; omitting the sample reports a coverage difference. This is a useful first **sampled** state diagnostic, not proof of a first divergent tick between native and project simulations.
+
+A real owner-controlled stock reference should record a finished private multiplayer scenario of at least 60 native frames. Choose a deterministic short scenario with one player action (e.g. sell one corresponding known building), observe the actual independently matched house/object identities and game build, and preserve the exact generated map locally. Export its frame samples, obtain project samples at the equivalent logic-before-order site, then compare. A successful comparison qualifies only credits/defeated at the sampled frames; further observation contracts are needed for unit placement/velocity, RNG, production queues, event timing and full lockstep. Do not use a native replay's FRAMEINFO payload as a live packet or compare its 16-bit checksum to a project hash.
+
+Local qualification on beta `a8ad68b` with the previously qualified deploy patch: **2,392 tests passed, 21 owned-content cases skipped, zero failures**, 385 files. Entry typecheck and production build passed. The production browser read and displayed the independent C++ writer's four house samples and phase label at 1280×850 and 390×844, then returned to the normal first-run importer; it used local fixtures and no public service.

@@ -113,7 +113,7 @@ export class DeployOrder extends Order {
             return [
                 new CallbackTask(() => {
                     sourceObject.deployerTrait.toggleDeployed();
-                    this.game.events.dispatch(new UnitDeployUndeployEvent(sourceObject, sourceObject.deployerTrait.isDeployed() ? "undeploy" : "deploy"));
+                    this.game.events.dispatch(new UnitDeployUndeployEvent(sourceObject, sourceObject.deployerTrait.isDeployed() ? "deploy" : "undeploy"));
                 }),
             ];
         }

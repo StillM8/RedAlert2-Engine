@@ -11,9 +11,10 @@ import {
 } from '../src/network/cncnet/CnCNetReplayTrace';
 import {
     bindNativeTargets,
-    encodeBoundTarget,
+    encodeBoundTargetActions,
     type TargetBindings,
 } from '../src/network/cncnet/CnCNetNativeTargetPlan';
+import { compareNativeHouseObservations, nativeSamplePhase, type HouseCandidate } from '../src/network/cncnet/CnCNetNativeHouseParity';
 import { describeOrder, readNativeEvents } from '../src/network/cncnet/CnCNetNativeEvents';
 import {
     readNativeRecording,
@@ -135,6 +136,34 @@ async function smallFile(path: string, limit: number) {
     }
 }
 async function main(args: string[]) {
+    if ((args[0] === 'native-house-samples' && args.length === 2) ||
+        (args[0] === 'native-house-compare' && args.length === 4)) {
+        const reference = await native(args[1], async source => ({
+            kind: 'house-context',
+            setup: supported(await readNativeRecording(source)),
+            timeline: supported(await readNativeEvents(source, undefined, 'house-samples')),
+        }));
+        const { setup, timeline } = reference;
+        if (args[0] === 'native-house-samples') {
+            console.log(JSON.stringify({
+                scope: 'recorded numeric house samples only; not simulation parity',
+                phase: nativeSamplePhase(setup), clean: setup.closedCleanly && timeline.clean,
+                package: setup.packageLabel, map: setup.mapLabel, seed: setup.seed,
+                samples: timeline.houseSamples,
+            }, null, 2));
+            return 0;
+        }
+        if (!setup.effectiveMap || !Buffer.from(setup.effectiveMap).equals(await smallFile(args[3], 32 * 1024 * 1024)))
+            throw new Error('Generated map differs from recording; no comparison.');
+        const candidate = JSON.parse((await smallFile(args[2], 4 * 1024 * 1024)).toString('utf8')) as HouseCandidate;
+        const result = compareNativeHouseObservations(setup, timeline, candidate);
+        console.log(JSON.stringify({
+            scope: 'sampled mapped houses: credits and defeated only; not full state, original CRC or crossplay parity',
+            ...result,
+        }, null, 2));
+        return result.firstDifference ? 1 : 0;
+    }
+
     if (args[0] === 'native-target-plan' && args.length === 4) {
         const context = await native(args[1], async (source) => {
             const setup = supported(await readNativeRecording(source));
@@ -155,11 +184,18 @@ async function main(args: string[]) {
         console.log(
             JSON.stringify(
                 {
-                    scope: 'local repair/sell projection only; not playback',
+                    scope: 'local targeted repair/sell/simple-deploy projection only; not playback',
                     otherEvents: plan.otherEvents,
                     orders: plan.orders.map((o) => {
-                        const action = encodeBoundTarget(o);
-                        return { ...o, engineAction: action.type, engineBytes: Array.from(action.bytes) };
+                        const actions = encodeBoundTargetActions(o).map((action) => ({
+                            engineAction: action.type,
+                            enginePlayer: action.player,
+                            engineBytes: Array.from(action.bytes),
+                        }));
+                        // Preserve the existing single-action output for repair/sell.
+                        return actions.length === 1
+                            ? { ...o, ...actions[0] }
+                            : { ...o, engineActions: actions };
                     }),
                 },
                 null,
@@ -240,7 +276,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
         );
     const ref = expectedTrace(),
         live = recordFixture(),

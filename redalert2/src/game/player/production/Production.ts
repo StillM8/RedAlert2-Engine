@@ -264,20 +264,25 @@ export class Production {
             return false;
         }
         const reverseEngineered = this.hasReverseEngineeredPlan(object);
+        const prerequisiteOverride = !reverseEngineered && this.hasPrerequisiteOverride(object);
+        const bypassOrdinaryRequirements = reverseEngineered || prerequisiteOverride;
         const override = this.rules?.getObjectTechLevelOverride?.(object);
         const effectiveTechLevel = override ?? object.techLevel;
         const techLevelAvailable = override === -1
             ? false
-            : reverseEngineered || (effectiveTechLevel !== -1 && effectiveTechLevel <= this.maxTechLevel);
-        return ((reverseEngineered || object.isAvailableTo(this.player.country)) &&
+            : bypassOrdinaryRequirements || (effectiveTechLevel !== -1 && effectiveTechLevel <= this.maxTechLevel);
+        return ((bypassOrdinaryRequirements || object.isAvailableTo(this.player.country)) &&
             techLevelAvailable &&
             !this.hasReachedBuildLimit(object) &&
             !(object.superWeapon &&
                 this.rules.getSuperWeapon(object.superWeapon).disableableFromShell &&
                 !this.gameOpts.superWeapons) &&
             this.hasFactoryFor(object) &&
-            (reverseEngineered ? this.meetsReverseEngineeredPrerequisites(object) : this.meetsPrerequisites(object)) &&
-            (reverseEngineered || this.meetsStolenTech(object)));
+            // An override cannot conjure a production facility into existence.
+            // Preserve the engine's existing owner, naval and explicit-only restrictions.
+            (!prerequisiteOverride || object.type === ObjectType.Building || this.hasOverrideCategoryFactory(object)) &&
+            (reverseEngineered ? this.meetsReverseEngineeredPrerequisites(object) : this.meetsPrerequisites(object, prerequisiteOverride)) &&
+            (bypassOrdinaryRequirements || this.meetsStolenTech(object)));
     }
     getAvailableObjects(): any[] {
         return this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
@@ -384,33 +389,44 @@ export class Production {
             return FactoryType.AircraftType;
         return object.naval ? FactoryType.NavalUnitType : FactoryType.UnitType;
     }
-    meetsPrerequisites(object: any): boolean {
+    private getPrerequisiteContext() {
         const ownedObjects = typeof this.player.getOwnedObjects === "function"
             ? this.player.getOwnedObjects()
             : Array.from(this.player.buildings);
-        // Antares `PrerequisiteOverride`: an alternative prerequisite list
-        // that replaces the normal one for this type. When the house owns any
-        // of the listed items, the type's normal prerequisites are satisfied.
-        const override = object.prerequisiteOverride;
-        if (override !== undefined) {
-            const overrideSatisfied = evaluateAresPrerequisiteRules({
-                alternativeLists: [override],
-                negative: [],
-                requiredTheaters: [],
-                stolenTechs: [],
-                factoryOwners: [],
-                factoryOwnersForbidden: [],
-            }, {
-                ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
-                genericGroups: this.rules.general.genericPrerequisites,
-                genericAlternates: this.rules.general.genericPrerequisiteAlternates,
-                stolenTechs: this.stolenTech,
-                theater: this.theater,
-            });
-            if (overrideSatisfied) {
-                return true;
-            }
-        }
+        return {
+            ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
+            genericGroups: this.rules.general.genericPrerequisites,
+            genericAlternates: this.rules.general.genericPrerequisiteAlternates,
+            stolenTechs: this.stolenTech,
+            theater: this.theater,
+        };
+    }
+    private hasOverrideCategoryFactory(object: any): boolean {
+        const factoryType = this.getFactoryTypeFor(object);
+        const builtAt = (object.builtAt ?? []).map((name: string) => name.trim().toLocaleLowerCase("en-US"));
+        return Array.from(this.player.buildings ?? []).some((building: any) =>
+            (building.factoryTrait?.type === factoryType || building.rules?.factory === factoryType) &&
+            (factoryType !== FactoryType.UnitType || building.rules?.naval === object.naval) &&
+            this.isAresExplicitOnlyFactoryAllowed(building, builtAt));
+    }
+    private hasPrerequisiteOverride(object: any): boolean {
+        const overrides: string[] = (object.prerequisiteOverride ?? [])
+            .map((token: string) => token.trim())
+            .filter((token: string) => token && token.toLowerCase() !== "none");
+        if (!overrides.length) return false;
+        // Ares/Antares RequirementsMet checks HouseOwnsAny, not HouseOwnsAll,
+        // after the numbered stolen-tech, negative and theater restrictions.
+        return evaluateAresPrerequisiteRules({
+            alternativeLists: overrides.map(token => [token]),
+            negative: object.negativePrerequisite ?? [],
+            requiredTheaters: object.requiredTheaters ?? [],
+            stolenTechs: object.stolenTechs ?? [],
+            factoryOwners: [],
+            factoryOwnersForbidden: [],
+        }, this.getPrerequisiteContext());
+    }
+    meetsPrerequisites(object: any, prerequisiteOverride = this.hasPrerequisiteOverride(object)): boolean {
+        if (prerequisiteOverride) return true;
         const alternativeLists = object.prerequisiteLists ?? [object.prerequisite ?? []];
         return evaluateAresPrerequisiteRules({
             alternativeLists,
@@ -419,13 +435,7 @@ export class Production {
             stolenTechs: object.stolenTechs ?? [],
             factoryOwners: object.factoryOwners ?? [],
             factoryOwnersForbidden: object.factoryOwnersForbidden ?? [],
-        }, {
-            ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
-            genericGroups: this.rules.general.genericPrerequisites,
-            genericAlternates: this.rules.general.genericPrerequisiteAlternates,
-            stolenTechs: this.stolenTech,
-            theater: this.theater,
-        });
+        }, this.getPrerequisiteContext());
     }
     /**
      * A reverse-engineered plan keeps only the restrictions documented by

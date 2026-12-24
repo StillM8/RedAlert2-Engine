@@ -12,6 +12,8 @@ import { SidebarPreview } from "./SidebarPreview";
 import { MenuTooltip } from "./MenuTooltip";
 import { VersionString } from "./VersionString";
 import { Engine } from "../../../../engine/Engine";
+import { resolveSkirmishBackdrop } from "./SkirmishBackdrop";
+import type { ShpFile } from "../../../../data/ShpFile";
 import * as THREE from 'three';
 export interface Viewport {
     x: number;
@@ -56,6 +58,10 @@ export class MainMenu extends UiObject {
     private sidebarPreviewInner?: UiObject;
     private _onSidebarToggle = new EventDispatcher<MainMenu, boolean>();
     private mainContainer!: UiObject;
+    private defaultBackdrop!: UiObject;
+    private defaultBackdropImage!: ShpFile;
+    private skirmishBackdrop?: UiObject;
+    private skirmishBackdropChecked = false;
     private statusBar!: UiObject;
     private sidebarContainer!: UiObject;
     private sidebarMpSlotContainer!: UiObject;
@@ -90,6 +96,35 @@ export class MainMenu extends UiObject {
         if (!this.sidebarCollapsed) {
             this.showButtons();
         }
+    }
+    setSkirmishBackdrop(active: boolean): void {
+        if (active && !this.skirmishBackdropChecked) {
+            this.skirmishBackdropChecked = true;
+            const art = resolveSkirmishBackdrop(
+                Engine.getActiveProfile().id, Engine.getActiveMod(), this.defaultBackdropImage, Engine.vfs,
+            );
+            if (art) {
+                let sprite: UiObject | undefined;
+                try {
+                    [sprite] = this.jsxRenderer.render(jsx("sprite", { ...art, hidden: true }));
+                    // Build while the optional artwork is still detached. The
+                    // normal render queue cannot fail later on a damaged plate.
+                    // UiObjectSprite/ShpBuilder use the same mesh on subsequent
+                    // create3DObject calls when the parent attaches the sprite.
+                    sprite.create3DObject();
+                    this.mainContainer.add(sprite);
+                    this.skirmishBackdrop = sprite;
+                }
+                catch (error) {
+                    try { sprite?.destroy(); }
+                    catch { /* Failure to dispose optional art must not hide the shell. */ }
+                    console.warn("[MainMenu] Optional Yuri skirmish backdrop could not be rendered; retaining the default shell", error);
+                }
+            }
+        }
+        const useSkirmishBackdrop = active && !!this.skirmishBackdrop;
+        this.defaultBackdrop.setVisible(!useSkirmishBackdrop);
+        this.skirmishBackdrop?.setVisible(useSkirmishBackdrop);
     }
     setContentComponent(component?: UiObject): void {
         let container = this.mainContainer;
@@ -251,6 +286,7 @@ export class MainMenu extends UiObject {
             console.log('[MainMenu] Creating root objects');
             this.setPosition(this.viewport.x, this.viewport.y);
             const mainImage = this.getImage("mnscrnl.shp");
+            this.defaultBackdropImage = mainImage;
             const statusBarImage = this.getImage("lwscrnl.shp");
             const sidebarImage = this.getImage("sdtp.shp");
             const sidebarAnimImage = this.getImage("sdwrnanm.shp");
@@ -268,7 +304,7 @@ export class MainMenu extends UiObject {
                 width: mainImage.width,
                 height: mainImage.height,
                 ref: (ref: UiObject) => (this.mainContainer = ref),
-            }, jsx("sprite", { image: mainImage, palette: "shell.pal" }), jsx(HtmlView, {
+            }, jsx("sprite", { image: mainImage, palette: "shell.pal", ref: (ref: UiObject) => (this.defaultBackdrop = ref) }), jsx(HtmlView, {
                 component: MenuVideo,
                 props: { src: this.videoSrc },
                 pointerEvents: "none",

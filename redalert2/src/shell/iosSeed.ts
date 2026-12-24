@@ -505,7 +505,12 @@ export function pickGameDirectoryFromShell(
     onProgress?: (progress: NativeGameResourceProgress) => void,
 ): Promise<boolean> {
     if (isTauriDesktopShell()) {
-        return pickTauriGameDirectory();
+        // Rust Result<_, String> rejects the JS promise with a string, not an
+        // Error. The shared setup UI reads error.message; don't hide which
+        // required original files the importer found missing from the player.
+        return pickTauriGameDirectory().catch((reason: unknown) => {
+            throw typeof reason === 'string' ? new Error(reason) : reason;
+        });
     }
     if (!canPickGameDirectoryFromShell())
         return Promise.resolve(false);

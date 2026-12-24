@@ -32,7 +32,7 @@ export const campaignCatalog = parseCampaignIni({ battle: [{ fileName: "battlemd
 
 const ops = (...actions: [number, string | number][]) =>
     [actions.length, ...actions.flatMap(([id,p2]) => [id, 0, p2, 0, 0, 0, 0, 0])].join(",");
-function mapText() {
+function mapText(outcome: 1 | 2 = 1) {
     return `[Basic]
 Name=Relay beacon
 NewINIFormat=4
@@ -91,14 +91,14 @@ VICTORY=1,36,0,8
 PRIMARY=${ops([29,1],[56,7],[53,"COUNTDOWN"],[54,"ALTERNATE"],[54,"PRIMARY"])}
 ALTERNATE=${ops([28,1],[56,7],[53,"COUNTDOWN"],[54,"PRIMARY"],[54,"ALTERNATE"])}
 COUNTDOWN=${ops([56,8],[57,7])}
-VICTORY=${ops([1,"Lead"])}
+VICTORY=${ops([outcome,"Lead"])}
 `;
 }
 export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToGameScreenParams(
-    createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts) {
+    createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1) {
     const options = { ...opts, gameSpeed: 5, credits: 0, unitCount: 0, maxSlots: 2,
         shortGame: false, cratesAppear: false, superWeapons: false, humanPlayers: [], aiPlayers: [] };
-    const map = new MapFile().fromString(mapText());
+    const map = new MapFile().fromString(mapText(authoredResult));
     const terrain = {getTileImage: () => ({ terrainType: TerrainType.Clear, rampType: 0, height: 0 }),
         isCliffTile: () => false, isHighBridgeBoundaryTile: () => false};
     const game = GameFactory.create(map as any, terrain, rules.clone(), art, new IniFile(), new IniFile(), [],

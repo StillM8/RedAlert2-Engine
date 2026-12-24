@@ -14,6 +14,12 @@ export class MainMenuController extends Controller {
         this.mainMenu = mainMenu;
         this.sound = sound;
         this.music = music;
+        // Follow the active route, including a stack pop from Choose Map and
+        // a fresh root navigation. Rerendering form controls does not recreate
+        // or hide the background.
+        this.onScreenChange.subscribe((screenType) => {
+            this.mainMenu?.setSkirmishBackdrop?.(screenType === MainMenuScreenType.Skirmish);
+        });
         console.log('[MainMenuController] Initialized');
     }
     private async withUiSoundSuppressed(task: () => Promise<void> | void): Promise<void> {

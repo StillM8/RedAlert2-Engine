@@ -45,6 +45,8 @@ export interface ScoreScreenParams {
     localPlayer: Player;
     singlePlayer: boolean;
     tournament: boolean;
+    /** Player chose Abort/Quit before simulation reported an outcome. */
+    aborted?: boolean;
     returnTo?: ScoreScreenRoute;
     campaignLaunch?: CampaignLaunch;
     campaign?: CampaignLaunch;
@@ -508,6 +510,8 @@ export class ScoreScreen extends MainMenuScreen {
                 singlePlayer: singlePlayer,
                 localPlayer: localPlayer,
                 tournament: tournament,
+                aborted: params.aborted,
+                campaignVictory: campaign ? resultVictory(campaignResult(params)) : undefined,
                 strings: this.strings,
                 scoreBars: !singlePlayer ? scoreBars : undefined,
             },

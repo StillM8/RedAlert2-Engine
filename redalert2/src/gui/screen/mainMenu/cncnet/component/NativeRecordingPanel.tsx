@@ -6,6 +6,7 @@ import {
     type NativeSetup,
 } from '@/network/cncnet/CnCNetNativeReplay';
 
+import { nativeSamplePhase, MP_PHASE } from '@/network/cncnet/CnCNetNativeHouseParity';
 import { describeOrder, readNativeEvents, type NativeTimeline } from '@/network/cncnet/CnCNetNativeEvents';
 
 function Picker({ title, accept, onSelect }: { title: string; accept: string; onSelect: (f: File) => void }) {
@@ -201,6 +202,23 @@ export function NativeRecordingPanel() {
                                         </li>
                                     ))}
                                 </ol>
+                            )}
+
+                            {!!timeline.houseSampleCount && (
+                                <section aria-label="Recorded house samples">
+                                    <h4>Recorded house samples</h4>
+                                    <p>{timeline.houseSampleCount} recorded house samples. {nativeSamplePhase(record) === MP_PHASE
+                                        ? 'Multiplayer: after logic, before the recorded order queue.'
+                                        : 'Sample phase is not verified for comparison.'} Numeric observations only, not a simulated result.</p>
+                                    <ul>{timeline.houseSamples?.map(sample => (
+                                        <li key={sample.frame + ':' + sample.house}>
+                                            Frame {sample.frame} · house {sample.house} · credits {sample.values.credits}
+                                            {' · buildings ' + sample.values.buildings + ' · units ' + sample.values.units}
+                                        </li>
+                                    ))}</ul>
+                                    {timeline.houseSampleCount > (timeline.houseSamples?.length ?? 0) &&
+                                        <p>Showing the first {timeline.houseSamples?.length} sampled houses.</p>}
+                                </section>
                             )}
                             {timeline.decodedOrders > timeline.preview.length && (
                                 <p>Showing the first {timeline.preview.length} decoded orders.</p>

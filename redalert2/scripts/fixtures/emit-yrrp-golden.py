@@ -4,8 +4,8 @@ No game binary, recording, assets, network, or installation is used.
 """
 import pathlib, subprocess, sys, tempfile
 
-if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] != "--target-orders"):
-    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders]")
+if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--target-orders", "--deploy-orders", "--house-samples")):
+    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders | --deploy-orders | --house-samples]")
 
 pin = "c69d7d723e4a36759a216e1c59c7bc1c0e475b19"
 root = pathlib.Path(sys.argv[1]).resolve()
@@ -74,13 +74,38 @@ int main() {
     if len(sys.argv)==3:
         a=driver.index("    emit({ev(14")
         b=driver.index("    return !writer.WriteEndMarker(file);",a)
-        driver=driver[:a]+r"""
+        target_driver=r"""
     frame.SelectedObjectIDs.clear();
     frame.FrameNumber=10;
     emit({ev(21,3,10,{3,2,1,0,52})});
     frame.FrameNumber=15;
     emit({ev(22,3,15,{3,2,1,0,52})});
-"""+driver[b:]
+"""
+        deploy_driver=r"""
+    frame.SelectedObjectIDs.clear();
+    frame.FrameNumber=4;
+    emit({ev(9,3,4,{3,2,1,0,52})});
+    frame.FrameNumber=8;
+    emit({ev(9,2,8,{3,2,1,0,52})});
+    frame.FrameNumber=12;
+    emit({ev(9,3,12,{3,2,1,0,52})});
+"""
+        stats_driver=r"""
+    frame.SelectedObjectIDs.clear();
+    HouseStatsSample one{}, two{};
+    one.HouseIndex=3; one.Credits=10000; one.Buildings=1; one.BuildingValue=400; one.Flags=144;
+    two.HouseIndex=2; two.Credits=8000; two.Units=1; two.ArmyValue=600; two.Flags=16;
+    frame.HasHouseStats=true; frame.HouseStats={one,two};
+    emit({});
+    frame.HasHouseStats=false; frame.HouseStats.clear();
+    frame.FrameNumber=15;
+    emit({ev(22,3,15,{3,2,1,0,52})});
+    frame.FrameNumber=60;
+    one.Credits=10200; one.Buildings=0; one.BuildingValue=0;
+    frame.HasHouseStats=true; frame.HouseStats={one,two};
+    emit({});
+"""
+        driver=driver[:a]+{"--target-orders":target_driver,"--deploy-orders":deploy_driver,"--house-samples":stats_driver}[sys.argv[2]]+driver[b:]
     (p/"fixture.cpp").write_text(shim+append+write+driver)
     subprocess.run(["c++","-std=c++17","-fshort-wchar","-I",td,str(p/"fixture.cpp"),"-o",str(p/"emit")],check=True)
     print(subprocess.check_output([str(p/"emit")]).hex())

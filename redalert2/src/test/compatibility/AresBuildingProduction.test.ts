@@ -31,8 +31,9 @@ function infantryRules(name: string, entries: Record<string, string>): TechnoRul
     return new TechnoRules(ObjectType.Infantry, section, 0, {}, new ArmorRegistry());
 }
 
-function makeProduction(buildings: any[], objects: any[] = []) {
+function makeProduction(buildings: any[], objects: any[] = [], theater = "SNOW") {
     const player = {
+        country: { name: "Indigo" },
         buildings: new Set(buildings),
         getOwnedObjects: () => [...buildings, ...objects],
         stolenTech: new Set<number>(),
@@ -41,7 +42,7 @@ function makeProduction(buildings: any[], objects: any[] = []) {
         genericPrerequisites: new Map<string, string[]>(),
         genericPrerequisiteAlternates: new Map<string, string[]>(),
     };
-    const production = new Production(player, 9, { superWeapons: true }, { general: generalRules }, objects);
+    const production = new Production(player, 9, { superWeapons: true }, { general: generalRules }, objects, theater);
     (production as any).rules = { general: generalRules };
     return production;
 }
@@ -115,5 +116,41 @@ describe("Antares PrerequisiteOverride", () => {
         const infantry = infantryRules("GI", { "Prerequisite": "GAPILE" });
         expect(infantry.prerequisiteOverride).toBeUndefined();
         expect(production.meetsPrerequisites(infantry)).toBe(false);
+    });
+});
+
+describe("Ares override gate order", () => {
+    const permitA = {name: "PermitA"};
+    const permitB = {name: "PermitB"};
+    const blocker = {name: "Blocker"};
+    const factory = {name:"Barracks",rules:buildingRules("Barracks",{Factory:"InfantryType",Owner:"Indigo,Ochre"}),factoryTrait:{type:FactoryType.InfantryType}};
+    const fixture = (extra:Record<string,string>={}) => infantryRules("Scout", {
+        "Owner":"Indigo,Ochre", "Prerequisite":"Lab", "PrerequisiteOverride":"PermitA,PermitB", "TechLevel":"1", ...extra,
+    });
+    test("one override permit suffices, while an empty override does not grant production", () => {
+        expect(makeProduction([factory],[permitA]).meetsPrerequisites(fixture())).toBe(true);
+        expect(makeProduction([factory],[permitB]).meetsPrerequisites(fixture())).toBe(true);
+        expect(makeProduction([factory]).meetsPrerequisites(fixture({"PrerequisiteOverride":""}))).toBe(false);
+        expect(makeProduction([factory],[{name:"Lab"}]).meetsPrerequisites(fixture())).toBe(true);
+    });
+    test("override does not bypass the negative, required-theater or numbered stolen-tech gates", () => {
+        const owned=[permitA,permitB];
+        const production=makeProduction([factory],[...owned,blocker]);
+        expect(production.meetsPrerequisites(fixture({"Prerequisite.Negative":"Blocker"}))).toBe(false);
+        expect(production.meetsPrerequisites(fixture({"Prerequisite.RequiredTheaters":"TEMPERATE"}))).toBe(false);
+        const requires=fixture({"Prerequisite.RequiredTheaters":"SNOW","Prerequisite.StolenTechs":"4"});
+        expect(production.meetsPrerequisites(requires)).toBe(false);
+        production.addStolenTech(4);
+        expect(production.meetsPrerequisites(requires)).toBe(true);
+    });
+    test("honors the override before ordinary house, technology level and legacy stolen-tech checks", () => {
+        const production=makeProduction([factory],[permitB]);
+        const locked=fixture({"RequiredHouses":"Ochre","TechLevel":"10","RequiresStolenAlliedTech":"yes"});
+        expect(production.isAvailableForProduction(locked)).toBe(true);
+        expect(makeProduction([factory],[{name:"Lab"}]).isAvailableForProduction(locked)).toBe(false);
+        expect(makeProduction([], [permitB]).isAvailableForProduction(locked)).toBe(false);
+        expect(production.isAvailableForProduction(fixture({"BuildLimit":"0"}))).toBe(false);
+        (production as any).rules.getObjectTechLevelOverride=()=>-1;
+        expect(production.isAvailableForProduction(locked)).toBe(false);
     });
 });

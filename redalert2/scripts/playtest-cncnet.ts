@@ -1,9 +1,10 @@
 /** Offline browser qualification. The optional whole-game run uses the user's own RA2 files only. */
 import { chromium, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { yrRecording, withRecordedPackage, generatedMap } from './fixtures/yr-recording';
-import { nativeTargetBytes, eventRecording, writerTail } from './fixtures/yr-events';
+import { nativeHouseSampleBytes, nativeDeployBytes, nativeTargetBytes, eventRecording, writerTail } from './fixtures/yr-events';
 import { startRetailSource } from './playtest-retail-source';
 
 const app = new URL(process.env.PLAYTEST_URL ?? 'http://127.0.0.1:4000/');
@@ -254,6 +255,40 @@ try {
     await expect(orders.getByText('2 decoded orders · 2 total events · 2 recorded frames.')).toBeVisible();
     await expect(orders.getByText('Frame 10 · house 3 · Repair: target 66051 (kind 52)')).toBeVisible();
     await expect(orders.getByText('Frame 15 · house 3 · Sell: target 66051 (kind 52)')).toBeVisible();
+    await recording.setInputFiles(
+        asFile(eventRecording(nativeDeployBytes, true, 12), 'private-deploy-order.yrrp'),
+    );
+    await inspect.click();
+    await expect(orders.getByText('3 decoded orders · 3 total events · 3 recorded frames.')).toBeVisible();
+    await expect(orders.getByText('Frame 4 · house 3 · Deploy: target 66051 (kind 52)')).toBeVisible();
+    await expect(orders.getByText('Frame 8 · house 2 · Deploy: target 66051 (kind 52)')).toBeVisible();
+    await expect(orders.getByText('Frame 12 · house 3 · Deploy: target 66051 (kind 52)')).toBeVisible();
+    if (!retail) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(orders.getByText('Frame 12 · house 3 · Deploy: target 66051 (kind 52)')).toBeVisible();
+        if (await orders.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+            throw new Error('Deploy order view overflows the phone viewport.');
+        await page.setViewportSize({ width: 1280, height: 850 });
+    }
+    await recording.setInputFiles(
+        asFile(yrRecording(local, generatedMap, {
+            frames: 60, tail: deflateRawSync(nativeHouseSampleBytes),
+        }), 'private-house-samples.yrrp'),
+    );
+    await inspect.click();
+    const samples = native.getByRole('region', { name: 'Recorded house samples' });
+    await expect(samples.getByText(/4 recorded house samples/)).toBeVisible();
+    await expect(samples.getByText('Frame 0 · house 3 · credits 10000 · buildings 1 · units 0')).toBeVisible();
+    await expect(samples.getByText('Frame 60 · house 3 · credits 10200 · buildings 0 · units 0')).toBeVisible();
+    await expect(samples.getByText('Frame 60 · house 2 · credits 8000 · buildings 0 · units 1')).toBeVisible();
+    await expect(native.getByText(/Multiplayer: after logic, before the recorded order queue/)).toBeVisible();
+    if (!retail) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(samples.getByText('Frame 60 · house 3 · credits 10200 · buildings 0 · units 0')).toBeVisible();
+        if (await samples.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+            throw new Error('Recorded house samples overflow the phone viewport.');
+        await page.setViewportSize({ width: 1280, height: 850 });
+    }
     await recording.setInputFiles(asFile(Buffer.from('5952525009000000ffffffff', 'hex')));
     await expect(native.getByText(/Recognized YRRP version 9/)).toBeVisible();
     await expect(second).toHaveCount(0);

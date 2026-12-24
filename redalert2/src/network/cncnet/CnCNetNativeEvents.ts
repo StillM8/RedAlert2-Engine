@@ -6,6 +6,7 @@ import { readNativeHeader, type NativeRecordingSource } from './CnCNetNativeRepl
 const MiB = 1024 * 1024;
 const MAX_COMPRESSED = 24 * MiB,
     MAX_INFLATED = 48 * MiB;
+const MAX_HOUSE_SAMPLES = 16_384, HOUSE_PREVIEW = 32;
 const MAX_RECORDS = 600_000,
     MAX_EVENTS = 300_000,
     MAX_BLOCKS = 1_800_000;
@@ -66,6 +67,8 @@ const names = [
     'Abandon all',
 ];
 const targetTypes = new Set([1, 2, 6, 7, 9, 10, 17, 21, 22, 44]);
+/** Target-only commands with a local action projection; excludes broader mission semantics. */
+export const isNativeBoundTargetType = (type: number) => type === 9 || type === 21 || type === 22;
 const productionTypes = new Set([11, 14, 15, 16]);
 const missionNames: Record<number, string> = {
     1: 'Attack',
@@ -118,6 +121,16 @@ export interface NativeOrder {
     name: string;
     action: NativeAction;
 }
+export const HOUSE_SAMPLE_FIELDS = [
+    'credits', 'storedOreValue', 'creditsSpent', 'harvestedCredits', 'powerOutput', 'powerDrain',
+    'units', 'infantry', 'aircraft', 'buildings', 'armyValue', 'buildingValue', 'unitsKilled',
+    'buildingsKilled', 'unitsLost', 'buildingsLost', 'unitsBuilt', 'buildingsBuilt', 'score', 'flags',
+] as const;
+export interface NativeHouseSample {
+    frame: number;
+    house: number;
+    values: Record<(typeof HOUSE_SAMPLE_FIELDS)[number], number>;
+}
 export interface NativeTimeline {
     kind: 'timeline';
     clean: boolean;
@@ -129,6 +142,8 @@ export interface NativeTimeline {
     firstFrame?: number;
     lastFrame?: number;
     stateSamples: number;
+    houseSampleCount?: number;
+    houseSamples?: NativeHouseSample[];
     preview: NativeOrder[];
     histogram: { type: number; name: string; count: number }[];
 }
@@ -298,7 +313,7 @@ async function inflate(block: Pick<Blob, 'stream'>, signal?: AbortSignal) {
 export async function readNativeEvents(
     file: NativeRecordingSource,
     signal?: AbortSignal,
-    projection: 'preview' | 'target-orders' = 'preview',
+    projection: 'preview' | 'target-orders' | 'house-samples' = 'preview',
 ) {
     const h = await readNativeHeader(file, signal);
     if (h.kind === 'unknown-version') return h;
@@ -318,6 +333,10 @@ export async function readNativeEvents(
         preview: [],
         histogram: [],
     };
+    if (projection !== 'target-orders') {
+        out.houseSampleCount = 0;
+        out.houseSamples = [];
+    }
     const histogram = new Uint32Array(256);
     let current = -1,
         blocks = 0,
@@ -349,13 +368,41 @@ export async function readNativeEvents(
         if (n > 16_384 || n > MAX_EVENTS - out.events)
             throw new Error('YRRP event count exceeds the inspection limit.');
         out.events += n;
+        let hadHouseBlock = false;
         for (;;) {
             const tag = c.uint();
             if (!tag) break;
             if (++blocks > MAX_BLOCKS) throw new Error('Frame block count exceeds the inspection limit.');
             const len = c.uint();
             if (len > MiB) throw new Error('Invalid YRRP frame block size.');
-            c.take(len); // Skip all viewer data (including chat), statistics and additive tags.
+            const start = c.take(len);
+            // Tag 6 is a read-only numeric state sample, not the trailing statistics
+            // archive. All other viewer, chat, additive and trailer data stay opaque.
+            if (tag === 6 && out.houseSamples) {
+                if (hadHouseBlock) throw new Error('Duplicate YRRP house sample block.');
+                hadHouseBlock = true;
+                const sub = new Cursor(bytes.subarray(start, start + len));
+                const count = sub.uint();
+                if (count < 1 || count > 32 || len - sub.at !== count * 84)
+                    throw new Error('Invalid YRRP house sample size.');
+                const seen = new Set<number>();
+                for (let j = 0; j < count; j++) {
+                    const pos = start + sub.take(84);
+                    const house = view.getInt32(pos, true);
+                    if (house < 0 || seen.has(house))
+                        throw new Error('Invalid or duplicate YRRP house sample identity.');
+                    seen.add(house);
+                    out.houseSampleCount!++;
+                    const max = projection === 'house-samples' ? MAX_HOUSE_SAMPLES : HOUSE_PREVIEW;
+                    if (out.houseSamples.length < max) {
+                        const values = Object.fromEntries(HOUSE_SAMPLE_FIELDS.map((field, i) => [
+                            field, field === 'flags' ? view.getUint32(pos + (i + 1) * 4, true)
+                                : view.getInt32(pos + (i + 1) * 4, true),
+                        ])) as NativeHouseSample['values'];
+                        out.houseSamples.push({ frame: current, house, values });
+                    } else if (projection === 'house-samples') throw new Error('House sample inspection limit reached (16384).');
+                }
+            }
             if ((++operations & 8191) === 0) await yieldEvery();
         }
         for (let i = 0; i < n; i++) {
@@ -373,9 +420,9 @@ export async function readNativeEvents(
             if (decodedTypes.has(type)) {
                 out.decodedOrders++;
                 if (
-                    projection === 'preview'
+                    projection !== 'target-orders'
                         ? out.preview.length < ORDER_PREVIEW
-                        : (type === 21 || type === 22) && out.preview.length < 1024
+                        : isNativeBoundTargetType(type) && out.preview.length < 1024
                 )
                     out.preview.push({
                         capture: current,

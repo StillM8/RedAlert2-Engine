@@ -137,6 +137,29 @@ describe('native shell game-resource seeding', () => {
         }
     });
 
+    test('preserves the desktop Rust importer rejection as a displayable Error', async () => {
+        const previousWindow = (globalThis as any).window;
+        const missing = "This is not a complete Red Alert 2 / Yuri's Revenge folder. Missing: language.mix, multi.mix, ra2.mix";
+        const commands: string[] = [];
+        (globalThis as any).window = { location: {protocol: 'tauri:', search: ''}, __TAURI_INTERNALS__: {
+            invoke: async (cmd: string) => {
+                commands.push(cmd);
+                if (cmd === 'plugin:dialog|open') return '/authored/empty-folder';
+                if (cmd === 'import_game_directory') throw missing; // Rust Result<_, String>.
+                throw new Error('Unexpected call');
+            }
+        }};
+        try {
+            const error = await pickGameDirectoryFromShell().then(() => null, (reason: unknown) => reason);
+            expect(commands).toEqual(['plugin:dialog|open', 'import_game_directory']);
+            expect(error).toBeInstanceOf(Error); // First-run UI presents error.message.
+            expect((error as Error).message).toBe(missing);
+        } finally {
+            if (previousWindow === undefined) delete (globalThis as any).window;
+            else (globalThis as any).window = previousWindow;
+        }
+    });
+
     test('uses localhost custom protocols for scheme-based desktop shells', () => {
         const previousWindow = (globalThis as any).window;
         (globalThis as any).window = { location: { protocol: 'tauri:' } };

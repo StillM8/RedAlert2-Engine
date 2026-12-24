@@ -35,6 +35,7 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
     const buttons: any[] = [];
     const mainMenuCalls: any[] = [];
     const rootCalls: any[] = [];
+    const rendered: any[] = [];
     const controller = {
         toggleMainVideo: () => undefined,
         setSidebarButtons: (value: any[]) => buttons.splice(0, buttons.length, ...value),
@@ -51,14 +52,18 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
     };
     const screen = new ScoreScreen(
         strings,
-        { render: () => [{}] },
+        { render: (element: any) => { rendered.push(element); return [{}]; } },
         undefined,
         undefined,
         rootController,
         { catalog: catalogValue },
     );
     screen.setController(controller);
-    return { screen, buttons, mainMenuCalls, rootCalls };
+    const tableProps = () => {
+        const children = rendered.at(-1)?.props.children;
+        return (Array.isArray(children) ? children : [children]).find(node => node?.props?.component?.name === "ScoreTable")?.props.props;
+    };
+    return { screen, buttons, mainMenuCalls, rootCalls, tableProps };
 }
 
 function player(defeated = false): any {
@@ -171,6 +176,16 @@ describe("campaign progression", () => {
 });
 
 describe("campaign score routing", () => {
+    test("score display receives only the explicit authored result, and disambiguates a local quit", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: false, scripted: true }, { localPlayer: player(false) }));
+        expect(harness.tableProps()?.campaignVictory).toBe(false);
+        await harness.screen.onEnter({game:{id:"live"},singlePlayer:true,tournament:false,localPlayer:player(false),aborted:true});
+        expect(harness.tableProps()?.aborted).toBe(true);
+        expect(harness.tableProps()?.campaignVictory).toBeUndefined();
+    });
     test("uses scripted victory and launches the resolved mission", async () => {
         const source = catalog();
         const current = launch(source);

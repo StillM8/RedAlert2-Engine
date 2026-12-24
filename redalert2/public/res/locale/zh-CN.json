@@ -349,6 +349,7 @@
     "stt:multiengineer": "占领敌方建筑需要%d名工程师而不是一名。",
     "ts:chatrestricted": "您目前不能在公共游戏中发言。",
     "gui:gameresultwaiting": "等待服务器结果...",
+    "gui:gameresultaborted": "已退出对局",
     "gui:gameresultvictory": "胜利！",
     "gui:gameresultdefeat": "失败！",
     "gui:gameresultdraw": "平局！",

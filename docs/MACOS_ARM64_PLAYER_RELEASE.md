@@ -47,3 +47,45 @@ python3 scripts/macos-arm64-gate.py --mode distribution \
 ```
 
 Distribution mode additionally rejects prerelease versions, requires the expected Developer ID team, an accepted Gatekeeper assessment for the DMG and installed app, and a valid stapled DMG. Review both technical receipt and genuine player-route evidence. No publication or email is triggered by this command; only after the release owner confirms the actual final download is the *identical tested artifact* should a stable player link be considered. A real build, native launch, final distribution trust and genuine playthroughs are four separate claims.
+
+## Optional installed-app player route (maintainers; local only)
+
+Use this **before**, not instead of, final acceptance. There is no additional workflow or CI dispatch. [Tauri's external desktop WebDriver](https://v2.tauri.app/develop/tests/webdriver/) does not drive the unmodified macOS WKWebView. This gate uses [Apple Accessibility](https://developer.apple.com/documentation/applicationservices/axuielement) from a separate local helper. It **does not** add a WebDriver server, inspection port, test URL, storage seed, or a custom IPC command to the player build.
+
+Use a fresh English-language Apple Silicon QA account for **each** run with the normal Apple developer tools. Use only an exact local DMG with a verified SHA-256. The QA terminal must already have Accessibility approval; no script requests/bypasses it. Do not try to fix missing permissions by disabling Gatekeeper or modifying the TCC database. Disconnect the QA machine from the network after obtaining prerequisites; choose only local files. These checks examine the installed app's own normal window and accessibility controls. They don't read credentials, unrelated windows, screenshots, field values or filenames in the open panel. An inaccessible window, unexpected result, unresolved picker or timeout **fails**, never skips or certifies.
+
+Common invocation (Bash under the QA account; the receipt path must not exist):
+
+```sh
+base=(python3 scripts/macos-arm64-gate.py --mode smoke --source-sha "$SOURCE_SHA"
+      --dmg "$LOCAL_DMG" --expected-sha256 "$VERIFIED_DMG_SHA256")
+"${base[@]}" --native-route setup --receipt "$PRIVATE_QA/installed-setup.json"
+```
+
+Three separate routes, all against the **copied, ejected, signature-checked app** from the specified DMG:
+
+* **`setup` (unattended)**. Launch that exact ARM64 process; find the rendered WebKit title and enabled **Select folder… / Select archive…** controls. Activate Select folder; identify the real macOS folder panel, cancel it and require the same functional web setup to reappear. Just seeing an empty window is not a pass.
+* **`fixture` (one local picker selection)**. In a new QA account, use `--native-route fixture --receipt "$PRIVATE_QA/installed-fixture.json"`. The runner repeats the native cancel check, opens the picker again and prints the path of its own temporary, harmless directory containing only `QA-ONLY.txt`. Select exactly that folder. The app must report the missing original archives (`language.mix`, `multi.mix`, `ra2.mix`). After the error is dismissed and the app quits normally, another verified native PID must return to the original-files prompt. This tests a **rejected import**, not a playable game with invented retail files.
+* **`skirmish` (maintainer plays)**. Use an unused account and an expressly authorized, local licensed game installation. Reserve a separate account/run for YR. Choose the exact English **display title** of your two-player map, not its filename. The QA operator, not the eventual recipient, does the normal player inputs. For example:
+
+```sh
+"${base[@]}" --native-route skirmish --map-title "$DISPLAYED_MAP_TITLE" \
+  --expected-outcome Defeat --receipt "$PRIVATE_QA/installed-ra2-match.json"
+```
+
+Follow the terminal prompts. Select the local game folder normally, wait at Home, select the requested map and start a 1v1 Short Game with an AI opponent. Deploy the MCV, move a unit, note the yard, position and credits, then open the pause menu. The observer activates the actual **Save Game** control and waits for **Game saved**. It selects **Abort Mission → Quit**, verifies **Match abandoned** on the same map, then quits the application normally and launches the same installed bytes in another process. This stops a background auto-resume from masquerading as a manual load. It opens **Load Game**, rejects ambiguous or unrelated saves, checks the exact `[SAVE] <map> - <n>min` label, and loads that slot. The operator must compare restored units, position and funds. Open the pause menu again. The probe resumes play; sell your last yard through the HUD for a short actual defeat (or play to a real win with `--expected-outcome Victory`). The observed score must contain the chosen outcome, matching map, Kills and Losses. A quit confirmation, an abandoned match, new lobby or different score isn't a substitute. Record map/side, inputs, imported edition, before/after details, and any defects in the private acceptance file.
+
+The route receipt binds the observations and native PIDs to the DMG SHA-256 and stamped source/version. It cannot see motion inside the canvas, verify exact simulation hashes, prove all campaign missions, validate the provenance of the game files, or establish stock multiplayer parity. Do not claim those from matching visible labels. A native authored **full match without any original data** is not available at this point: the redistributable authored fixtures test engine components, not a complete bootable original-file install. Do not package fake MIX archives or game assets to make that test appear green.
+
+Local reproducibility checks from Linux (no claim of macOS execution):
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_mac*py' -v
+cd redalert2
+bun run build
+bun scripts/qualify-clean-boot.ts
+bun scripts/qualify-clean-boot.ts --directory-fallback
+bun scripts/qualify-clean-boot.ts --desktop-bridge-error
+```
+
+The first Chromium case observes the compiled entry point's accessible controls. The second runs Chromium with the OS directory API disabled (no application mock) and selects an authored, incomplete folder using its real directory input, checks the reported missing original, and verifies recovery after a reload. The third checks that a Rust string rejection is actually shown to the player, with only desktop IPC stubbed. None of these browser cases exercises an Apple picker or signs/notarizes a DMG; the native routes need to be run on Apple Silicon.

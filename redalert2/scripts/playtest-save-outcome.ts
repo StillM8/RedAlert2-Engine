@@ -162,6 +162,10 @@ export async function verifySaveResumeAndOutcome(page: Page, withProduction = fa
     await menuButton(page, "GUI:Quit");
     await page.waitForFunction(() => (window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.()?.constructor?.name === "ScoreScreen",
         undefined, { timeout: liveTimeout });
+    await page.waitForFunction(() => {
+        const screen=(window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.();
+        return screen && document.querySelector(".game-result")?.textContent === screen.strings.get("gui:gameresultaborted");
+    }, undefined, {timeout:liveTimeout});
     console.log("save gate: original session closed, reloading Home");
     await page.reload({ waitUntil: "domcontentloaded", timeout: loadTimeout });
     await page.waitForFunction(() => (window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.()?.constructor?.name === "HomeScreen",
@@ -229,6 +233,10 @@ export async function verifySaveResumeAndOutcome(page: Page, withProduction = fa
     console.log("outcome gate: game ended; waiting for normal score screen");
     await page.waitForFunction(() => (window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.()?.constructor?.name === "ScoreScreen",
         undefined, { timeout: liveTimeout });
+    await page.waitForFunction(() => {
+        const screen=(window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.();
+        return screen && document.querySelector(".game-result")?.textContent === screen.strings.get("gui:gameresultdefeat");
+    }, undefined, {timeout:liveTimeout});
     const report: SaveOutcomeReport = { map: stored.stamp.map, checkpointId: stored.id, savedTick: stored.tick,
         resumedTick: finished?.restoreTick ?? resumed.tick, endedTick, yard, savedCredits: stored.stamp.credits,
         winningAiSlot: seed.ai, result: "local-defeat", ...(finished ? { production: finished } : {}) };
