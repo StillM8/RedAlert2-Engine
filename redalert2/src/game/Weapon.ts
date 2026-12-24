@@ -83,6 +83,7 @@ interface GameObject {
     };
     openToppedTrait?: {
         getArmedPassengerCount(): number;
+        isPassengerWeapon?(weapon: Weapon): boolean;
     };
     /** Antares `Berserk.ROFMultiplier`: the berserk state of the unit. */
     berserkTrait?: {
@@ -135,7 +136,7 @@ interface WeaponRules {
     revealOnFire?: boolean;
     decloakToFire?: boolean;
     /** Antares `[CombatDamage] BerserkROFMultiplier` global fallback. */
-    combatDamage?: { berserkRofMultiplier?: number };
+    combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number };
 }
 interface ProjectileRules {
     name: string;
@@ -382,7 +383,12 @@ export class Weapon {
             { firepower: 1 },
             gameObject.aresAttachEffectTrait?.getAggregateMultipliers(),
         ).effective.firepower;
-        const effectiveDamageMultiplier = damageMultiplier * firepowerMultiplier;
+        // Apply the authored open-topped bonus to the actual passenger proxy
+        // only, not the transport's own turret or another infantry's weapon.
+        const transportDamageMultiplier = gameObject.openToppedTrait?.isPassengerWeapon?.(this)
+            ? (this.rules.combatDamage?.openToppedDamageMultiplier ?? 1)
+            : 1;
+        const effectiveDamageMultiplier = damageMultiplier * firepowerMultiplier * transportDamageMultiplier;
         let spawnedProjectile: GameObject | null = null;
         let availableSpawns = 0;
         if (gameObject.airSpawnTrait && this.rules.spawner) {

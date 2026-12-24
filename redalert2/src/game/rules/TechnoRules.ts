@@ -519,6 +519,8 @@ export class TechnoRules extends ObjectRules {
     declare passengers: number;
     declare gunner: boolean;
     declare openTopped: boolean;
+    /** Explicit secondary weapon selection for firing as transport cargo. */
+    declare openTransportWeapon: number;
     declare ammo: number;
     declare initialAmmo: number;
     declare manualReload: boolean;
@@ -1120,6 +1122,7 @@ export class TechnoRules extends ObjectRules {
         this.passengers = this.ini.getNumber("Passengers");
         this.gunner = this.ini.getBool("Gunner");
         this.openTopped = this.ini.getBool("OpenTopped");
+        this.openTransportWeapon = this.ini.getNumber("OpenTransportWeapon", 0);
         this.ammo = this.ini.getNumber("Ammo", -1);
         this.initialAmmo = this.ini.getNumber("InitialAmmo", -1);
         this.manualReload = this.ini.getBool("ManualReload", this.type === ObjectType.Aircraft);

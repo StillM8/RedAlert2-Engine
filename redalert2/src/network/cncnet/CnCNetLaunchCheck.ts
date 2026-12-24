@@ -18,6 +18,7 @@ export interface LaunchCheck {
     players: LaunchPlayer[];
     otherGamePorts: (number | undefined)[];
     mapSha1?: string;
+    mapId?: string;
     packedOptions?: string;
     extraSettings: Map<string, string>;
     houseSettings: Map<string, string>;
@@ -124,6 +125,7 @@ export function inspectCnCNetLaunch(text: string): LaunchCheck {
         gameMode: required(f, 'UIGameMode'),
         scenario: required(f, 'Scenario'),
         seed: integer(f.get('seed'), 'Seed', -2147483648, 2147483647),
+        mapId: f.has('mapid') ? required(f, 'MapID') : undefined,
         mapSha1: sha && /^[a-f0-9]{40}$/i.test(sha) ? sha.toLowerCase() : undefined,
         packedOptions: f.get('broadcastedgameoptionvalues'),
     };
@@ -150,6 +152,10 @@ export function compareCnCNetLaunches(
     eq('seed', a.seed, b.seed);
     eq('game mode', a.gameMode, b.gameMode);
     eq('scenario', a.scenario, b.scenario);
+    // Installed XNA 2.12.10 writes the official map ID, but only includes
+    // the original map digest in lobby broadcast data, not this launch file.
+    if (a.mapId && b.mapId) eq('official map ID', a.mapId, b.mapId);
+    else if (a.mapId || b.mapId) unchecked.push('official map ID');
     eq('AI count', a.aiCount, b.aiCount);
     eq('frame send rate', a.session.frameSendRate, b.session.frameSendRate);
     eq('maximum lead', a.session.maxAhead, b.session.maxAhead);
@@ -186,4 +192,31 @@ export async function checkLocalOriginalMap(launch: LaunchCheck, file: File) {
     if (!globalThis.crypto?.subtle) throw new Error('Map verification requires HTTPS or localhost.');
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer()));
     return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('') === launch.mapSha1;
+}
+
+/** Generated maps are a different artifact from the source-map SHA1. Mode
+ * overlays, forced map code and launcher transforms can change their bytes.
+ * No attempt is made to locate the files using paths from spawn.ini. */
+export function validateGeneratedMap(file: Blob) {
+    if (!file.size || file.size > MAX_MAP_BYTES)
+        throw new Error('Choose a nonempty generated map of at most 64 MiB.');
+}
+export async function compareLocalGeneratedMaps(a: Blob, b: Blob, signal?: AbortSignal) {
+    validateGeneratedMap(a);
+    validateGeneratedMap(b);
+    signal?.throwIfAborted();
+    if (a.size !== b.size) return false;
+    // Bounded memory even for large maps; compare exact bytes, not INI serialization.
+    for (let at = 0; at < a.size; at += 256 * 1024) {
+        signal?.throwIfAborted();
+        const [x, y] = await Promise.all([
+            a.slice(at, at + 256 * 1024).arrayBuffer(),
+            b.slice(at, at + 256 * 1024).arrayBuffer(),
+        ]);
+        signal?.throwIfAborted();
+        const left = new Uint8Array(x), right = new Uint8Array(y);
+        if (left.length !== right.length) return false;
+        for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+    }
+    return true;
 }

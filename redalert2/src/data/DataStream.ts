@@ -29,6 +29,29 @@ export class DataStream {
             this.buffer = new ArrayBuffer((bufferOrSize as number) || 0);
         }
     }
+    /** A fixed-size archive member over existing storage, without trimming/copying it. */
+    public static fromArchiveView(view: DataView): DataStream {
+        const stream = new DataStream(view);
+        stream._dataView = view;
+        stream._dynamicSize = false;
+        return stream;
+    }
+    /** Internal archive slicing only. Unlike buffer, this never trims storage. */
+    public archiveView(offset: number, length: number): DataView {
+        if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
+            offset < 0 || length < 0 || offset + length > this.byteLength) {
+            throw new RangeError("DataStream view exceeds stream bounds");
+        }
+        return new DataView(this._buffer, this._byteOffset + offset, length);
+    }
+    private copyReadableBytes(result: TypedArray): void {
+        // The public buffer getter materializes the entire logical stream. A
+        // copying read already owns its destination; copy only requested bytes
+        // and keep bounds relative to this member, not the enclosing MIX.
+        const view = this.archiveView(this.position, result.byteLength);
+        new Uint8Array(result.buffer, result.byteOffset, result.byteLength)
+            .set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    }
     get dynamicSize(): boolean {
         return this._dynamicSize;
     }
@@ -261,7 +284,7 @@ export class DataStream {
     public readInt32Array(count?: number, endianness?: boolean): Int32Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 4 : count;
         const result = new Int32Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
@@ -269,7 +292,7 @@ export class DataStream {
     public readInt16Array(count?: number, endianness?: boolean): Int16Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 2 : count;
         const result = new Int16Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
@@ -277,14 +300,14 @@ export class DataStream {
     public readInt8Array(count?: number): Int8Array {
         const actualCount = count === undefined ? this.byteLength - this.position : count;
         const result = new Int8Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         this.position += result.byteLength;
         return result;
     }
     public readUint32Array(count?: number, endianness?: boolean): Uint32Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 4 : count;
         const result = new Uint32Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
@@ -292,7 +315,7 @@ export class DataStream {
     public readUint16Array(count?: number, endianness?: boolean): Uint16Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 2 : count;
         const result = new Uint16Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
@@ -300,14 +323,14 @@ export class DataStream {
     public readUint8Array(count?: number): Uint8Array {
         const actualCount = count === undefined ? this.byteLength - this.position : count;
         const result = new Uint8Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         this.position += result.byteLength;
         return result;
     }
     public readFloat64Array(count?: number, endianness?: boolean): Float64Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 8 : count;
         const result = new Float64Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
@@ -315,7 +338,7 @@ export class DataStream {
     public readFloat32Array(count?: number, endianness?: boolean): Float32Array {
         const actualCount = count === undefined ? this.byteLength - this.position / 4 : count;
         const result = new Float32Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
+        this.copyReadableBytes(result);
         DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;

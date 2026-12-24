@@ -70,3 +70,16 @@ when implemented. Until an owned run completes, actual Foehn production,
 movement/fire, garrison, Nanofiber Loom to Kingsframe conversion, version
 comparisons, all other MO units, full campaign completion and native gameplay
 parity remain open. The prior Red Dawn Rising opening evidence is separate.
+
+### Qualification evidence for official map selections
+The official catalog can omit the debug handle used for custom-map
+imports. The local diagnostic helper distinguishes an actual retained
+loaded-map handle from an exact installed map read, and requires the
+chosen source to match the live lobby CRC and byte length before hashing
+it. Any missing or mismatched source fails the evidence check. The
+authored tests cover handle precedence and missing/mismatched results.
+
+This is a qualification-harness correction, not an engine gameplay
+result or a substitute for running the full opt-in unit gate. Private
+installation-specific manifests, map fingerprints, timings and logs
+are not included in the repository.

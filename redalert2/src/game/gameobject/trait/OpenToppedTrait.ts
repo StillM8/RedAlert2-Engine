@@ -7,7 +7,7 @@ import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 
 // OpenTopped=yes transports (YR Battle Fortress) fire their passengers' weapons.
 // Pragmatic model: the transport itself is armed with the strongest armed
-// passenger's primary weapon; ROF is divided by the armed passenger count
+// passenger's authored transport weapon; ROF is divided by the armed passenger count
 // (same approximation Weapon uses for garrisoned buildings) and range gains
 // [CombatDamage] OpenToppedRangeBonus. The transport's own primary (BFRT's
 // 20mmRapid) is stashed and restored when the passengers leave.
@@ -44,18 +44,30 @@ export class OpenToppedTrait implements NotifyTick {
         return this.armedPassenger;
     }
 
+    isPassengerWeapon(weapon: Weapon): boolean {
+        return this.passengerWeapon === weapon;
+    }
+
     [NotifyTick.onTick](transport: any, game: any): void {
-        const armedPassengers = (transport.transportTrait?.units ?? []).filter((unit: any) => unit.isInfantry() &&
-            unit.primaryWeapon &&
+        const armedPassengers = (transport.transportTrait?.units ?? [])
+            .filter((unit: any) => unit.isInfantry())
+            .map((unit: any) => ({
+                unit,
+                // Authored index 1 explicitly selects secondary (already rank-aware).
+                // Omitted/other indices preserve this engine's original primary model.
+                weapon: unit.rules?.openTransportWeapon === 1 ? unit.secondaryWeapon : unit.primaryWeapon,
+            }))
             // Weapons the transport can't safely proxy-fire: mind control needs a
             // mindControllerTrait on the shooter, limbo-launch would limbo the
-            // transport itself, spawners need an airSpawnTrait.
-            !unit.primaryWeapon.warhead.rules.mindControl &&
-            !unit.primaryWeapon.rules.limboLaunch &&
-            !unit.primaryWeapon.rules.spawner);
+            // transport itself, spawners need an airSpawnTrait. Do not substitute
+            // primary when the explicitly selected secondary is unavailable.
+            .filter(({ weapon }: any) => weapon &&
+                !weapon.warhead.rules.mindControl &&
+                !weapon.rules.limboLaunch &&
+                !weapon.rules.spawner);
         this.armedPassengerCount = armedPassengers.length;
         const signature = armedPassengers
-            .map((unit: any) => unit.primaryWeapon.name)
+            .map(({ unit, weapon }: any) => `${unit.id ?? ""}:${weapon.name}`)
             .join(",");
         if (signature === this.lastSignature &&
             // Re-arm if something else rebuilt the weapons (e.g. elite promotion)
@@ -72,8 +84,8 @@ export class OpenToppedTrait implements NotifyTick {
     }
 
     private arm(transport: any, game: any, armedPassengers: any[]): void {
-        const strongest = armedPassengers.reduce((best: any, unit: any) => (unit.primaryWeapon.rules.damage > best.primaryWeapon.rules.damage ? unit : best));
-        this.armedPassenger = strongest;
+        const strongest = armedPassengers.reduce((best: any, candidate: any) => (candidate.weapon.rules.damage > best.weapon.rules.damage ? candidate : best));
+        this.armedPassenger = strongest.unit;
         if (!transport.armedTrait) {
             transport.armedTrait = new ArmedTrait(transport, game.rules);
             transport.addTrait(transport.armedTrait);
@@ -81,7 +93,7 @@ export class OpenToppedTrait implements NotifyTick {
         if (transport.armedTrait.primaryWeapon !== this.passengerWeapon) {
             this.ownPrimaryWeapon = transport.armedTrait.primaryWeapon;
         }
-        const weapon = Weapon.factory(strongest.primaryWeapon.name, WeaponType.Primary, transport, game.rules, transport.art.primaryFireFlh);
+        const weapon = Weapon.factory(strongest.weapon.name, WeaponType.Primary, transport, game.rules, transport.art.primaryFireFlh);
         weapon.rangeBonus = game.rules.combatDamage.openToppedRangeBonus;
         transport.armedTrait.primaryWeapon = weapon;
         this.passengerWeapon = weapon;

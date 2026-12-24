@@ -19,7 +19,7 @@ export class WeaponRules {
      * Antares `[CombatDamage] BerserkROFMultiplier`: the global fallback for
      * the per-type `Berserk.ROFMultiplier`.
      */
-    public combatDamage?: { berserkRofMultiplier?: number };
+    public combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number };
     public ambientDamage!: number;
     public anim!: string[];
     public areaFire!: boolean;
@@ -66,7 +66,7 @@ export class WeaponRules {
     public aresWeaponVisuals!: AresWeaponVisualRules;
     /** Ares weapon-local Ivan Bomb settings, resolved when a charge is planted. */
     public aresIvanBomb!: AresIvanBombRules;
-    constructor(rules: any, combatDamage?: { berserkRofMultiplier?: number }) {
+    constructor(rules: any, combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number }) {
         this.rules = rules;
         this.combatDamage = combatDamage;
         this.parse();

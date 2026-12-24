@@ -121,6 +121,28 @@ try {
     await expect(page.getByText('No disagreement in the compared fields.')).toBeVisible();
     await map.setInputFiles(fixture('cncnet-west.map'));
     await expect(page.getByText('Original map matches this launch file.')).toBeVisible();
+    const generatedPair = page.getByRole('region', { name: 'Effective generated map comparison' });
+    const generatedFirst = generatedPair.getByLabel('Open generated spawnmap.ini');
+    const generatedPeer = generatedPair.getByLabel('Compare peer generated spawnmap.ini');
+    const staticMap = Buffer.from('[Map]\nTheater=TEMPERATE\n[FixtureUnit]\nBuildable=yes\n');
+    const generatedFile = (buffer:Buffer) => ({name:'spawnmap.ini',mimeType:'text/plain',buffer});
+    await generatedFirst.setInputFiles(generatedFile(staticMap));
+    await generatedPeer.setInputFiles(generatedFile(staticMap));
+    await expect(generatedPair.getByText('Generated maps are byte-for-byte identical.')).toBeVisible();
+    await generatedPeer.setInputFiles(generatedFile(Buffer.from(staticMap.toString().replace('Buildable=yes','Buildable=no'))));
+    await expect(generatedPair.getByText('Mismatch: the effective generated maps differ, even if the original map matches.')).toBeVisible();
+    await expect(page.getByText('No disagreement in the compared fields.')).toBeVisible();
+    await expect(page.getByText('Original map matches this launch file.')).toBeVisible();
+    if (!retail) {
+        await page.setViewportSize({width:390,height:844});
+        await expect(generatedPair.getByText('Mismatch: the effective generated maps differ, even if the original map matches.')).toBeVisible();
+        if (await generatedPair.evaluate(el => el.scrollWidth > el.clientWidth + 1)) throw new Error('Generated map pair overflows phone.');
+        await page.setViewportSize({width:1280,height:850});
+    }
+    // Replacing the first generated map invalidates prior comparison.
+    await generatedFirst.setInputFiles(generatedFile(staticMap));
+    await expect(generatedPair.getByText(/First generated map ready/)).toBeVisible();
+
     if (process.env.PLAYTEST_SCREENSHOT) await page.screenshot({ path: process.env.PLAYTEST_SCREENSHOT });
     const original = await readFile(fixture('cncnet-west.map')),
         guest = await readFile(fixture('cncnet-guest.ini'), 'utf8');
@@ -143,6 +165,7 @@ try {
     });
     await expect(page.getByText('No valid multiplayer launch session', { exact: false })).toBeVisible();
     await expect(other).toHaveCount(0);
+    await expect(generatedPair).toHaveCount(0);
     await page.getByRole('button', { name: 'Replay traces' }).click();
     const h = {
         format: 'ra2-cncnet/semantic-trace-1',

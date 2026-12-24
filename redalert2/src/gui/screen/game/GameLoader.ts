@@ -35,6 +35,12 @@ import { createAresPcxCameoAssetManifest, isAresPcxCameoSize, normalizeAresPcxCa
 import { TextureUtils } from '@/engine/gfx/TextureUtils';
 import { Rules } from '@/game/rules/Rules';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+// Bound speculative catalog-wide work; on-demand SHP builders already
+// provide the same rendering path used when mobile skips this warm-up.
+export const MAX_EAGER_MATCH_ART_TYPES = 1024;
+export function shouldWarmMatchTextures(isMobile: boolean, buildingTypes: number, animationTypes: number): boolean {
+    return !isMobile && buildingTypes + animationTypes <= MAX_EAGER_MATCH_ART_TYPES;
+}
 export class GameLoader {
     constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
@@ -162,12 +168,17 @@ export class GameLoader {
         }
         loadingScreenApi.onLoadProgress(60);
         await sleep(1);
-        if (!isMobile) {
+        const buildingTypes = game.rules.buildingRules.size;
+        const animationTypes = game.rules.animationNames.size;
+        if (shouldWarmMatchTextures(isMobile, buildingTypes, animationTypes)) {
             const images = Engine.getImages();
             const imageFinder = new ImageFinder(images as any, theater);
             console.time('Load textures');
             await this.prepareTextures(game.rules, game.art, mapFile, imageFinder, cancellationToken, (percent) => loadingScreenApi.onLoadProgress(60 + (percent / 100) * 10));
             console.timeEnd('Load textures');
+        }
+        else if (!isMobile) {
+            console.info("[GameLoader] Deferring texture warm-up for large match art catalog", { buildingTypes, animationTypes });
         }
         loadingScreenApi.onLoadProgress(70);
         await sleep(1);
@@ -258,6 +269,11 @@ export class GameLoader {
         );
     }
     private async prepareSounds(cancellationToken?: any, onProgress?: (percent: number) => void): Promise<void> {
+        // No decoder pool means there is no work to schedule. In particular,
+        // don't open and retain every listed WAV before noticing this.
+        if (!this.workerHostApi?.concurrency) {
+            return;
+        }
         const soundFiles = new Set<any>();
         for (const soundSpec of this.sound.soundSpecs.getAll()) {
             for (const soundName of soundSpec.sounds) {
@@ -270,9 +286,6 @@ export class GameLoader {
         let processed = 0;
         const total = soundFiles.size;
         if (total > 0) {
-            if (!this.workerHostApi || !this.workerHostApi.concurrency) {
-                return;
-            }
             const sortedFiles = [...soundFiles].sort((a, b) => a.getRawData().length - b.getRawData().length);
             const concurrency = this.workerHostApi.concurrency;
             try {

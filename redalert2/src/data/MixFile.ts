@@ -84,7 +84,7 @@ export class MixFile {
         if (!entry) {
             throw new Error(`File "${filename}" not found`);
         }
-        return VirtualFile.factory(this.stream, filename, this.dataStart + entry.offset, entry.length);
+        return new VirtualFile(DataStream.fromArchiveView(this.stream.archiveView(this.dataStart + entry.offset, entry.length)), filename);
     }
     /**
      * Some retail entries only exist as name hashes (e.g. the Yuri sidebar
@@ -99,6 +99,6 @@ export class MixFile {
         if (!entry) {
             throw new Error(`Hash 0x${hash.toString(16)} not found`);
         }
-        return VirtualFile.factory(this.stream, alias, this.dataStart + entry.offset, entry.length);
+        return new VirtualFile(DataStream.fromArchiveView(this.stream.archiveView(this.dataStart + entry.offset, entry.length)), alias);
     }
 }

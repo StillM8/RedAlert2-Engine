@@ -7,6 +7,8 @@ import { CnCNetStatusClient } from '@/network/cncnet/CnCNetStatusClient';
 import {
     checkLocalOriginalMap,
     compareCnCNetLaunches,
+    compareLocalGeneratedMaps,
+    validateGeneratedMap,
     readLocalLaunchFile,
     type LaunchCheck,
 } from '@/network/cncnet/CnCNetLaunchCheck';
@@ -35,7 +37,11 @@ function LaunchPanel() {
     const [launch, setLaunch] = useState<LaunchCheck>(),
         [message, setMessage] = useState(''),
         [peer, setPeer] = useState(''),
-        [map, setMap] = useState('');
+        [map, setMap] = useState(''),
+        [generated, setGenerated] = useState<File>(),
+        [generatedStatus, setGeneratedStatus] = useState('');
+    const generatedCheck = useRef<AbortController | undefined>(undefined);
+    useEffect(() => () => generatedCheck.current?.abort(), []);
     // Prevent a slow earlier file read from replacing the result for a newer selection.
     const latest = useRef({ launch: 0, peer: 0, map: 0 });
     async function open(f: File) {
@@ -46,6 +52,9 @@ function LaunchPanel() {
         setMessage('Reading…');
         setPeer('');
         setMap('');
+        generatedCheck.current?.abort();
+        setGenerated(undefined);
+        setGeneratedStatus('');
         try {
             const parsed = await readLocalLaunchFile(f);
             if (n === latest.current.launch) {
@@ -59,6 +68,9 @@ function LaunchPanel() {
     async function comparePeer(f: File) {
         if (!launch) return;
         const n = ++latest.current.peer;
+        generatedCheck.current?.abort();
+        setGenerated(undefined);
+        setGeneratedStatus('');
         setPeer('Checking…');
         try {
             const { differences, unchecked } = compareCnCNetLaunches(launch, await readLocalLaunchFile(f));
@@ -86,6 +98,33 @@ function LaunchPanel() {
                 setMap(ok ? 'Original map matches this launch file.' : 'Mismatch: the original map bytes differ.');
         } catch (e) {
             if (n === latest.current.map) setMap(failure(e));
+        }
+    }
+    function openGenerated(file: File) {
+        generatedCheck.current?.abort();
+        setGenerated(undefined);
+        setGeneratedStatus('');
+        try {
+            validateGeneratedMap(file);
+            setGenerated(file);
+            setGeneratedStatus('First generated map ready. Choose the other player’s generated map.');
+        } catch (e) {
+            setGeneratedStatus(failure(e));
+        }
+    }
+    async function compareGenerated(file: File) {
+        if (!generated) return;
+        generatedCheck.current?.abort();
+        const task = new AbortController();
+        generatedCheck.current = task;
+        setGeneratedStatus('Comparing generated maps…');
+        try {
+            const matches = await compareLocalGeneratedMaps(generated, file, task.signal);
+            if (!task.signal.aborted) setGeneratedStatus(matches
+                ? 'Generated maps are byte-for-byte identical.'
+                : 'Mismatch: the effective generated maps differ, even if the original map matches.');
+        } catch (e) {
+            if (!task.signal.aborted) setGeneratedStatus(failure(e));
         }
     }
     return (
@@ -130,6 +169,14 @@ function LaunchPanel() {
                     </p>
                     <PickFile label="Compare another player’s spawn.ini" accept=".ini" picked={comparePeer} />
                     <p role="status">{peer}</p>
+                    <section aria-label="Effective generated map comparison">
+                        <h3>Effective generated maps</h3>
+                        <p>Each player's generated spawnmap.ini contains mode and map modifications. A matching
+                            original map fingerprint or spawn.ini alone does not establish that these files agree.</p>
+                        <PickFile label="Open generated spawnmap.ini" accept=".ini,.map,.yrm,.mpr" picked={openGenerated} />
+                        {generated && <PickFile label="Compare peer generated spawnmap.ini" accept=".ini,.map,.yrm,.mpr" picked={compareGenerated} />}
+                        <p role="status">{generatedStatus || 'Generated map pair not compared.'}</p>
+                    </section>
                 </>
             )}
         </section>

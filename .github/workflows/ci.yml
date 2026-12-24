@@ -5,6 +5,12 @@ on:
     branches: [beta, main]
   pull_request:
     branches: [beta, main]
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact beta/main commit SHA for a manual platform qualification"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,9 +29,19 @@ jobs:
     name: ci / workflow-lint
     runs-on: ubuntu-22.04
     timeout-minutes: 5
+    outputs:
+      ios_required: ${{ steps.ios-scope.outputs.required }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
+        with:
+          # A missing base outside bounded history means run iOS, not skip it.
+          fetch-depth: 64
+          filter: blob:none
+          persist-credentials: false
+      - name: Determine conservative iOS simulator scope
+        id: ios-scope
+        run: python3 scripts/ci_ios_scope.py
       - name: Validate GitHub Actions expressions and workflow syntax
         uses: docker://rhysd/actionlint:1.7.7
       - name: Test release staging guard
@@ -282,7 +298,10 @@ jobs:
 
   ios-simulator-build:
     name: ios / simulator-build
-    needs: web-production-build
+    needs: [web-production-build, workflow-lint]
+    # A skipped shared-simulation beta push is not an iOS qualification.
+    # Unknown scope runs the platform check; PRs, main and exact manual runs always do.
+    if: needs.workflow-lint.outputs.ios_required != 'false'
     runs-on: macos-15
     timeout-minutes: 30
     env:

@@ -143,9 +143,11 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
         if(!source || !mcv || !ai || !mcv.isSpawned || !mcv.rules.deploysInto || p.getOwnedObjects().some((o:any)=>o.isBuilding()))
             throw Error("No clean Foehn/Pacific Front MCV-only skirmish");
         if(p.production.isAvailableForProduction(rule)) throw Error(unitName+" is purchasable without its authored factory");
-        const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",d.gameScreen.debugMapFile.getBytes())),
-            b=>b.toString(16).padStart(2,"0")).join("");
-        return {map:g.gameOpts.mapName,digest,tick:g.currentTick,source:source.archive,provenance:source.provenance,
+        const evidencePath="/src/test/helpers/OwnedMapEvidence.ts";
+        const {verifyOwnedMapEvidence}=await import(evidencePath);
+        const mapEvidence=await verifyOwnedMapEvidence(g.gameOpts.mapName,g.gameOpts.mapDigest,g.gameOpts.mapSizeBytes,
+            d.gameScreen.debugMapFile, (filename:string)=>Engine.vfs.openFileWithRfs(filename));
+        return {map:g.gameOpts.mapName,digest:mapEvidence.digest,mapEvidence,tick:g.currentTick,source:source.archive,provenance:source.provenance,
             mcv:mcv.name,id:mcv.id,unit:{name:rule.name,cost:rule.cost,strength:rule.strength,
                 primary:rule.primary,garrison:rule.occupyWeapon,prerequisite:rule.prerequisite},
             ai:{slot:ai.playerListIndex,buildings:ai.getUnitsBuilt(building),mobiles:ai.getUnitsBuilt()-ai.getUnitsBuilt(building)}};
