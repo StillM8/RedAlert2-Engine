@@ -2226,12 +2226,14 @@ input[type="range"]:focus {
 }
 
 #ra2web-root .mod-sel-form {
-    padding: 46px;
+    padding: 30px 46px 20px;
     box-sizing: border-box;
+    max-height: 570px;
+    overflow-y: auto;
 }
 
 #ra2web-root .mod-sel-form .mod-list {
-    height: 200px;
+    height: 166px;
 }
 
 #ra2web-root .mod-sel-form .mod-list .mod-name {
@@ -2243,7 +2245,10 @@ input[type="range"]:focus {
 #ra2web-root .mod-sel-form .mod-details {
     border: 1px red solid;
     padding: 3px;
-    margin-top: 16px;
+    margin-top: 12px;
+    max-height: 145px;
+    overflow: auto;
+    overflow-wrap: anywhere;
 }
 
 #ra2web-root .mod-sel-form .mod-details .mod-desc {
@@ -3496,3 +3501,34 @@ input[type="range"]:focus {
     padding: .3rem .65rem;
     cursor: pointer;
 }
+
+/* The compatibility inventory can contain hundreds of declarations. Keep its
+   evidence scrollable without pushing the mod selector/sidebar off-screen. */
+#ra2web-root .mod-sel-form .mod-scan {
+    border: 1px solid #8d5050;
+    padding: 8px;
+    margin-top: 8px;
+    max-height: 170px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    user-select: text;
+    -webkit-user-select: text;
+}
+#ra2web-root .mod-sel-form .mod-scan-title {
+    font-size: 1em;
+    margin: 0 0 5px;
+}
+#ra2web-root .mod-sel-form .mod-scan p { margin: 4px 0; }
+#ra2web-root .mod-sel-form .mod-scan summary { cursor: pointer; padding: 3px 0; }
+#ra2web-root .mod-sel-form .mod-scan-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 12px;
+    list-style: none;
+    padding-left: 0;
+}
+#ra2web-root .mod-sel-form .mod-scan-features > li { margin-bottom: 8px; }
+#ra2web-root .mod-sel-form .mod-scan-reference { font-family: monospace; }
+#ra2web-root .mod-sel-form .mod-scan-note { opacity: .85; }

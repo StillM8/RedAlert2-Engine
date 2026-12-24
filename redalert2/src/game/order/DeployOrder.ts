@@ -1,5 +1,6 @@
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
+import { ObjectType } from "@/engine/type/ObjectType";
 import { PointerType } from "@/engine/type/PointerType";
 import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { DeployIntoTask } from "@/game/gameobject/task/morph/DeployIntoTask";
@@ -59,8 +60,17 @@ export class DeployOrder extends Order {
             (sourceObject.isBuilding() && sourceObject.garrisonTrait?.units.length) ||
             (sourceObject.isBuilding() && sourceObject.tankBunkerTrait?.isOccupied()));
     }
+    /** A transport unload is not a morph. Never resolve a missing building
+     * merely because an INI section or a different-type object shares its name. */
+    unresolvedMorphTarget(): string | undefined {
+        const source = this.sourceObject;
+        const target = source?.rules?.deploysInto;
+        if (!target || !source.isVehicle() || source.transportTrait) return undefined;
+        return this.game.rules.hasObject(target, ObjectType.Building) ? undefined : target;
+    }
     isAllowed(): boolean {
         const sourceObject = this.sourceObject;
+        if (this.unresolvedMorphTarget() !== undefined) return false;
         if (sourceObject.isVehicle() && sourceObject.transportTrait) {
             return !!(sourceObject.transportTrait.allowsManualUnload?.() !== false &&
                 sourceObject.transportTrait.units.length &&
@@ -107,7 +117,7 @@ export class DeployOrder extends Order {
             return undefined;
         }
         if (sourceObject.isVehicle() && sourceObject.rules.deploysInto) {
-            return [new DeployIntoTask(this.game)];
+            return this.unresolvedMorphTarget() === undefined ? [new DeployIntoTask(this.game)] : undefined;
         }
         if ((sourceObject.isInfantry() || sourceObject.isVehicle()) && sourceObject.deployerTrait) {
             return [

@@ -2,12 +2,12 @@ import {
     CONTENT_IMPORT_IN_PROGRESS_FILE,
     INSTALLED_CONTENT_METADATA_FILE,
     isContentImportTransactionName,
-    type InstalledContentMetadata,
 } from "@/content/ContentIdentity";
 import { Config } from "@/Config";
 import { IniFile } from "@/data/IniFile";
 import { gamePathKey, tryNormalizeGamePath } from "@/engine/GamePath";
-import { detectContentProfile, GAME_PROFILES, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
+import { detectContentProfile, GAME_PROFILES, type GameProfileId } from "@/engine/GameProfile";
+import { baseProfileForRuntime, PackageProfileError, resolveInstalledPackageProfile, type PackageProfileDescriptor, type PackageProfileIssue } from "./PackageProfile";
 
 export type BuiltinContentId = "builtin:ra2" | "builtin:yr" | "builtin:mental-omega";
 export type ContentSelectionId = BuiltinContentId | `mod:${string}`;
@@ -24,6 +24,10 @@ export interface ContentSelection {
     kind: "builtin" | "mod";
     profileId: GameProfileId;
     modId?: string;
+    /** Validated data-only declaration for an installed package. */
+    packageProfile?: Readonly<PackageProfileDescriptor>;
+    /** A rejected mod request was recovered to another valid selection, not mounted. */
+    rejectedPackage?: { modId: string; issue: PackageProfileIssue };
 }
 
 export interface ContentLibraryItem {
@@ -31,8 +35,9 @@ export interface ContentLibraryItem {
     kind: "builtin" | "mod";
     name: string;
     version?: string;
-    profileId: GameProfileId;
-    baseProfile: "ra2" | "yr";
+    profileId?: GameProfileId;
+    baseProfile?: "ra2" | "yr";
+    metadataIssue?: PackageProfileIssue;
     extensions: readonly string[];
     installed: boolean;
     status: "ready" | "needs-base" | "unknown";
@@ -66,52 +71,6 @@ function profileForBuiltin(id: BuiltinContentId): GameProfileId {
         case "builtin:mental-omega": return "mental-omega";
         default: return "ra2";
     }
-}
-
-function baseProfileForRuntime(profileId: GameProfileId): "ra2" | "yr" {
-    return profileId === "ra2" ? "ra2" : "yr";
-}
-
-function parseMetadata(value: string): Partial<InstalledContentMetadata> | undefined {
-    try {
-        const parsed = JSON.parse(value) as Partial<InstalledContentMetadata>;
-        if (typeof parsed !== "object" || parsed === null || typeof parsed.name !== "string") {
-            return undefined;
-        }
-        return parsed;
-    }
-    catch {
-        return undefined;
-    }
-}
-
-function metadataProfile(metadata: Partial<InstalledContentMetadata> | undefined): GameProfileId | undefined {
-    if (!metadata) {
-        return undefined;
-    }
-    const candidate = metadata.runtimeProfile ??
-        (metadata as Partial<InstalledContentMetadata> & { profileId?: unknown; profile?: unknown }).profileId ??
-        (metadata as Partial<InstalledContentMetadata> & { profileId?: unknown; profile?: unknown }).profile;
-    return typeof candidate === "string" && isGameProfileId(candidate) ? candidate : undefined;
-}
-
-function metadataBaseProfile(metadata: Partial<InstalledContentMetadata> | undefined): "ra2" | "yr" | undefined {
-    return metadata?.baseProfile === "ra2" || metadata?.baseProfile === "yr"
-        ? metadata.baseProfile
-        : undefined;
-}
-
-function installedModProfiles(metadata: Partial<InstalledContentMetadata>): {
-    profileId: GameProfileId;
-    baseProfile: "ra2" | "yr";
-} {
-    const declaredBase = metadataBaseProfile(metadata);
-    const profileId = metadataProfile(metadata) ?? declaredBase ?? "ra2";
-    // Metadata selects a runtime, not a source of base archives. A stale or
-    // contradictory RA2 declaration must never make a YR/Ares runtime usable
-    // on a base that only supports the original game.
-    const baseProfile = declaredBase === "yr" ? "yr" : baseProfileForRuntime(profileId);
-    return { profileId, baseProfile };
 }
 
 type BaseProfile = "ra2" | "yr";
@@ -155,14 +114,33 @@ async function directoryEntries(directory: FileSystemDirectoryHandle): Promise<[
     throw new Error("Content directory does not support enumeration");
 }
 
-async function readGeneratedMetadata(directory: FileSystemDirectoryHandle): Promise<Partial<InstalledContentMetadata> | undefined> {
+interface MetadataRecord {
+    present: true;
+    value?: Record<string, unknown>;
+}
+
+/** Distinguish an absent completion record from a present but invalid record.
+ * The latter remains visible in the mod library with an explicit diagnostic. */
+async function readGeneratedMetadata(directory: FileSystemDirectoryHandle): Promise<MetadataRecord | undefined> {
+    let file: FileSystemFileHandle;
     try {
-        const file = await directory.getFileHandle(INSTALLED_CONTENT_METADATA_FILE);
-        return parseMetadata(await (await file.getFile()).text());
+        file = await directory.getFileHandle(INSTALLED_CONTENT_METADATA_FILE);
+    }
+    catch (error) {
+        return isNotFoundError(error) ? undefined : { present: true };
+    }
+    try {
+        const parsed: unknown = JSON.parse(await (await file.getFile()).text());
+        return { present: true, value: parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? parsed as Record<string, unknown> : undefined };
     }
     catch {
-        return undefined;
+        return { present: true };
     }
+}
+
+function metadataIssue(error: unknown): PackageProfileIssue {
+    return error instanceof PackageProfileError ? error.issue : "invalid-record";
 }
 
 function isNotFoundError(error: unknown): boolean {
@@ -240,6 +218,8 @@ export class ContentRegistry {
         location?: Location;
         fallbackProfile?: GameProfileId;
         storage?: ContentSelectionStorage;
+        /** Splash/preview resolution must not consume a rejected persisted selection. */
+        persist?: boolean;
     } = {}): Promise<ContentSelection> {
         const url = options.location ? new URL(options.location.href) : new URL(window.location.href);
         const fallbackProfile = options.fallbackProfile ?? "ra2";
@@ -247,11 +227,15 @@ export class ContentRegistry {
         const legacyMod = url.searchParams.get("mod");
         const requested = explicitContent ?? (legacyMod ? parseContentSelectionId(`mod:${legacyMod}`) : undefined);
         const availability = await this.inspectAvailability();
+        let rejectedPackage: ContentSelection["rejectedPackage"];
+        const reject = (modId: string, issue: PackageProfileIssue) => { rejectedPackage ??= { modId, issue }; };
+        const result = (selection: ContentSelection): ContentSelection =>
+            rejectedPackage ? { ...selection, rejectedPackage } : selection;
         if (requested) {
-            const selection = await this.availableSelectionFromId(requested, fallbackProfile, availability);
+            const selection = await this.availableSelectionFromId(requested, fallbackProfile, availability, reject);
             if (selection) {
-                persistContentSelection(selection.id, options.storage);
-                return selection;
+                if (options.persist !== false) persistContentSelection(selection.id, options.storage);
+                return result(selection);
             }
         }
 
@@ -259,13 +243,13 @@ export class ContentRegistry {
         if (persistedId) {
             const persistedSelection = persistedId === requested
                 ? undefined // An unavailable explicit selection was already checked above.
-                : await this.availableSelectionFromId(persistedId, fallbackProfile, availability);
+                : await this.availableSelectionFromId(persistedId, fallbackProfile, availability, reject);
             if (persistedSelection) {
-                return persistedSelection;
+                return result(persistedSelection);
             }
             // A deleted mod or removed base game must not trap the next boot
             // in a dead route. The user can select it again after reinstalling.
-            persistContentSelection(undefined, options.storage);
+            if (options.persist !== false) persistContentSelection(undefined, options.storage);
         }
 
         // A complete installation can be selected as one game folder on
@@ -275,7 +259,7 @@ export class ContentRegistry {
         const builtinId: BuiltinContentId = detectedProfile === "mental-omega"
             ? "builtin:mental-omega"
             : detectedProfile === "yr" ? "builtin:yr" : "builtin:ra2";
-        return { id: builtinId, kind: "builtin", profileId: profileForBuiltin(builtinId) };
+        return result({ id: builtinId, kind: "builtin", profileId: profileForBuiltin(builtinId) });
     }
 
     async listLibrary(): Promise<ContentLibraryItem[]> {
@@ -303,22 +287,23 @@ export class ContentRegistry {
             if (!metadata || await hasImportInProgressMarker(modDirectory)) {
                 continue;
             }
-            const { profileId: resolvedProfile, baseProfile } = installedModProfiles(metadata);
-            const extensions = Array.isArray(metadata?.extensions)
-                ? metadata.extensions.filter((extension): extension is string => typeof extension === "string")
-                : resolvedProfile === "mental-omega" ? ["ares"] : [];
-            items.push({
-                id: `mod:${modId}`,
-                kind: "mod",
+            const record = metadata.value;
+            const common = {
+                id: `mod:${modId}` as const,
+                kind: "mod" as const,
                 modId,
-                name: typeof metadata?.name === "string" && metadata.name.trim() ? metadata.name : modId,
-                version: typeof metadata?.version === "string" ? metadata.version : undefined,
-                profileId: resolvedProfile,
-                baseProfile,
-                extensions,
+                name: typeof record?.name === "string" && record.name.trim() ? record.name : modId,
+                version: typeof record?.version === "string" ? record.version : undefined,
                 installed: true,
-                status: baseProfiles.has(baseProfile) ? "ready" : "needs-base",
-            });
+            };
+            try {
+                const { runtimeProfile, baseProfile, extensions } = resolveInstalledPackageProfile(record, modId);
+                items.push({ ...common, profileId: runtimeProfile, baseProfile, extensions,
+                    status: baseProfiles.has(baseProfile) ? "ready" : "needs-base" });
+            }
+            catch (error) {
+                items.push({ ...common, extensions: [], status: "unknown", metadataIssue: metadataIssue(error) });
+            }
         }
         return items;
     }
@@ -327,6 +312,7 @@ export class ContentRegistry {
         id: ContentSelectionId,
         fallbackProfile: GameProfileId,
         availability: ContentAvailability,
+        reject: (modId: string, issue: PackageProfileIssue) => void,
     ): Promise<ContentSelection | undefined> {
         if (isBuiltinContentId(id)) {
             const profileId = profileForBuiltin(id);
@@ -354,13 +340,22 @@ export class ContentRegistry {
             const mod = await mods.getDirectoryHandle(modId);
             const metadata = await readGeneratedMetadata(mod);
             if (!metadata || await hasImportInProgressMarker(mod)) {
+                reject(modId, "invalid-record");
                 return undefined;
             }
-            const { profileId, baseProfile } = installedModProfiles(metadata);
+            let descriptor: PackageProfileDescriptor;
+            try {
+                descriptor = resolveInstalledPackageProfile(metadata.value, modId);
+            }
+            catch (error) {
+                reject(modId, metadataIssue(error));
+                return undefined;
+            }
+            const { runtimeProfile: profileId, baseProfile } = descriptor;
             // Unlike legacy builtin routes, an installed mod must have a
             // proven base even if the root inventory could not be enumerated.
             return availability.baseProfiles.has(baseProfile)
-                ? { id, kind: "mod", modId, profileId }
+                ? { id, kind: "mod", modId, profileId, packageProfile: descriptor }
                 : undefined;
         }
         catch {

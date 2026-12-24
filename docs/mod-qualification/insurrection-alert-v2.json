@@ -1,0 +1,32 @@
+{
+  "title": "Insurrection Alert v2 (rulesmd.ini)",
+  "release": "https://www.moddb.com/mods/insurrection-alert/downloads/insurrection-alert-v2-rulesmdini",
+  "filename": "Insurrection_Alert_rulesmd.rar",
+  "size": 108982,
+  "sha256": "04970f9483b49bc2aeb23f1a747d8c31037903e8156e1b585aa12a1f90dcc655",
+  "profile": "yr",
+  "member": "rulesmd.ini",
+  "memberSize": 747616,
+  "memberSha256": "7fc377380b6f35986a3f1aa56efb15991b94e3f1b23663c89e06be8a0ee13b8c",
+  "baseContainerMember": "localmd.mix",
+  "country": "BritEmpire",
+  "vehicle": "BRIMCV",
+  "expectedVehicle": {
+    "strength": 1000,
+    "cost": 1500,
+    "image": "MCV",
+    "deploy": "BRICENT",
+    "owners": [
+      "BritEmpire"
+    ]
+  },
+  "expectedCountrySide": "GDI",
+  "expectedUndefinedBaseUnits": [
+    "GUEMCV",
+    "DICMCV"
+  ],
+  "expectedTarget": {
+    "defined": true,
+    "registered": false
+  }
+}

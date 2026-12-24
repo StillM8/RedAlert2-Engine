@@ -786,7 +786,7 @@ export class Game {
                     return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
                 })
                 : undefined;
-            const mcvName = buildConstName ?? this.rules.general.baseUnit.find((unitName: string) => {
+            const mcvName = buildConstName ?? this.rules.baseUnitCandidates.find((unitName: string) => {
                 const unit = this.rules.getObject(unitName, ObjectType.Vehicle);
                 return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
             });
@@ -800,7 +800,7 @@ export class Game {
             this.spawnObject(mcv, startTile);
             const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()], availableUnits, player.country);
             if (this.gameModeType === GameModeType.Unholy) {
-                startingUnits.push(...this.rules.general.baseUnit
+                startingUnits.push(...this.rules.baseUnitCandidates
                     .filter((unitName: string) => unitName !== mcvName)
                     .map((unitName: string) => ({
                     name: unitName,

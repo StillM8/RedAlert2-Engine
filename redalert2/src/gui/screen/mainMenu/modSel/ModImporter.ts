@@ -13,6 +13,7 @@ import { gamePathKey, gamePathLeaf, normalizeGamePath } from "@/engine/GamePath"
 import sevenZipFactory from "7z-wasm";
 import { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
 import { detectContentProfile } from "@/engine/GameProfile";
+import { readPackageProfileDeclaration, resolvePackageProfile, type PackageProfileDeclaration } from "@/content/PackageProfile";
 import { CONTENT_IMPORT_IN_PROGRESS_FILE, INSTALLED_CONTENT_METADATA_FILE, createInstalledContentMetadata } from "@/content/ContentIdentity";
 interface MessageBoxApi {
     alert(message: string, buttonText: string): Promise<void>;
@@ -189,11 +190,14 @@ export class ModImporter {
         try {
             const existingEntries = await modDirectory.listEntries();
             let modId: string;
+            let profileDeclaration: PackageProfileDeclaration = {};
             const metaPath = sourcesByTarget.get(gamePathKey(ModManager.modMetaFileName));
             if (metaPath) {
                 const metaFile = this.readFileFromEmFs(sevenZipModule.FS, metaPath);
                 try {
-                    modMeta.fromIniFile(new IniFile(metaFile.readAsString("utf-8")));
+                    const ini = new IniFile(metaFile.readAsString("utf-8"));
+                    modMeta.fromIniFile(ini);
+                    profileDeclaration = readPackageProfileDeclaration(ini.getSection("General"));
                 }
                 catch (error) {
                     throw new BadModArchiveError("Mod meta file is invalid");
@@ -219,6 +223,9 @@ export class ModImporter {
                 modMeta.id = modId;
                 modMeta.name = modId;
             }
+            // Validate the package's explicit descriptor before touching an old
+            // installation or copying any payload into its target directory.
+            const profile = resolvePackageProfile(profileDeclaration, detectContentProfile(targetPaths));
             if (await modDirectory.containsEntry(modId)) {
                 await modDirectory.deleteDirectory(modId, true);
             }
@@ -251,14 +258,13 @@ export class ModImporter {
             // exists. Without it, a newly imported mod disappeared on cold start
             // or selected the wrong base game. Write last, never trust an archive's
             // own completion marker, and use the same profile detector as shell imports.
-            const profile = detectContentProfile(targetPaths);
-            modMeta.runtimeProfile = profile;
-            modMeta.baseProfile = profile === "ra2" ? "ra2" : "yr";
-            modMeta.extensions = profile === "mental-omega" ? ["ares"] : [];
+            modMeta.runtimeProfile = profile.runtimeProfile;
+            modMeta.baseProfile = profile.baseProfile;
+            modMeta.extensions = profile.extensions;
             const metadata = createInstalledContentMetadata({
                 id: modId, name: modMeta.name, version: modMeta.version, sourceName: fileName,
                 sourceKind: "archives", baseProfile: modMeta.baseProfile,
-                runtimeProfile: profile, extensions: modMeta.extensions,
+                runtimeProfile: profile.runtimeProfile, extensions: modMeta.extensions,
             });
             try {
                 await targetDirectory.writeFile(VirtualFile.fromBytes(

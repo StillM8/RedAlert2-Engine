@@ -265,8 +265,15 @@ export class OrderUnitsAction extends Action {
                 continue;
             }
             baseOrder.sourceObject = unit;
-            if (baseOrder instanceof DeployOrder && baseOrder.isValid() && !baseOrder.isAllowed()) {
-                this.game.events.dispatch(new DeployNotAllowedEvent(unit));
+            if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
+                const target = baseOrder.unresolvedMorphTarget();
+                if (target !== undefined) {
+                    this.game.events.dispatch(new DeployNotAllowedEvent(unit, { code: "UNRESOLVED_DEPLOY_TARGET", target }));
+                    console.warn(`Cannot deploy [${unit.name}]: DeploysInto=${target} is not a registered building`);
+                    // A data error is not a request for another default command.
+                    continue;
+                }
+                if (!baseOrder.isAllowed()) this.game.events.dispatch(new DeployNotAllowedEvent(unit));
             }
             if (baseOrder.singleSelectionRequired && selectedUnits.length > 1) {
                 continue;

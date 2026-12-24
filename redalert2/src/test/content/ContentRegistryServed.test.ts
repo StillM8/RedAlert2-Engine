@@ -61,6 +61,15 @@ function localRoot(files: readonly string[] = []) {
             "wrong-base": importedMod("wrong-base", "yr", "ra2"),
             "base-only": importedMod("base-only", undefined, "yr"),
             "pending": importedMod("pending", "ra2", "ra2", true),
+            "unknown-runtime": importedMod("unknown-runtime", "third-party-native-runtime", "ra2"),
+            "missing-profile": importedMod("missing-profile"),
+            "stale-schema": directory({ ".ra2-content.json": file(JSON.stringify({schemaVersion: 99, id:"stale-schema", name:"Future package", runtimeProfile:"yr"})) }),
+            "wrong-id": directory({ ".ra2-content.json": file(JSON.stringify({schemaVersion: 1, id:"different-id", name:"Moved package", runtimeProfile:"yr"})) }),
+            "legacy-alias": directory({ ".ra2-content.json": file(JSON.stringify({schemaVersion: 1, id:"legacy-alias", name:"Legacy alias", baseProfile:"YR", profile:"YR", extensions:["Phobos","ARES"]})) }),
+            "conflicting-alias": directory({ ".ra2-content.json": file(JSON.stringify({schemaVersion: 1, id:"conflicting-alias", name:"Conflict", runtimeProfile:"yr", profileId:"ra2"})) }),
+            "bad-extension": directory({ ".ra2-content.json": file(JSON.stringify({schemaVersion: 1, id:"bad-extension", name:"Invalid extension", runtimeProfile:"yr", extensions:"not-array"})) }),
+            "malformed-json": directory({ ".ra2-content.json": file("{") }),
+            "no-completion-record": directory({ "modcd.ini":file("[General]") }),
         }),
     });
 }
@@ -142,9 +151,10 @@ describe("HTTP-backed bases and imported mod selection", () => {
             expect(lookup(library, "builtin:yr")).toMatchObject({ installed: false, status: "needs-base" });
             expect(lookup(library, "builtin:mental-omega")).toBeUndefined();
             expect(lookup(library, "mod:ra2-fixture")).toMatchObject({ installed: true, status: "ready", profileId: "ra2" });
-            for (const id of ["yr-fixture", "mo-fixture", "wrong-base", "base-only"]) {
+            for (const id of ["yr-fixture", "mo-fixture", "base-only"]) {
                 expect(lookup(library, `mod:${id}`)).toMatchObject({ status: "needs-base", baseProfile: "yr" });
             }
+            expect(lookup(library, "mod:wrong-base")).toMatchObject({ status: "unknown", metadataIssue: "base-mismatch" });
             expect(lookup(library, "mod:pending")).toBeUndefined();
             await expect(registry.resolveSelection({ location: location("?content=mod:ra2-fixture"), storage }))
                 .resolves.toMatchObject({ id: "mod:ra2-fixture", kind: "mod", profileId: "ra2" });
@@ -154,7 +164,7 @@ describe("HTTP-backed bases and imported mod selection", () => {
             // An unsupported explicit request must not overwrite a good
             // persisted selection or allow a mod to manufacture a YR base.
             await expect(registry.resolveSelection({ location: location("?content=mod:wrong-base"), storage }))
-                .resolves.toMatchObject({ id: "mod:ra2-fixture" });
+                .resolves.toMatchObject({ id: "mod:ra2-fixture", rejectedPackage: { modId: "wrong-base", issue: "base-mismatch" } });
             expect(values.get(ACTIVE_CONTENT_STORAGE_KEY)).toBe("mod:ra2-fixture");
             expect(urls).toEqual(Array(4).fill(`${baseUrl}/manifest.json`));
             assertFreshManifestQueries();
@@ -290,5 +300,57 @@ describe("HTTP-backed bases and imported mod selection", () => {
                 .resolves.toMatchObject({ id: "builtin:ra2", kind: "builtin" });
             expect(values.has(ACTIVE_CONTENT_STORAGE_KEY)).toBe(false);
         });
+    });
+});
+
+test("unknown or missing declared runtime never mounts as ordinary RA2", async () => {
+    await withFixture({ served: { files: yr } }, async ({ storage, values }) => {
+        const registry = new ContentRegistry();
+        const library = await registry.listLibrary();
+        for (const mod of ["unknown-runtime", "missing-profile"]) {
+            expect(lookup(library, `mod:${mod}`)).toMatchObject({ status: "unknown", metadataIssue: mod === "unknown-runtime" ? "invalid-runtime" : "missing-profile" });
+            expect(lookup(library, `mod:${mod}`)?.profileId).toBeUndefined();
+            values.set(ACTIVE_CONTENT_STORAGE_KEY, `mod:${mod}`);
+            await expect(registry.resolveSelection({ location: location(`?content=mod:${mod}`), storage }))
+                .resolves.toMatchObject({ id: "builtin:yr", kind: "builtin", rejectedPackage: { modId: mod } });
+            expect(values.has(ACTIVE_CONTENT_STORAGE_KEY)).toBe(false);
+        }
+    });
+});
+
+test("schema, identity and aliases are validated before restoring an installed package; previews do not consume rejection", async () => {
+    await withFixture({ served: { files: yr } }, async ({ storage, values }) => {
+        const registry = new ContentRegistry();
+        const library = await registry.listLibrary();
+        expect(lookup(library, "mod:legacy-alias")).toMatchObject({status:"ready", profileId:"yr", baseProfile:"yr", extensions:["phobos","ares"]});
+        for (const [mod, issue] of [
+            ["stale-schema", "unsupported-schema"], ["wrong-id", "id-mismatch"],
+            ["conflicting-alias", "conflicting-runtime"], ["bad-extension", "invalid-extensions"],
+            ["malformed-json", "invalid-record"],
+        ]) {
+            expect(lookup(library, `mod:${mod}`)).toMatchObject({status:"unknown", metadataIssue:issue});
+            values.set(ACTIVE_CONTENT_STORAGE_KEY, `mod:${mod}`);
+            await expect(registry.resolveSelection({location:location(), storage, persist:false}))
+                .resolves.toMatchObject({kind:"builtin", rejectedPackage:{modId:mod, issue}});
+            expect(values.get(ACTIVE_CONTENT_STORAGE_KEY)).toBe(`mod:${mod}`);
+            await expect(registry.resolveSelection({location:location(), storage}))
+                .resolves.toMatchObject({kind:"builtin", rejectedPackage:{modId:mod, issue}});
+            expect(values.has(ACTIVE_CONTENT_STORAGE_KEY)).toBe(false);
+        }
+        await expect(registry.resolveSelection({location:location("?content=mod:legacy-alias"), storage}))
+            .resolves.toMatchObject({id:"mod:legacy-alias", profileId:"yr",
+                packageProfile:{baseProfile:"yr",runtimeProfile:"yr",extensions:["phobos","ares"]}});
+    });
+});
+
+test("an existing incomplete package cannot be selected using its SDK display manifest", async () => {
+    await withFixture({served:{files:yr}}, async ({storage}) => {
+        const registry=new ContentRegistry();
+        const library=await registry.listLibrary();
+        for (const mod of ["pending","no-completion-record"]) {
+            expect(lookup(library,`mod:${mod}`)).toBeUndefined();
+            await expect(registry.resolveSelection({location:location(`?content=mod:${mod}`),storage}))
+                .resolves.toMatchObject({kind:"builtin",rejectedPackage:{modId:mod,issue:"invalid-record"}});
+        }
     });
 });

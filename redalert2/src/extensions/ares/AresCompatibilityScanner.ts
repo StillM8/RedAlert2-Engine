@@ -624,7 +624,7 @@ function keyUsage(references: readonly IniKeyReference[]): IniKeyUsage[] {
         .sort((a, b) => b.occurrences - a.occurrences || a.key.localeCompare(b.key));
 }
 
-export function scanMentalOmegaIniSources(
+export function scanExtensionIniSources(
     sources: readonly IniScanSource[],
     registry: AresFeatureRegistry = createDefaultAresFeatureRegistry(),
 ): MentalOmegaCompatibilityReport {
@@ -707,6 +707,9 @@ export function scanMentalOmegaIniSources(
         },
     };
 }
+
+/** Backwards-compatible entry point; the scan is not tied to a named mod. */
+export const scanMentalOmegaIniSources = scanExtensionIniSources;
 
 export interface VfsTextReader {
     fileExists(filename: string): boolean;

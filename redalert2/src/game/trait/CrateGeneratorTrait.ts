@@ -322,7 +322,7 @@ export class CrateGeneratorTrait implements NotifyTick {
         let unitRule: any = null;
         const hasConstructionYard = [...player.buildings].some((building: any) => building.rules.constructionYard);
         if (!hasConstructionYard && gameState.rules.crateRules.freeMCV) {
-            const baseUnits = gameState.rules.general.baseUnit;
+            const baseUnits = gameState.rules.baseUnitCandidates;
             const hasBaseUnit = player.getOwnedObjects(true).some((obj: any) => baseUnits.includes(obj.name));
             if (!hasBaseUnit) {
                 const requiredCost = [

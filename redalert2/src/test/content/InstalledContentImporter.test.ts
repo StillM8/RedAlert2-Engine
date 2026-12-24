@@ -566,3 +566,25 @@ describe("transactional installed content import", () => {
         source.dispose();
     });
 });
+
+test("shell/transactional import honors the same SDK descriptor and rejects invalid replacements before copying payloads", async () => {
+    const root = new MemoryDirectory();
+    await withNavigator(root, async () => {
+        const source = sourceFromFiles({name:"File Picker",files:{
+            "modcd.ini": bytes("[General]\nID=generic-declared\nName=Generic Declared\nBaseProfile=YR\nProfileID=YR\nExtensions=Phobos, Ares\n"),
+            "other.ini": bytes("[General]"),
+        }});
+        const result = await importContentSourceToOpfs(source, "generic-declared");
+        expect(result).toMatchObject({baseProfile:"yr",runtimeProfile:"yr",extensions:["phobos","ares"]});
+        const target = await (await root.getDirectoryHandle("mods")).getDirectoryHandle("generic-declared");
+        const before = await snapshotBytes(target);
+        const bad = sourceFromFiles({name:"Bad Picker",failRead:"payload.ini",files:{
+            "modcd.ini": bytes("[General]\nID=generic-declared\nName=Bad\nRuntimeProfile=Unknown-Engine\n"),
+            "payload.ini": bytes("[MustNotRead]"),
+        }});
+        await expect(importContentSourceToOpfs(bad,"generic-declared"))
+            .rejects.toThrow("Unknown or invalid runtime profile declaration");
+        await expectOldInstallationPreserved(root,"generic-declared",bad,before);
+        source.dispose();
+    });
+});

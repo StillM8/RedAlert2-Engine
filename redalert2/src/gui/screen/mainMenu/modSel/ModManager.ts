@@ -2,10 +2,11 @@ import { IniFile } from "@/data/IniFile";
 import { RouteHelper } from "@/RouteHelper";
 import { Mod } from "@/gui/screen/mainMenu/modSel/Mod";
 import { ModMeta } from "@/gui/screen/mainMenu/modSel/ModMeta";
-import { INSTALLED_CONTENT_METADATA_FILE, type InstalledContentMetadata } from "@/content/ContentIdentity";
+import { INSTALLED_CONTENT_METADATA_FILE, isContentImportTransactionName, type InstalledContentMetadata } from "@/content/ContentIdentity";
 import { persistContentSelection, parseContentSelectionId } from "@/content/ContentRegistry";
-import { scanMentalOmegaIniSources, type AresFeatureUsage } from "@/extensions/ares/AresCompatibilityScanner";
-interface Directory {
+import { scanModDirectory, unavailableModScan, type ModCompatibilityScan, type ModScanDirectory } from "./ModCompatibilityInventory";
+export type { ModCompatibilityScan } from "./ModCompatibilityInventory";
+interface Directory extends ModScanDirectory {
     getEntries(): AsyncIterable<string>;
     containsEntry(name: string): Promise<boolean>;
     getDirectory(name: string, create: boolean): Promise<Directory>;
@@ -23,19 +24,6 @@ interface Location {
     href: string;
 }
 
-/** Best-effort Ares capability scan of a locally installed mod. */
-export interface ModCompatibilityScan {
-    /** INI sources that were actually read (loose files in the mod dir). */
-    sources: string[];
-    /** INI names that were not found as loose files (may be MIX-embedded). */
-    missingSources: string[];
-    /** Feature usage ordered by occurrence count. */
-    featureUsage: AresFeatureUsage[];
-    /** Count of distinct Ares keys with no registered feature. */
-    unknownExtensionKeys: number;
-    /** Total distinct Ares extension keys found. */
-    uniqueExtensionKeys: number;
-}
 export class ModManager {
     public static readonly remoteListFileName = "mods.ini";
     public static readonly modMetaFileName = "modcd.ini";
@@ -100,6 +88,7 @@ export class ModManager {
         const mods: ModMeta[] = [];
         if (this.modDir) {
             for await (const modId of this.modDir.getEntries()) {
+                if (isContentImportTransactionName(modId)) continue;
                 const modMeta = await this.loadModMeta(modId);
                 mods.push(modMeta);
             }
@@ -140,19 +129,9 @@ export class ModManager {
                     if (typeof generated.version === "string" && generated.version.trim()) {
                         modMeta.version = generated.version.trim();
                     }
-                    if (generated.baseProfile === "ra2" || generated.baseProfile === "yr") {
-                        modMeta.baseProfile = generated.baseProfile;
-                    }
-                    if (typeof generated.runtimeProfile === "string") {
-                        modMeta.runtimeProfile = generated.runtimeProfile as ModMeta["runtimeProfile"];
-                    }
-                    if (Array.isArray(generated.extensions)) {
-                        modMeta.extensions = generated.extensions.filter((extension): extension is string => typeof extension === "string");
-                    }
-                    // Generated metadata is created by our importer and does
-                    // not mean the mod is vanilla; it only makes an otherwise
-                    // manifest-less installation visible in the library.
-                    modMeta.supported = true;
+                    // Only ContentRegistry validates completion metadata and
+                    // assigns the runtime/base/support status. Here we read
+                    // display identity, never trust a stale runtime cast.
                 }
                 catch (error) {
                     console.warn(`Couldn't parse generated content metadata in mod folder "${modId}"`, error);
@@ -170,65 +149,16 @@ export class ModManager {
         }
     }
 
-    /**
-     * Scan the loose INI files of an installed mod for Ares feature usage.
-     *
-     * Only loose files are inspected; INIs embedded in MIX archives cannot be
-     * read here because the mod directory is not mounted as a game VFS. The
-     * returned report marks those names as missing sources so the UI can
-     * state that the scan is advisory for MIX-based mods.
-     */
-    async scanModCompatibility(modId: string): Promise<ModCompatibilityScan> {
-        let modDirectory: Directory | undefined;
+    /** Inspect the installed package without mounting archives or running binaries. */
+    async scanModCompatibility(modId: string, signal?: AbortSignal): Promise<ModCompatibilityScan> {
+        if (signal?.aborted || !ModManager.modIdRegex.test(modId)) return unavailableModScan();
         try {
-            modDirectory = await this.modDir?.getDirectory(modId, false);
+            const modDirectory = await this.modDir?.getDirectory(modId, false);
+            return modDirectory ? await scanModDirectory(modDirectory, signal) : unavailableModScan();
         }
-        catch (error) {
-            console.warn(`[ModManager] Mod directory "${modId}" not available for scan`, error);
-            modDirectory = undefined;
+        catch {
+            return unavailableModScan();
         }
-        if (!modDirectory) {
-            return {
-                sources: [],
-                missingSources: [],
-                featureUsage: [],
-                unknownExtensionKeys: 0,
-                uniqueExtensionKeys: 0,
-            };
-        }
-        const candidateNames = [
-            "rules.ini", "rulesmd.ini", "rulesmo.ini",
-            "art.ini", "artmd.ini", "artmo.ini",
-            "ai.ini", "aimd.ini", "aimo.ini",
-            "ui.ini", "uimd.ini", "uimo.ini",
-        ];
-        const sources: { name: string; contents: string }[] = [];
-        const missingSources: string[] = [];
-        for (const name of candidateNames) {
-            try {
-                if (await modDirectory.containsEntry(name)) {
-                    const file = await modDirectory.getRawFile(name);
-                    sources.push({ name, contents: await file.text() });
-                }
-                else {
-                    missingSources.push(name);
-                }
-            }
-            catch (error) {
-                console.warn(`[ModManager] Couldn't read "${name}" in mod "${modId}"`, error);
-                missingSources.push(name);
-            }
-        }
-        const report = scanMentalOmegaIniSources(sources);
-        return {
-            sources: report.references
-                .map((reference) => reference.source)
-                .filter((value, index, all) => all.indexOf(value) === index),
-            missingSources,
-            featureUsage: report.featureUsage,
-            unknownExtensionKeys: report.uniqueUnclassifiedKeys,
-            uniqueExtensionKeys: report.uniqueAresKeys + report.uniqueMoContentKeys,
-        };
     }
 
     loadMod(modId?: string): void {

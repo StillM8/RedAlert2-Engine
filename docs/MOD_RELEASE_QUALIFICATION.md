@@ -1,0 +1,51 @@
+# Drop-in mod releases: test the data, not the mod name
+
+A package can be listed, parsed, selected and partly playable without being faithful to its original engine. Track those as **different results**. A version pin in this table identifies a test target, not a promise of support.
+
+| Independent target | What the author distributes | Evidence / next gate |
+|---|---|---|
+| [Insurrection Alert v2](https://www.moddb.com/mods/insurrection-alert/downloads/insurrection-alert-v2-rulesmdini) | Nimostar, 27 Dec 2020. One loose YR rules table inside a RAR. No custom engine identified in the package. | Real downloaded release: import, actual country and vehicle observations below. No native side-by-side or campaign pass. |
+| [VS_INI Release 23](https://www.moddb.com/mods/vs-ini/downloads/vs-ini-release-23) | Publisher's current file for that entry is **VS_INI_Release-23.1.zip** (updated 11 Nov 2025), with AI, art, rules and a client-specific art-file change. | Metadata only. Next: compare AI trigger composition and actually produce one changed unit; a changed art filename or bundled client is not evidence of a verified network game. |
+| [Reborn 2.0](https://www.moddb.com/downloads/cc-red-alert-2-reborn-20) + [2.1 patch](https://www.moddb.com/mods/cc-red-alert-2-reborn1/downloads/cc-red-alert-2-reborn-20-patch-21) | Classic lineage; the 2.1 Windows patch needs its 2.0 base. Author describes the [older NPatch implementation separately from the subsequent Ares redesign](https://www.moddb.com/mods/cc-red-alert-2-reborn1/news/current-state-of-ra2-reborn). | Not installed/run. Qualify exact base+patch data and NPatch edition separately; an unknown native mechanic stays unknown. |
+| [Reborn Community 1.0.31](https://www.moddb.com/mods/cc-red-alert-2-reborn1/downloads/cc-red-alert-2-reborn-community-version-1031) | Community ZIP, 17 Dec 2022, 238,782,537 bytes, published MD5 `6b5439e88a7519f948ea08c7c13dfc21`. Release notes identify Phobos fixes and an updated CnCNet client; on the same page the author corroborated coexistence of Phobos and NPatch (22 Jan 2024). | Metadata only. Test this exact version's own map, registered country, factory, distinct unit ability and save/reload with an authorized installed data directory. Do not equate it with classic Reborn, its later Ares redevelopment, Mental Omega, or stock-client network parity. |
+| [Project Phantom 1.1](https://www.moddb.com/mods/project-phantom/downloads/project-phantom-11) | Starkku, 17 Dec 2025. YR **Ares + Phobos total conversion**, Windows installer, published MD5 `25cb8e774a44cb44bbf83d4b4ef4d968`. The author offers music separately. | Metadata only. Test an already-installed data-only overlay for a new faction, complete production/ability and new art; do not execute a third-party installer, launcher or extension DLL in the browser engine. |
+| [Mental Omega 3.3.6](https://mentalomega.com/index.php?page=install) | YR + Ares, versioned mod and content archives; the [author's downloads page](https://mentalomega.com/index.php?page=download) separates its releases. | The project's separate [playability evidence](PLAYABILITY_STATUS.md) covers specific scenes only. This package is one compatibility case, not the default code path. |
+
+## Insurrection Alert: an actual unmodified author release
+
+The publisher's release page names the one-file rules download. We used its normal ModDB download and checked the published MD5 `765e5e32dfc1b9bebeed4346eb6d15c8`. Independent local inspection found exactly **one regular file**, no audio, executables or DLLs. The importer used the actual shipped RAR, not a rewritten ZIP or copied INI. Keep the private package and original game files **out of source, CI and releases**. There is no redistribution grant assumed. The [QA manifest](mod-qualification/insurrection-alert-v2.json) pins the public release archive/member hashes and expected data from the publicly distributed rules only. It contains neither original-game hashes nor package bytes.
+
+* Original YR control: no `BritEmpire` or `BRIMCV`. Retail `Americans` receives its actual `AMCV`.
+* Real mod: the rules register country `BritEmpire` and its exclusive `BRIMCV` (strength 1,000, price 1,500, image `MCV`). Registration and stats alone are not a move, build, deployment or renderer test.
+* Normal skirmish initialization used to stop at the undefined `GUEMCV` entry before reaching the valid `BRIMCV`. The ordered list also names the undefined `DICMCV`. The local engine change reports both with `[General] BaseUnit` provenance; only entries with **neither registration nor a source section** are skipped. No unit, faction or building is fabricated and the source INI is not edited. A declared-but-unregistered or registered-but-undefined candidate still blocks when encountered, and a country with no eligible, owned candidate still fails. The [Ares starting-unit documentation](https://ares-developers.github.io/Ares-docs/new/sidescountries/startinmultiplayer.html) distinguishes base vehicles and predeployed yards, but does not define missing-ID behavior. The skip policy is **not** a claim about native handling of malformed input.
+* On an authored, flat skirmish, the ordinary game factory gave this mod's British player the actual `BRIMCV`. A normal selection and move order moved that vehicle. The harness also compares stock and modded American controls using their own, unchanged `AMCV`. There is no spawned-object injection, substituted model, AI, full retail map or graphical renderer in this gate.
+* Separate unresolved reference: the British vehicle's declared deployment target `BRICENT` has a source section but **is not registered in `[BuildingTypes]`**. Do not auto-register it, substitute an Allied yard or claim that this faction can deploy its yard, proceed through its tech tree, complete a match, or behave like the native executable. A separate inspection of the unmodified INI found no uncommented reference to this ID outside that deployment setting and its section header. A stock-game observation with this release would distinguish data behavior from remaining emulation work.
+
+**Chromium result on the local changes against beta `ce80823f`:** the real Mods import callback installed the original RAR into a fresh OPFS library. Three fresh pages resolved base → selected package → base. The selected package’s rules matched the pinned member hash; both base pages matched one another byte for byte and restored the American starting vehicle. This gate uses the actual rules/simulation in the browser, not a rendered full match.
+
+### Deploying a modded vehicle with invalid data
+
+The real Insurrection British MCV received an ordinary **Deploy selected** order. Before the change, building lookup threw for `BRICENT`; the single-player turn manager caught and dropped that order. It was **not** evidence that the whole match had crashed. After the change, hovering over the unit safely shows its unavailable deploy action, and the explicit order emits one `UNRESOLVED_DEPLOY_TARGET` refusal naming `BRIMCV` and `BRICENT`. No substitute order or yard is selected. The gate checks that the refused action changes neither credits nor owned-object state and that the same vehicle subsequently obeys a normal move.
+
+The positive control checks that a stock vehicle can still deploy into its registered, player-owned construction yard. Authored tests also cover an entirely absent building, an unregistered section, and a vehicle ID used as a building target; both direct and hotkey deployment paths are exercised. This protects the match when data cannot be resolved. **The modded British yard is still not playable**, and native handling has not been compared.
+
+## Common architecture and test contract
+
+1. Identify **base edition** (RA2 or YR) independently of package title. Preserve the source version/hash, wrapper layout, dependency manifests, normalized game paths and loose/MIX layer ordering. An optional named preset can describe nonstandard lookup aliases; engine rules must not branch on a mod name to fix its units.
+2. Explicit native files and version/author declarations are evidence of **requirements**, not executable plugins or proof a feature works. Match documented rules/events to versioned [Ares](https://ares-developers.github.io/Ares-docs/) or [Phobos](https://github.com/Phobos-developers/Phobos) semantics and retain unknowns. Detect mixed extensions without guessing versions. If a native-only feature is unimplemented, mark it as such.
+3. Record diagnostics per source/section/key/type and preserve the resolved asset origin. Never silently replace a requested object with a stock type or another faction. A list entry with no possible object may be diagnosed and ignored **only** under a documented per-key rule and a negative regression. An unsupported required feature remains a release blocker.
+4. Pin tests to the **release + owned base + engine revision**. Compare base-only → unchanged package → base-only, reloading between each. Separately gate selected country and map → naturally spawned/produced unit → authentic order/ability → saved outcome, graphics and multiplayer. No inferred success across editions, different mods, campaigns or clients.
+
+### Reproduce the local rules gate
+
+In a local Vite development build, use a fresh browser profile. Run from `redalert2/`:
+
+```sh
+RA2_HTTP=1 bun run dev --host 127.0.0.1 --port 4000
+# second terminal; use files you legitimately obtained:
+RA2_PLAYTEST_URL=http://127.0.0.1:4000 RA2_CHROMIUM=/path/to/chromium \
+  bun scripts/qualify-rules-release.ts ../docs/mod-qualification/insurrection-alert-v2.json \
+  /private/mods/Insurrection_Alert_rulesmd.rar /private/yr/ra2md.mix
+```
+
+The runner sends **only** the original archive plus the two authorized base INI tables to its disposable local browser. It rejects an unexpected release hash or nonlocal engine URL. The test uses the real Mods import callback, package decoding, OPFS persistence, VFS and simulation, with a substitute OS picker and a small sidebar host instead of the full retail menu. The complete base installation is purposefully not mounted: the library must report that the package by itself still needs YR. This does not establish full playability on Windows, Mac, CnCNet or the original executable.

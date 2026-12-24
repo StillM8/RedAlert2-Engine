@@ -29,7 +29,8 @@ import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
 import { inGameViewportActive } from './gui/inGameViewport';
 import { getGameProfile } from './engine/GameProfile';
-import { ContentRegistry } from './content/ContentRegistry';
+import { ContentRegistry, type ContentSelection } from './content/ContentRegistry';
+import { rejectedPackageText } from './gui/screen/mainMenu/modSel/ModProfileDiagnostics';
 import { isNativeShell, isTauriDesktopShell } from './shell/nativeShell';
 import { syncAndroidLauncherIcon } from './shell/androidLauncherIcon';
 
@@ -676,7 +677,10 @@ export class Application {
             }
             this.sentry?.configureScope((scope: any) => {
                 scope.setTag('content', contentSelection.id);
-                scope.setExtra('contentSelection', contentSelection);
+                // Rejected package identity/reason is local recovery information,
+                // not an additional telemetry field.
+                scope.setExtra('contentSelection', { id: contentSelection.id, kind: contentSelection.kind,
+                    profileId: contentSelection.profileId, modId: contentSelection.modId });
                 scope.setTag('mod', modName || '<none>');
                 scope.setExtra('mod', modName || '<none>');
                 let modHash: string | number = 'unknown';
@@ -692,7 +696,7 @@ export class Application {
             await this.handleGameResLoadError(e as Error, this.strings, true);
             return;
         }
-        this.initRouting();
+        this.initRouting(contentSelection.rejectedPackage);
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback(null);
         }
@@ -721,7 +725,7 @@ export class Application {
             rootElement: this.rootEl ?? undefined,
         };
     }
-    private initRouting(): void {
+    private initRouting(rejectedPackage?: ContentSelection["rejectedPackage"]): void {
         let currentHandler: any = null;
         this.routing.addRoute("*", async () => {
             if (currentHandler && currentHandler.destroy) {
@@ -736,6 +740,12 @@ export class Application {
             this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
             await this.gui.init();
             currentHandler = this;
+            if (rejectedPackage) {
+                const notice = rejectedPackageText(this.strings, rejectedPackage);
+                rejectedPackage = undefined; // Show once, not on every return to Home.
+                void this.gui.getMessageBoxApi().alert(notice, this.strings.get("GUI:OK"))
+                    .catch(error => console.warn("Could not display mod profile notice", error));
+            }
         });
         this.routing.addRoute("/vxltest", async () => {
             if (!Engine.vfs) {

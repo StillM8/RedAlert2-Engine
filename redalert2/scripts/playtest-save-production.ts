@@ -1,6 +1,7 @@
 // A real, partially paid factory item, not a constructed snapshot. Pause through
 // the sidebar so the point of comparison is stable even on a busy test machine.
 import type { Page } from "@playwright/test";
+import { clickLogicalViewportPoint } from "./playtest-pointer";
 import { QueueStatus, QueueType, type ProductionQueueState } from "../src/game/player/production/ProductionQueue";
 import { ActionType } from "../src/game/action/ActionType";
 
@@ -12,7 +13,7 @@ export interface LiveBuild {
 
 async function clickCameo(page: Page, name: string, button: "left" | "right") {
     const point = await page.evaluate(name => (window as any).__ra2debug.helpers.getSidebarTechnoClickPointByName(name), name);
-    await page.mouse.click(point.x, point.y, { button });
+    await clickLogicalViewportPoint(page, point, button);
 }
 
 export async function beginPartialBuild(page: Page): Promise<LiveBuild> {

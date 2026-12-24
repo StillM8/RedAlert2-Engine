@@ -76,6 +76,7 @@ function App() {
                     await seedGameResFromShell();
                     const detectedSelection = await new ContentRegistry().resolveSelection({
                         location: window.location,
+                        persist: false,
                     });
                     const detectedProfile = detectedSelection.profileId === 'ra2' ? 'ra2' : 'yr';
                     handleSplashScreenUpdate({

@@ -50,11 +50,13 @@ run desktop-bridge-error bun scripts/qualify-clean-boot.ts --desktop-bridge-erro
 run directory-fallback bun scripts/qualify-clean-boot.ts --directory-fallback
 # Independent compiled authored fixture: normal game input, selection, commands, win.
 run match-controls bun scripts/qualify-match-controls.ts
+run sidebar-pointer bun scripts/qualify-sidebar-pointer.ts
 run mo-map-source bun scripts/qualify-mo-map-source.ts
 start_server dev "$port" "/@react-refresh"
 for gate in first-run menu-input owned-art-import mod-archive engineer-lobby branching-campaign theme-playback skirmish-backdrop mod-prerequisite elite-garrison open-transport; do
   run "$gate" bun "scripts/qualify-$gate.ts"
 done
+run mod-capabilities bun scripts/qualify-mod-capabilities.ts
 run lazy-audio-bag bun scripts/check-lazy-audio-bag.ts
 run audio-lifecycle bun scripts/qualify-audio-lifecycle.ts
 stop_server
@@ -63,4 +65,4 @@ run compiled-first-run bun scripts/qualify-first-run.ts
 # Exercise the public web app entry without owned files and without public CnCNet traffic.
 # The directory requests in this test are fulfilled by local synthetic responses.
 run compiled-cncnet env -u PLAYTEST_RETAIL_DIR PLAYTEST_URL="$RA2_PLAYTEST_URL/" bun scripts/playtest-cncnet.ts
-echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, development journeys including lazy sound-container import, silent Web Audio lifecycle, silent theme playback, score results, stock-YR authored backdrop, authored mod prerequisites, elite garrison and open-transport combat, served MO map identity, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"
+echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, development journeys including declarative mod import and capability diagnostics, scaled sidebar pointer, lazy sound-container import, silent Web Audio lifecycle, silent theme playback, score results, stock-YR authored backdrop, authored mod prerequisites, elite garrison and open-transport combat, served MO map identity, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"

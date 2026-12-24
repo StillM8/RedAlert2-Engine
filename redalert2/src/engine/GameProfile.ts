@@ -204,7 +204,7 @@ export function getGameProfile(id: GameProfileId | undefined): GameProfileDescri
 }
 
 export function isGameProfileId(value: string | null | undefined): value is GameProfileId {
-    return value === "ra2" || value === "yr" || value === "mental-omega";
+    return typeof value === "string" && Object.hasOwn(GAME_PROFILES, value);
 }
 
 // Campaigns/, Missions/ and the CnCNet BattleClient INI format are shared by many mods.

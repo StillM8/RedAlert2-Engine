@@ -15,7 +15,8 @@ import {
 } from "@/content/ContentIdentity";
 import type { ContentImportSource } from "@/content/PlatformContentProvider";
 import { isSplitPartName, MAX_STORED_FILE_BYTES, splitPartName, splitPartSourceName } from "@/content/largeContentFiles";
-import { detectContentProfile, isGameProfileId, type GameProfileId } from "@/engine/GameProfile";
+import { detectContentProfile, type GameProfileId } from "@/engine/GameProfile";
+import { mergePackageProfileDeclarations, readPackageProfileDeclaration, resolvePackageProfile, type PackageProfileDeclaration } from "./PackageProfile";
 
 export interface InstalledContentImportResult {
     id: string;
@@ -301,7 +302,7 @@ function expectedDirectoryPaths(files: readonly ImportedFile[]): Set<string> {
     return directories;
 }
 
-interface SdkIdentity { id: string; name: string; version?: string; bytes: Uint8Array<ArrayBuffer> }
+interface SdkIdentity { id: string; name: string; version?: string; bytes: Uint8Array<ArrayBuffer>; profile: PackageProfileDeclaration }
 
 /** Read only the SDK manifest before choosing the installation id; payloads may be gigabytes. */
 async function readSdkIdentity(source: ImportedContentSource, files: readonly ImportedFile[]): Promise<SdkIdentity | undefined> {
@@ -330,7 +331,7 @@ async function readSdkIdentity(source: ImportedContentSource, files: readonly Im
     const header = new IniFile(new TextDecoder().decode(bytes)).getSection("General");
     const id = header?.getString("ID"), name = header?.getString("Name");
     if (!id || !/^[a-z0-9_-]+$/i.test(id) || !name?.trim()) throw new Error("Invalid modcd.ini: expected [General] with ID and Name");
-    return { id, name: name.trim(), version: header?.getString("Version") || undefined, bytes };
+    return { id, name: name.trim(), version: header?.getString("Version") || undefined, bytes, profile: readPackageProfileDeclaration(header) };
 }
 
 function createExpectedContent(
@@ -344,24 +345,10 @@ function createExpectedContent(
     const suppliedMetadata = metadataInput
         ? { ...sourceWithMetadata.metadata, ...metadataInput }
         : sourceWithMetadata.metadata;
-    const suppliedRuntimeProfile = suppliedMetadata?.runtimeProfile ?? suppliedMetadata?.profile ??
-        suppliedMetadata?.profileId ?? sourceWithMetadata.runtimeProfile ?? sourceWithMetadata.profile ??
-        sourceWithMetadata.profileId;
-    if (suppliedRuntimeProfile !== undefined && !isGameProfileId(suppliedRuntimeProfile)) {
-        throw new Error("Imported content metadata contains an invalid runtime profile");
-    }
     const detectedProfile = detectContentProfile(files.map((file) => file.normalizedPath));
-    if (!isGameProfileId(detectedProfile)) {
-        throw new Error("Imported content profile detection returned an invalid profile");
-    }
-    const runtimeProfile = suppliedRuntimeProfile ?? detectedProfile;
-    const isMentalOmega = runtimeProfile === "mental-omega";
-    const suppliedBaseProfile = suppliedMetadata?.baseProfile ?? sourceWithMetadata.baseProfile;
-    const baseProfile: "ra2" | "yr" = isMentalOmega || runtimeProfile === "yr"
-        ? "yr"
-        : suppliedBaseProfile === "yr" ? "yr" : "ra2";
-    const extensions = suppliedMetadata?.extensions ?? sourceWithMetadata.extensions ??
-        (isMentalOmega ? ["ares"] : []);
+    const declaration = mergePackageProfileDeclarations(sdk?.profile, sourceWithMetadata,
+        sourceWithMetadata.metadata, metadataInput);
+    const { runtimeProfile, baseProfile, extensions } = resolvePackageProfile(declaration, detectedProfile);
     const metadata = createInstalledContentMetadata({
         id: contentId,
         name: sdk?.name ?? source.name ?? contentId,
@@ -1368,6 +1355,7 @@ export async function importContentSourceToOpfs(
             }
         }
     }
+    const expected = createExpectedContent(contentId, source, files, options?.metadata, sdk);
     const stagingName = await createUniqueTransactionName(
         modsDirectory,
         CONTENT_IMPORT_STAGING_PREFIX,
@@ -1399,7 +1387,6 @@ export async function importContentSourceToOpfs(
             copiedBytes += file.size;
             onProgress?.(`Importing content... ${(copiedBytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`);
         }
-        const expected = createExpectedContent(contentId, source, files, options?.metadata, sdk);
         const metadataFile = await stagingDirectory.getFileHandle(INSTALLED_CONTENT_METADATA_FILE, { create: true });
         await writeFileContents(metadataFile, JSON.stringify(expected.metadata, null, 2));
         await validateDirectory(stagingDirectory, expected, { allowUnexpected: false, marker: "required" });

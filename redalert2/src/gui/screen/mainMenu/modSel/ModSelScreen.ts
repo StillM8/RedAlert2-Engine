@@ -25,6 +25,9 @@ import type { ArchiveSource } from "@/data/ArchiveSource";
 import { canImportModFromShell, downloadModFromShell, importModFromShell, isTauriDesktopShell } from "@/shell/nativeShell";
 import { ContentRegistry, type ContentLibraryItem } from "@/content/ContentRegistry";
 import { EngineType } from "@/engine/EngineType";
+import { unavailableModScan, type ModCompatibilityScan } from "./ModCompatibilityInventory";
+import { PackageProfileError } from "@/content/PackageProfile";
+import { packageProfileIssueText } from "./ModProfileDiagnostics";
 interface ModManager {
     listLocal(): Promise<any[]>;
     listRemote(): Promise<any[]>;
@@ -34,7 +37,7 @@ interface ModManager {
     loadMod(modId?: string): void;
     loadContent(contentId?: string): void;
     getModDir(): any;
-    scanModCompatibility(modId: string): Promise<any>;
+    scanModCompatibility(modId: string, signal?: AbortSignal): Promise<ModCompatibilityScan>;
 }
 interface RootController {
     goToScreen(screenType: any): void;
@@ -75,7 +78,9 @@ export class ModSelScreen extends MainMenuScreen {
     private availableMods: Mod[] = [];
     private activeMod?: Mod;
     private selectedMod?: Mod;
-    private compatibilityScan?: any;
+    private compatibilityScan?: ModCompatibilityScan;
+    private scanGeneration = 0;
+    private scanAbort?: AbortController;
     private contentRegistry: ContentRegistry;
     private form?: any;
     constructor(rootController: RootController, strings: any, jsxRenderer: any, errorHandler: ErrorHandler, messageBoxApi: MessageBoxApi, modManager: ModManager, activeModId: string, modSdkUrl: string | undefined, modResourceLoader: ModResourceLoader, fsAccessLib: FsAccessLib, sentry: Sentry) {
@@ -95,6 +100,9 @@ export class ModSelScreen extends MainMenuScreen {
         this.title = this.strings.get("GUI:Mods");
         this.disposables = new CompositeDisposable();
         this.handleSelectMod = async (mod: Mod, doubleClick: boolean) => {
+            const scanGeneration = ++this.scanGeneration;
+            this.scanAbort?.abort();
+            this.scanAbort = undefined;
             const isNewSelection = this.selectedMod?.id !== mod.id;
             this.selectedMod = mod;
             this.compatibilityScan = undefined;
@@ -105,20 +113,19 @@ export class ModSelScreen extends MainMenuScreen {
                 options.selectedMod = mod;
                 options.compatibilityScan = undefined;
             });
-            if (mod.status === ModStatus.Installed) {
+            if (mod.isInstalled() && !mod.id.startsWith("builtin:")) {
                 // Best-effort advisory scan of the installed mod's loose INIs.
                 // Failures are non-fatal: the scan is a diagnostic, not a gate.
-                this.modManager.scanModCompatibility(mod.id)
-                    .then((scan: any) => {
-                        if (this.selectedMod?.id === mod.id) {
+                this.scanAbort = new AbortController();
+                this.modManager.scanModCompatibility(mod.id, this.scanAbort.signal)
+                    .catch(() => unavailableModScan())
+                    .then((scan) => {
+                        if (this.scanGeneration === scanGeneration && this.selectedMod?.id === mod.id) {
                             this.compatibilityScan = scan;
                             this.form?.applyOptions((options: any) => {
                                 options.compatibilityScan = scan;
                             });
                         }
-                    })
-                    .catch((error: any) => {
-                        console.warn(`[ModSel] Compatibility scan failed for "${mod.id}"`, error);
                     });
             }
             if (doubleClick &&
@@ -157,6 +164,7 @@ export class ModSelScreen extends MainMenuScreen {
                 options.selectedMod = this.selectedMod;
             });
             this.initSidebar();
+            if (this.selectedMod) void this.handleSelectMod(this.selectedMod, false);
         }
     }
     private async loadAvailableMods(): Promise<Mod[] | undefined> {
@@ -175,17 +183,7 @@ export class ModSelScreen extends MainMenuScreen {
                     .map((item) => [item.modId ?? item.id.slice("mod:".length), item]),
             );
             for (const localMod of localMods) {
-                const item = localContent.get(localMod.id!);
-                if (!item) {
-                    continue;
-                }
-                localMod.baseProfile = item.baseProfile;
-                localMod.runtimeProfile = item.profileId;
-                localMod.extensions = item.extensions;
-                localMod.supported = item.status === "ready";
-                if (!localMod.description) {
-                    localMod.description = `${item.baseProfile.toUpperCase()} base required`;
-                }
+                this.applyLibraryProfile(localMod, localContent.get(localMod.id!));
             }
             const builtins = library
                 .filter((item) => item.kind === "builtin")
@@ -202,12 +200,24 @@ export class ModSelScreen extends MainMenuScreen {
             return undefined;
         }
     }
+    private applyLibraryProfile(meta: ModMeta, item?: ContentLibraryItem): void {
+        // A valid SDK display manifest is not a completed/validated import.
+        // Never enable Load for a stale or partially copied local package.
+        meta.baseProfile = item?.baseProfile;
+        meta.runtimeProfile = item?.profileId;
+        meta.extensions = item?.extensions;
+        meta.metadataIssue = item?.metadataIssue ?? (!item ? "invalid-record" : undefined);
+        meta.supported = item?.status === "ready";
+        if (item?.baseProfile && !meta.description) {
+            meta.description = `${item.baseProfile?.toUpperCase()} base required`;
+        }
+    }
     private createBuiltinMod(item: ContentLibraryItem): Mod {
         const meta = new ModMeta();
         meta.id = item.id;
         meta.name = item.name;
         meta.version = item.status === "ready" ? "installed" : "base files required";
-        meta.description = `${item.baseProfile.toUpperCase()} base${item.extensions.length ? ` + ${item.extensions.join(", ")}` : ""}`;
+        meta.description = `${item.baseProfile?.toUpperCase()} base${item.extensions.length ? ` + ${item.extensions.join(", ")}` : ""}`;
         meta.supported = item.status === "ready";
         meta.baseProfile = item.baseProfile;
         meta.runtimeProfile = item.profileId;
@@ -511,16 +521,9 @@ export class ModSelScreen extends MainMenuScreen {
     private async refreshImportedMod(modMeta: any): Promise<void> {
         const localMeta = new ModMeta();
         Object.assign(localMeta, modMeta);
-        localMeta.supported = true;
         const item = (await this.contentRegistry.listLibrary())
             .find((entry) => entry.kind === "mod" && entry.modId === localMeta.id);
-        if (item) {
-            localMeta.baseProfile = item.baseProfile;
-            localMeta.runtimeProfile = item.profileId;
-            localMeta.extensions = item.extensions;
-            localMeta.supported = item.status === "ready";
-            localMeta.description ??= `${item.baseProfile.toUpperCase()} base required`;
-        }
+        this.applyLibraryProfile(localMeta, item);
         const mod = new Mod(localMeta, undefined);
         const existingIndex = this.availableMods.findIndex((m) => m.id === mod.id);
         if (existingIndex !== -1) {
@@ -529,17 +532,19 @@ export class ModSelScreen extends MainMenuScreen {
         else {
             this.availableMods.unshift(mod);
         }
-        this.selectedMod = mod;
         this.form?.applyOptions((options: any) => {
             options.mods = this.availableMods;
-            options.selectedMod = mod;
         });
+        await this.handleSelectMod(mod, false);
         this.updateSidebarButtons();
     }
     private handleModImportError(error: any): void {
         const strings = this.strings;
         let message = strings.get("GUI:ImportModError");
-        if (error instanceof BadModArchiveError) {
+        if (error instanceof PackageProfileError) {
+            message += "\n\n" + packageProfileIssueText(strings, error.issue);
+        }
+        else if (error instanceof BadModArchiveError) {
             message += "\n\n" + strings.get("GUI:ImportModBadArchive");
         }
         else if (error instanceof DuplicateModError) {
@@ -574,6 +579,10 @@ export class ModSelScreen extends MainMenuScreen {
         this.onEnter();
     }
     async onLeave(): Promise<void> {
+        ++this.scanGeneration;
+        this.scanAbort?.abort();
+        this.scanAbort = undefined;
+        this.compatibilityScan = undefined;
         this.availableMods.length = 0;
         this.form = undefined;
         this.messageBoxApi.destroy();

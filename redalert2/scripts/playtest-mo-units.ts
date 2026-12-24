@@ -1,6 +1,7 @@
 // Opt-in, real owned MO 3.3.6 skirmish. No game state edits, artificial
 // actors, credits, shroud reveals, native DLLs or synthetic combat outcomes.
 import type { Page } from "@playwright/test";
+import { clickLogicalViewportPoint } from "./playtest-pointer";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { OrderType } from "../src/game/order/OrderType";
 import { ActionType } from "../src/game/action/ActionType";
@@ -68,7 +69,7 @@ export async function configureMentalOmegaUnitsLobby(page: Page) {
 
 async function clickCameo(page: Page, name: string) {
     const point = await page.evaluate(name => (window as any).__ra2debug.helpers.getSidebarTechnoClickPointByName(name), name);
-    await page.mouse.click(point.x, point.y);
+    await clickLogicalViewportPoint(page, point);
 }
 
 async function buildOwnedStructure(page: Page, name: string, yardId: number) {

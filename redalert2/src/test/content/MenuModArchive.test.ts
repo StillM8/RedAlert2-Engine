@@ -12,6 +12,7 @@ import { VirtualFileSystem } from "@/data/vfs/VirtualFileSystem";
 import { ResourceLayer } from "@/data/vfs/ResourceLayer";
 import { IniSourceLoader } from "@/engine/IniSourceLoader";
 import { gamePathKey } from "@/engine/GamePath";
+import { PackageProfileError } from "@/content/PackageProfile";
 
 // A directory adapter only; the ZIP, production 7-Zip WASM, manifest parser,
 // Mods library, VFS and effective rules reader used below are real.
@@ -161,4 +162,23 @@ describe("Main Menu → Mods archive import", () => {
         expect(stripCommonArchiveRoot(["release/rules.ini"], ["release", "other"])).toEqual(["release/rules.ini"]);
         expect(stripCommonArchiveRoot(["release/INI/BattleClient.ini"])).toEqual(["INI/BattleClient.ini"]);
     });
+});
+
+test("SDK profile declarations override filename-only detection without enabling native extensions", async () => {
+    const dir = new Directory();
+    const importer = await makeImporter();
+    const imported = await importer.import(archive({
+        "Wrapper/modcd.ini": manifest + "BaseProfile=YR\nRuntimeProfile=YR\nExtensions=Ares, Phobos, Custom-Behavior\n",
+        "Wrapper/Other.ini": "[Fixture]",
+    }), dir, false, () => {});
+    expect(imported).toMatchObject({runtimeProfile:"yr",baseProfile:"yr",extensions:["ares","phobos","custom-behavior"]});
+    const installation = await dir.getDirectory("fixture-pack");
+    const stored = JSON.parse(await (await installation.getRawFile(INSTALLED_CONTENT_METADATA_FILE)).text());
+    expect(stored).toMatchObject({runtimeProfile:"yr",baseProfile:"yr",extensions:["ares","phobos","custom-behavior"]});
+    // Validate before overwriting a working package, even when overwrite is explicit.
+    await expect(importer.import(archive({
+        "Wrapper/modcd.ini": manifest + "BaseProfile=RA2\nRuntimeProfile=Unknown-Engine\n",
+        "Wrapper/Other.ini": "[BadReplacement]",
+    }), dir, true, () => {})).rejects.toBeInstanceOf(PackageProfileError);
+    expect(await (await (await dir.getDirectory("fixture-pack")).getRawFile("Other.ini")).text()).toBe("[Fixture]");
 });

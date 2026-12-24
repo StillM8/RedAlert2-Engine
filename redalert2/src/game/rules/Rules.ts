@@ -201,6 +201,11 @@ export class Rules {
     public readonly aresParticleSystemRules: ReadonlyMap<string, AresParticleSystemRules>;
     /** Parsed Ares Particle definitions referenced by ParticleSystems. */
     public readonly aresParticleTypeRules: ReadonlyMap<string, AresParticleTypeRules>;
+    /** Ordered [General] BaseUnit references for vehicle lookup only. The raw INI is preserved. */
+    public readonly baseUnitCandidates: readonly string[];
+    public readonly baseUnitDiagnostics: readonly {
+        code: "UNDEFINED_BASE_UNIT" | "UNREGISTERED_BASE_UNIT" | "MISSING_BASE_UNIT_SECTION"; section: "General"; key: "BaseUnit"; id: string;
+    }[];
     constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy") {
         this.ini = ini;
         this.logger = logger;
@@ -210,6 +215,24 @@ export class Rules {
         this.aresParticleTypeRules = parseAresParticleTypeRules(ini);
         this.aresParticleSystemRules = parseAresParticleSystemRules(ini, this.aresParticleTypeRules);
         this.init();
+        const diagnostics: Array<(typeof this.baseUnitDiagnostics)[number]> = [];
+        const registered = new Set(this.vehicleTypes.values());
+        this.baseUnitCandidates = this.general.baseUnit.filter((id) => {
+            if (this.hasObject(id, ObjectType.Vehicle)) return true;
+            const defined = !!ini.getSection(id);
+            diagnostics.push({code: registered.has(id) ? "MISSING_BASE_UNIT_SECTION" : defined ? "UNREGISTERED_BASE_UNIT" : "UNDEFINED_BASE_UNIT", section: "General", key: "BaseUnit", id});
+            // A wholly undefined list entry cannot denote a selectable vehicle. A section
+            // declared but not registered is ambiguous: leave it in order for strict lookup.
+            return defined || registered.has(id);
+        });
+        this.baseUnitDiagnostics = diagnostics;
+        for (const diagnostic of diagnostics) {
+            const detail = diagnostic.code === "UNDEFINED_BASE_UNIT" ? "undefined; skipping candidate" :
+                diagnostic.code === "MISSING_BASE_UNIT_SECTION" ? "registered in [VehicleTypes] but missing a section; cannot select it" :
+                    "section present but missing from [VehicleTypes]; cannot select it";
+            const warning = `[General] BaseUnit: "${diagnostic.id}" ${detail}`;
+            if (logger) logger.debug(warning); else console.warn(warning);
+        }
     }
     hasObject(name: string, type: ObjectType): boolean {
         return this.allObjectRules.get(type)?.has(name) ?? false;

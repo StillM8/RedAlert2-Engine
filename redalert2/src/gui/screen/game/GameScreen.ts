@@ -1,3 +1,4 @@
+import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
 import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
@@ -986,12 +987,12 @@ export class GameScreen extends RootScreen {
                 y: Math.max(worldScene.viewport.y, Math.min(worldScene.viewport.y + worldScene.viewport.height - 1, viewportPoint.y)),
             };
             const canvas = this.renderer.getCanvas?.() ?? document.querySelector('canvas');
-            const rect = canvas?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+            const clientPoint = canvasLogicalToClient(canvas, resolvedViewportPoint.x, resolvedViewportPoint.y);
             return {
                 viewportX: resolvedViewportPoint.x,
                 viewportY: resolvedViewportPoint.y,
-                x: rect.left + resolvedViewportPoint.x,
-                y: rect.top + resolvedViewportPoint.y,
+                x: clientPoint.x,
+                y: clientPoint.y,
             };
         };
         const getOwnedUnitClickPoint = (unit: any) => {
@@ -1104,7 +1105,7 @@ export class GameScreen extends RootScreen {
                 y: Math.max(viewport.y, Math.min(viewport.y + viewport.height - 1, viewportPoint.y)),
             };
             const canvas = this.renderer.getCanvas?.() ?? document.querySelector('canvas');
-            const rect = canvas?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+            const clientPoint = canvasLogicalToClient(canvas, resolvedViewportPoint.x, resolvedViewportPoint.y);
             return {
                 technoName,
                 tabId: targetTabId,
@@ -1112,8 +1113,8 @@ export class GameScreen extends RootScreen {
                 slotIndex,
                 viewportX: resolvedViewportPoint.x,
                 viewportY: resolvedViewportPoint.y,
-                x: rect.left + resolvedViewportPoint.x,
-                y: rect.top + resolvedViewportPoint.y,
+                x: clientPoint.x,
+                y: clientPoint.y,
             };
         };
         const getSidebarTechnoDebugStateByName = (technoName: string) => {
