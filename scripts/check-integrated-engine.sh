@@ -37,7 +37,7 @@ start_server() {
   cat "$logs/$mode-vite.log" >&2; return 1
 }
 unset RA2_GAMERES_HTTP_URL TAURI_DEV_HOST TAURI_ENV_PLATFORM
-run unit bun test
+run unit bun run test
 run replay-oracle bun scripts/qualify-cncnet-replay.ts
 run mac-release-contracts python3 -B -m unittest discover -s "$root/scripts/tests" -p test_macos_release_gate.py -v
 run mac-player-route-contracts python3 -B -m unittest discover -s "$root/scripts/tests" -p test_mac_player_route.py -v
@@ -55,10 +55,12 @@ start_server dev "$port" "/@react-refresh"
 for gate in first-run menu-input owned-art-import mod-archive engineer-lobby branching-campaign theme-playback skirmish-backdrop mod-prerequisite elite-garrison open-transport; do
   run "$gate" bun "scripts/qualify-$gate.ts"
 done
+run lazy-audio-bag bun scripts/check-lazy-audio-bag.ts
+run audio-lifecycle bun scripts/qualify-audio-lifecycle.ts
 stop_server
 start_server preview "$preview" "/"
 run compiled-first-run bun scripts/qualify-first-run.ts
 # Exercise the public web app entry without owned files and without public CnCNet traffic.
 # The directory requests in this test are fulfilled by local synthetic responses.
 run compiled-cncnet env -u PLAYTEST_RETAIL_DIR PLAYTEST_URL="$RA2_PLAYTEST_URL/" bun scripts/playtest-cncnet.ts
-echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, eleven development journeys including silent theme playback, score results, stock-YR authored backdrop, authored mod prerequisites, elite garrison and open-transport combat, served MO map identity, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"
+echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, development journeys including lazy sound-container import, silent Web Audio lifecycle, silent theme playback, score results, stock-YR authored backdrop, authored mod prerequisites, elite garrison and open-transport combat, served MO map identity, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"

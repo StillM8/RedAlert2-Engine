@@ -27,7 +27,7 @@ export class AudioSequence {
     private playing: boolean = false;
     private buffers?: AudioBuffer[];
     private timePointer!: number;
-    constructor(audioContext: AudioContext, volume: number, pan: number, rate: number, delayMs: number, playBuffer: (buffer: AudioBuffer, startTime: number, volume: number, pan: number, rate: number) => PlayBufferResult) {
+    constructor(audioContext: AudioContext, volume: number, pan: number, rate: number, delayMs: number, playBuffer: (buffer: AudioBuffer, startTime: number, volume: number, pan: number, rate: number) => PlayBufferResult, private onStopped?: () => void) {
         this.audioContext = audioContext;
         this.volume = volume;
         this.pan = pan;
@@ -35,11 +35,14 @@ export class AudioSequence {
         this.delayMs = delayMs;
         this.playBuffer = playBuffer;
     }
-    private handleSoundEnded = (): void => {
+    private handleSoundEnded = (item: AudioItem): void => {
+        // The source event itself proves completion, including at the exact
+        // calculated end timestamp. Do not retain that item as still active.
+        this.items = this.items.filter((pending) => pending !== item);
         if (this.playing) {
             this.removeCompleted();
             if (!this.items.length) {
-                this.playing = false;
+                this.stop();
             }
         }
     };
@@ -66,9 +69,14 @@ export class AudioSequence {
     stop(): void {
         if (this.playing) {
             this.playing = false;
+            this.onStopped?.();
             this.items.forEach((item) => item.handle.stop());
             this.items.length = 0;
         }
+    }
+    cancel(): void {
+        this.stop();
+        this.buffers = undefined;
     }
     setVolume(volume: number): void {
         this.volume = volume;
@@ -96,8 +104,9 @@ export class AudioSequence {
         const actualStartTime = startTime + delay;
         const duration = buffer.duration / this.rate;
         const { handle, source } = this.playBuffer(buffer, actualStartTime, this.volume, this.pan, this.rate);
-        source.addEventListener("ended", this.handleSoundEnded);
-        this.add({ startTime: actualStartTime, duration, handle });
+        const item = { startTime: actualStartTime, duration, handle };
+        this.add(item);
+        source.addEventListener("ended", () => this.handleSoundEnded(item), { once: true });
         return duration + delay;
     }
 }

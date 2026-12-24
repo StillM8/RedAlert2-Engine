@@ -36,7 +36,7 @@ export class AudioLoop {
     private buffers?: AudioBuffer[];
     private timePointer!: number;
     private bufferPointer?: number;
-    constructor(audioContext: AudioContext, volume: number, pan: number, rate: number, delayMs: DelayRange | undefined, attack: boolean, decay: boolean, loops: number, playBuffer: (buffer: AudioBuffer, startTime: number, volume: number, pan: number, rate: number) => PlayBufferResult) {
+    constructor(audioContext: AudioContext, volume: number, pan: number, rate: number, delayMs: DelayRange | undefined, attack: boolean, decay: boolean, loops: number, playBuffer: (buffer: AudioBuffer, startTime: number, volume: number, pan: number, rate: number) => PlayBufferResult, private onStopped?: () => void) {
         this.audioContext = audioContext;
         this.volume = volume;
         this.pan = pan;
@@ -47,7 +47,10 @@ export class AudioLoop {
         this.playBuffer = playBuffer;
         this.remainingLoops = loops;
     }
-    private handleSoundEnded = (): void => {
+    private handleSoundEnded = (item: AudioItem): void => {
+        // The source event itself proves completion, including at the exact
+        // calculated end timestamp. Do not retain that item as still active.
+        this.items = this.items.filter((pending) => pending !== item);
         if (this.playing) {
             this.removeCompleted();
             this.fill(this.buffers!);
@@ -79,6 +82,7 @@ export class AudioLoop {
     stop(): void {
         if (this.playing) {
             this.playing = false;
+            this.onStopped?.();
             if (this.decay && this.buffers) {
                 this.removeCompleted();
                 if (this.items.length) {
@@ -92,6 +96,15 @@ export class AudioLoop {
                 this.items.length = 0;
             }
         }
+    }
+    // Device/context shutdown is not an ordinary player stop: it must never
+    // enqueue a decay sound or allow a late ended event to refill the loop.
+    cancel(): void {
+        this.playing = false;
+        this.onStopped?.();
+        this.items.forEach((item) => item.handle.stop());
+        this.items.length = 0;
+        this.buffers = undefined;
     }
     setVolume(volume: number): void {
         this.volume = volume;
@@ -139,8 +152,9 @@ export class AudioLoop {
         const actualStartTime = startTime + delay;
         const duration = buffer.duration / this.rate;
         const { handle, source } = this.playBuffer(buffer, actualStartTime, this.volume, this.pan, this.rate);
-        source.addEventListener("ended", this.handleSoundEnded);
-        this.add({ startTime: actualStartTime, duration, handle });
+        const item = { startTime: actualStartTime, duration, handle };
+        this.add(item);
+        source.addEventListener("ended", () => this.handleSoundEnded(item), { once: true });
         return duration + delay;
     }
 }

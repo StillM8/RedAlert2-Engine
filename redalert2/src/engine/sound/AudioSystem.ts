@@ -14,7 +14,7 @@ interface Mixer {
     setMuted(channel: ChannelType, muted: boolean): void;
 }
 interface AudioFile {
-    getData(): ArrayBuffer;
+    getData(): ArrayBuffer | Uint8Array;
     asFile(): File;
 }
 interface MusicState {
@@ -27,8 +27,10 @@ export class AudioSystem {
     private audioContext?: AudioContext;
     private channels = new Map<ChannelType, GainNode>();
     private audioBufferCache = new Map<AudioFile, AudioBuffer>();
+    private pendingAudioBuffers = new Map<AudioFile, Promise<AudioBuffer>>();
     private disposables = new CompositeDisposable();
-    private soundsPlaying = new Set<AudioBufferSourceNode>();
+    private soundsPlaying = new Map<AudioBufferSourceNode, InternalPlaybackHandle>();
+    private activeAudioGroups = new Set<AudioLoop | AudioSequence>();
     private musicState?: MusicState;
     private resumePromise?: Promise<void>;
     constructor(mixer: Mixer) {
@@ -92,6 +94,8 @@ export class AudioSystem {
         this.disposables.dispose();
         if (this.audioContext) {
             const ctx = this.audioContext;
+            this.cancelAudioGroups();
+            this.soundsPlaying.forEach((handle) => handle.stop());
             if (ctx.state !== 'closed') {
                 try {
                     void ctx.close().catch(() => { });
@@ -100,6 +104,9 @@ export class AudioSystem {
                 }
             }
             this.soundsPlaying.clear();
+            this.audioBufferCache.clear();
+            this.pendingAudioBuffers.clear();
+            this.channels.clear();
             this.resumePromise = undefined;
             this.audioContext = undefined;
         }
@@ -146,16 +153,14 @@ export class AudioSystem {
         this.removeSuspendedSounds();
         return this.playWavFileAtTime(file, channel, startTime, volume, pan, rate, loop);
     }
+    private cancelAudioGroups(): void {
+        this.activeAudioGroups.forEach((group) => group.cancel());
+        this.activeAudioGroups.clear();
+    }
     private removeSuspendedSounds(): void {
         if (this.isSuspended()) {
-            this.soundsPlaying.forEach((source) => {
-                try {
-                    source.stop();
-                }
-                catch (error) {
-                    console.error(error);
-                }
-            });
+            this.cancelAudioGroups();
+            this.soundsPlaying.forEach((handle) => handle.stop());
         }
     }
     playWavLoop(files: AudioFile[], channel: ChannelType, volume: number = 1, pan: number = 0, delayMs?: {
@@ -174,12 +179,15 @@ export class AudioSystem {
                 handle,
                 source: this.playAudioBuffer(handle, buffer, channel, vol, p, startTime, r, false),
             };
-        });
+        }, () => this.activeAudioGroups.delete(audioLoop));
+        this.activeAudioGroups.add(audioLoop);
         Promise.all(files.map((file) => this.decodeFile(file, audioContext)))
             .then((buffers) => {
-            audioLoop.setBuffers(buffers);
+            if (!audioLoop.isPlaying()) return;
+            if (this.audioContext === audioContext && audioContext.state !== "closed") audioLoop.setBuffers(buffers);
+            else audioLoop.cancel();
         })
-            .catch((error) => console.error(error));
+            .catch((error) => { audioLoop.cancel(); console.error(error); });
         audioLoop.start(audioContext.currentTime);
         return audioLoop;
     }
@@ -196,26 +204,43 @@ export class AudioSystem {
                 handle,
                 source: this.playAudioBuffer(handle, buffer, channel, vol, p, startTime, r, false),
             };
-        });
+        }, () => this.activeAudioGroups.delete(audioSequence));
+        this.activeAudioGroups.add(audioSequence);
         Promise.all(files.map((file) => this.decodeFile(file, audioContext)))
             .then((buffers) => {
-            audioSequence.setBuffers(buffers);
+            if (!audioSequence.isPlaying()) return;
+            if (this.audioContext === audioContext && audioContext.state !== "closed") audioSequence.setBuffers(buffers);
+            else audioSequence.cancel();
         })
-            .catch((error) => console.error(error));
+            .catch((error) => { audioSequence.cancel(); console.error(error); });
         audioSequence.start(audioContext.currentTime);
         return audioSequence;
     }
     private async decodeFile(file: AudioFile, audioContext: AudioContext): Promise<AudioBuffer> {
-        let buffer = this.audioBufferCache.get(file);
-        if (!buffer) {
-            const arrayBuffer = new Uint8Array(file.getData()).buffer;
-            buffer = await audioContext.decodeAudioData(arrayBuffer);
-            if (this.audioBufferCache.size >= 100) {
-                this.audioBufferCache.delete(this.audioBufferCache.keys().next().value);
+        const cached = this.audioBufferCache.get(file);
+        if (cached) return cached;
+        const pending = this.pendingAudioBuffers.get(file);
+        if (pending) return pending;
+        const data = file.getData();
+        // decodeAudioData may detach its input. Keep the file's own storage
+        // intact so cache eviction/reinitialization can decode it again.
+        const arrayBuffer = (data instanceof ArrayBuffer ? new Uint8Array(data) : data).slice().buffer;
+        const decoding = audioContext.decodeAudioData(arrayBuffer).then((buffer) => {
+            if (this.audioContext === audioContext && audioContext.state !== "closed") {
+                if (this.audioBufferCache.size >= 100) {
+                    this.audioBufferCache.delete(this.audioBufferCache.keys().next().value);
+                }
+                this.audioBufferCache.set(file, buffer);
             }
-            this.audioBufferCache.set(file, buffer);
+            return buffer;
+        });
+        this.pendingAudioBuffers.set(file, decoding);
+        try {
+            return await decoding;
         }
-        return buffer;
+        finally {
+            if (this.pendingAudioBuffers.get(file) === decoding) this.pendingAudioBuffers.delete(file);
+        }
     }
     private playWavFileAtTime(file: AudioFile, channel: ChannelType, startTime: number, volume: number = 1, pan: number = 0, rate: number = 1, loop: boolean = false): InternalPlaybackHandle {
         if (!this.isInitialized()) {
@@ -228,25 +253,12 @@ export class AudioSystem {
             this.playAudioBuffer(handle, cachedBuffer, channel, volume, pan, startTime, rate, loop);
         }
         else {
-            let arrayBuffer: ArrayBuffer;
-            try {
-                const data = file.getData();
-                arrayBuffer = new Uint8Array(data).buffer;
-            }
-            catch (error) {
-                console.error("Failed to decode wav file", error);
-                return handle;
-            }
-            (async () => {
-                const buffer = await audioContext.decodeAudioData(arrayBuffer);
-                if (this.audioBufferCache.size >= 100) {
-                    this.audioBufferCache.delete(this.audioBufferCache.keys().next().value);
-                }
-                this.audioBufferCache.set(file, buffer);
-                if (!handle.stopRequested) {
+            void this.decodeFile(file, audioContext).then((buffer) => {
+                if (!handle.stopRequested && this.audioContext === audioContext && audioContext.state !== "closed") {
                     this.playAudioBuffer(handle, buffer, channel, volume, pan, startTime, rate, loop);
                 }
-            })().catch((error) => console.error(error));
+                else handle.finish();
+            }).catch((error) => { handle.finish(); console.error("Failed to decode wav file", error); });
         }
         return handle;
     }
@@ -260,14 +272,29 @@ export class AudioSystem {
         sourceNode.buffer = buffer;
         sourceNode.playbackRate.value = rate;
         sourceNode.loop = loop;
-        sourceNode.connect(panNode).connect(gainNode).connect(this.getChannel(channel));
-        handle.setNodes(sourceNode, gainNode, panNode);
-        sourceNode.addEventListener("ended", () => {
+        const ended = () => handle.finish();
+        const release = () => {
+            sourceNode.removeEventListener("ended", ended);
             this.soundsPlaying.delete(sourceNode);
-            (handle as any).playing = false;
-        });
-        this.soundsPlaying.add(sourceNode);
-        sourceNode.start(startTime);
+            // Release every edge we own, rather than leaving the browser to
+            // collect panner/gain graphs while repeated short effects play.
+            for (const node of [sourceNode, panNode, gainNode]) {
+                try { node.disconnect(); }
+                catch (error) { console.error(error); }
+            }
+        };
+        handle.setNodes(sourceNode, gainNode, panNode, release);
+        if (handle.stopRequested) return sourceNode;
+        try {
+            sourceNode.connect(panNode).connect(gainNode).connect(this.getChannel(channel));
+            sourceNode.addEventListener("ended", ended, { once: true });
+            this.soundsPlaying.set(sourceNode, handle);
+            sourceNode.start(startTime);
+        }
+        catch (error) {
+            handle.finish();
+            throw error;
+        }
         return sourceNode;
     }
     async initMusicLoop(): Promise<void> {
