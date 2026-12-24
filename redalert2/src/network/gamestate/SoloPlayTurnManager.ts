@@ -37,7 +37,7 @@ export class SoloPlayTurnManager {
         private readonly currentPlayer: any,
         private readonly inputActions: { dequeueAll(): any[] },
         private readonly actionLogger?: { debug(message: string): void },
-        private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void },
+        private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void; recordPreTurn?(tick: number): void },
         resume?: SoloResumeData
     ) {
         if (resume) {
@@ -155,8 +155,13 @@ export class SoloPlayTurnManager {
         }
 
         if (this.game.status !== GameStatus.Ended) {
+            // Record the agreed pre-action boundary even when this is an idle turn.
+            this.replayRecorder?.recordPreTurn?.(this.game.currentTick);
             let actions = this.inputActions.dequeueAll();
             if (actions.length) {
+                // Menu actions (e.g. Observe/Resign) can be queued without a player.
+                // Playback must use the same canonical owner that processActions applies.
+                for (const action of actions) action.player = this.currentPlayer;
                 this.replayRecorder?.recordActions?.(this.game.currentTick, actions);
                 this.onActionsSent.dispatch(this);
             } else {

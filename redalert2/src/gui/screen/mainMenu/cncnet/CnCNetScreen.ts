@@ -1,51 +1,35 @@
-import { MainMenuScreen } from '@/gui/screen/mainMenu/MainMenuScreen';
+import type { MainMenuController } from '@/gui/screen/mainMenu/MainMenuController';
+import type { Screen } from '@/gui/screen/Controller';
+import type { Strings } from '@/data/Strings';
+import type { JsxRenderer } from '@/gui/jsx/JsxRenderer';
 import { HtmlView } from '@/gui/jsx/HtmlView';
 import { jsx } from '@/gui/jsx/jsx';
-import { CnCNet } from '@/gui/screen/mainMenu/cncnet/component/CnCNet';
-import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
-import type { CnCNetTunnel } from '@/network/cncnet/CnCNetMasterClient';
-
-/**
- * The C&C Net screen.
- *
- * The screen lists the servers the C&C Net service publishes and lets the
- * player pick one. The list is the service's own, read in the form the
- * C&C Net client reads, so the two agree about which servers exist.
- */
-export class CnCNetScreen extends MainMenuScreen {
-    public title: string = "";
-    private readonly strings: any;
-    private readonly jsxRenderer: any;
-    private readonly disposables = new CompositeDisposable();
-    /** The tunnel the player chose, when they have chosen one. */
-    public selectedTunnel?: CnCNetTunnel;
-
-    constructor(strings: any, jsxRenderer: any) {
-        super();
-        this.strings = strings;
-        this.jsxRenderer = jsxRenderer;
-        this.title = strings.get('GUI:CnCNet') || 'C&C Net';
+import { CnCNet } from './component/CnCNet';
+export class CnCNetScreen implements Screen {
+    public title = 'CnCNet';
+    private controller!: MainMenuController;
+    setController(controller: MainMenuController): void {
+        this.controller = controller;
     }
-
-    private initView(): void {
-        const [component] = this.jsxRenderer.render(jsx(HtmlView, {
-            innerRef: (ref: any) => { this.component = ref; },
-            component: CnCNet,
-            props: {
-                strings: this.strings,
-                onSelectTunnel: (tunnel: CnCNetTunnel) => { this.selectedTunnel = tunnel; },
+    constructor(
+        private strings: Strings,
+        private jsxRenderer: JsxRenderer,
+    ) {}
+    onEnter(): void {
+        this.controller.toggleMainVideo(false);
+        const [view] = this.jsxRenderer.render(jsx(HtmlView, { component: CnCNet, props: {} }));
+        this.controller.setMainComponent(view);
+        this.controller.setSidebarButtons([
+            {
+                label: this.strings.has('GUI:Back') ? this.strings.get('GUI:Back') : 'Back',
+                isBottom: true,
+                onClick: () => this.controller.popScreen(),
             },
-        }));
-        this.controller.setMainComponent(component);
+        ]);
+        this.controller.showSidebarButtons();
     }
-
-    private component?: any;
-
-    show(): void {
-        this.initView();
-    }
-
-    dispose(): void {
-        this.disposables.dispose();
+    async onLeave(): Promise<void> {
+        this.controller.setMainComponent();
+        await this.controller.hideSidebarButtons();
     }
 }

@@ -3448,3 +3448,51 @@ input[type="range"]:focus {
 #ra2web-root .bot-upload-btn:hover {
     background: rgba(178, 34, 34, 0.7);
 }
+
+#ra2web-root .cncnet-panel { width:632px; max-height:430px; overflow-y:auto; box-sizing:border-box; padding:32px 44px; line-height:1.35; overflow-wrap:anywhere; }
+#ra2web-root .cncnet-panel nav {display:flex;flex-wrap:wrap;gap:8px;}
+#ra2web-root .cncnet-panel button,#ra2web-root .cncnet-file input::file-selector-button {color:#ffef9b;background:#321c18;border:1px solid #9a6d52;padding:3px 8px;}
+#ra2web-root .cncnet-panel nav [aria-pressed="true"] {color:#fff4c5;background:#592a19;border-color:#f5c271;}
+#ra2web-root .cncnet-panel button:focus-visible,#ra2web-root .cncnet-panel input:focus-visible {outline:2px solid #ffe9a1;outline-offset:2px;}
+#ra2web-root .cncnet-panel h2,#ra2web-root .cncnet-panel h3 {margin:14px 0 4px;}
+#ra2web-root .cncnet-panel p {margin:5px 0 9px;}
+#ra2web-root .cncnet-panel p:empty {display:none;}
+#ra2web-root .cncnet-file {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:8px 0 2px;}
+#ra2web-root .cncnet-file input {max-width:100%;}
+#ra2web-root .cncnet-note {padding-top:8px;border-top:1px solid currentColor;}
+#ra2web-root .cncnet-tunnels {max-height:190px;overflow:auto;}
+
+/* Asset-free entry reuses the in-game tools, without fixed game-canvas dimensions. */
+#ra2web-root.cncnet-standalone {
+    width: min(100%, 46rem);
+    max-height: 100%;
+    overflow-y: auto;
+    color: #ece2c7;
+    background: #181a17;
+    border-top: 3px solid #b18d4c;
+    user-select: text;
+    font: 16px/1.45 system-ui, sans-serif;
+    box-sizing: border-box;
+}
+#ra2web-root.cncnet-standalone .cncnet-standalone-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 1rem clamp(12px, 4vw, 30px) .5rem;
+}
+#ra2web-root.cncnet-standalone h1 { margin: 0; font-size: 1.25rem; }
+#ra2web-root.cncnet-standalone a { color: #eec47b; }
+#ra2web-root.cncnet-standalone .cncnet-panel {
+    width: 100%;
+    max-height: none;
+    padding: .5rem clamp(12px, 4vw, 30px) 1.5rem;
+    overflow: visible;
+}
+#ra2web-root.cncnet-standalone button,
+#ra2web-root.cncnet-standalone .cncnet-file input::file-selector-button {
+    min-height: 36px;
+    padding: .3rem .65rem;
+    cursor: pointer;
+}

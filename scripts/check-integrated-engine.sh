@@ -23,7 +23,7 @@ start_server() {
   local mode=$1 target=$2 probe=$3
   export RA2_PLAYTEST_URL="http://127.0.0.1:$target"
   local -a sub=(); [[ $mode == dev ]] || sub=(preview)
-  RA2_HTTP=1 node node_modules/vite/bin/vite.js ${sub[@]+"${sub[@]}"} --host 127.0.0.1 --port "$target" --strictPort >"$logs/$mode-vite.log" 2>&1 &
+  RA2_HTTP=1 RA2_BROWSER_QA=1 node node_modules/vite/bin/vite.js ${sub[@]+"${sub[@]}"} --host 127.0.0.1 --port "$target" --strictPort >"$logs/$mode-vite.log" 2>&1 &
   server=$!
   local n
   for ((n=0; n<120; n++)); do
@@ -38,6 +38,8 @@ start_server() {
 }
 unset RA2_GAMERES_HTTP_URL TAURI_DEV_HOST TAURI_ENV_PLATFORM
 run unit bun test
+run replay-oracle bun scripts/qualify-cncnet-replay.ts
+run mac-release-contracts python3 -B -m unittest discover -s "$root/scripts/tests" -p test_macos_release_gate.py -v
 run typecheck bun run typecheck:entry
 run build bun run build
 run staging python3 "$root/scripts/check-release-assets.py" dist
@@ -49,4 +51,7 @@ done
 stop_server
 start_server preview "$preview" "/"
 run compiled-first-run bun scripts/qualify-first-run.ts
-echo "PASS: regression, build, staging, six development browser journeys, plain static dist boot and compiled first run. Evidence: $logs"
+# Exercise the public web app entry without owned files and without public CnCNet traffic.
+# The directory requests in this test are fulfilled by local synthetic responses.
+run compiled-cncnet env -u PLAYTEST_RETAIL_DIR PLAYTEST_URL="$RA2_PLAYTEST_URL/" bun scripts/playtest-cncnet.ts
+echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, six development journeys, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"

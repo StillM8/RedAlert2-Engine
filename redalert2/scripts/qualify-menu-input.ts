@@ -23,7 +23,11 @@ try {
         else {external.push(req.origin); socket.close();}
     });
     const p = await context.newPage(), errors: string[] = [];
-    p.on("pageerror", e => errors.push(e.message));
+    let pageErrorCount = 0;
+    p.on("pageerror", e => {
+        ++pageErrorCount;
+        if (errors.length < 3) errors.push(e.stack || e.message);
+    });
     await p.goto(url.origin + "/__menu_input_qualification");
     await p.evaluate(async () => {
         const load = (name: string) => import(name);
@@ -58,6 +62,6 @@ try {
     await p.getByRole("button",{name:"Options",exact:true}).click();
     await p.waitForFunction(()=>document.querySelector("output")?.textContent==="Options");
     assert.equal(await p.getByRole("button",{name:"Fullscreen",exact:true}).isDisabled(),true);
-    assert.deepEqual(errors,[]); assert.deepEqual(external,[]);
+    assert.equal(pageErrorCount, 0, errors.join("\n")); assert.deepEqual(external,[]);
     console.log("OK HomeScreen + real sidebar buttons: Tab/Enter → Skirmish, Tab/Space → Campaign, mouse → Load Game / Options, unavailable Fullscreen disabled. No retail scene loaded.");
 } finally { await browser.close(); }
