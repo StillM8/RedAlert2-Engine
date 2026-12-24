@@ -16,6 +16,8 @@ An import is successful when the engine can reopen the selected package after a 
 
 **Subsequent engineer gate (23 December).** Full cloud regression: **2,291 passed, 21 owned-content tests skipped**, TypeScript entry check and production build passed. The seven Chromium original-install cases also passed on this revision. The three engineer skirmishes consist of two authored YR cases and a vanilla control, not three retail installations. No new owned game, Reborn release or public multiplayer session was available in this run.
 
+For imported playlists and WAV files, see the [original theme playback gate](ORIGINAL_THEME_GATE.md). It covers folder/ZIP import, mounted file priority, and the jukebox; it does not qualify a named mod’s full soundtrack.
+
 ## Proving the original or mod art is on screen
 
 Use an owned, read-only base outside the repository. In a fresh local profile, compare (A) base only, (B) base plus the selected mod, (C) the same setup with **only the test override** removed. Do not delete from an original installation. For each file record the requested game-relative name, winning VFS layer and archive chain (`VirtualFileSystem.explain`), digest of the resolved bytes, and the live object or UI element consuming them. For render comparisons hold map, camera, lighting, zoom, tick and player color fixed. Keep reference captures local; a regression fixture can use independently drawn assets.

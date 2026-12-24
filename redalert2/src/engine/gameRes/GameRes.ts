@@ -1,3 +1,4 @@
+import { mountStandaloneGameResources } from "./mountStandaloneGameResources";
 import { DataStream } from '../../data/DataStream';
 import { MixFile } from '../../data/MixFile';
 import { MixEntry } from '../../data/MixEntry';
@@ -714,9 +715,7 @@ export class GameRes {
                 console.info("Mixes are valid.");
             }
         }
-        await vfs.loadStandaloneFiles({
-            exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
-        });
+        await mountStandaloneGameResources(vfs);
         await vfs.loadExtraMixFiles(Engine.getActiveEngine(), GAME_PROFILES[this.profile], {
             deferMapArchives: true,
             deferAfterProfileFiles: true,

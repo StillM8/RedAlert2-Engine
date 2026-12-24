@@ -51,10 +51,11 @@ function collectRootResourceNames(sourceEntries: readonly string[]): string[] {
     return [...names.values()].sort((left, right) => left.localeCompare(right));
 }
 
+const themeSettings = ["theme.ini", "thememd.ini", "thememo.ini"];
 function isLooseAudioResource(filename: string): boolean {
     return isRootFileName(filename) && (
         /^(?:audio|ares)(?:\d{2})?\.(?:bag|idx)$/i.test(filename) ||
-        /\.wav$/i.test(filename)
+        /\.wav$/i.test(filename) || themeSettings.includes(filename.toLowerCase())
     );
 }
 function formatBytes(bytes: number): string {
@@ -311,7 +312,8 @@ export class GameResImporter {
             }
             const extractionPlans = [
                 { entryName: "*.mix", matches: (name: string) => /\.mix$/i.test(name) },
-                ...looseVisualExtensions.map(ext => ({
+                ...themeSettings.map(entryName => ({ entryName, matches: (name: string) => name.toLowerCase() === entryName })),
+                ...[...looseVisualExtensions, "wav"].map(ext => ({
                     entryName: "*." + ext,
                     matches: (name: string) => isRootFileName(name) && name.toLowerCase().endsWith("." + ext),
                 })),

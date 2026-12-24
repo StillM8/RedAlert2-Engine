@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { makeTerrainTile } from "../src/test/data/tmpTerrainFixture";
 import { MixEntry } from "../src/data/MixEntry";
+import { silentWaveFixture } from "../src/test/data/silentWaveFixture";
 import { zipBytes } from "../src/test/content/zipFixture";
 
 const origin = new URL(process.env.RA2_PLAYTEST_URL ?? "http://127.0.0.1:4000").origin;
@@ -48,6 +49,9 @@ for (const offset of [2, 4, 6, 12, 14]) s.setUint16(offset, 1, true);
 s.setUint32(28, 32, true); shp[32] = 19;
 const pal = new Uint8Array(768); pal.set([51, 13, 2], 19 * 3);
 const loose: Files = { "Fixture.VXL": vxl, "FiXtUrE.HvA": hva, "ICON.SHP": shp, "COLORS.PAL": pal };
+loose["Probe.WaV"] = silentWaveFixture(1);
+for (const name of ["ThEmE.InI", "THEMEMD.ini", "ThemeMO.ini"])
+    loose[name] = encode("[Themes]\n0=Opt\n[Opt]\nSound=Probe\n");
 for (const suffix of ["TeM", "SnO", "UrB", "UbN", "DeS", "LuN"]) loose["Probe01." + suffix] = makeTerrainTile(true);
 const withLocal = (files: Files) => mix({ "local.mix": mix(files) });
 
@@ -136,15 +140,17 @@ try {
     }
     await run("folder-no-shp", "folder", withLocal({ "gls.pal": pal }));
     await run("zip-no-pal", "zip", withLocal({ "glsl.shp": shp }));
-    await run("folder-with-splash", "folder", withLocal({ "gls.pal": pal, "glsl.shp": shp }), undefined, true);
-    await run("missing-local", "folder", mix(), /local\.mix/i);
-    // A header claiming an index row that is missing is not a valid empty MIX.
-    const truncated = mix(); new DataView(truncated.buffer).setUint16(4, 1, true);
-    await run("truncated-local", "folder", mix({ "local.mix": truncated }), /truncat|invalid|range|out of bounds/i);
-    await run("zip-missing-local", "zip", mix(), /local\.mix/i);
-    const badOffset = mix({ "other": new Uint8Array([1]) });
-    new DataView(badOffset.buffer).setUint32(14, 99, true);
-    await run("zip-bad-offset", "zip", mix({ "local.mix": badOffset }), /outside the archive/i);
+    if (!process.env.RA2_IMPORT_MEDIA_ONLY) {
+        await run("folder-with-splash", "folder", withLocal({ "gls.pal": pal, "glsl.shp": shp }), undefined, true);
+        await run("missing-local", "folder", mix(), /local\.mix/i);
+        // A header claiming an index row that is missing is not a valid empty MIX.
+        const truncated = mix(); new DataView(truncated.buffer).setUint16(4, 1, true);
+        await run("truncated-local", "folder", mix({ "local.mix": truncated }), /truncat|invalid|range|out of bounds/i);
+        await run("zip-missing-local", "zip", mix(), /local\.mix/i);
+        const badOffset = mix({ "other": new Uint8Array([1]) });
+        new DataView(badOffset.buffer).setUint32(14, 99, true);
+        await run("zip-bad-offset", "zip", mix({ "local.mix": badOffset }), /outside the archive/i);
+    }
     assert.ok(wasmResponses > 0, "ZIP did not fetch the real same-origin 7-Zip WASM");
     assert.deepEqual(external, [], "third-party network attempted");
     console.log("PASS real 7z WASM, zero third-party requests");

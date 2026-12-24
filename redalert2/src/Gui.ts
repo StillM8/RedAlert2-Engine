@@ -26,7 +26,7 @@ import { AudioSystem } from './engine/sound/AudioSystem.js';
 import { Sound } from './engine/sound/Sound.js';
 import { SoundSpecs } from './engine/sound/SoundSpecs.js';
 import { Music } from './engine/sound/Music.js';
-import { MusicSpecs } from './engine/sound/MusicSpecs.js';
+import { createGameMusic } from './engine/sound/GameMusic';
 import { LocalPrefs, StorageKey } from './LocalPrefs.js';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions.js';
 import { FullScreen } from './gui/FullScreen.js';
@@ -761,49 +761,9 @@ export class Gui {
             return;
         }
         try {
-            let hasMusicDir = false;
-            try {
-                hasMusicDir = !!(await Engine.rfs?.containsEntry(Engine.rfsSettings.musicDir));
-            }
-            catch (error) {
-                console.warn('Could not check music directory:', error);
-                hasMusicDir = false;
-            }
-            if (hasMusicDir) {
-                const themeIniFileName = Engine.getFileNameVariant('theme.ini');
-                const themeIni = Engine.getIni(themeIniFileName);
-                const musicSpecs = new MusicSpecs(themeIni);
-                const musicAudioSystemAdapter = {
-                    playMusicFile: async (file: any, repeat: boolean, onEnded?: () => void): Promise<boolean> => {
-                        try {
-                            await this.audioSystem!.playMusicFile(file, repeat, onEnded);
-                            return true;
-                        }
-                        catch (error) {
-                            console.error('Failed to play music file:', error);
-                            return false;
-                        }
-                    },
-                    stopMusic: () => this.audioSystem!.stopMusic()
-                };
-                this.music = new Music(musicAudioSystemAdapter, Engine.getThemes(), musicSpecs);
-                const musicOptions = this.localPrefs.getItem(StorageKey.MusicOpts);
-                if (musicOptions) {
-                    try {
-                        this.music.unserializeOptions(musicOptions);
-                        console.log('[Gui] Loaded music options from local storage');
-                    }
-                    catch (error) {
-                        console.warn('Failed to read music options from local storage', error);
-                    }
-                }
-                const debugRoot = ((window as any).__ra2debug ??= {});
-                debugRoot.music = this.music;
-                console.log('[Gui] Music system initialized');
-            }
-            else {
-                console.warn('[Gui] No music directory found - music system disabled');
-            }
+            this.music = createGameMusic(this.audioSystem, this.localPrefs);
+            const debugRoot = ((window as any).__ra2debug ??= {});
+            debugRoot.music = this.music;
         }
         catch (error) {
             console.error('[Gui] Failed to initialize music system:', error);

@@ -74,6 +74,7 @@ describe('GameProfile detection', () => {
             'ui.ini': 'uimd.ini',
             'eva.ini': 'evamo.ini',
             'sound.ini': 'soundmo.ini',
+            'theme.ini': 'thememo.ini',
             'missions.pkt': 'missionsmo.pkt',
             'temperatmd.ini': 'temperatmo.ini',
             'snowmd.ini': 'snowmo.ini',

@@ -136,6 +136,7 @@ export const GAME_PROFILES: Record<GameProfileId, GameProfileDescriptor> = {
         },
         replaceRuleSections: ["Countries"],
         optionalFileNameOverrides: {
+            "theme.ini": "thememo.ini",
             // All six MO 3.3.6 theaters ship as profile-specific INIs in
             // expandmo99.mix (not loose files). Without these, the stock YR
             // tile count rejects otherwise valid MO mission terrain.

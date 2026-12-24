@@ -1,3 +1,4 @@
+import { ThemeAudioFiles } from "./sound/ThemeAudioFiles";
 import { IniFile } from '../data/IniFile';
 import { ShpFile } from '../data/ShpFile';
 import { VxlFile } from '../data/VxlFile';
@@ -300,27 +301,12 @@ export class Engine {
         this.voxelAnims.setVfs(this.vfs);
         this.tileData.setVfs(this.vfs);
         this.sounds.setVfs(this.vfs);
-        const musicDirPath = Engine.rfsSettings.musicDir;
-        if (Engine.rfs && (await Engine.rfs.containsEntry(musicDirPath))) {
-            const musicDir = await Engine.rfs.getDirectory(musicDirPath);
-            console.log('[Engine] Setting themes directory for music files');
-            try {
-                const handle = musicDir.getNativeHandle();
-                if (handle) {
-                    Engine.themes.setDir(handle);
-                    console.log('[Engine] Themes directory set successfully');
-                }
-                else {
-                    console.warn('[Engine] Failed to get native handle for music directory');
-                }
-            }
-            catch (error) {
-                console.error('[Engine] Failed to set themes directory:', error);
-            }
-        }
-        else {
-            console.warn('[Engine] Music directory not found in RFS');
-        }
+        // The converted retail library belongs to this installation, not the
+        // previous mount. Loose/mod sounds are resolved through the active VFS.
+        this.themes.clearAll();
+        this.themes.setDir(undefined);
+        const musicDir = await rfsInstance?.findDirectory(this.rfsSettings.musicDir);
+        if (musicDir) this.themes.setDir(musicDir.getNativeHandle());
         const tauntsDir = await this.rfs?.findDirectory(this.rfsSettings.tauntsDir);
         this.taunts.setDir(tauntsDir?.getNativeHandle());
         return this.vfs;
@@ -780,8 +766,8 @@ export class Engine {
     static getSounds(): LazyResourceCollection<WavFile> {
         return this.sounds;
     }
-    static getThemes(): LazyAsyncResourceCollection<Mp3File> {
-        return this.themes;
+    static getThemes(): ThemeAudioFiles {
+        return new ThemeAudioFiles(this.vfs, this.themes);
     }
     static getTaunts(): LazyAsyncResourceCollection<WavFile> {
         return this.taunts;
