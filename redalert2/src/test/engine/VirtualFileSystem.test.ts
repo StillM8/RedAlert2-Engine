@@ -303,6 +303,32 @@ describe("VirtualFileSystem resource precedence", () => {
         expect(file?.readAsString()).toBe("new");
     });
 
+    test("keeps full distinct map identities, rejects a missing directory, and preserves wrapper imports", async () => {
+        const files = new Map([
+            ["MapsMO/Standard/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("standard"), "Arena.map")],
+            ["MapsMO/Special/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("special"), "Arena.map")],
+            ["Release/MapsMO/Wrapped/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("wrapped"), "Arena.map")],
+        ]);
+        const opened: string[] = [];
+        const rfs = {
+            async *getEntriesRecursive() { yield* files.keys(); },
+            async openFile(filename: string) {
+                opened.push(filename);
+                const file = files.get(filename);
+                if (!file) throw new FileNotFoundError(filename);
+                return file;
+            },
+        } as any;
+        const vfs = new VirtualFileSystem(rfs, {
+            info: () => undefined, warn: () => undefined, error: () => undefined,
+        });
+        expect((await vfs.openFileWithRfs("mapsmo/standard/arena.map"))?.readAsString()).toBe("standard");
+        expect((await vfs.openFileWithRfs("MapsMO\\Special\\Arena.map"))?.readAsString()).toBe("special");
+        expect((await vfs.openFileWithRfs("mapsmo/wrapped/arena.map"))?.readAsString()).toBe("wrapped");
+        expect(await vfs.openFileWithRfs("mapsmo/missing/arena.map")).toBeUndefined();
+        expect(opened).toEqual(["MapsMO/Standard/Arena.map","MapsMO/Special/Arena.map",
+            "Release/MapsMO/Wrapped/Arena.map","mapsmo/missing/arena.map"]);
+    });
     test("reuses the imported-storage index across resource consumers", async () => {
         let scans = 0;
         const files = new Map([

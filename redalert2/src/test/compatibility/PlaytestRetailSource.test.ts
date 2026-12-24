@@ -128,3 +128,59 @@ test('Mental Omega 3.3.6 is opt-in, version-checked and serves only its campaign
         await expect(startRetailSource(root, origin, 'mo-3.3.6')).rejects.toThrow('Missing required');
     } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('MO multiplayer source is separately opt-in and keeps distinct catalog map paths confined', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mo-skirmish-fixture-'));
+    try {
+        const { HttpDirectory } = await import('@/data/vfs/HttpDirectory');
+        const archives = ['expandmo94.mix', 'expandmo95.mix', 'expandmo96.mix', 'expandmo97.mix', 'expandmo99.mix'];
+        for (const name of [...base, ...expansion, ...archives, 'ares.dll', 'gamemd.exe', 'private.map'])
+            await writeFile(join(root, name), 'synthetic');
+        await mkdir(join(root, 'INI'));
+        await writeFile(join(root, 'INI', 'BattleClient.ini'), 'synthetic campaign');
+        await writeFile(join(root, 'INI', 'MentalOmegaMaps.ini'), 'synthetic multiplayer');
+        await writeFile(join(root, 'INI', 'private.ini'), 'do not serve');
+        await writeFile(join(root, 'version'), '[DTA]\nVersion=3.3.6\n');
+        for (const dir of ['Standard', 'Special']) {
+            const path = join(root,'MapsMO',dir);
+            await mkdir(path,{recursive:true});
+            await writeFile(join(path,'Twin Arena.map'), 'map from '+dir);
+        }
+        await writeFile(join(root,'MapsMO','do-not-serve.dll'), 'not game data');
+        if(process.platform !== 'win32') {
+            await symlink(join(root,'private.map'),join(root,'MapsMO','link.map'));
+            await symlink(join(root,'INI'),join(root,'MapsMO','linked-dir'));
+        }
+        const campaign = await startRetailSource(root,origin,'mo-3.3.6');
+        try {
+            const files=(await (await fetch(campaign.url+'/manifest.json',{headers:{Origin:origin}})).json()).files;
+            expect(files.some((v:string)=>v.startsWith('mapsmo/')||v.endsWith('mentalomegamaps.ini'))).toBe(false);
+        } finally { await campaign.close(); }
+        await expect(startRetailSource(root,origin,'yr',{moSkirmish:true})).rejects.toThrow('explicit owned MO');
+        const source = await startRetailSource(root,origin,'mo-3.3.6',{moSkirmish:true});
+        try {
+            const get=(path:string,from=origin)=>fetch(source.url+'/'+path,{headers:{Origin:from}});
+            const actual=(await (await get('manifest.json')).json()).files;
+            expect(actual).toEqual([...base,...expansion,...archives,'ini/battleclient.ini','ini/mentalomegamaps.ini',
+                'mapsmo/special/twin arena.map','mapsmo/standard/twin arena.map'].sort());
+            expect(await (await get('ini/mentalomegamaps.ini')).text()).toBe('synthetic multiplayer');
+            expect(await (await get('mapsmo/standard/twin%20arena.map')).text()).toBe('map from Standard');
+            expect(await (await get('mapsmo/special/twin%20arena.map')).text()).toBe('map from Special');
+            for(const forbidden of ['private.map','ini/private.ini','mapsmo/link.map','mapsmo/linked-dir/private.ini',
+                'mapsmo/do-not-serve.dll','ares.dll','mapsmo%2f..%2fprivate.map','mapsmo/standard/%ZZ'])
+                expect((await get(forbidden)).status).toBe(404);
+            expect((await get('mapsmo/special/twin%20arena.map','https://elsewhere.invalid')).status).toBe(403);
+            // In the actual browser HttpDirectory callers get the path from a
+            // Windows-authored map catalog. Exact path rather than the first
+            // basename must win. This assertion uses no proprietary assets.
+            const vfs=new HttpDirectory(source.url,actual);
+            expect(vfs.urlFor('MapsMO\\Standard\\Twin Arena.map')).toBe(source.url+'/mapsmo/standard/twin%20arena.map');
+            expect(vfs.urlFor('mapsmo/special/twin arena.map')).toBe(source.url+'/mapsmo/special/twin%20arena.map');
+            expect(vfs.has('Twin Arena.map')).toBe(false);
+            expect(vfs.has('mapsmo/missing/twin arena.map')).toBe(false);
+            await expect(vfs.readFile('mapsmo/missing/twin arena.map')).rejects.toMatchObject({name:'HttpFileNotFoundError'});
+            expect(vfs.urlFor('RA2MD.MIX')).toBe(source.url+'/ra2md.mix');
+            expect(vfs.urlFor('MentalOmegaMaps.ini')).toBe(source.url+'/ini/mentalomegamaps.ini');
+        } finally { await source.close(); }
+    } finally { await rm(root,{recursive:true,force:true}); }
+});

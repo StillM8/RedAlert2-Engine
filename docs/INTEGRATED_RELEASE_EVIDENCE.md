@@ -157,3 +157,52 @@ route changed in this increment.
 The currently unavailable owned-data cases remain skips, not passes. Do
 not promote to a player release until the real installed Apple Silicon
 playthrough and distribution criteria are independently met.
+
+## Additional beta qualification: exact mod maps and elite garrison combat
+
+The next frozen combined runtime tree
+`18b87e2c370507e07346342d2f35f78e8c053142` integrates the exact served MO
+map/catalog fixes and the elite infantry occupation-weapon behavior. The
+sequential cloud run passed **2,426 tests, 21 owned-content skips, 0
+failures** (21,284 assertions in 388 files). All previous gates and the
+two additional ones passed: 17 Chromium gate invocations plus independent
+asset-free Playwright smoke, 305 independent replay frames, both
+application/harness typechecks, a separate typecheck of the opt-in owned
+match runner and map browser module, production build/staging, and 27
+portable Python contracts. These changes do not alter hosted workflows
+or release routes.
+
+- [Exact mod maps](MO_UNIT_QUALIFICATION.md): a local Chromium fixture
+  exercised the real loopback HTTP-directory reader and VFS. Both
+  directory-qualified authored `Twin Arena.map` entries decoded their
+  distinct selected contents; a missing path and ambiguous bare name
+  were rejected. The optional acceptance runner for installed Mental
+  Omega 3.3.6's Knightframe requires original unit artwork, paid factory
+  production, movement, actual weapon damage, and the same AI's production
+  progress, but no accepted original-data run of this new gate is yet
+  available.
+- [Elite garrison weapon](ARES_ELITE_GARRISON_GATE.md): eight independent
+  Chromium authored skirmishes used the real garrison/attack/damage paths.
+  The selected authored rookie weapon did 20 damage and its elite
+  variant 50; entry at elite rank, promotion in the garrison, case
+  normalization, downgrade, evacuation, and armed/unarmed eligibility
+  were covered. The untouched previous implementation failed four of
+  those eight; the corrected one passed all. This is not a run of
+  actual installed Knightframe or a representative named MO match.
+- Previous beta's [generic CI](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51541014359)
+  (including platform jobs) and [browser smoke](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51541014353)
+  completed successfully. Its [native Apple Silicon candidate](https://github.com/StillM8/RedAlert2-Engine/actions/runs/51541014450)
+  remained in its runner queue during this local qualification. GitHub
+  recorded workflow failure at 08:14:55 UTC, approximately 15 minutes
+  after creation at 07:59:53 UTC; its only smoke job was canceled with
+  no recorded steps, and the canceled-job logs were unavailable.
+  This is consistent with a runner allocation timeout, not an observed
+  native test/code failure; GitHub did not expose the exact cancellation
+  reason. No job was manually canceled or blindly rerun. The earlier
+  exact `a8ad68b` installed-app smoke succeeded; that receipt is not
+  transferable to a new candidate.
+
+The actual installed MO unit/match, owned YR-art comparison, named Reborn
+version, actual signed Apple Silicon gameplay and stock multiplayer
+remain independent acceptance gates. No original game or mod data was
+included in this source update.

@@ -50,8 +50,9 @@ run desktop-bridge-error bun scripts/qualify-clean-boot.ts --desktop-bridge-erro
 run directory-fallback bun scripts/qualify-clean-boot.ts --directory-fallback
 # Independent compiled authored fixture: normal game input, selection, commands, win.
 run match-controls bun scripts/qualify-match-controls.ts
+run mo-map-source bun scripts/qualify-mo-map-source.ts
 start_server dev "$port" "/@react-refresh"
-for gate in first-run menu-input owned-art-import mod-archive engineer-lobby branching-campaign theme-playback skirmish-backdrop mod-prerequisite; do
+for gate in first-run menu-input owned-art-import mod-archive engineer-lobby branching-campaign theme-playback skirmish-backdrop mod-prerequisite elite-garrison; do
   run "$gate" bun "scripts/qualify-$gate.ts"
 done
 stop_server
@@ -60,4 +61,4 @@ run compiled-first-run bun scripts/qualify-first-run.ts
 # Exercise the public web app entry without owned files and without public CnCNet traffic.
 # The directory requests in this test are fulfilled by local synthetic responses.
 run compiled-cncnet env -u PLAYTEST_RETAIL_DIR PLAYTEST_URL="$RA2_PLAYTEST_URL/" bun scripts/playtest-cncnet.ts
-echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, nine development journeys including silent theme playback, score results, stock-YR authored backdrop and authored mod prerequisites, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"
+echo "PASS: regression, replay oracle, Mac evidence contracts, build, staging, ten development journeys including silent theme playback, score results, stock-YR authored backdrop, authored mod prerequisites and elite garrison combat, served MO map identity, compiled match controls, plain static boot, compiled first run and CnCNet inspector. Evidence: $logs"

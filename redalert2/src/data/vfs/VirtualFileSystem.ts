@@ -513,8 +513,17 @@ export class VirtualFileSystem {
     private async findRfsEntry(filename: string): Promise<string | undefined> {
         const normalized = normalizeGamePath(filename);
         const index = await this.getRfsEntryIndex();
-        return index.byPath.get(gamePathKey(normalized))?.[0] ??
-            index.byLeaf.get(gamePathKey(gamePathLeaf(normalized)))?.[0];
+        const key = gamePathKey(normalized);
+        const exact = index.byPath.get(key)?.[0];
+        if (exact) return exact;
+        if (normalized.includes("/") && /\.(?:map|mpr|yrm)$/i.test(normalized)) {
+            // Catalog map identities include their directory. An import may
+            // contain one wrapper directory, but a different same-name map
+            // must not satisfy a missing specific catalog entry.
+            return index.entries.filter(entry => gamePathKey(entry.effectivePath).endsWith("/" + key))
+                .sort((a,b) => compareMountedEntryPrecedence(b,a))[0]?.path;
+        }
+        return index.byLeaf.get(gamePathKey(gamePathLeaf(normalized)))?.[0];
     }
     private async resolveFileWithRfs(filename: string): Promise<{ file: VirtualFile; provenance: string[]; resolution?: VfsResolution } | undefined> {
         let file: VirtualFile | undefined;

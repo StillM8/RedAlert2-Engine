@@ -19,9 +19,10 @@ import { chromium } from "@playwright/test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits } from "./playtest-mo-units";
 import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
 import { verifyRetailCampaign } from "./playtest-campaign";
-import { startRetailSource } from "./playtest-retail-source";
+import { startRetailSource, type RetailProfile } from "./playtest-retail-source";
 import { verifySaveResumeAndOutcome } from "./playtest-save-outcome";
 import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
 import { EngineType } from "../src/engine/EngineType";
@@ -29,8 +30,12 @@ import { ObjectType } from "../src/engine/type/ObjectType";
 import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
 const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
-const retailProfile = process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2";
-if (retailProfile !== "ra2" && retailProfile !== "yr" && retailProfile !== "mo-3.3.6") throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2, yr or mo-3.3.6.");
+function parseRetailProfile(value:string):RetailProfile {
+    if (value !== "ra2" && value !== "yr" && value !== "mo-3.3.6")
+        throw new Error("PLAYTEST_RETAIL_PROFILE must be ra2, yr or mo-3.3.6.");
+    return value;
+}
+const retailProfile = parseRetailProfile(process.env.PLAYTEST_RETAIL_PROFILE ?? "ra2");
 if (process.env.PLAYTEST_RETAIL_PROFILE && !process.env.PLAYTEST_RETAIL_DIR) throw new Error("An explicit profile requires PLAYTEST_RETAIL_DIR.");
 const saveProduction = process.env.PLAYTEST_SAVE_PRODUCTION === "1";
 const saveOutcome = process.env.PLAYTEST_SAVE_OUTCOME === "1" || saveProduction;
@@ -39,7 +44,13 @@ const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
 if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3.3.6")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 or YR installation, not a mod install.");
 if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
-if (retailProfile === "mo-3.3.6" && !campaign) throw new Error("The MO gate currently qualifies only its named campaign scenario.");
+const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
+if ((process.env.PLAYTEST_MO_MAP || process.env.PLAYTEST_MO_GARRISON === "1") && !moUnits)
+    throw new Error("MO map/garrison controls require the opt-in MO unit gate.");
+
+if (moUnits && (retailProfile !== "mo-3.3.6" || !process.env.PLAYTEST_RETAIL_DIR || campaign || referenceMod || saveOutcome))
+    throw new Error("The MO unit gate requires its explicit, separate owned skirmish installation.");
+if (retailProfile === "mo-3.3.6" && !campaign && !moUnits) throw new Error("Select the named MO campaign or opt-in unit skirmish gate.");
 if (campaign && (!process.env.PLAYTEST_RETAIL_DIR || referenceMod || saveOutcome)) throw new Error("Campaign qualification needs an explicit retail install and cannot be combined with skirmish fixtures.");
 const SAMPLES = Number(process.env.PLAYTEST_SAMPLES ?? 30);
 const SAMPLE_INTERVAL_MILLIS = Number(process.env.PLAYTEST_INTERVAL ?? 10_000);
@@ -63,7 +74,7 @@ async function playtest() {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
     if (process.env.PLAYTEST_RETAIL_DIR) {
         const origin = new URL(gameUrl).origin;
-        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile);
+        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile, { moSkirmish:moUnits });
         const source = retail.url;
         await context.route("**/*", async route => {
             const url = new URL(route.request().url());
@@ -197,6 +208,7 @@ async function playtest() {
         console.log("Matched original YR retail lobby: " + JSON.stringify(matched));
         if (process.env.PLAYTEST_PRIVATE_SHOTS) await page.screenshot({path: join(process.env.PLAYTEST_PRIVATE_SHOTS,"engine-lobby.png")});
     }
+    if (moUnits) await configureMentalOmegaUnitsLobby(page);
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     await page.evaluate(() => {
@@ -212,6 +224,15 @@ async function playtest() {
         throw error;
     });
     console.log("the game is running");
+    if (moUnits) {
+        await page.waitForFunction(() => {
+            const d=(window as any).__ra2debug;
+            return d?.game?.currentTick>5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
+        }, undefined, {timeout:65_000});
+        try { await playMentalOmegaUnits(page,pageErrors); }
+        catch(error){ for(const message of errors.slice(-6)) console.error("  "+message.slice(0,180)); throw error; }
+        return;
+    }
     if (process.env.PLAYTEST_RETAIL_DIR) {
         const runtime = await page.evaluate(async ({ type, yr }) => {
             const path = "/src/engine/Engine.ts";

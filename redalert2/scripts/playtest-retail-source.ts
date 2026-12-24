@@ -28,8 +28,9 @@ const profiles = {
     },
 } satisfies Record<RetailProfile, { required: string[]; optional: string[] }>;
 
-export async function startRetailSource(root: string, appOrigin: string, profile: RetailProfile = 'ra2') {
+export async function startRetailSource(root: string, appOrigin: string, profile: RetailProfile = 'ra2', options: { moSkirmish?: boolean } = {}) {
     if (profile !== 'ra2' && profile !== 'yr' && profile !== 'mo-3.3.6') throw new Error('Retail profile must be exactly ra2, yr or mo-3.3.6.');
+    if (options.moSkirmish && profile !== 'mo-3.3.6') throw new Error('MO multiplayer resources require the explicit owned MO profile.');
     const origin = new URL(appOrigin);
     if (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname))
         throw new Error('A local retail source requires a loopback game URL.');
@@ -74,6 +75,42 @@ export async function startRetailSource(root: string, appOrigin: string, profile
         if (!before.isDirectory() || !after.isDirectory() || before.ino !== after.ino || before.dev !== after.dev || !info.isFile())
             throw new Error('Mental Omega campaign catalog changed while checking the installation.');
         files.set('ini/battleclient.ini', { path, dev: info.dev, ino: info.ino, size: info.size });
+        if (options.moSkirmish) {
+            // Multiplayer is a separate opt-in. Mount only the known catalog
+            // and scenario files under the mod's authored MapsMO root, never
+            // all of INI, executables, mod plugins, logs or other directories.
+            const catalog = await child(dir, 'mentalomegamaps.ini', false);
+            const catalogInfo = await lstat(catalog, { bigint: true });
+            if (!catalogInfo.isFile() || catalogInfo.size > 16n * 1024n * 1024n)
+                throw new Error('Invalid MO multiplayer catalog.');
+            files.set('ini/mentalomegamaps.ini', {path:catalog,dev:catalogInfo.dev,ino:catalogInfo.ino,size:catalogInfo.size});
+            const mapRoot = await child(root, 'mapsmo', true);
+            let count = 0;
+            const walk = async (parent: string, prefix: string, depth: number) => {
+                if (depth > 6) throw new Error('MO map directory depth exceeded.');
+                const prior = await lstat(parent, { bigint: true });
+                if (!prior.isDirectory()) throw new Error('MO map directory is no longer a directory.');
+                for (const entry of await readdir(parent, {withFileTypes:true})) {
+                    if (/[\\:\0]/.test(entry.name) || entry.name === '.' || entry.name === '..') continue;
+                    if (++count > 10000) throw new Error('MO map directory entry bound exceeded.');
+                    const key = prefix + '/' + entry.name.toLowerCase();
+                    const filePath = join(parent,entry.name);
+                    if (entry.isDirectory()) await walk(filePath,key,depth+1);
+                    else if (entry.isFile() && key.endsWith('.map')) {
+                        const f = await lstat(filePath,{bigint:true});
+                        if (!f.isFile() || f.size===0n || f.size>64n*1024n*1024n)
+                            throw new Error('Invalid owned MO scenario file: '+key);
+                        if (files.has(key)) throw new Error('Ambiguous casing for '+key);
+                        files.set(key,{path:filePath,dev:f.dev,ino:f.ino,size:f.size});
+                    }
+                }
+                const current = await lstat(parent, {bigint:true});
+                if (!current.isDirectory() || current.dev!==prior.dev || current.ino!==prior.ino)
+                    throw new Error('MO map directory changed while checking the installation.');
+            };
+            await walk(mapRoot,'mapsmo',0);
+            if (![...files.keys()].some(k=>k.startsWith('mapsmo/'))) throw new Error('No owned MO multiplayer scenarios.');
+        }
     }
     const prefix = '/' + randomUUID() + '/';
     const manifest = JSON.stringify({ files: [...files.keys()].sort() });
@@ -83,7 +120,9 @@ export async function startRetailSource(root: string, appOrigin: string, profile
         if (req.method !== 'GET' || req.headers.origin !== origin.origin || !req.url?.startsWith(prefix)) {
             res.writeHead(403).end(); return;
         }
-        const name = req.url.slice(prefix.length);
+        let name: string;
+        try { name = decodeURIComponent(req.url.slice(prefix.length)); }
+        catch { res.writeHead(404).end(); return; }
         const headers = { 'Access-Control-Allow-Origin': origin.origin, 'Cross-Origin-Resource-Policy': 'cross-origin',
             'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
         if (name === 'manifest.json') {

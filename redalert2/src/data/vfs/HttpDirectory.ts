@@ -1,4 +1,4 @@
-import { gamePathKey, normalizeGamePath } from "@/engine/GamePath";
+import { gamePathKey, gamePathLeaf, normalizeGamePath, tryNormalizeGamePath } from "@/engine/GamePath";
 import { VirtualFile } from "@/data/vfs/VirtualFile";
 
 /**
@@ -55,10 +55,38 @@ export class HttpDirectory {
         return this.has(entryName);
     }
 
+    private resolveEntry(name: string): string | undefined {
+        const normalized = tryNormalizeGamePath(name);
+        if (!normalized) return undefined;
+        const key = gamePathKey(normalized);
+        const exact = this.fileNames.filter(candidate => {
+            const path = tryNormalizeGamePath(candidate);
+            return path !== undefined && gamePathKey(path) === key;
+        });
+        if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+        // A catalog specifies the complete path. Never turn a missing or
+        // misspelled catalog path into another map that happens to share a
+        // filename. Old root MIX lookups can still use an unambiguous leaf.
+        if (normalized.includes("/")) return undefined;
+        const leaves = this.fileNames.filter(candidate => {
+            const path = tryNormalizeGamePath(candidate);
+            return path !== undefined && gamePathKey(gamePathLeaf(path)) === key;
+        });
+        return leaves.length === 1 ? leaves[0] : undefined;
+    }
+
     has(name: string): boolean {
-        const leaf = name.slice(name.lastIndexOf("/") + 1);
-        return this.fileNames.some((candidate) =>
-            gamePathKey(candidate.slice(candidate.lastIndexOf("/") + 1)) === gamePathKey(leaf));
+        return this.resolveEntry(name) !== undefined;
+    }
+
+    private requireEntry(name: string): string {
+        const match = this.resolveEntry(name);
+        if (match === undefined) {
+            const error = new Error(`"${name}" is absent or ambiguous in the served directory`);
+            error.name = "HttpFileNotFoundError";
+            throw error;
+        }
+        return match;
     }
 
     /**
@@ -68,10 +96,7 @@ export class HttpDirectory {
      * inside it is used.
      */
     urlFor(name: string): string {
-        const leaf = name.slice(name.lastIndexOf("/") + 1);
-        const match = this.fileNames.find((candidate) =>
-            gamePathKey(candidate.slice(candidate.lastIndexOf("/") + 1)) === gamePathKey(leaf));
-        const relative = match ?? leaf;
+        const relative = normalizeGamePath(this.requireEntry(name));
         const encoded = relative.split("/").map(encodeURIComponent).join("/");
         return `${this.baseUrl}/${encoded}`;
     }
@@ -86,7 +111,7 @@ export class HttpDirectory {
         const virtualFile = await this.openFile(name);
         return new File(
             [virtualFile.getBytes() as unknown as BlobPart],
-            name.slice(name.lastIndexOf("/") + 1),
+            gamePathLeaf(name),
         );
     }
 
@@ -96,11 +121,6 @@ export class HttpDirectory {
      * This is the name the file system layer uses.
      */
     async openFile(name: string): Promise<VirtualFile> {
-        if (!this.has(name)) {
-            const error = new Error(`"${name}" is not served from ${this.baseUrl}`);
-            error.name = "HttpFileNotFoundError";
-            throw error;
-        }
         return this.readFile(name);
     }
 
@@ -111,13 +131,13 @@ export class HttpDirectory {
      * access to them.
      */
     async readFile(name: string): Promise<VirtualFile> {
-        const leaf = name.slice(name.lastIndexOf("/") + 1);
-        const response = await fetch(this.urlFor(leaf));
+        const entry = this.requireEntry(name);
+        const response = await fetch(this.urlFor(entry));
         if (!response.ok) {
-            throw new Error(`Could not read "${leaf}" from ${this.baseUrl}: ${response.status}`);
+            throw new Error(`Could not read "${entry}" from ${this.baseUrl}: ${response.status}`);
         }
         const bytes = new Uint8Array(await response.arrayBuffer());
-        return VirtualFile.fromBytes(bytes, leaf);
+        return VirtualFile.fromBytes(bytes, gamePathLeaf(entry));
     }
 
     /** The path of a file inside this directory. */

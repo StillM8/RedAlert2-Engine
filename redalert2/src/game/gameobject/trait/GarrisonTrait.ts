@@ -8,6 +8,8 @@ import { ArmedTrait } from '@/game/gameobject/trait/ArmedTrait';
 import { AttackTrait } from '@/game/gameobject/trait/AttackTrait';
 import { Weapon } from '@/game/Weapon';
 import { WeaponType } from '@/game/WeaponType';
+import { NotifyTick } from "./interface/NotifyTick";
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import {
     canAresTrenchTraverse,
     canAresUrbanCombatInfantryOccupy,
@@ -38,7 +40,7 @@ function isCanonicalPlayerIndex(value: unknown): value is number {
     return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
-export class GarrisonTrait {
+export class GarrisonTrait implements NotifyTick {
     private building: Building;
     private evacThreshold: number;
     private maxOccupants: number;
@@ -265,10 +267,28 @@ export class GarrisonTrait {
      * (retail behavior — garrisonable civilian structures carry no weapons of
      * their own). The weapon rate already scales with the occupant count.
      */
-    updateOccupantWeapons(game: any): void {
+    private getOccupantWeaponName(): string | undefined {
+        // Preserve the existing deterministic first-armed-occupant model,
+        // but select that occupant's actual rank-specific weapon.
+        const occupant = this.units.find(unit => unit.rules.occupyWeapon);
+        if (occupant) {
+            return (occupant.veteranLevel === VeteranLevel.Elite && occupant.rules.eliteOccupyWeapon)
+                || occupant.rules.occupyWeapon;
+        }
+    }
+    [NotifyTick.onTick](building: Building, game: any): void {
+        // Rank can change in limbo (script, academy/transport rank transfer,
+        // reset or restored state), so an entry-only refresh is insufficient.
+        if (!this.units.length || (building as any).rules.occupantsPowerBonus) return;
+        const weaponName = this.getOccupantWeaponName();
+        if (weaponName && weaponName.toLowerCase() !== (building as any).armedTrait?.primaryWeapon?.name?.toLowerCase()) {
+            this.updateOccupantWeapons(game, true);
+        }
+    }
+    updateOccupantWeapons(game: any, preserveAttackState = false): void {
         const building: any = this.building;
-        const occupier = this.units.find((unit: any) => unit.rules.occupyWeapon);
-        if (occupier && !building.rules.occupantsPowerBonus) {
+        const weaponName = this.getOccupantWeaponName();
+        if (weaponName && !building.rules.occupantsPowerBonus) {
             if (!building.armedTrait) {
                 building.armedTrait = new ArmedTrait(building, game.rules);
                 building.addTrait(building.armedTrait);
@@ -277,13 +297,11 @@ export class GarrisonTrait {
                 building.attackTrait = new AttackTrait(game.map.tiles, game.map.tileOccupation);
                 building.addTrait(building.attackTrait);
             }
-            const isElite = false;
-            const weaponName = (isElite && occupier.rules.eliteOccupyWeapon) || occupier.rules.occupyWeapon;
-            if (building.armedTrait.primaryWeapon?.rules.name !== weaponName) {
+            if (building.armedTrait.primaryWeapon?.rules.name?.toLowerCase() !== weaponName.toLowerCase()) {
                 building.armedTrait.primaryWeapon = Weapon.factory(weaponName, WeaponType.Primary, building, game.rules);
                 building.armedTrait.secondaryWeapon = undefined;
             }
-            building.attackTrait.setDisabled(false);
+            if (!preserveAttackState) building.attackTrait.setDisabled(false);
         }
         else if (building.armedTrait && !building.rules.primary) {
             building.armedTrait.primaryWeapon = undefined;
