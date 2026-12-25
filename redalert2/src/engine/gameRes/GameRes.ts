@@ -102,7 +102,7 @@ export class GameRes {
     private appResPath: string;
     private sentry?: any;
     private profile: GameProfileId;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2") {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2", private readonly packageExtensions: readonly string[] = []) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -138,6 +138,7 @@ export class GameRes {
                 this.splashScreen.setBackgroundImage(imageUrl);
             }
         };
+        Engine.setActiveMod(undefined);
         let nativeFsHandle: FileSystemDirectoryHandle | undefined;
         try {
             nativeFsHandle = await this.getBrowserFsHandle("native");
@@ -489,7 +490,7 @@ export class GameRes {
                 console.info(`Loading mod "${modName}"...`);
                 specificModDir = await baseModRfsDir.getDirectory(modName);
                 rfs.addDirectory(specificModDir);
-                Engine.setActiveMod(modName);
+                Engine.setActiveMod(modName, this.packageExtensions);
             }
             else {
                 console.info(`Mod "${modName}" not found. Ignoring.`);

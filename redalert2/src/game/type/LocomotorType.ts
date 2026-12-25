@@ -31,10 +31,23 @@ export const locomotorTypesByClsId = new Map<string, LocomotorType>([
     ['{3DC0B295-6546-11D3-80B0-00902792494C}', LocomotorType.Levitate],
 ]);
 
-/** Resolve authored CLSIDs without changing their spelling in diagnostics. */
+// Phobos v0.4.0.2's public rule names. These select the existing locomotors;
+// they do not alter speed defaults or fall back to Chrono for unknown names.
+const locomotorAliases = new Map<string, LocomotorType>([
+    ["DRIVE", LocomotorType.Vehicle], ["JUMPJET", LocomotorType.Jumpjet],
+    ["HOVER", LocomotorType.Hover], ["ROCKET", LocomotorType.Missile],
+    ["TUNNEL", LocomotorType.Tunnel], ["WALK", LocomotorType.Infantry],
+    ["DROPPOD", LocomotorType.DropPod], ["FLY", LocomotorType.Aircraft],
+    ["TELEPORT", LocomotorType.Chrono], ["MECH", LocomotorType.Mech],
+    ["SHIP", LocomotorType.Ship],
+]);
+
+/** Resolve authored CLSIDs and documented aliases, retaining spelling for diagnostics. */
 export function resolveLocomotorType(value: string | undefined): LocomotorType | undefined {
     if (!value) return undefined;
     const normalized = value.trim().toLocaleUpperCase('en-US');
+    const alias = locomotorAliases.get(normalized);
+    if (alias !== undefined) return alias;
     for (const [clsid, type] of locomotorTypesByClsId) {
         if (clsid.toLocaleUpperCase('en-US') === normalized) return type;
     }

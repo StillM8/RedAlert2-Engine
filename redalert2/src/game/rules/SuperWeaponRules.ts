@@ -3,6 +3,7 @@ import { parseAresSuperWeaponDefinition, parseSuperWeaponType, type AresSuperWea
 import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresCameoPalette } from '@/extensions/ares/AresPcxCameos';
 export class SuperWeaponRules {
     public index: number;
+    public cameoPriority = 0;
     public disableableFromShell: boolean;
     public isPowered: boolean;
     public name: string;
@@ -30,6 +31,7 @@ export class SuperWeaponRules {
         this.disableableFromShell = ini.getBool("DisableableFromShell");
         this.isPowered = ini.getBool("IsPowered", true);
         this.name = ini.name;
+        this.cameoPriority = Math.trunc(ini.getNumber('CameoPriority', 0));
         this.preClick = ini.getBool("PreClick");
         const preDependentId = ini.getString("PreDependent") || undefined;
         this.preDependent = parseSuperWeaponType(preDependentId);

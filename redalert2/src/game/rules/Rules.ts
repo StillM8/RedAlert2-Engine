@@ -1,3 +1,4 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { Color } from "@/util/Color";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { CountryRules } from "@/game/rules/CountryRules";
@@ -206,7 +207,7 @@ export class Rules {
     public readonly baseUnitDiagnostics: readonly {
         code: "UNDEFINED_BASE_UNIT" | "UNREGISTERED_BASE_UNIT" | "MISSING_BASE_UNIT_SECTION"; section: "General"; key: "BaseUnit"; id: string;
     }[];
-    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy") {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none") {
         this.ini = ini;
         this.logger = logger;
         this.armorRegistry = ArmorRegistry.fromIni(ini);

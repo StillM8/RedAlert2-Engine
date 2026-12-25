@@ -363,7 +363,7 @@ export class GameLoader {
         const effectiveGameOptions = cncNetSession
             ? { ...gameOptions, cncNetSession }
             : gameOptions;
-        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, effectiveGameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy());
+        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, effectiveGameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition());
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {

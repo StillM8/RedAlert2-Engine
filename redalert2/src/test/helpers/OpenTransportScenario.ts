@@ -16,7 +16,7 @@ import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 export type OpenTransportCase = "default"|"primary-bonus"|"secondary-bonus"|"elite-secondary"|
     "missing-secondary"|"closed-transport"|"unsafe-secondary"|"no-multiplier"|"audited-global";
 
-export function startOpenTransportScenario(testCase:OpenTransportCase) {
+export function startOpenTransportScenario(testCase: OpenTransportCase, options: { overlay?: string | IniFile; npatchEdition?: "none" | "extended-169" } = {}) {
     const config=rules.clone(), authoredArt=art.clone();
     config.mergeWith(new IniFile(`[VAN]
 Strength=200
@@ -99,6 +99,7 @@ AA=no
 [DEPOT]
 Strength=1000
 `));
+    if (options.overlay) config.mergeWith(typeof options.overlay === "string" ? new IniFile(options.overlay) : options.overlay);
     authoredArt.mergeWith(new IniFile("[RIDER]\n"));
     const map=new MapFile().fromString(`[Basic]
 Name=Transport weapon test
@@ -128,7 +129,7 @@ Theater=SNOW
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,config,authoredArt,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:true,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"ares-authored");
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"ares-authored",options.npatchEdition);
     const local=game.getPlayerByName("Blue");game.init(local);game.start();
     const all=game.world.getAllObjects();
     const van=all.find(o=>o.name==="VAN") as any, rider=all.find(o=>o.name==="RIDER") as any,
@@ -142,12 +143,12 @@ Theater=SNOW
     const read=()=>({rank:rider.veteranLevel,passengers:van.transportTrait.units.length,
         weapon:van.primaryWeapon?.name??null,damage:van.primaryWeapon?.rules.damage??0,
         armedRiders:van.openToppedTrait?.getArmedPassengerCount()??0,
-        hp:target.healthTrait.health,tick:game.currentTick,
+        hp:target.healthTrait.health,hitPoints:target.healthTrait.getHitPoints(),tick:game.currentTick,range:van.primaryWeapon?.range,
         tile:[van.tile.rx,van.tile.ry], direction:van.direction,
         tasks:van.unitOrderTrait.getTasks().map((t:any)=>t.constructor.name),
         cooldown:van.primaryWeapon?.getCooldownTicks(),state:van.attackTrait?.attackState});
     function step(n=1){for(let i=0;i<n;i++)turns.doGameTurn(game.currentTick*turns.getTurnMillis()); return read();}
-    return {read,step,board(){actions.orderUnits([rider.id],OrderType.EnterTransport,van.id);},
+    return {read,step,readExperience:()=>({rider:rider.veteranTrait?.captureState()?.xp??0, van:van.veteranTrait?.captureState()?.xp??0}),board(){actions.orderUnits([rider.id],OrderType.EnterTransport,van.id);},
         attack(){actions.orderUnits([van.id],OrderType.Attack,target.id);},
         evacuate(){actions.orderUnits([van.id],OrderType.DeploySelected);},
         dispose(){turns.dispose();game.dispose();}};

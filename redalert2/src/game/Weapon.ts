@@ -386,7 +386,7 @@ export class Weapon {
         // Apply the authored open-topped bonus to the actual passenger proxy
         // only, not the transport's own turret or another infantry's weapon.
         const transportDamageMultiplier = gameObject.openToppedTrait?.isPassengerWeapon?.(this)
-            ? (this.rules.combatDamage?.openToppedDamageMultiplier ?? 1)
+            ? (gameObject.rules?.openToppedDamageMultiplier ?? this.rules.combatDamage?.openToppedDamageMultiplier ?? 1)
             : 1;
         const effectiveDamageMultiplier = damageMultiplier * firepowerMultiplier * transportDamageMultiplier;
         let spawnedProjectile: GameObject | null = null;

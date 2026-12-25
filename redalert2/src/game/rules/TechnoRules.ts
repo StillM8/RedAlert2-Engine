@@ -109,6 +109,7 @@ export class TechnoRules extends ObjectRules {
     declare requiresStolenSovietTech: boolean;
     declare requiresStolenThirdTech: boolean;
     declare techLevel: number;
+    declare cameoPriority: number;
     declare cost: number;
     /**
      * The price the game treats this type as having.
@@ -519,6 +520,9 @@ export class TechnoRules extends ObjectRules {
     declare passengers: number;
     declare gunner: boolean;
     declare openTopped: boolean;
+    declare openToppedRangeBonus?: number;
+    declare openToppedDamageMultiplier?: number;
+    declare trainPassengers: boolean;
     /** Explicit secondary weapon selection for firing as transport cargo. */
     declare openTransportWeapon: number;
     declare ammo: number;
@@ -666,6 +670,7 @@ export class TechnoRules extends ObjectRules {
         this.requiresStolenSovietTech = this.ini.getBool("RequiresStolenSovietTech");
         this.requiresStolenThirdTech = this.ini.getBool("RequiresStolenThirdTech");
         this.techLevel = this.ini.getNumber("TechLevel", -1);
+        this.cameoPriority = Math.trunc(this.ini.getNumber("CameoPriority", 0));
         this.cost = this.ini.getNumber("Cost");
         // Antares FakeOf substitutes another type's price; until the rules
         // registry resolves the cross-reference, the type keeps its own.
@@ -1122,6 +1127,11 @@ export class TechnoRules extends ObjectRules {
         this.passengers = this.ini.getNumber("Passengers");
         this.gunner = this.ini.getBool("Gunner");
         this.openTopped = this.ini.getBool("OpenTopped");
+        const transportRange = this.ini.getNumber("OpenTopped.RangeBonus", NaN);
+        this.openToppedRangeBonus = Number.isInteger(transportRange) ? transportRange : undefined;
+        const transportDamage = this.ini.getNumber("OpenTopped.DamageMultiplier", NaN);
+        this.openToppedDamageMultiplier = Number.isFinite(transportDamage) ? transportDamage : undefined;
+        this.trainPassengers = this.type === ObjectType.Vehicle && this.openTopped && this.ini.getBool("TrainPassengers", false);
         this.openTransportWeapon = this.ini.getNumber("OpenTransportWeapon", 0);
         this.ammo = this.ini.getNumber("Ammo", -1);
         this.initialAmmo = this.ini.getNumber("InitialAmmo", -1);

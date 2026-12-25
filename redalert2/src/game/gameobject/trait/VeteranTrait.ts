@@ -8,10 +8,10 @@ import { CloakableTrait } from './CloakableTrait';
 import { ArmedTrait } from './ArmedTrait';
 import { SensorsTrait } from './SensorsTrait';
 import {
-    createAresKillAttribution,
-    resolveAresVeterancyRecipients,
-    type AresKillAttribution,
-} from '@/extensions/ares/AresVeterancy';
+    createKillAttribution,
+    resolveKillRecipients,
+    type KillAttribution,
+} from '@/game/KillExperience';
 import { getAresPassengerRules } from '@/extensions/ares/AresPassengers';
 import { getAresEffectiveCost } from '@/extensions/ares/AresAntaresTypeRules';
 import {
@@ -144,7 +144,7 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.veteranLevel = candidate.level as VeteranLevel;
         this.xp = candidate.xp;
     }
-    [NotifyTargetDestroy.onDestroy](source: GameObject, target: GameObject, weapon?: Weapon, gameManager?: GameManager, attribution?: AresKillAttribution): void {
+    [NotifyTargetDestroy.onDestroy](source: GameObject, target: GameObject, weapon?: Weapon, gameManager?: GameManager, attribution?: KillAttribution): void {
         if (source.isDestroyed && !source.isCrashing)
             return;
         if (!target.isTechno())
@@ -155,8 +155,8 @@ export class VeteranTrait implements NotifyTargetDestroy {
         if (isParasiteKill || gameManager?.areFriendly(source, target)) {
             return;
         }
-        const killAttribution = attribution ?? createAresKillAttribution({ obj: source, weapon });
-        const recipient = resolveAresVeterancyRecipients(killAttribution, gameManager)
+        const killAttribution = attribution ?? createKillAttribution({ obj: source, weapon });
+        const recipient = resolveKillRecipients(killAttribution, gameManager)
             .find(candidate => candidate.object === this.gameObject);
         if (!recipient || this.veteranLevel >= this.veteranRules.veteranCap)
             return;

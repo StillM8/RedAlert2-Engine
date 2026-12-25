@@ -1,3 +1,4 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { Rules } from './rules/Rules';
 import { Art } from './art/Art';
@@ -81,7 +82,7 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy"): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none"): Game {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
@@ -91,7 +92,7 @@ export class GameFactory {
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
-        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy);
+        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count
             // players to decide the rules of a live network session with one human.

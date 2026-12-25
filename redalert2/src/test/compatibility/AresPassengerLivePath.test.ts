@@ -183,6 +183,30 @@ describe("Ares Specific Passengers live boarding path", () => {
         expect(transport.transportTrait.units).toContain(rider);
     });
 
+    for (const [label, carrier, riderTags] of [
+        ["rider cannot be airlifted", {}, { allowed: false }],
+        ["rider has a lifting size cap", {}, { sizeLimit: 0 }],
+        ["carrier has a lifting size cap", { sizeLimit: 0 }, {}],
+    ] as const) {
+        test(`ordinary boarding ignores carryall-only rules: ${label}`, () => {
+            const transport = stubTransport({});
+            const rider = stubUnit({ name: "E1" });
+            transport.rules.aresUnit = { carryall: carrier };
+            rider.rules.aresUnit = { carryall: riderTags };
+            const order = new EnterTransportOrder(stubGame(true));
+            order.sourceObject = rider;
+            order.target = { obj: transport };
+            expect(order.isAllowed()).toBe(true);
+            const [task] = order.process();
+            rider.movePerformed = true;
+            task.onStart(rider);
+            expect(task.onTick(rider)).toBe(true);
+            task.onEnd(rider);
+            expect(transport.transportTrait.units).toEqual([rider]);
+            expect(rider.limboData?.inTransport).toBe(true);
+        });
+    }
+
     test("a full hold refuses further passengers at both gates", () => {
         const transport = stubTransport({ "Passengers.BySize": "no" });
         (transport.rules as any).passengers = 1;

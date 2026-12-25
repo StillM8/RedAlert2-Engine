@@ -1,3 +1,4 @@
+import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
 import { ThemeAudioFiles } from "./sound/ThemeAudioFiles";
 import { IniFile } from '../data/IniFile';
 import { ShpFile } from '../data/ShpFile';
@@ -261,9 +262,16 @@ export class Engine {
         const modHash = this.getModHash().toString(16);
         return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
     }
-    static setActiveMod(modName: string | undefined): void {
-        if (this.activeMod !== modName) this.invalidateMatchContent();
+    private static npatchEdition: NpatchEdition = "none";
+    static getNpatchEdition(): NpatchEdition {
+        return this.getActiveEngine() === EngineType.YurisRevenge ? this.npatchEdition : "none";
+    }
+    static setActiveMod(modName: string | undefined, extensions: readonly string[] = []): void {
+        const edition = modName ? resolveNpatchEdition(extensions) : "none";
+        if (this.activeMod !== modName || this.npatchEdition !== edition) this.invalidateMatchContent();
         this.activeMod = modName;
+        if (this.npatchEdition !== edition) this.modHash = undefined;
+        this.npatchEdition = edition;
     }
     static initGameResSource(source: GameResSource): void {
         this.gameResSource = source;
@@ -541,6 +549,7 @@ export class Engine {
         // meaning for modded releases, without changing unchanged vanilla identities.
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-xp-v1:" + this.getNpatchEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
@@ -863,6 +872,7 @@ export class Engine {
         this.invalidateMatchContent();
         this.activeTheater = undefined;
         this.activeMod = undefined;
+        this.npatchEdition = "none";
         this.modHash = undefined;
         this.mapListLoadPromise = undefined;
         this.mapListLoadScheduled = false;

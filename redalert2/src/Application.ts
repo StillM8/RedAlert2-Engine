@@ -608,7 +608,7 @@ export class Application {
             // Tauri serves the frontend from a custom WebView origin. Keep
             // bundled application resources root-relative so they cannot be
             // resolved below a route or the shell's current document path.
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile);
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile, contentSelection.packageProfile?.extensions);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
             try {
                 const vfsAny: any = (Engine as any).vfs;

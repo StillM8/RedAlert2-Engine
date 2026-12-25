@@ -47,6 +47,11 @@ const superWeaponStatusToSidebarStatus = new Map<SuperWeaponStatus, SidebarItemS
     .set(SuperWeaponStatus.Paused, SidebarItemStatus.OnHold)
     .set(SuperWeaponStatus.Draining, SidebarItemStatus.Started)
     .set(SuperWeaponStatus.Ready, SidebarItemStatus.Ready);
+// Stable sort overlays Phobos priority without disturbing the ordinary
+// type/house/tech/superweapon ordering for ties or missing values.
+function applyCameoPriority(items: Array<{target: {rules: {cameoPriority?: number}}}>): void {
+    items.sort((a,b) => (b.target.rules.cameoPriority ?? 0) - (a.target.rules.cameoPriority ?? 0));
+}
 export class CombatantSidebarModel extends SidebarModel {
     player: any;
     rules: any;
@@ -108,6 +113,7 @@ export class CombatantSidebarModel extends SidebarModel {
             this.updateSidebarTechnoItem(item, queue, this.player.production);
         }
         for (const tab of this.tabs) {
+            applyCameoPriority(tab.items);
             this.updateTabFlashing(tab);
         }
         this.updateActiveTab();
@@ -146,13 +152,9 @@ export class CombatantSidebarModel extends SidebarModel {
             b.name.charCodeAt(0));
         const tab = this.tabs[SidebarCategory.Armory];
         tab.needsUpdate = true;
-        let firstTechnoIdx = tab.items.findIndex((item: any) => item.target.type === SidebarItemTargetType.Techno);
-        if (firstTechnoIdx !== -1) {
-            tab.items.splice(0, firstTechnoIdx);
-        }
-        else {
-            tab.items.length = 0;
-        }
+        // Specials may sort on either side of a techno. Keep in-progress
+        // production objects intact and refresh only special items.
+        const technos = tab.items.filter(item => item.target.type === SidebarItemTargetType.Techno);
         const items = superWeapons
             ?.filter((sw: any) => isAresSuperWeaponCameoVisible({
                 swShowCameo: sw.rules.ares?.swShowCameo,
@@ -198,9 +200,8 @@ export class CombatantSidebarModel extends SidebarModel {
                 };
                 return item;
             }) ?? [];
-        if (items.length) {
-            tab.items.unshift(...items);
-        }
+        tab.items.splice(0, tab.items.length, ...items, ...technos);
+        applyCameoPriority(tab.items);
         this.updateTabFlashing(tab);
     }
     updateTabFlashing(tab: any) {

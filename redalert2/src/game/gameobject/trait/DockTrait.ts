@@ -32,6 +32,7 @@ interface Building {
         naval: boolean;
     };
     helipadTrait?: any;
+    unitReloadTrait?: { forgetAircraft(id: number): void };
     unitOrderTrait?: any;
     unitRepairTrait?: any;
     warpedOutTrait: {
@@ -42,6 +43,7 @@ interface Building {
     };
 }
 interface Unit {
+    id: number;
     name: string;
     tile: Tile;
     isDestroyed: boolean;
@@ -210,12 +212,48 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
         return fnv32aStrings([
             "DockTrait",
             this.numberOfDocks,
-            // The docked units are identified by their name, because the
-            // trait's own view of a unit does not carry the engine's object
-            // id. The dock number carries the position.
-            ...this.unitsByDockNumber.map((unit) => unit?.name ?? "-"),
-            ...this.reservedDocks.map((unit) => unit?.name ?? "-"),
+            ...this.unitsByDockNumber.map((unit) => unit?.id ?? "-"),
+            ...this.reservedDocks.map((unit) => unit?.id ?? "-"),
         ]);
+    }
+    captureState() {
+        const ids = (units: (Unit | undefined)[]) => units.map(unit => {
+            if (!unit) return null;
+            if (!Number.isSafeInteger(unit.id) || unit.id < 0) throw new Error("Invalid dock object ID");
+            return unit.id;
+        });
+        return { version: 1, docked: ids(this.unitsByDockNumber), reserved: ids(this.reservedDocks) };
+    }
+    restoreState(state: unknown, context: { strict?: boolean; resolveObjectById?(id: number): Unit | undefined } = {}): void {
+        const s = state as ReturnType<DockTrait["captureState"]>;
+        if (s?.version !== 1) throw new Error("Unsupported dock state version");
+        const resolve = (ids: (number | null)[]) => {
+            if (!Array.isArray(ids) || ids.length !== this.numberOfDocks) throw new Error("Invalid dock slot count");
+            const seen = new Set<number>();
+            return ids.map(id => {
+                if (id === null) return undefined;
+                if (!Number.isSafeInteger(id) || id < 0 || seen.has(id)) throw new Error("Invalid docked unit ID");
+                seen.add(id);
+                const unit = context.resolveObjectById?.(id);
+                if (unit ? (unit.id !== id || !unit.traits.find(DockableTrait)) : context.strict)
+                    throw new Error("Cannot resolve docked unit " + id);
+                return unit;
+            });
+        };
+        // Validate both arrays before replacing either side of the relationship.
+        const docked = resolve(s.docked), reserved = resolve(s.reserved);
+        for (const unit of this.unitsByDockNumber) {
+            const link = unit?.traits.find(DockableTrait);
+            if (link?.dock === this.building) link.dock = undefined;
+        }
+        for (const unit of this.reservedDocks) {
+            const link = unit?.traits.find(DockableTrait);
+            if (link?.reservedDock === this.building) link.reservedDock = undefined;
+        }
+        this.unitsByDockNumber = docked;
+        this.reservedDocks = reserved;
+        for (const unit of docked) if (unit) unit.traits.get(DockableTrait).dock = this.building;
+        for (const unit of reserved) if (unit) unit.traits.get(DockableTrait).reservedDock = this.building;
     }
     getFirstAvailableDockNumber(): number | undefined {
         if (!this.building?.warpedOutTrait.isActive()) {
@@ -333,6 +371,7 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
         const unit = this.unitsByDockNumber[dockIndex];
         if (unit) {
             this.unitsByDockNumber[dockIndex] = undefined;
+            this.building.unitReloadTrait?.forgetAircraft(unit.id);
             unit.traits.get(DockableTrait).dock = undefined;
         }
     }

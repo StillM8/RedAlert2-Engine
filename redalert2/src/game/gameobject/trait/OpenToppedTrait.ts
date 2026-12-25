@@ -16,6 +16,12 @@ export class OpenToppedTrait implements NotifyTick {
     private armedPassengerCount: number = 0;
     private passengerWeapon?: Weapon;
     private armedPassenger?: any;
+    /** Track the actual shooter on the fired proxy, including in-flight
+     * projectiles after passengers change. Weak keys do not retain old weapons. */
+    private firingPassengers?: WeakMap<Weapon, any>;
+    getFiringPassenger(weapon: Weapon | undefined): any | undefined {
+        return weapon && this.firingPassengers?.get(weapon);
+    }
     private ownPrimaryWeapon?: Weapon;
     private attackDisabledByUs: boolean = false;
 
@@ -94,7 +100,10 @@ export class OpenToppedTrait implements NotifyTick {
             this.ownPrimaryWeapon = transport.armedTrait.primaryWeapon;
         }
         const weapon = Weapon.factory(strongest.weapon.name, WeaponType.Primary, transport, game.rules, transport.art.primaryFireFlh);
-        weapon.rangeBonus = game.rules.combatDamage.openToppedRangeBonus;
+        if (game.rules.npatchEdition === "extended-169" && transport.rules.trainPassengers) {
+            (this.firingPassengers ??= new WeakMap()).set(weapon, strongest.unit);
+        }
+        weapon.rangeBonus = transport.rules.openToppedRangeBonus ?? game.rules.combatDamage.openToppedRangeBonus;
         transport.armedTrait.primaryWeapon = weapon;
         this.passengerWeapon = weapon;
         if (!transport.attackTrait) {

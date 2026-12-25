@@ -29,7 +29,7 @@ import { ObjectDiscoveredEvent } from "./event/ObjectDiscoveredEvent";
 import { ObjectSelectedEvent } from "./event/ObjectSelectedEvent";
 import { ObjectUnspawnEvent } from "./event/ObjectUnspawnEvent";
 import { NotifyTargetDestroy } from "./trait/interface/NotifyTargetDestroy";
-import { createAresKillAttribution, resolveAresVeterancyRecipients } from "@/extensions/ares/AresVeterancy";
+import { createKillAttribution, resolveKillRecipients } from "./KillExperience";
 import {
     resolveAresAcademyBonus,
     resolveAresAcademyVeteranLevel,
@@ -1413,8 +1413,8 @@ export class Game {
         this.traits.filter(NotifyDestroy).forEach((trait: NotifyDestroy) => {
             trait[NotifyDestroy.onDestroy](obj, this, killer);
         });
-        const killAttribution = createAresKillAttribution(killer);
-        const recipients = resolveAresVeterancyRecipients(killAttribution, this);
+        const killAttribution = createKillAttribution(killer);
+        const recipients = resolveKillRecipients(killAttribution, this);
         const dispatched = new Set<any>();
         for (const recipient of recipients) {
             if (dispatched.has(recipient.object)) continue;
