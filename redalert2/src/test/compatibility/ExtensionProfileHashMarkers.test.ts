@@ -24,19 +24,20 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         vfs.addArchive(fileArchive,"base",{layer:ResourceLayer.Expansion});e.vfs=vfs;e.iniSourceLoader=new IniSourceLoader(vfs,()=>Engine.getPhobosInheritance(),()=>Engine.getPhobosInclude());
         Engine.theaterSettings.set(EngineType.YurisRevenge,[]);
         const crc=(prefix:Uint8Array[],markers:string[])=>{const c=new Crc32();for(const value of prefix)append.call(c,value);for(const value of [...markers,Engine.getVersion()])append.call(c,binaryStringToUint8Array(value));return c.get();};
-        const np="|npatch-v36:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
+        const np="|npatch-v37:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
             [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,vars]],
             [["phobos-0.4.0.2","phobos-include"],[inc,ph,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,vars]],
             [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,vars]],
         ];
-        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|active-generated-crate-checkpoint-v2","|transport-destroy-queue-v1","|trigger-reference-case-v1","|player-ground-transport-approach-v1","|self-healing-cadence-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
+        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|active-generated-crate-checkpoint-v2","|transport-destroy-queue-v1","|trigger-reference-case-v1","|player-ground-transport-approach-v1","|self-healing-cadence-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(markers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
             // Hold the shared revision fixed to isolate each extension delta.
             expect(hash===crc(prefix,markers.map(m=>m===ph?ph.replace(":organic-protection-v1", ""):m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v36:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v35:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v34:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v33:extended-169":m))).toBe(!markers.includes(np));
@@ -85,6 +86,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-tag-identity-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-infantry-subcell-tag-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|campaign-selection-action-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|pending-campaign-owner-proof-v1")));
             return hash;});
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
