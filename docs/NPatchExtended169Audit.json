@@ -920,7 +920,15 @@
       "item": "Unwarp attack cursor",
       "acceptance": "While unwarp incomplete, force-target cursor must not incorrectly permit allied attack.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchUnwarpGuard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unwarp-guard.ts",
+        "notes": "NPatchExtended169UnwarpGuard.md",
+        "scope": "Actual single owned ordinary grounded Chrono vehicle/infantry finite non-invulnerable teleport arrival; Ctrl+Alt over another friendly/allied unit shows Guard without dispatch during unwarp, active direct forced attack remains refused without shots/damage, actual settled GuardArea command unchanged. Stock/enemy/other modifiers/minimap and both click filters controlled; click/no-click hashes match.",
+        "candidateRevision": "a21a1052321988eb3056b96c30ba0d893a662223",
+        "limitation": "Scoped ordinary battlefield pointer and click handling only. No invulnerable temporal erasure, mixed selection, minimap-specific guard, native cursor timing or original art claim."
+      }
     },
     {
       "id": "B29",

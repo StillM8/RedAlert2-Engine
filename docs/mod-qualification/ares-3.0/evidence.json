@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through private Batch57 campaign-only score background revision 8de0dff456f9490eceb5ef106de735f63af478f2, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through private Batch58 grounded technician pilot revision baea59df27cf369dbce004d12668dd04e91b0e77, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -739,6 +739,32 @@
           "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-GROUNDED-TECHNICIAN-PILOT",
+      "page": "new/survivors.txt",
+      "keys": [
+        "TechnoType:Crew.TechnicianChance"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/trait/CrewedTrait.ts",
+        "redalert2/src/extensions/ares/AresSurvivors.ts"
+      ],
+      "evidence": "Ordinary actual grounded vehicle destruction with explicit positive Technician chance and authored owning-side technician emits correct technician instead of ordinary crew, including genuine permanent capture followed by ordinary lethal attack. Three actual baseline failures and eight controls; eleven corrected authored scenarios and offline Chromium matches. 400 unaffected per-tick world/PRNG hashes byte-equal baseline; 150 corrected PRNG hashes unchanged, intended survivor identity changes world hash.",
+      "remaining": "Existing eligible ordinary grounded nonnaval/nonaircraft vehicle pilot route with valid current-side technician and no conflicting Survivor.Side override. Native exact randomness ordering/percent formats, other survivor or engineer keys, aircraft/crash, bridge/naval/transport edge cases and installed mod parity not qualified.",
+      "candidate_evidence": {
+        "revision": "baea59df27cf369dbce004d12668dd04e91b0e77",
+        "document": "docs/ARES_TECHNICIAN_PILOT.md",
+        "tests": [
+          "redalert2/src/test/game/AresTechnicianPilot.test.ts",
+          "redalert2/scripts/qualify-ares-technician-pilot.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/CrewedTrait.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -762,5 +788,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "8de0dff456f9490eceb5ef106de735f63af478f2"
+  "candidate_commit": "baea59df27cf369dbce004d12668dd04e91b0e77"
 }

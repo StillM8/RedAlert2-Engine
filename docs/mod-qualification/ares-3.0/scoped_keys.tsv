@@ -725,7 +725,7 @@ new/superweapons/types/unitdelivery.txt	21	declaration candidate	SuperWeapon	Del
 new/superweapons/types/unitdelivery.txt	24	declaration candidate	SuperWeapon	Deliver.Owner	unclassified	unclassified	-
 new/superweapons/types/unitdelivery.txt	30	declaration candidate	SuperWeapon	Deliver.BaseNormal	unclassified	unclassified	-
 new/survivors.txt	23	declaration candidate	TechnoType	Survivor.Side#	unclassified	unclassified	-
-new/survivors.txt	32	declaration candidate	TechnoType	Crew.TechnicianChance	unclassified	unclassified	-
+new/survivors.txt	32	declaration candidate	TechnoType	Crew.TechnicianChance	unclassified	verified-partial	ARES-GROUNDED-TECHNICIAN-PILOT
 new/survivors.txt	53	declaration candidate	Unit	Survivor.Pilots	unclassified	unclassified	-
 new/survivors.txt	59	declaration candidate	Unit	Survivor.RookiePilotChance	unclassified	unclassified	-
 new/survivors.txt	61	declaration candidate	Unit	Survivor.VeteranPilotChance	unclassified	unclassified	-

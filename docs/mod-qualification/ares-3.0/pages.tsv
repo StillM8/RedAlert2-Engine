@@ -321,7 +321,7 @@ new/superweapons/types/psychicreveal.txt	new	feature	193e0524403d78aebf8d0457627
 new/superweapons/types/sonarpulse.txt	new	feature	f57fa472d8bc0e8b448f75350be5d15203a8dbf71f8670cef1e907669c9b5eaf	no	7	unclassified	unclassified	-
 new/superweapons/types/spyplane.txt	new	feature	149ce6817268407b1fa6c36800132639e06085e61b382c7d2ece0f2b33159ebf	no	5	unclassified	unclassified	-
 new/superweapons/types/unitdelivery.txt	new	feature	92950aa4d50ce12843b4b38a3bee536ad65b7c9e29b50a19948557751a6e8d0a	no	6	unclassified	unclassified	-
-new/survivors.txt	new	feature	48c44e3055ae72aac55f5b5163dcf31026b04a428f6b5ff780dcff7426aa2222	yes	10	unclassified	unclassified	-
+new/survivors.txt	new	feature	48c44e3055ae72aac55f5b5163dcf31026b04a428f6b5ff780dcff7426aa2222	yes	10	unclassified	verified-partial	ARES-GROUNDED-TECHNICIAN-PILOT
 new/teamretaliate.txt	new	feature	849bbe6be1ef1737936c39a97ea6f3b90e0865c3bf489478f8c19557dc699616	no	1	unclassified	unclassified	-
 new/tiberium/chainreactions.txt	new	feature	a3203e0831f5ef5c4e3ad8ad914c76eda8280ccfc5590d10386116755a8de549	no	4	unclassified	unclassified	-
 new/tiberium/damage.txt	new	feature	52659f9490813f92e560a59eb7c06a0d5aa17da87da30093458d9b75fa18a7ff	no	7	unclassified	unclassified	-

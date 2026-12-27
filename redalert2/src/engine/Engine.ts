@@ -675,6 +675,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-independent-armor-mode-runtime-v1"));
         // Building destruction uses the current owner side for authored ordinary crew.
         crc.append(stringUtils.binaryStringToUint8Array("|building-survivor-side-v1"));
+        // Explicit Ares pilot rules also opt in outside the Ares profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|grounded-technician-pilot-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v46:" + this.getNpatchEdition()));
