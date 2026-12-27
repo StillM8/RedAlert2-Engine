@@ -8,7 +8,7 @@ import {startBranchingCampaign} from "./BranchingCampaign";
 
 export interface PenetrationConfig {
     iron?:string;force?:string;stock?:boolean;npatch?:boolean;protection?:"iron"|"force"|"both"|"none";
-    area?:boolean;delay?:boolean;duration?:number;verses?:number;damage?:number;effects?:"blocked"|"allowed";mindControl?:boolean;shield?:boolean;
+    area?:boolean;delay?:boolean;duration?:number;verses?:number;damage?:number;effects?:"blocked"|"allowed";mindControl?:boolean;shield?:boolean;aiControl?:boolean;
 }
 export function protectionPenetrationBattle(cfg:PenetrationConfig={},resume?:Replay) {
     const duration=cfg.duration??120;
@@ -55,7 +55,9 @@ ${target}
 ${cfg.shield?"ShieldType=Pool":""}
 [PLAIN]
 ${target}
+${cfg.aiControl?"Primary=Piercer\nCanPassiveAquire=yes\nSight=12\nROT=15":""}
 [VAN]
+${cfg.aiControl?"Strength=500\nArmor=steel\nThreatPosed=20\nOrganic=no":""}
 Primary=Piercer
 ROT=15
 Sight=12
@@ -166,7 +168,7 @@ Armor=steel`);
     const victim=cfg.protection==="force"?fort:targetVehicle;
     const subjects=[targetVehicle,fort,plain];
     const events:{shots:{tick:number;name:string}[];impacts:{tick:number;animation:string|null;name:string}[]}={shots:[],impacts:[]};
-    b.game.events.subscribe(EventType.WeaponFire,e=>{if(e.gameObject===attacker||e.gameObject===mc)events.shots.push({tick:b.game.currentTick,name:e.weapon.rules.name});});
+    b.game.events.subscribe(EventType.WeaponFire,e=>{if(e.gameObject===attacker||e.gameObject===mc||(cfg.aiControl&&e.gameObject===plain))events.shots.push({tick:b.game.currentTick,name:e.weapon.rules.name});});
     b.game.events.subscribe(EventType.WarheadDetonate,e=>{if(e.target?.rules?.name==="HitWH")events.impacts.push({tick:b.game.currentTick,name:e.target.rules.name,animation:e.explodeAnim??null});});
     const read=()=>({tick:b.game.currentTick,hash:b.game.getHash(),
         hp:subjects.map(o=>o.healthTrait.getHitPoints()),owners:subjects.map(o=>o.owner.name),

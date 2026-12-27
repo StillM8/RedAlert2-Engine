@@ -52,6 +52,30 @@ export class AttackOrder extends Order {
         this.forceAttack = candidate.forceAttack;
         this.ivanBombAllowed = candidate.ivanBombAllowed;
     }
+    /** #169 B41: an ordinary human direct body attack cannot newly target
+     * a ground vehicle under actual Iron Curtain protection. Leave AI/passive
+     * targeting, already issued tasks and authored special effects alone. */
+    private isNpatchIronCurtainTarget(weapon: any): boolean {
+        const source = this.sourceObject, target = this.target?.obj;
+        const warhead = weapon?.warhead.rules;
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            source?.isVehicle() && source.zone === ZoneType.Ground &&
+            source.owner?.isAi === false && source.owner.isCombatant?.() === true &&
+            target?.isVehicle() && target.zone === ZoneType.Ground && !target.rules.organic &&
+            target.invulnerableTrait?.isIronCurtained() === true &&
+            weapon?.rules.damage > 0 && !weapon.rules.limboLaunch && !weapon.rules.spawner &&
+            !!warhead && !warhead.temporal && !warhead.mindControl && !warhead.parasite &&
+            !warhead.ivanBomb && !warhead.bombDisarm && !warhead.electricAssault &&
+            !warhead.radiation && !warhead.airstrike && !warhead.nukeMaker &&
+            !warhead.aresAttachEffect && !warhead.phobosRemoveDisguise && !warhead.phobosRemoveMindControl &&
+            !warhead.phobosImpactSpySat && !warhead.phobosImpactBigGap &&
+            !warhead.impactMoney && !warhead.phobosPenetratesIronCurtain;
+    }
+    rejectsNpatchIronCurtain(): boolean {
+        if (this.game.rules?.npatchEdition !== "extended-169" || !this.target?.obj || !this.sourceObject?.attackTrait) return false;
+        const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
+        return this.isNpatchIronCurtainTarget(weapon);
+    }
     getPointerType(isMini: boolean, units: any[]): PointerType {
         if (!this.isAllowed()) {
             return isMini ? PointerType.NoActionMini : PointerType.NoAction;
@@ -60,6 +84,9 @@ export class AttackOrder extends Order {
             return PointerType.C4;
         }
         const weapon = this.sourceObject.attackTrait?.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
+        if (this.isNpatchIronCurtainTarget(weapon)) {
+            return isMini ? PointerType.NoActionMini : PointerType.NoAction;
+        }
         if (weapon?.rules.sabotageCursor) {
             return PointerType.C4;
         }
@@ -127,7 +154,7 @@ export class AttackOrder extends Order {
         if (targetObj === this.sourceObject)
             return false;
         const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
-        if (!weapon)
+        if (!weapon || this.isNpatchIronCurtainTarget(weapon))
             return false;
         if (!this.ivanBombAllowed && weapon.warhead.rules.ivanBomb)
             return false;
