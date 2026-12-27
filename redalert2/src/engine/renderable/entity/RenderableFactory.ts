@@ -20,7 +20,7 @@ import { AresSpotlightConePlugin } from "@/engine/renderable/entity/plugin/AresS
 import { AresEmpSparklePlugin } from "@/engine/renderable/entity/plugin/AresEmpSparklePlugin";
 import { resolveAresEmpSparkleAnimation } from "@/extensions/ares/AresEMP";
 import { TntFxPlugin } from "@/engine/renderable/entity/plugin/TntFxPlugin";
-import { DominatorControlAnimationPlugin, MindControlLinkPlugin } from "@/engine/renderable/entity/plugin/MindControlLinkPlugin";
+import { DominatorControlAnimationPlugin, MindControlLinkPlugin, needsMindControlLinkPlugin } from "@/engine/renderable/entity/plugin/MindControlLinkPlugin";
 import { InfantryDisguisePlugin } from "@/engine/renderable/entity/plugin/InfantryDisguisePlugin";
 import { PsychicDetectPlugin } from "@/engine/renderable/entity/building/PsychicDetectPlugin";
 import { TrailerSmokePlugin } from "@/engine/renderable/entity/plugin/TrailerSmokePlugin";
@@ -274,8 +274,8 @@ export class RenderableFactory {
             if ((entity.rules as any)?.aresSpotlight?.enabled) {
                 plugins.push(new AresSpotlightConePlugin(entity));
             }
-            if (entity.mindControllerTrait) {
-                plugins.push(new MindControlLinkPlugin(entity, selectionModel, this.alliances, this.localPlayer as any));
+            if (needsMindControlLinkPlugin(entity, this.rules.npatchEdition)) {
+                plugins.push(new MindControlLinkPlugin(entity, selectionModel, this.alliances, this.localPlayer as any, this.rules.npatchEdition));
             }
             let renderable: RenderableEntity;
             if (entity.isBuilding()) {
