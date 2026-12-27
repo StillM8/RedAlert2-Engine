@@ -1,5 +1,6 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventType } from '@/game/event/EventType';
+import { BuildStatus } from '@/game/gameobject/BuildStatus';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { SoundControl } from '@/engine/sound/SoundSpecs';
@@ -218,6 +219,20 @@ export class SoundHandler {
                 if (destroyedLoop) {
                     destroyedLoop.handle.stop();
                     this.weaponLoopHandles.delete(event.target);
+                }
+                break;
+            case EventType.BuildStatusChange:
+                // #169 B73: begin retiring the firing report when the cannon
+                // enters pack-down, not at eventual removal or the next
+                // presentation timer. Only its own active loop is affected.
+                if (this.game.rules?.npatchEdition === "extended-169" &&
+                    event.status === BuildStatus.BuildDown &&
+                    event.target?.isBuilding?.() && event.target.rules?.isGattling) {
+                    const loop = this.weaponLoopHandles.get(event.target);
+                    if (loop) {
+                        loop.handle.stop();
+                        this.weaponLoopHandles.delete(event.target);
+                    }
                 }
                 break;
             case EventType.ObjectSell:
