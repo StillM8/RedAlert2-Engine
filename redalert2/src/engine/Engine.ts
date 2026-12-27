@@ -667,9 +667,11 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|organic-parasite-rocking-cadence-v1"));
         // Scripted solo outcomes use the canonical authored human and resolved target slot.
         crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-outcome-identity-v1"));
+        // Automatic solo defeat is authored-human simulation state, independent of replay UI actor.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-automatic-defeat-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
-        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v43:" + this.getNpatchEdition()));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v44:" + this.getNpatchEdition()));
         if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
         if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1"));
