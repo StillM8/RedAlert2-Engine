@@ -630,7 +630,12 @@
       "item": "MCV sell/repack interlock",
       "acceptance": "Repeat select/repack during sale and destroy a repacking building; no extra crew or alternate sell/repack path exploit.",
       "area": "morph/economy",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMcvInterlock.test.ts",
+        "notes": "NPatchExtended169McvInterlock.md",
+        "limitation": "Authored player sell / move / destruction and repeat-match hash; genuine repack move-task target only, no native or active-pack strict save."
+      }
     },
     {
       "id": "B07",

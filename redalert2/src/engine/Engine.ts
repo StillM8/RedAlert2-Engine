@@ -628,9 +628,11 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|positive-superweapon-recharge-frames-v1"));
         // Powered charge-drain and live Battery ledger affect game simulation in every profile.
         crc.append(stringUtils.binaryStringToUint8Array("|powered-charge-drain-v1"));
+        // Campaign production is independent of persisted skirmish-only superweapon options.
+        crc.append(stringUtils.binaryStringToUint8Array("|campaign-shell-isolation-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
-        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v32:" + this.getNpatchEdition()));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v33:" + this.getNpatchEdition()));
         if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
         if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1"));
