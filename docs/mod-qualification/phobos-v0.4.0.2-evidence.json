@@ -148,6 +148,25 @@
       "observable": "Attach-effect required/disallowed type and group predicate on ordinary direct techno targets; unchanged attack does 3/20/3 damage and blocks expired-primary wind-up. 21+19 cold records matched; independent data-only 768-case predicate comparison.",
       "limits": "Not generic CanTarget/CanTargetHouses filters. Cell force-fire, naval/air, proxy/spawned tasks, native pointer-order differing group bounds, noncumulative source exclusion and unsupported configurations remain unqualified or fail closed.",
       "status": "verified-partial"
+    },
+    {
+      "page": "Fixed-or-Improved-Logics.md",
+      "line": 1192,
+      "revision": "8ccdae114a26de674aa0c66368a791dc2f4a13b4",
+      "document": "docs/PHOBOS_ORGANIC_PROTECTION.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosOrganicProtection.test.ts",
+        "redalert2/src/test/compatibility/ExtensionProfileHashMarkers.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/OrganicProtectionRules.ts",
+        "redalert2/src/game/superweapon/PhobosOrganicProtection.ts",
+        "redalert2/src/game/superweapon/IronCurtainEffect.ts",
+        "redalert2/src/game/superweapon/ForceShieldEffect.ts"
+      ],
+      "observable": "Separate profile-scoped Iron Curtain and Force Shield organic ground disposition, local/global overrides and launch-owner attribution; 32 Chromium scenarios and restored duration/damage controls.",
+      "limits": "Transported, airborne and naval targets, native comparison, retail assets and public multiplayer unqualified.",
+      "status": "verified-partial"
     }
   ],
   "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
