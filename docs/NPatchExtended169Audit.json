@@ -1486,9 +1486,9 @@
   ],
   "counts": {
     "missing-key-reader": 2,
-    "scoped-test-candidate": 38,
+    "scoped-test-candidate": 39,
     "shared-route-unqualified": 0,
-    "unqualified": 84
+    "unqualified": 83
   },
   "nativeComparison": {
     "performed": false,
