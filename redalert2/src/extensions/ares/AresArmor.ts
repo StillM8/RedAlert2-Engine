@@ -199,6 +199,10 @@ export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegis
         }
     }
 
+    // Explicit targeting flags are independent of the multiplier. Read the
+    // named multipliers in their existing order, then apply only authored
+    // flag overrides; otherwise a later Versus.name value resets them.
+    const authoredFlags: {armorId:ArmorId;property:keyof ArmorVersusBehavior;value:boolean}[] = [];
     for (const [entryKey, rawValue] of section.entries) {
         const match = entryKey.match(/^Versus\.([^.]+)(?:\.(ForceFire|Retaliate|PassiveAcquire))?$/i);
         if (!match) continue;
@@ -213,22 +217,22 @@ export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegis
         }
         const armorId = registry.resolve(match[1]);
         if (match[2]) {
-            const current = behavior.get(armorId) ?? defaultBehavior(verses.get(armorId) ?? 0);
             const property = match[2].toLowerCase() === "passiveacquire"
                 ? "passiveAcquire"
                 : match[2].toLowerCase() === "forcefire"
                     ? "forceFire"
                     : "retaliate";
-            behavior.set(armorId, {
-                ...current,
-                [property]: parseBool(rawValue, true),
-            });
+            authoredFlags.push({armorId,property,value:parseBool(rawValue,true)});
         }
         else {
             const value = parseScalar(rawValue, verses.get(armorId) ?? 0);
             verses.set(armorId, value);
             behavior.set(armorId, defaultBehavior(value));
         }
+    }
+    for (const {armorId,property,value} of authoredFlags) {
+        const current = behavior.get(armorId) ?? defaultBehavior(verses.get(armorId) ?? 0);
+        behavior.set(armorId, {...current,[property]:value});
     }
     return { verses, behavior };
 }

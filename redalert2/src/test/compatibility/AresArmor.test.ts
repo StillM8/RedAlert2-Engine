@@ -71,3 +71,23 @@ Versus.magic.PassiveAcquire=yes
     });
 });
 
+
+test("named verses establish defaults before explicit case-insensitive flags; unrelated armor retains inherited values",()=>{
+    const ini=new IniFile(`[ArmorTypes]
+mist=steel
+paper=steel
+[Probe]
+Verses=100%,100%,100%,100%,100%,100%,100%,2%,100%,100%,100%
+vErSuS.MIST.PaSsIvEaCqUiRe=no
+Versus.mist.Retaliate=yes
+Versus.mist=0%
+Versus.mist.ForceFire=yes`);
+    const registry=ArmorRegistry.fromIni(ini),parsed=parseAresWarheadVerses(ini.getSection("Probe")!,registry);
+    const mist=registry.resolve("mist"),paper=registry.resolve("paper");
+    expect(parsed.verses.get(mist)).toBe(0);
+    expect(parsed.behavior.get(mist)).toEqual({forceFire:true,retaliate:true,passiveAcquire:false});
+    expect(parsed.verses.get(paper)).toBe(0.02);
+    expect(parsed.behavior.get(paper)).toEqual({forceFire:true,retaliate:true,passiveAcquire:false});
+    expect(parsed.verses.get(ArmorType.Steel)).toBe(0.02);
+    expect(parsed.behavior.get(ArmorType.Steel)).toEqual(parsed.behavior.get(paper));
+});
