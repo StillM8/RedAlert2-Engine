@@ -1,4 +1,5 @@
 import { Coords } from "@/game/Coords";
+import { applyPhobosSpawnVeterancyFloor } from "@/extensions/phobos/PromoteSpawns";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { Warhead } from "@/game/Warhead";
 import { CollisionType } from "@/game/gameobject/unit/CollisionType";
@@ -139,6 +140,9 @@ export class AirSpawnTrait implements NotifyDestroy, NotifyOwnerChange, NotifySp
             }
             this.nextRegenTicks = this.nextRegenTicks.filter(ticks => ticks > 0);
         }
+        // Pinned manager update compares existing normal child veterancy
+        // after actual replacement creation. This does not award kill XP.
+        applyPhobosSpawnVeterancyFloor(gameObject, this.spawns, this.storage, world);
         if (this.storage.length > 0) {
             this.nextReloadTicks ??= gameObject.rules.spawnReloadRate;
             if (this.nextReloadTicks > 0) {

@@ -204,6 +204,33 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.setVeteranLevel(level);
         this.xp = xp;
     }
+    /**
+     * Current engine rank plus its own normalized progress, bounded by
+     * the ordinary live rank cap. This is the Phobos spawn-manager
+     * comparison scale, never another XP award or raw cost-based copy.
+     */
+    getNormalizedPhobosSpawnVeterancy(): number | undefined {
+        const cap = this.veteranRules.veteranCap;
+        if (!Number.isSafeInteger(cap) || cap < VeteranLevel.None || cap > VeteranLevel.Elite ||
+            !Number.isSafeInteger(this.veteranLevel) || this.veteranLevel < VeteranLevel.None ||
+            this.veteranLevel > cap || !Number.isFinite(this.promotionThresh) || this.promotionThresh <= 0 ||
+            !Number.isFinite(this.xp) || this.xp < 0) return undefined;
+        return Math.min(cap, this.veteranLevel + this.xp / this.promotionThresh);
+    }
+    /** Raise at most to this child's own ordinary cap. Existing higher
+     * progress (including elite remainder) is preserved. Only a rank
+     * transition reselects weapons; no extra promotion/kill event runs. */
+    raisePhobosSpawnVeterancyFloor(value: number): void {
+        const current = this.getNormalizedPhobosSpawnVeterancy();
+        if (current === undefined || !Number.isFinite(value) || value <= current) return;
+        const floor = Math.min(value, this.veteranRules.veteranCap);
+        if (floor <= current) return;
+        const level = Math.floor(floor) as VeteranLevel;
+        const xp = (floor - level) * this.promotionThresh;
+        if (this.veteranLevel > level || (this.veteranLevel === level && this.xp >= xp)) return;
+        if (this.veteranLevel !== level) this.setVeteranLevel(level);
+        this.xp = xp;
+    }
     setRelativeXP(percentage: number): void {
         this.gainXP(Math.floor(percentage * this.promotionThresh));
     }
