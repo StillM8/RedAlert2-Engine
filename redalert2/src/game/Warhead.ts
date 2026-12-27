@@ -1,3 +1,4 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -327,6 +328,7 @@ interface EventDispatcher {
     dispatch(event: any): void;
 }
 interface GameRules {
+    npatchEdition?: NpatchEdition;
     general: { cloakDelay: number };
     audioVisual: AudioVisualRules;
     combatDamage: CombatDamageRules;
@@ -718,6 +720,12 @@ export class Warhead {
         }
         else if (target.isInfantry()) {
             const infantry = target as InfantryObject;
+            // Extended #169 B69: a swimming infantry hit must not start
+            // or refresh the ground prone response. The ordinary damage,
+            // retaliation, scatter and existing suppression timers remain.
+            if (gameWorld.rules.npatchEdition === "extended-169" && infantry.zone === ZoneType.Water) {
+                return;
+            }
             if ((infantry.moveTrait.isIdle() || infantry.suppressionTrait?.isSuppressed()) && infantry.suppressionTrait) {
                 infantry.suppressionTrait.suppress();
             }

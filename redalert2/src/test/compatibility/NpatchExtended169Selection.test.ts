@@ -8,6 +8,8 @@ import {MemArchive} from "@/data/vfs/MemArchive";
 import {VirtualFile} from "@/data/vfs/VirtualFile";
 import {VirtualFileSystem} from "@/data/vfs/VirtualFileSystem";
 import {ResourceLayer} from "@/data/vfs/ResourceLayer";
+import {Crc32} from "@/data/Crc32";
+import {uint8ArrayToBinaryString} from "@/util/string";
 import {resolveNpatchEdition} from "@/extensions/npatch/Edition";
 
 test("validated edition, not DLL name or broad NP family, selects the #169 runtime and content hash",()=>{
@@ -23,6 +25,14 @@ test("validated edition, not DLL name or broad NP family, selects the #169 runti
     const old={profile:internals.activeProfile, engine:Engine.getActiveEngine(), vfs:Engine.vfs,
         loader:internals.iniSourceLoader, mod:Engine.getActiveMod(), edition:internals.npatchEdition,
         hash:internals.modHash, theaters:Engine.theaterSettings.get(EngineType.YurisRevenge)};
+    const originalAppend=Crc32.prototype.append;
+    let writes:Uint8Array[]=[];
+    Crc32.prototype.append=function(bytes:Uint8Array) {
+        writes.push(bytes.slice()); originalAppend.call(this,bytes);
+    };
+    const compute=()=>{writes=[];return Engine.computeModHash();};
+    const marker="|npatch-swimming-v1:extended-169";
+    const texts=()=>writes.map(uint8ArrayToBinaryString);
     try {
         Engine.setActiveEngine(EngineType.YurisRevenge);internals.activeProfile=GAME_PROFILES.yr;
         const archive=new MemArchive(), encoder=new TextEncoder();
@@ -33,14 +43,21 @@ test("validated edition, not DLL name or broad NP family, selects the #169 runti
         const vfs=new VirtualFileSystem(undefined,{info(){},warn(){},error(){}});
         vfs.addArchive(archive,"base",{layer:ResourceLayer.Expansion});Engine.vfs=vfs;
         internals.iniSourceLoader=new IniSourceLoader(vfs);Engine.theaterSettings.set(EngineType.YurisRevenge,[]);
-        Engine.setActiveMod("arbitrary",extensions("npatch-ae"));const baseline=Engine.computeModHash();
+        Engine.setActiveMod("arbitrary",extensions("npatch-ae"));const baseline=compute();
+        const stockWrites=texts();
+        expect(stockWrites.some(s=>s.startsWith("|npatch-"))).toBe(false);
         expect(Engine.getNpatchEdition()).toBe("none");
         Engine.setActiveMod("arbitrary",all);expect(Engine.getNpatchEdition()).toBe("extended-169");
-        expect(Engine.computeModHash()).not.toBe(baseline);
+        const updated=compute();expect(updated).not.toBe(baseline);
+        expect(texts().slice(-3)).toEqual(["|npatch-xp-v1:extended-169",marker,Engine.getVersion()]);
+        const oldPeer=new Crc32();
+        for(const bytes of writes)if(uint8ArrayToBinaryString(bytes)!==marker)originalAppend.call(oldPeer,bytes);
+        expect(updated).not.toBe(oldPeer.get());
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,all);
-        expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.computeModHash()).toBe(baseline);
+        expect(Engine.getNpatchEdition()).toBe("none");expect(compute()).toBe(baseline);expect(texts()).toEqual(stockWrites);
     } finally {
+        Crc32.prototype.append=originalAppend;
         Engine.setActiveEngine(old.engine);internals.activeProfile=old.profile;Engine.vfs=old.vfs;
         internals.iniSourceLoader=old.loader;internals.activeMod=old.mod;internals.npatchEdition=old.edition;
         internals.modHash=old.hash;

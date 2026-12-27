@@ -549,7 +549,10 @@ export class Engine {
         // meaning for modded releases, without changing unchanged vanilla identities.
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
-        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-xp-v1:" + this.getNpatchEdition()));
+        if (this.getNpatchEdition() !== "none") {
+            crc.append(stringUtils.binaryStringToUint8Array("|npatch-xp-v1:" + this.getNpatchEdition()));
+            crc.append(stringUtils.binaryStringToUint8Array("|npatch-swimming-v1:" + this.getNpatchEdition()));
+        }
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
