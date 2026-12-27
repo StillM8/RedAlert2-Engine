@@ -56,7 +56,11 @@ export class AresDegradeTrait implements NotifyTick {
                 );
                 // Antares stops degrading a building once its health percentage
                 // has fallen to the threshold.
-                if (building.healthTrait.health <= threshold) {
+                const hp = building.healthTrait;
+                // HealthTrait.health is expressed in 0..100; Ares compares
+                // the actual strength fraction in 0..1. Do not clamp a pulse
+                // at the threshold: the next check observes the resulting HP.
+                if (!hp || hp.getHitPoints() / hp.getMaxHitPoints() <= threshold) {
                     continue;
                 }
                 building.healthTrait?.inflictDamage?.(damage, building, this.game);

@@ -31,8 +31,9 @@ import type { IniSection } from "@/data/IniSection";
 export interface AresDegradeGeneralRules {
     /** Whether degradation is enabled at all. Defaults to false. */
     enabled: boolean;
-    /** Health percentage at or below which a building stops degrading. */
-    percentage: number;
+    /** Fraction at or below which a building stops degrading. Absent uses
+     * ConditionYellow; authored zero deliberately allows complete loss. */
+    percentage?: number;
     /** Hit points lost per tick for a building that does not draw power. */
     amountNormal: number;
     /** Hit points lost per tick for a building that draws power. */
@@ -77,9 +78,10 @@ function parseNumber(value: string | string[] | undefined, defaultValue: number)
 
 /** Parse the `[General]` degradation switches with Antares' defaults. */
 export function parseAresDegradeGeneralRules(section: IniSection): AresDegradeGeneralRules {
+    const percentage = parseNumber(getValue(section, "Degrade.Percentage"), Number.NaN);
     return {
         enabled: parseBoolean(getValue(section, "Degrade.Enabled"), false),
-        percentage: parseNumber(getValue(section, "Degrade.Percentage"), 0),
+        percentage: Number.isFinite(percentage) ? percentage : undefined,
         amountNormal: Math.max(0, Math.trunc(parseNumber(getValue(section, "Degrade.AmountNormal"), 0))),
         amountConsumer: Math.max(0, Math.trunc(parseNumber(getValue(section, "Degrade.AmountConsumer"), 1))),
     };
@@ -104,7 +106,7 @@ export function resolveAresDegradeDamage(
     }
     const authored = buildingRules?.aresDegrade;
     // A building that draws power is a consumer; everything else is normal.
-    const defaultAmount = buildingRules?.power
+    const defaultAmount = (buildingRules?.power ?? 0) < 0
         ? general.amountConsumer
         : general.amountNormal;
     const amount = authored?.amount !== undefined ? authored.amount : defaultAmount;
@@ -127,9 +129,5 @@ export function resolveAresDegradePercentage(
     if (authored !== undefined) {
         return authored;
     }
-    const global = general?.percentage;
-    if (global !== undefined && global !== 0) {
-        return global;
-    }
-    return defaultPercentage;
+    return general?.percentage ?? defaultPercentage;
 }
