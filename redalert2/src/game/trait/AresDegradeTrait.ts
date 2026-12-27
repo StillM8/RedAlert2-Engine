@@ -6,6 +6,7 @@ import {
     type AresDegradeGeneralRules,
 } from "@/extensions/ares/AresDegrade";
 import { GameSpeed } from "@/game/GameSpeed";
+import { Warhead } from "@/game/Warhead";
 
 /**
  * Antares degradation: buildings of a house that is low on power lose hit
@@ -14,9 +15,9 @@ import { GameSpeed } from "@/game/GameSpeed";
  * The behaviour is entirely opt-in: it only runs when
  * `[General]Degrade.Enabled` is yes, so a vanilla ruleset is unaffected.
  *
- * Antares runs the check on the house's damage-delay timer. This engine has
- * no separate damage-delay rule, so the check runs once per second, which is
- * the same cadence the retail damage delay uses.
+ * Antares uses a per-house DamageDelay timer. Retain this engine's existing
+ * one-base-second pulse here; authored DamageDelay and per-house opt-outs
+ * are outside this bounded ordinary degradation correction.
  */
 export class AresDegradeTrait implements NotifyTick {
     private game: any;
@@ -37,12 +38,19 @@ export class AresDegradeTrait implements NotifyTick {
             return;
         }
         this.ticksUntilNextCheck = GameSpeed.BASE_TICKS_PER_SECOND;
+        // Resolve C4 only if a live building actually needs degradation.
+        // Never invent an attacker, detonate a spread or give a scored kill.
+        let warhead: Warhead | undefined;
         for (const player of this.game.playerList?.getCombatants?.() ?? []) {
             if (!player?.powerTrait?.isLowPower?.()) {
                 continue;
             }
-            for (const building of player.buildings as Iterable<any>) {
-                if (!building?.isBuilding?.() || building.isDestroyed) {
+            // A lethal pulse removes the building from this roster. Inspect
+            // a stable list of the house's buildings, then recheck each live
+            // object's ownership and spawn status before applying damage.
+            for (const building of [...player.buildings as Iterable<any>]) {
+                if (!building?.isBuilding?.() || !building.isSpawned || building.isDestroyed ||
+                    building.isDisposed || building.owner !== player) {
                     continue;
                 }
                 const damage = resolveAresDegradeDamage(building.rules as any, this.general);
@@ -63,7 +71,16 @@ export class AresDegradeTrait implements NotifyTick {
                 if (!hp || hp.getHitPoints() / hp.getMaxHitPoints() <= threshold) {
                     continue;
                 }
-                building.healthTrait?.inflictDamage?.(damage, building, this.game);
+                // Antares uses C4Warhead ReceiveDamage with no attacking
+                // Techno or house. Use the existing ordinary direct-target
+                // damage and destruction path, not a radius detonation or
+                // raw HP write that could leave a zero-HP building in play.
+                const c4 = this.game.rules.combatDamage.c4Warhead;
+                if (!c4) continue;
+                warhead ??= new Warhead(this.game.rules.getWarhead(c4));
+                if (!warhead.canDamage(building, building.tile, building.zone)) continue;
+                const effective = warhead.computeDamage(damage, building, this.game);
+                if (effective > 0) warhead.inflictDamage(effective, building, undefined, this.game);
             }
         }
     }

@@ -24,9 +24,11 @@ export type LowPowerDegradeProbe={
     consumer?:number;
     frailPercentage?:string;
     shortGame?:boolean;
+    c4Verses?:string;
+    frailImmune?:boolean;
 };
 export function runLowPowerDegrade(o:LowPowerDegradeProbe={}){
-    const {mode="bounds",enabled,percentage,normal=9,consumer=17,frailPercentage,shortGame=false}=o;
+    const {mode="bounds",enabled,percentage,normal=9,consumer=17,frailPercentage,shortGame=false,c4Verses="100%",frailImmune=false}=o;
     const cfg=rules.clone(),ar=art.clone();
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.01
@@ -107,11 +109,13 @@ Degrade.Amount=0
 Owner=Indigo,Ochre
 Strength=45
 Power=${mode==="last"?-40:40}
-TechLevel=-1
+TechLevel=${mode==="last"?1:-1}
+${mode==="last"?"ConstructionYard=yes\nFactory=BuildingType\nBaseNormal=yes\nCost=40":""}
 KeepAlive=yes
 Points=50
 Bounty=yes
 Bounty.Value=500
+Immune=${frailImmune?"yes":"no"}
 Degrade.Amount=17
 ${frailPercentage===undefined?"":"Degrade.Percentage="+frailPercentage}
 [WATCH]
@@ -132,8 +136,10 @@ BuildCat=Tech
 BaseNormal=yes
 Degrade.Amount=0
 [DAMAGE]
+Verses=${Array(11).fill(c4Verses).join(",")}
 CellSpread=2
 PercentAtMax=1
+${mode==="last"?"[Indigo]\nStartInMultiplayer.WithConst=yes\n[AI]\nBuildConst=FRAIL":""}
 `));
     ar.mergeWith(new IniFile(["GEN","LOAD","ZERO","CUSTOM","FULL","ZEROAMT","STABLE","FRAIL","WATCH","RECOVERY"]
         .map(n=>`[${n}]\nFoundation=1x1`).join("\n")));
@@ -152,10 +158,13 @@ PercentAtMax=1
         structure("Amber","ZERO",28,21); structure("Amber","CUSTOM",27,20);
     }else if(mode==="recovery"){
         structure("Blue","WATCH",19,21);
-    }else{
+    }else if(mode==="death"){
         structure("Blue","FRAIL",19,21);
-        if(mode==="death")structure("Blue","ZEROAMT",20,21);
+        structure("Blue","ZEROAMT",20,21);
     }
+    // Last-asset worlds instead use already-supported StartInMultiplayer.WithConst
+    // above. Merely setting unitCount=0 still spawns an MCV, so never call
+    // a preplaced building the last asset without checking the whole roster.
     const map=new MapFile().fromString(`[Basic]
 Name=Authored low-power degradation
 MultiplayerOnly=yes
@@ -195,7 +204,8 @@ ${mapRows.join("\n")}`);
     })));
     const playerState=(player:any)=>({power:player.powerTrait.power,drain:player.powerTrait.drain,low:player.powerTrait.isLowPower(),
         credits:player.credits,kills:player.getUnitsKilled(),losses:player.getUnitsLost(),score:player.score,
-        defeated:player.defeated,observer:player.isObserver});
+        defeated:player.defeated,observer:player.isObserver,
+        owned:player.getOwnedObjects(true).map((o:any)=>o.name).sort()});
     const read=()=>{
         const byName=Object.fromEntries(subjects.map(s=>{
             const registered=game.world.hasObjectId(s.id);
@@ -208,7 +218,7 @@ ${mapRows.join("\n")}`);
     };
     type Sample=ReturnType<typeof read>;
     const damage:{tick:number,name:string,hp:number,amount:number,source:number|null,sourcePlayer:string|null}[]=[];
-    const deaths:{tick:number,name:string,id:number,source:number|null,sourcePlayer:string|null}[]=[];
+    const deaths:{tick:number,name:string,id:number,source:number|null,sourcePlayer:string|null,incidental:boolean}[]=[];
     const defeats:{tick:number,name:string}[]=[];
     game.events.subscribe(EventType.InflictDamage,(e:any)=>{
         const s=subjects.find(q=>q.obj===e.target);
@@ -217,7 +227,7 @@ ${mapRows.join("\n")}`);
     });
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{
         const s=subjects.find(q=>q.obj===e.target);
-        if(s)deaths.push({tick:game.currentTick,name:s.key,id:s.id,source:e.attackerInfo?.obj?.id??null,sourcePlayer:e.attackerInfo?.player?.name??null});
+        if(s)deaths.push({tick:game.currentTick,name:s.key,id:s.id,source:e.attackerInfo?.obj?.id??null,sourcePlayer:e.attackerInfo?.player?.name??null,incidental:!!e.incidental});
     });
     game.events.subscribe(EventType.PlayerDefeated,(e:any)=>{defeats.push({tick:game.currentTick,name:e.target.name});});
     const initial=read(),samples:Sample[]=[];
