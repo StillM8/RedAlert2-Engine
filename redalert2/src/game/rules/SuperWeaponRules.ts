@@ -1,3 +1,4 @@
+import { readNpatchLightningStormSounds } from '@/extensions/npatch/LightningStormSounds';
 import type { PhobosEdition } from '@/extensions/phobos/MissionVariables';
 import { SuperWeaponType } from '../type/SuperWeaponType';
 import { parseAresSuperWeaponDefinition, parseSuperWeaponType, type AresSuperWeaponDefinition } from '@/extensions/ares/AresSuperWeapons';
@@ -22,6 +23,8 @@ export class SuperWeaponRules {
     /** Raw Type= value; custom Ares handlers must not be coerced to vanilla. */
     public typeId?: string;
     public ares?: AresSuperWeaponDefinition;
+    /** Legacy strike presentation, separate from Ares eligibility. */
+    public npatchLightningSounds?: readonly string[];
     public uiName: string;
     public weaponType?: string;
     public nukePayload?: string;
@@ -50,6 +53,8 @@ export class SuperWeaponRules {
         this.typeId = ini.getString("Type") || undefined;
         this.type = parseSuperWeaponType(this.typeId);
         this.ares = parseAresSuperWeaponDefinition(ini);
+        this.npatchLightningSounds = this.type === SuperWeaponType.LightningStorm
+            ? readNpatchLightningStormSounds(ini) : undefined;
         const type = this.typeId?.toLocaleLowerCase("en-US");
         if (this.ares && type === "psychicdominator") {
             if (!this.ares.swRange?.length) this.ares.swRange = [general?.dominatorCaptureRange ?? 1];

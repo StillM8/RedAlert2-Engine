@@ -11,6 +11,7 @@ import { Game } from "@/game/Game";
 import { resolveAresSuperWeaponRange } from "@/game/superweapon/AresSuperWeaponRange";
 import { isLightningStormTileInRange } from "@/game/superweapon/LightningStormRange";
 import { resolveAresLightningRodCloudTile } from "@/extensions/ares/AresLightningRods";
+import { resolveNpatchLightningStormSounds } from "@/extensions/npatch/LightningStormSounds";
 import type { AresLightningStormSettings } from "@/extensions/ares/AresSuperWeapons";
 enum LightningStormState {
     Approaching,
@@ -159,7 +160,10 @@ export class LightningStormEffect extends SuperWeaponEffect {
                         const bridge = game.map.tileOccupation.getBridgeOnTile(tile);
                         const elevation = bridge?.tileElevation ?? 0;
                         const zone = game.map.getTileZone(tile);
-                        warhead.detonate(game as any, settings.damage, tile, elevation, Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + elevation), zone, bridge ? CollisionType.OnBridge : CollisionType.None, game.createTarget(bridge, tile), { player: this.owner, weapon: undefined, aresIgnoreLightningRod: this.ignoreLightningRod } as any, false, undefined, undefined, true);
+                        const npatchLightningSounds = resolveNpatchLightningStormSounds(
+                            game.rules.npatchEdition, this.settings.npatchSounds, this.settings.sounds,
+                        );
+                        warhead.detonate(game as any, settings.damage, tile, elevation, Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + elevation), zone, bridge ? CollisionType.OnBridge : CollisionType.None, game.createTarget(bridge, tile), { player: this.owner, weapon: undefined, aresIgnoreLightningRod: this.ignoreLightningRod } as any, false, undefined, undefined, true, undefined, false, npatchLightningSounds);
                         // The authored presentation of the strike: the bolt
                         // that comes down, the explosion where it lands and
                         // the debris it leaves behind. Antares draws the bolt

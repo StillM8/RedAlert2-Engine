@@ -765,7 +765,7 @@ export class SuperWeaponsTrait {
                     }));
                     break;
                 case SuperWeaponType.LightningStorm: {
-                    const settings = createAresLightningStormSettings(e.ares);
+                    const settings = createAresLightningStormSettings(e.ares, e.npatchLightningSounds);
                     const lightningStorm = r.rules.general.lightningStorm;
                     lightningStormEffect = new LightningStormEffect(
                         o, i, s, e.ares?.swDeferment, e.ares?.swRange,

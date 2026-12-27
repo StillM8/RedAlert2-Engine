@@ -629,7 +629,13 @@ export class SoundHandler {
     }
     private handleWarheadDetonateSound(event: any): void {
         if (event.isLightningStrike) {
-            this.worldSound.playEffect(SoundKey.LightningSounds, event.position);
+            const sounds: readonly string[] | undefined = this.game.rules?.npatchEdition === "extended-169"
+                ? event.npatchLightningSounds : undefined;
+            // Cosmetic selection never consumes the authoritative game's PRNG.
+            const name = sounds?.length
+                ? sounds[sounds.length === 1 ? 0 : Math.floor(Math.random() * sounds.length)]
+                : SoundKey.LightningSounds;
+            this.worldSound.playEffect(name, event.position);
         }
     }
     private handleObjectDestroySound(event: any): void {

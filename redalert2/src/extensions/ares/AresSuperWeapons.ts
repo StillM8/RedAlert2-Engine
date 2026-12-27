@@ -458,12 +458,15 @@ export interface AresLightningStormSettings {
     readonly cloudHeight?: number;
     /** The sounds the storm plays. */
     readonly sounds?: readonly string[];
+    /** Scoped legacy strike cue, separate from Ares definition admission. */
+    readonly npatchSounds?: readonly string[];
     /** Whether the storm prints a text message. */
     readonly printText?: boolean;
 }
 
 export function createAresLightningStormSettings(
     definition?: AresSuperWeaponDefinition,
+    npatchSounds?: readonly string[],
 ): Readonly<AresLightningStormSettings> {
     return Object.freeze({
         duration: definition?.lightningDuration,
@@ -483,6 +486,7 @@ export function createAresLightningStormSettings(
         boltExplosion: definition?.lightningBoltExplosion,
         cloudHeight: definition?.lightningCloudHeight,
         sounds: definition?.lightningSounds,
+        ...(npatchSounds?.length ? { npatchSounds: Object.freeze(npatchSounds.slice()) } : {}),
         printText: definition?.lightningPrintText,
     });
 }

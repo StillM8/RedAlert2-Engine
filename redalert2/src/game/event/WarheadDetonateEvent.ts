@@ -14,6 +14,8 @@ export class WarheadDetonateEvent {
         public readonly sourceObject?: any,
         public readonly rippleRadius: number = 0,
         public readonly npatchImpactRipple: boolean = false,
+        /** Authored per-storm bolt cue candidates; never simulation state. */
+        public readonly npatchLightningSounds?: readonly string[],
     ) {
         this.type = EventType.WarheadDetonate;
     }

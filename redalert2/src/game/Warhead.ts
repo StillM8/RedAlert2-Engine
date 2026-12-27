@@ -874,7 +874,7 @@ export class Warhead {
     detonate(gameWorld: GameWorld, baseDamage: number, centerTile: Position, elevation: number, centerCoords: Vector3, zone: ZoneType, collisionType: CollisionType | undefined, target: {
         obj?: GameObject;
         getBridge?(): GameObject;
-    }, weaponInfo: WeaponInfo | undefined, friendly: boolean, areaEffectSmudge: string | undefined, customSpread?: number, isWeatherStorm = false, targetFilter?: (object: GameObject, tile: Position) => boolean, areaDetonation = false): void {
+    }, weaponInfo: WeaponInfo | undefined, friendly: boolean, areaEffectSmudge: string | undefined, customSpread?: number, isWeatherStorm = false, targetFilter?: (object: GameObject, tile: Position) => boolean, areaDetonation = false, npatchLightningSounds?: readonly string[]): void {
         const weapon = weaponInfo?.weapon ?? this.createDummyWeaponInfo() as any;
         const sourceObj = weaponInfo?.obj;
         const sourcePlayer = weaponInfo?.player ?? weaponInfo?.obj?.owner;
@@ -1280,6 +1280,7 @@ export class Warhead {
              sourceObj,
              this.rules.rippleRadius,
              this.rules.npatchImpactRipple === true && weaponInfo?.ordinaryProjectileImpact === true,
+             isWeatherStorm ? npatchLightningSounds : undefined,
          ));
         this.playAresIonCannonBlast(gameWorld, centerTile, centerCoords);
 
