@@ -1117,7 +1117,14 @@
       "item": "Aircraft landing restriction",
       "acceptance": "Force-move fighter to non-landing-capable building without accepting invalid dock.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFighterDockRestriction.test.ts",
+        "notes": "NPatchExtended169FighterLandingRestriction.md",
+        "scope": "Evidence-only actual airport-bound damaged fighter force movement across plain, repair, naval-flagged docks without invalid ground/dock/reservation while real alternate friendly helipad reservation/dock and ground repair continue; stock and repeated hashes.",
+        "candidateRevision": "c761f369dfca4a9f884f4e5e10792b2ed65866dc",
+        "limitation": "Existing scoped traversal/docking route, no runtime change or comparative native timing/geometry. Real retail aircraft/airfield types not qualified."
+      }
     },
     {
       "id": "B51",
@@ -1546,7 +1553,15 @@
       "item": "Slave liberator attribution",
       "acceptance": "Storm/dominator destruction of slave miner transfers liberated slaves to actual killer's house.",
       "area": "ownership",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSlaveLiberation.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-slave-liberation.ts",
+        "notes": "NPatchExtended169SlaveLiberation.md",
+        "scope": "Evidence-only actual spawned slave workforce, Lightning Storm and Psychic Dominator lethal effects attributed to actual caster including remote player; same worker IDs transition exactly once, nonlethal/ordinary/stock and strict matched-roster rebind controls.",
+        "candidateRevision": "0b53871f7f538d23d2f0fff3feca4a96457fa806",
+        "limitation": "Existing tested caster attribution, no runtime change. No arbitrary private miner roster rollback, live original/native crossplay or full save UI."
+      }
     },
     {
       "id": "B95",
@@ -1591,14 +1606,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 55,
+    "scoped-test-candidate": 57,
     "shared-route-unqualified": 0,
-    "unqualified": 69
+    "unqualified": 67
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "0d8c01e823a2317dc427ad1fb9869c47f9f0fbc5"
+  "candidateRevision": "c761f369dfca4a9f884f4e5e10792b2ed65866dc"
 }
