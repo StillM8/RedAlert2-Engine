@@ -1,3 +1,4 @@
+import {EnterTransportOrder} from "@/game/order/EnterTransportOrder";
 import { DataStream } from "@/data/DataStream";
 import { Action } from "@/game/action/Action";
 import { OrderType } from "@/game/order/OrderType";
@@ -269,6 +270,8 @@ export class OrderUnitsAction extends Action {
             // unrelated priority order or consume a formation destination.
             // Other explicit gameplay orders retain normal validation.
             if (baseOrder instanceof MoveOrder && (baseOrder.rejectsPhobosManualMove() || baseOrder.rejectsNpatchSaleRepack())) continue;
+            // An explicit refused embark request is not a ground-move command.
+            if (baseOrder instanceof EnterTransportOrder && baseOrder.rejectsNpatchTrappedTransport()) continue;
             if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
                 const target = baseOrder.unresolvedMorphTarget();
                 if (target !== undefined) {

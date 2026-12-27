@@ -1,3 +1,4 @@
+import {isNpatchTrappedTransport} from "@/extensions/npatch/TrappedTransport";
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
@@ -39,7 +40,11 @@ export class EnterTransportOrder extends Order {
             !this.game.areFriendly(this.target.obj, this.sourceObject) ||
             (!this.sourceObject.isVehicle() && !this.sourceObject.isInfantry()));
     }
+    rejectsNpatchTrappedTransport(): boolean {
+        return isNpatchTrappedTransport(this.game.rules?.npatchEdition, this.target?.obj);
+    }
     isAllowed(): boolean {
+        if (this.rejectsNpatchTrappedTransport()) return false;
         const target = this.target.obj;
         const source = this.sourceObject;
         // A unit stacked on a different layer than the transport (e.g. on a bridge
@@ -59,6 +64,7 @@ export class EnterTransportOrder extends Order {
             !source.mindControllerTrait?.isActive());
     }
     process(): (EnterTransportTask | CallbackTask)[] {
+        if (this.rejectsNpatchTrappedTransport()) return [];
         const source = this.sourceObject;
         const target = this.target.obj;
         if (this.game.map.terrain.getPassableSpeed(target.tile, source.rules.speedType, source.isInfantry(), source.onBridge)) {
@@ -66,6 +72,7 @@ export class EnterTransportOrder extends Order {
         }
         return [
             new CallbackTask(() => {
+                if (isNpatchTrappedTransport(this.game.rules?.npatchEdition,target)) return;
                 target.unitOrderTrait.addTask(new MoveTask(this.game, source.tile, source.onBridge));
                 target.unitOrderTrait.addTask(new CallbackTask(() => {
                     if (this.game.map.terrain.getPassableSpeed(target.tile, source.rules.speedType, source.isInfantry(), source.onBridge)) {
