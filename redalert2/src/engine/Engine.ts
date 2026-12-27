@@ -665,6 +665,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-ordinary-action-identity-v1"));
         // Organic parasite damage waits for the shared vehicle rocking cycle in all editions.
         crc.append(stringUtils.binaryStringToUint8Array("|organic-parasite-rocking-cadence-v1"));
+        // Scripted solo outcomes use the canonical authored human and resolved target slot.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-outcome-identity-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v42:" + this.getNpatchEdition()));
