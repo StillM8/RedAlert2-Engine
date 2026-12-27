@@ -212,6 +212,9 @@ export class SoundHandler {
                     this.weaponLoopHandles.delete(event.target);
                 }
                 break;
+            case EventType.ObjectSell:
+                this.handlePhobosObjectSellSound(event);
+                break;
             case EventType.ObjectSpawn:
                 this.handleObjectSpawnSound(event);
                 break;
@@ -635,6 +638,18 @@ export class SoundHandler {
             // lost, instead of the retail "unit lost" line.
             this.eva.play(target.rules.evaLost ?? 'EVA_UnitLost');
         }
+    }
+    /** Phobos sale audio belongs to the selling player, not the map location. */
+    private handlePhobosObjectSellSound(event: any): void {
+        const target = event.target;
+        if (this.game.rules?.phobosEdition !== "0.4.0.2" || !target ||
+            target.owner !== this.player || !(target.isBuilding() || target.isVehicle())) return;
+        const ini = target.rules.ini;
+        const sound = ini?.getString("SellSound")?.trim() || SoundKey.SellSound;
+        const eva = ini?.getString("EVA.Sold")?.trim() ||
+            (target.isBuilding() ? "EVA_StructureSold" : "EVA_UnitSold");
+        this.sound.play(sound, ChannelType.Effect);
+        this.eva.play(eva);
     }
     private handleObjectSpawnSound(event: any): void {
         const gameObject = event.gameObject;
