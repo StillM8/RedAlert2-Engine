@@ -886,7 +886,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "ce1ad9996d4f6424cda5b1ad27078c160ec7fddf",
+        "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -1001,7 +1001,15 @@
       "item": "Docked fighter repair",
       "acceptance": "Allow Repair IFV to heal eligible fighter at airfield.",
       "area": "repair",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDockedFighterRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
+        "notes": "NPatchExtended169DockedFighterRepair.md",
+        "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
+        "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7",
+        "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
+      }
     },
     {
       "id": "B37",
@@ -1193,7 +1201,15 @@
       "item": "Sensor placement indicator",
       "acceptance": "Distinct cloak and detection radii: display the sensor range when placing detector.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSensorPlacement.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sensor-placement.ts",
+        "notes": "NPatchExtended169SensorPlacement.md",
+        "scope": "Actual paid placement and existing detector circles use finite positive SensorsSight distinct from CloakRadiusInCells for authored #169 reference circle; hover overlap/placement real geometry; stock/nonarray/plain unarmed and explicit Antares controls. Actual final authoritative hashes unchanged.",
+        "candidateRevision": "c3639af71579e47ca955811f67eae5f987b0a99b",
+        "limitation": "Presentation only, no original pixels/native or zero/negative unsupported radius; no change when circle not requested or explicit Antares override."
+      }
     },
     {
       "id": "B54",
@@ -1701,14 +1717,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 65,
+    "scoped-test-candidate": 67,
     "shared-route-unqualified": 0,
-    "unqualified": 59
+    "unqualified": 57
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "ce1ad9996d4f6424cda5b1ad27078c160ec7fddf"
+  "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7"
 }
