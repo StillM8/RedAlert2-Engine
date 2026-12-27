@@ -163,7 +163,7 @@ export class VeteranTrait implements NotifyTargetDestroy {
         if (!recipient || this.veteranLevel >= this.veteranRules.veteranCap)
             return;
         let targetPrice = getEffectiveCost(target.rules);
-        let thresholdScale = 1;
+        let threshold = this.promotionThresh;
         if (gameManager?.rules?.npatchEdition === "extended-169") {
             // #169 B55: price the victim against its own house, and each
             // recipient against its own house. Never borrow the victim's
@@ -176,10 +176,13 @@ export class VeteranTrait implements NotifyTargetDestroy {
                 const ownerThreshold = ownerPrice * ratio + 1;
                 // Store the award in the existing nominal XP scale. A plant
                 // gained/lost later must not reprice already earned progress.
-                if (ownerThreshold > 0) thresholdScale = this.promotionThresh / ownerThreshold;
+                if (ownerThreshold > 0) threshold = ownerThreshold;
             }
         }
-        const xpGain = targetPrice * (target.veteranLevel + 1) * recipient.multiplier * thresholdScale;
+        const award = targetPrice * (target.veteranLevel + 1) * recipient.multiplier;
+        // Divide the award first: an exactly full rank must remain one,
+        // not 0.999… due to rounding a precomputed price multiplier.
+        const xpGain = threshold === this.promotionThresh ? award : (award / threshold) * this.promotionThresh;
         if (this.gainXP(xpGain) && gameManager) {
             this.handlePromotion(this.gameObject, gameManager);
         }

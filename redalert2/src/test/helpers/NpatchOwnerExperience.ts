@@ -1,5 +1,7 @@
 import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
+import {captureWorldState,restoreWorldState} from "@/game/state/WorldStateSnapshot";
+import {captureExtensionState,restoreExtensionState} from "@/game/state/ExtensionStateSnapshot";
 import {OrderType} from "@/game/order/OrderType";
 import {EventType} from "@/game/event/EventType";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
@@ -8,7 +10,7 @@ import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 
 /** Both houses use the same vehicle/infantry types. Only local ownership of
  * the industrial plant varies. Orders go through the normal skirmish queue. */
-export function runOwnerExperience(edition:NpatchEdition, bluePlant:boolean, amberPlant:boolean, sellBetween=false) {
+export function runOwnerExperience(edition:NpatchEdition, bluePlant:boolean, amberPlant:boolean, sellBetween=false, checkpoint?:{bind:(game:any,shooter:any)=>void;trace:number[]}, prices={vehicle:100,infantry:75,unitsBonus:0.5}) {
     const cfg=rules.clone(), graphics=art.clone();
     cfg.mergeWith(new IniFile(`[General]
 VeteranRatio=1
@@ -20,12 +22,12 @@ Strength=100
 Cost=200
 Owner=Indigo,Ochre
 FactoryPlant=yes
-UnitsCostBonus=0.5
+UnitsCostBonus=${prices.unitsBonus}
 InfantryCostBonus=0.8
 [VAN]
 Strength=150
 Armor=steel
-Cost=100
+Cost=${prices.vehicle}
 Trainable=yes
 ROT=15
 Sight=14
@@ -45,7 +47,7 @@ Warhead=DAMAGE
 Inviso=yes
 AG=yes
 [MECHANIC]
-Cost=75
+Cost=${prices.infantry}
 Strength=8
 [Clear]
 Track=100%
@@ -83,7 +85,8 @@ ${amberPlant?"3=Amber,WORKS,256,27,20,0,None,0,0,1,Guard,0,0,0,0,0":""}
     if(!shooter||targets.length!==2)throw Error("Missing authored combatants");
     const kills:number[]=[],states:Array<{level:number;xp:number}>=[];
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.attackerInfo?.obj===shooter)kills.push(e.target.id);});
-    const step=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
+    let tracing=false;
+    const step=()=>{turns.doGameTurn(game.currentTick*turns.getTurnMillis());if(tracing)checkpoint!.trace.push(game.getHash());};
     const until=(condition:()=>boolean)=>{for(let i=0;i<240&&!condition();i++)step();if(!condition())throw Error("Expected skirmish event did not occur");};
     try {
         for(const [i,target] of targets.entries()){
@@ -95,7 +98,34 @@ ${amberPlant?"3=Amber,WORKS,256,27,20,0,None,0,0,1,Guard,0,0,0,0,0":""}
                 if(!plant)throw Error("Missing plant to sell");
                 actions.sellBuilding(plant.id);until(()=>!game.world.hasObjectId(plant.id));
             }
+            if(i===0&&checkpoint){
+                // Restore after the first kill and completed sale, not while a
+                // terminal infantry target or a build-down still owns a task.
+                for(let t=0;t<45;t++)step();
+                checkpoint.bind(game,shooter);tracing=true;
+            }
         }
+        if(tracing)for(let t=0;t<40;t++)step();
         return {states,kills,targets:targets.map(o=>o.id)};
     } finally {turns.dispose();game.dispose();}
+}
+
+/** Two independent engine instances, each reproducing the same object
+ * roster. Displace the second shooter's actual saved XP before strict rebind.
+ * This is a checkpoint test, not a claims test for the full save-game UI. */
+export function rebindOwnerExperience(){
+    let saved:any,firstHash=0,displaced=false,restored=false,snapshotEqual=false;
+    const capture=(game:any)=>JSON.parse(JSON.stringify({world:captureWorldState(game),extension:captureExtensionState(game)}));
+    const left:number[]=[],right:number[]=[];
+    const source=runOwnerExperience("extended-169",true,true,true,{trace:left,bind:(game)=>{
+        saved=capture(game);firstHash=game.getHash();
+    }});
+    const rebound=runOwnerExperience("extended-169",true,true,true,{trace:right,bind:(game,shooter)=>{
+        shooter.veteranTrait.restoreState({level:0,xp:0});displaced=game.getHash()!==firstHash;
+        restoreWorldState(game,saved.world,{strict:true,unspawnObject:o=>game.restoreUnspawnedObject(o),spawnObject:(o,t)=>game.restoreSpawnedObject(o,t)});
+        restoreExtensionState(game,saved.extension,{strict:true,superWeaponWorld:game});
+        restored=game.getHash()===firstHash;
+        snapshotEqual=JSON.stringify(capture(game))===JSON.stringify(saved);
+    }});
+    return {source,rebound,displaced,restored,snapshotEqual,left,right};
 }

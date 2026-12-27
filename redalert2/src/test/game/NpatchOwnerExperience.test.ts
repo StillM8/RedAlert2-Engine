@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {runOwnerExperience} from "../helpers/NpatchOwnerExperience";
+import {rebindOwnerExperience,runOwnerExperience} from "../helpers/NpatchOwnerExperience";
 const run=(...args:Parameters<typeof runOwnerExperience>)=>{
     const r=runOwnerExperience(...args);expect(r.kills).toEqual(r.targets);return r.states;
 };
@@ -24,4 +24,16 @@ test("B55: selling the killer's plant between kills preserves previously earned 
     expect(first.xp).toBeCloseTo(60*101/51-101,8);
     expect(second.level).toBe(1);
     expect(second.xp).toBeCloseTo(first.xp+60,8);
+});
+
+test("B55: a strict fresh-instance rebind restores fractional XP after sale and matches every subsequent tick",()=>{
+    const r=rebindOwnerExperience();expect(r.displaced).toBe(true);expect(r.restored).toBe(true);
+    expect(r.snapshotEqual).toBe(true);expect(r.rebound).toEqual(r.source);
+    expect(r.left.length).toBeGreaterThan(40);expect(r.right).toEqual(r.left);
+});
+
+test("B55: an exact owner-priced threshold promotes on that kill, not the next one",()=>{
+    // Nominal 14 + 1 = 15, discounted floor(14 * .75) + 1 = 11.
+    const states=run("extended-169",true,false,false,undefined,{vehicle:14,infantry:11,unitsBonus:0.75});
+    expect(states).toEqual([{level:1,xp:0},{level:2,xp:0}]);
 });
