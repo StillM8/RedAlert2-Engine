@@ -1,3 +1,4 @@
+import { blocksNpatchRadarDemolition } from "@/extensions/npatch/RadarDemolition";
 import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
@@ -104,7 +105,7 @@ export class DefaultActionHandler {
         return this._onOrder.asEvent();
     }
     static factory(renderableManager: any, unitSelection: any, unitSelectionHandler: any, currentPlayer: any, map: any, game: any, audioVisualRules: any): DefaultActionHandler {
-        const handler = new DefaultActionHandler(renderableManager, currentPlayer, audioVisualRules, map);
+        const handler = new DefaultActionHandler(renderableManager, currentPlayer, audioVisualRules, map, game);
         const selectAction = new SelectAction(game, unitSelectionHandler, currentPlayer);
         handler.selectAction = selectAction;
         if (currentPlayer && !currentPlayer.isObserver) {
@@ -132,7 +133,7 @@ export class DefaultActionHandler {
         }
         return handler;
     }
-    constructor(private readonly renderableManager: any, private readonly currentPlayer: any, private readonly audioVisualRules: any, private readonly map: any) { }
+    constructor(private readonly renderableManager: any, private readonly currentPlayer: any, private readonly audioVisualRules: any, private readonly map: any, private readonly game: any) { }
     private createOrderTarget(hover: any): Target {
         return new Target(hover?.gameObject, hover?.tile, this.map.tileOccupation);
     }
@@ -260,7 +261,7 @@ export class DefaultActionHandler {
         if (!actions.length) {
             return undefined;
         }
-        return actions.reduce((best: any, entry: any) => {
+        const chosen = actions.reduce((best: any, entry: any) => {
             if (!best) {
                 return entry.action instanceof SelectAction ? entry.action : entry.action.set(entry.unit, entry.target);
             }
@@ -277,6 +278,17 @@ export class DefaultActionHandler {
                     : entry.action.set(entry.unit, entry.target)
                 : best;
         }, undefined);
+        // Inspect the actual winning group command. Even when the selected
+        // gun unit appears to be the leader, the other actors receive the
+        // same action and its priority fallbacks. Preserve valid ordinary
+        // non-demolition commands (e.g. explicit move or occupy).
+        if (minimap && !(chosen instanceof SelectAction) && blocksNpatchRadarDemolition(
+            this.game, this.currentPlayer, selected, chosen.target?.obj, chosen.orderType, unit => {
+                const order = new OrderFactory(this.game, this.map).create(chosen.orderType, this.game.getUnitSelection());
+                order.set(unit, chosen.target);
+                return (order.singleSelectionRequired && selected.length > 1) || (order.isValid() && order.isAllowed());
+            })) return undefined;
+        return chosen;
     }
     getPointerType(minimap: boolean): PointerType {
         if (this.mostSignificantAction instanceof SelectAction) {
