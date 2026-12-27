@@ -203,7 +203,7 @@ export class Building extends Techno {
             building.traits.add(building.aresSpyEffectTrait);
         }
         if (rules.numberOfDocks) {
-            building.dockTrait = new DockTrait(building as any, world, rules.numberOfDocks, art.dockingOffsets);
+            building.dockTrait = new DockTrait(building as any, world, rules.numberOfDocks, art.dockingOffsets, gameRules.npatchEdition === "extended-169");
             building.traits.add(building.dockTrait);
             if (rules.helipad) {
                 building.helipadTrait = new HelipadTrait();

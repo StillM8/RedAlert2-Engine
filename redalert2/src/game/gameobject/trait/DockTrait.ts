@@ -1,3 +1,6 @@
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { MovementZone } from "@/game/type/MovementZone";
+import { SpeedType } from "@/game/type/SpeedType";
 import { fnv32aStrings } from "@/util/math";
 import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
@@ -30,6 +33,7 @@ interface Building {
     };
     rules: {
         unitRepair?: boolean;
+        unitReload?: boolean;
         refinery?: boolean;
         naval: boolean;
     };
@@ -53,6 +57,10 @@ interface Unit {
     owner: any;
     rules: {
         consideredAircraft?: boolean;
+        organic?: boolean;
+        locomotor?: LocomotorType;
+        movementZone?: MovementZone;
+        speedType?: SpeedType;
         landable?: boolean;
         dock: string[];
         naval: boolean;
@@ -98,7 +106,7 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
     private unitsByDockNumber: (Unit | undefined)[];
     private reservedDocks: (Unit | undefined)[];
     private dockTiles: Tile[] = [];
-    constructor(building: Building, tiles: Tiles, numberOfDocks: number, dockingOffsets: DockOffset[]) {
+    constructor(building: Building, tiles: Tiles, numberOfDocks: number, dockingOffsets: DockOffset[], private readonly npatchOrganicNavalRepair = false) {
         this.building = building;
         this.tiles = tiles;
         this.numberOfDocks = numberOfDocks;
@@ -345,7 +353,19 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
         const offset = this.getDockOffset(dockIndex);
         return this.tiles.getByMapCoords(Math.floor((mapPos.x + offset.x) / Coords.LEPTONS_PER_TILE), Math.floor((mapPos.y + offset.z) / Coords.LEPTONS_PER_TILE));
     }
+    /** #169 B31: living water-going ships (dolphin/squid classes) do
+     * not qualify for repair at a dedicated naval repair service. A named
+     * Dock= entry must not re-admit them. Other docking modes stay intact. */
+    rejectsNpatchOrganicNavalRepair(unit: Unit): boolean {
+        return this.npatchOrganicNavalRepair && !!this.building.unitRepairTrait &&
+            this.building.rules.naval && this.building.rules.unitRepair === true &&
+            !this.building.helipadTrait && !this.building.rules.unitReload && !this.building.rules.refinery &&
+            unit.isVehicle() && unit.rules.organic === true && unit.rules.naval === true &&
+            unit.rules.locomotor === LocomotorType.Ship &&
+            unit.rules.movementZone === MovementZone.Water && unit.rules.speedType === SpeedType.Float;
+    }
     isValidUnitForDock(unit: Unit): boolean {
+        if (this.rejectsNpatchOrganicNavalRepair(unit)) return false;
         const isRepairableVehicle = this.building.unitRepairTrait &&
             unit.isVehicle() &&
             !this.building.helipadTrait &&

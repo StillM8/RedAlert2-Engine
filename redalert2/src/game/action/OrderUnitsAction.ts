@@ -1,3 +1,4 @@
+import { DockOrder } from "@/game/order/DockOrder";
 import { AttackOrder } from "@/game/order/AttackOrder";
 import {EnterTransportOrder} from "@/game/order/EnterTransportOrder";
 import { DataStream } from "@/data/DataStream";
@@ -273,6 +274,7 @@ export class OrderUnitsAction extends Action {
             if (baseOrder instanceof MoveOrder && (baseOrder.rejectsPhobosManualMove() || baseOrder.rejectsNpatchSaleRepack())) continue;
             // An explicit refused embark request is not a ground-move command.
             if (baseOrder instanceof EnterTransportOrder && baseOrder.rejectsNpatchTrappedTransport()) continue;
+            if (baseOrder instanceof DockOrder && baseOrder.rejectsNpatchOrganicNavalRepair()) continue;
             // A human direct attack refused by #169 B41 is not a request to
             // approach the protected target or to issue another priority order.
             if (baseOrder instanceof AttackOrder &&
