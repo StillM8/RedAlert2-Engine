@@ -450,6 +450,20 @@ export class Projectile {
             const color = new THREE.Color(weaponRules.isHouseColor
                 ? this.gameObject.fromPlayer.color.asHex()
                 : 0xff0000);
+            // #169 B22: the directly emitted, single-color laser should
+            // display its authored inner RGB instead of unconditional red.
+            // Retain house-color priority and existing defaults. Native
+            // outer layers/spreads and compound beam styles are unqualified.
+            const inner = weaponRules.laserInnerColor;
+            if (this.rules.npatchEdition === "extended-169" &&
+                !weaponRules.isHouseColor && inner && !weaponRules.laserOuterColor &&
+                weaponRules.laserOuterSpread === 0 &&
+                !weaponRules.isElectricBolt && !weaponRules.isRadBeam &&
+                !weaponRules.isSonic && !weaponRules.isMagBeam &&
+                !weaponRules.aresWeaponVisuals?.waveIsLaser &&
+                !weaponRules.aresWeaponVisuals?.waveIsBigLaser) {
+                color.setRGB(inner[0] / 255, inner[1] / 255, inner[2] / 255);
+            }
             const duration = weaponRules.laserDuration /
                 GameSpeed.BASE_TICKS_PER_SECOND /
                 this.gameSpeed.value;
