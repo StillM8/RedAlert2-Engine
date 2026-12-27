@@ -647,6 +647,8 @@ export class Engine {
         // Explicit future solo selection checkpoint and assigned airport descent compatibility.
         crc.append(stringUtils.binaryStringToUint8Array("|pending-solo-campaign-selection-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|assigned-airport-descent-checkpoint-v1"));
+        // Canonical explicit solo local actor for ordinary action admission.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-ordinary-action-identity-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v39:" + this.getNpatchEdition()));
