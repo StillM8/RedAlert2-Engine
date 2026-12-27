@@ -951,7 +951,11 @@
         "notes": "NPatchExtended169PersistentBunker.md",
         "scope": "Actual owned permanent CanBeOccupied battle bunker receives hostile red-health damage, retains occupant, voluntarily exits/reenters, ordinary capacity and later single attributed host destruction; already-red authored TechLevel and civilian/stock controls.",
         "candidateRevision": "e9693aa5892ff8bd3da6649783ad0156ac7563f6",
-        "limitation": "Finite authored TechLevel != -1 explicit #169 only. Active red-garrison cold restore, complex raid/assault combinations, native client and retail content unqualified."
+        "supplementalTest": "redalert2/src/test/game/NpatchRedBunkerCheckpoint.test.ts",
+        "supplementalNotes": "NPatchExtended169RedBunkerCheckpoint.md",
+        "supplementalRevision": "1d812b28ecdeba0d656bdbab02d1ed62e3e14e49",
+        "supplementalScope": "Evidence-only actual red-health occupied bunker settled strict cold checkpoint with dynamic primary cooldown and canonical limbo references, two-house recorded actions, 405 future hash rows, actual reverse re-entry shot and lethal cleanup, six atomic tamper refusals and stock evacuation control.",
+        "limitation": "Finite authored TechLevel != -1 explicit #169 only. Active evacuation/attack task codec, complex raid/assault combinations, native client and retail content unqualified."
       }
     },
     {
@@ -1314,7 +1318,15 @@
       "item": "Garrison firing XP",
       "acceptance": "Award the kill to actual firing occupant rather than the next queued shooter.",
       "area": "veterancy",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchGarrisonExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-garrison-experience.ts",
+        "notes": "NPatchExtended169GarrisonFiringExperience.md",
+        "scope": "Actual delayed ordinary dynamic garrison primary fired by entrant before evacuation and different entrant re-entry; original surviving trainable shooter receives XP at real impact, unchanged host/house score; dead/untrainable/static/stock/same-weapon controls, fire-time provenance hash, active marker rejection and settled strict XP checkpoint with 133 matching future ticks.",
+        "candidateRevision": "f35e21d3e2ef6e373b2dc9007b38b505d8ae4821",
+        "limitation": "Explicit #169 only, ordinary dynamic primary, no native rotating shooter cadence, special projectile types or active-projectile restore."
+      }
     },
     {
       "id": "B67",
