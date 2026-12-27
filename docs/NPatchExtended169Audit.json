@@ -878,7 +878,7 @@
         "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
         "notes": "NPatchExtended169RadarDemolition.md",
         "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
-        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
+        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
         "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
       }
     },
@@ -894,7 +894,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
+        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -920,7 +920,15 @@
       "item": "Transport crash evacuation",
       "acceptance": "Ground crash of passenger-carrying helicopter permits surviving passengers to leave; compare airborne death.",
       "area": "transport",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchGroundedTransportSurvival.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-grounded-transport-survival.ts",
+        "notes": "NPatchExtended169GroundedTransportSurvival.md",
+        "scope": "Actual already landed flat ground crashable considered-aircraft Jumpjet helicopter carrying two genuine infantry, ordinary attributable lethal shot, no Explodes/DeathWeapon/Ares override. Both canonical riders evacuate, original owner/world/map restored, one carrier loss, no-space with eight actual blockers kills both; stock, airborne crash-to-land, exploding/noncrashable, explicit Ares0/100 controls.",
+        "candidateRevision": "3b6ca84ff832492bf63f4de2185b1888a85e819d",
+        "limitation": "Explicit #169 already-landed ordinary nonexploding helicopter only; airborne crash-on-land semantics, bridge/varied terrain, other classes/cargo, active checkpoint and native unqualified."
+      }
     },
     {
       "id": "B30",
@@ -1023,7 +1031,7 @@
         "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
         "notes": "NPatchExtended169DockedFighterRepair.md",
         "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
-        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
+        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
         "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
       }
     },
@@ -1447,9 +1455,12 @@
         "test": "redalert2/src/test/game/ArmorVersesModes.test.ts",
         "browser": "redalert2/scripts/qualify-armor-verses-modes.ts",
         "notes": "ArmorVersesIndependentFlags.md",
+        "independentModeNotes": "ArmorVersesIndependentModes.md",
+        "independentModeRevision": "cd9537dfbb6d9f697a60fa01eb248b0c3ffe1283",
+        "independentModeScope": "Actual dual static-weapon retaliation uses allowed secondary instead of prohibited 1% primary under stock/#169; shared mode correction with zero explicitly allowed passive/retaliate and existing generic obstacle fallback. Prior ordinary single-weapon B67 controls unchanged.",
         "scope": "Evidence-only 24 actual ordinary standard steel array 0/1/2/3% × force-fire/retaliation/passive acquisition × stock/#169; exact HP and real event/hash samples byte-identical baseline/candidate. Shared Ares named custom armor flag ordering fix separately measured and fingerprinted.",
         "candidateRevision": "859aad9196140c006d7739fe7bb952dfbde7d7c0",
-        "limitation": "No NPatch runtime change for B67; custom armor/manual permutations separate bounded Ares evidence, complex multiweapon acquisition, unknown inherited aliases, arbitrary checkpoints and native not qualified."
+        "limitation": "No NPatch runtime change for B67; custom armor/manual permutations separate bounded Ares evidence, bounded dual-static-weapon ordinary 1% primary retaliation strengthened by Batch53 independent mode correction; complex multiweapon acquisition, unknown inherited aliases, arbitrary checkpoints and native not qualified."
       }
     },
     {
@@ -1749,14 +1760,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 71,
+    "scoped-test-candidate": 72,
     "shared-route-unqualified": 0,
-    "unqualified": 53
+    "unqualified": 52
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9"
+  "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7"
 }
