@@ -1051,3 +1051,45 @@ from redalert2/. No live service, retail content or audio is used. Solo chat
 history was not qualified: the shipping game installs its chat recorder only
 for server games; there is no supported solo event source for the proposed
 chat/taunt history case.
+
+### Offline skirmish record-only replay seed (Batch55)
+
+The same solo terminal recording path covers offline skirmishes. The real
+SkirmishScreen reserves game ID "0" and aligns its millisecond wall-clock
+timestamp to a whole second for save compatibility. GameScreen stores whole
+seconds in the replay header; LoadGameScreen already reconstructs milliseconds.
+ReplayScreen instead passed seconds as the RNG seed sequence. ReplaySelScreen
+also used seconds when resolving random player colours. The numeric ID matters:
+Prng combines a numeric seed with its sequence, whereas nonnumeric IDs use
+their CRC. LAN launches allocate UUIDs or timestamp-random IDs, and the server
+topic protocol uses a game identifier containing the max-player digit at index
+2; neither uses the offline lobby's "0" sentinel.
+
+The viewer and matching-version replay details now reconstruct milliseconds only
+for that exact reserved ID, one named human and a populated AI roster, with no
+campaign, CnCNet-session or initial-alliance metadata. Other identifiers,
+older-version informational details, network-marked and campaign records keep
+their previous behavior. This is interpretation of the existing offline replay
+header, not a format migration, seed change to live games or manual-load change.
+Recordings made from older unaligned launch timestamps cannot recover the lost
+subsecond seed and are not retroactively repaired. No checksum is weakened.
+
+A silent asset-free browser gate calls the real skirmish start handler and
+RootController, then GameScreen with a genuine Training Dummy AI, authored
+terrain and random countries/colours. The aligned launch timestamp
+1798358400000 is stored as 1798358400; actual SelectUnits and Move actions are
+recorded at zero. The authored skirmish ends at committed tick 326, retaining
+the tick-300 pre-turn hash 1466546460. The old selector showed the wrong player
+colour and the viewer began with hash 3314312499 instead of 504945363, then
+failed its stored hash at tick 300. The corrected selector shows the actual
+human colour without modifying the displayed or stored timestamp, and the
+real viewer reproduces all 326 simulation/PRNG/roster samples, including the
+terminal frame, from the automatically saved OPFS record-only replay. The
+world and extension snapshots are absent. The B54 campaign catch-up checks
+and synthetic native-session controls remain separate.
+
+Run `bun test src/test/network/ReplaySeedTimestamp.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-skirmish-replay-seed.ts`
+from redalert2/. Tests use only individually authored map/rules and an adapted
+asset-dependent loading/presentation boundary; no retail/native content,
+live service or audio was used.

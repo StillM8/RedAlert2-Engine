@@ -759,3 +759,105 @@ w.runCampaignResumeHash=async()=>{
         record:{tick:record.finishedTick,hashes:record.hashCheckpoints,history:history(record),recordsOnly:!record.extensionState&&!record.worldState,keep:finalEntry.keep},
         rows,coldRows,viewedRows,scoreRoute,noViewerLocal,terminalWrites,errors:[...errors]};
 };
+
+import { SkirmishScreen } from "../../src/gui/screen/mainMenu/lobby/SkirmishScreen";
+import { RootController } from "../../src/gui/screen/RootController";
+import { Rules } from "../../src/game/rules/Rules";
+import { GameModes } from "../../src/game/ini/GameModes";
+import { AiDifficulty } from "../../src/game/gameopts/GameOpts";
+import { ActionsApi } from "../../src/game/api/ActionsApi";
+import { solidOverlayPack } from "../../src/test/helpers/AuthoredRelayContent";
+w.runSkirmishSeedReplay=async()=>{
+    (Engine as any).unloadTheater=noop;
+    // The tile images/art in this authored-only gate cannot support the real
+    // renderer's asset validation. The map parser, game admission and replay
+    // digest checks still run.
+    (MapSupport as any).check=noop;
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const authored=`[Basic]
+Name=Skirmish seed replay
+NewINIFormat=4
+MultiplayerOnly=yes
+[Map]
+Size=0,0,24,24
+LocalSize=2,3,19,18
+Theater=SNOW
+[IsoMapPack5]
+[OverlayPack]
+1=${solidOverlayPack(255)}
+[OverlayDataPack]
+1=${solidOverlayPack(0)}
+[Waypoints]
+0=19019
+1=26026
+[Structures]
+0=Spawn1,DEPOT,256,20,20,0,None,0,0,1,Guard,0,0,0,0,0
+1=Spawn2,DEPOT,256,25,25,0,None,0,0,1,Guard,0,0,0,0,0
+[Tags]
+KILLTAG=0,Eliminate second house,KILL
+[Triggers]
+KILL=Spawn1,<none>,Eliminate second house,0,1,1,1,0
+[Events]
+KILL=1,13,0,21
+[Actions]
+KILL=1,119,0,Spawn2,0,0,0,0,0`;
+    const mount=()=>deferredMount(67,authored),m=await mount();
+    const config=(m:Awaited<ReturnType<typeof mount>>)=>({...deferredCommon(m),gameLoader:{
+        clearStaticCaches:noop,load:async(gameId:string,timestamp:number,opts:any,map:any,playerName:any,solo:boolean)=>{
+            await Engine.prepareMatchContent();
+            const cfg=Engine.getRules(),modes=new GameModes(new IniFile("[Battle]\n0=Battle,Seed fixture,fixture.ini,standard,yes"),()=>cfg);
+            const game=GameFactory.create(map,terrain as any,cfg,Engine.getArt(),Engine.getAi(),new IniFile(),[],gameId,timestamp,opts,modes,solo,{},undefined,
+                new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition());
+            game.init(playerName===undefined?undefined:game.resolveLocalPlayerForSession(playerName));
+            return {game,theater:{type:map.theaterType},hudSide:0,cameoFilenames:[]};
+        }}});
+    const raw=await m.loader.load(m.launchDef.mapFile);
+    const opts={gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
+        mapName:m.launchDef.mapFile,mapTitle:"Seed fixture",mapDigest:MapDigest.compute(raw),mapSizeBytes:raw.getBytes().length,mapOfficial:false,
+        humanPlayers:[{name:"Blue",countryId:-2,colorId:-2,startPos:0,teamId:0}],
+        aiPlayers:[{difficulty:AiDifficulty.Medium,countryId:-2,colorId:-2,startPos:1,teamId:1}]};
+    let launched:any;const lobby:any=Object.create(SkirmishScreen.prototype);
+    const root=new RootController({});root.goToScreen=(_screen,p)=>{launched=p;};
+    Object.assign(lobby,{playerName:"Blue",pregameController:{getGameOpts:()=>opts,meetsMinimumTeams:()=>true},rootController:root});
+    const originalNow=Date.now;try{Date.now=()=>1798358400123;lobby.handleStartGame();}finally{Date.now=originalNow;}
+    if(!launched)throw Error("Actual skirmish launch did not route");
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("skirmish-seed",{create:true});
+    const manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    let terminal:Promise<string>|undefined,endTask:Promise<void>|undefined,route:any;
+    const live:any=Object.create(GameScreen.prototype);
+    Object.assign(live,config(m),{localPrefs:{getItem:noop,removeItem:noop},
+        replayManager:{saveReplay:(r:Replay)=>terminal=manager.saveReplay(r)},loadUi:()=>({}),toastApi:{push:noop},gameAnimationLoop:{stop:noop},controller:{goToScreen:(_s:any,p:any)=>route=p.route},
+        onGameStart:(_local:any,g:any,_ui:any,queue:any,factory:any)=>{
+            live.actions=new ActionsApi(g,factory,queue,g.localPlayer);
+            const end=()=>{endTask=live.onGameEnd(g,g.localPlayer,undefined,live.replay);};
+            g.onEnd.subscribe(end);live.disposables.add(()=>g.onEnd.unsubscribe(end));g.start();
+        }});
+    await live.onEnter(launched);if(!live.game)throw Error(JSON.stringify(errors));
+    const read=(g:any)=>({tick:g.currentTick,hash:g.getHash(),random:g.prng.getHash(),ended:g.status===2,
+        players:g.getCombatants().map((p:any)=>[p.playerListIndex,p.name,p.country.id,p.color.asHexString(),p.defeated])});
+    const start=read(live.game);
+    const actor=live.game.localPlayer.getOwnedObjects().find((o:any)=>o.name==="VAN");
+    live.actions.orderUnits([actor.id],OrderType.Move,20,22);
+    const rows=[];while(live.game.status!==2&&live.game.currentTick<360){step(live,1);rows.push(read(live.game));}
+    if(!terminal||!endTask)throw Error("No terminal replay "+JSON.stringify(rows.at(-1)));
+    const id=await terminal,entry=(await manager.loadList()).find(e=>e.id===id)!,record=await manager.loadReplay(entry);
+    await endTask;const done=!!route;closeLive(live);
+    const view=await mount();let replay:any,details:any;
+    const selector:any=Object.create(ReplaySelScreen.prototype);
+    Object.assign(selector,{engineVersion:appVersion,engineModHash:view.shell,replayManager:manager,selectedReplay:entry,strings,
+        rules:new Rules(Engine.getRules()),form:{applyOptions:(f:any)=>{const options:any={};f(options);details=options.selectedReplayDetails;}},
+        errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},messageBoxApi:{show:(s:string)=>errors.push([s])},
+        rootController:{goToScreen:(_s:any,p:any)=>replay=p.replay}});
+    selector.loadReplayDetails(entry);await selector.replayDetailsTask.wait();
+    await selector.loadSelectedReplay();if(!replay)throw Error(JSON.stringify(errors));
+    const viewer:any=Object.create(ReplayScreen.prototype);Object.assign(viewer,config(view),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+    await viewer.onEnter({replay});const viewerStart=read(viewer.game),observed=[];let desync:string|null=null;
+    try{while(!viewer.gameTurnMgr.isFinished()){viewer.gameTurnMgr.doGameTurn(0);if(!viewer.gameTurnMgr.isFinished())observed.push(read(viewer.game));}}
+    catch(e){desync=String(e);}
+    const viewerTime=viewer.game.startTimestamp,finished=viewer.gameTurnMgr.isFinished(),viewerLocal=viewer.game.localPlayer??null;
+    await viewer.onLeave();
+    return {launch:{gameId:launched.gameId,timestamp:launched.timestamp},start,viewerStart,viewerTime,desync,done,finished,viewerLocal,rows,observed,details,
+        entry:{keep:entry.keep,timestamp:record.gameTimestamp,gameId:record.gameId,tick:record.finishedTick,hashes:record.hashCheckpoints,
+            history:record.actionRecords.map(r=>[r.tick,r.playerId,r.actionType]),recordOnly:!record.worldState&&!record.extensionState},errors:[...errors]};
+};

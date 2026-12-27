@@ -1,3 +1,4 @@
+import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
@@ -282,7 +283,7 @@ export class ReplayScreen extends RootScreen {
             } else if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
             const {input}=Engine.prepareProfileMapInput(mapFileData,true,{digest:gameOpts.phobosEffectiveMapDigest});
             const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
-            gameData = await this.gameLoader.load(gameId, gameTimestamp, gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
+            gameData = await this.gameLoader.load(gameId, replaySeedTimestamp(gameId, gameTimestamp, gameOpts), gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
             if (campaignReplay && Engine.getContentIdentity() !== modHash) {
                 (gameData.game as any).dispose();
                 throw new Error("Campaign content identity changed while constructing the replay");

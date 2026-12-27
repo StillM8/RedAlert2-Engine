@@ -1,3 +1,4 @@
+import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { jsx } from '@/gui/jsx/jsx';
 import { HtmlView } from '@/gui/jsx/HtmlView';
 import { ReplaySel } from '@/gui/screen/replay/ReplaySel';
@@ -462,7 +463,9 @@ export class ReplaySelScreen extends MainMenuScreen {
                 color: string;
             }> | undefined;
             if (gameOpts) {
-                const randomGen = GameOptRandomGen.factory(header.gameId, header.gameTimestamp);
+                const seedTimestamp = header.engineVersion === this.engineVersion
+                    ? replaySeedTimestamp(header.gameId, header.gameTimestamp, gameOpts) : header.gameTimestamp;
+                const randomGen = GameOptRandomGen.factory(header.gameId, seedTimestamp);
                 const generatedColors = randomGen.generateColors(gameOpts as any);
                 const availableColors = this.getAvailablePlayerColors();
                 players = gameOpts.humanPlayers
