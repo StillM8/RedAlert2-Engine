@@ -635,7 +635,15 @@
       "item": "Map-level storm definition",
       "acceptance": "Load custom map-defined superweapon without engine error; verify configured sound dispatch.",
       "area": "map/superweapon",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMapStormSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-map-storm-sound.ts",
+        "notes": "NPatchExtended169MapStormSound.md",
+        "scope": "Actual authored map-only LightningStorm loads and launches, map override and inherited per-superweapon LStormSounds calls positioned symbolic strike sink, dual legacy/canonical scoped precedence, multi list members; existing global intro/bolt fallback for stock/absent/wrong-section/canonical-only/disabled. Actual ticks62/66/70 and HP300\u2192285 unchanged, no new rules.ares eligibility. 1400 equal baseline/candidate attached/detached authoritative samples and exact FX/event sequences excluding optional presentation data. No actual music/audio.",
+        "candidateRevision": "b89a3cd7696e3ad8591cfa81ee4b74490fb41f55",
+        "limitation": "Synthetic ordinary map-authored storm strikes and scoped legacy list only; actual original sound/native playback, general canonical-only Ares sound behavior, exceptional effects and native parity unqualified."
+      }
     },
     {
       "id": "B03",
@@ -1090,7 +1098,15 @@
       "item": "Tech repair aircraft",
       "acceptance": "Allow eligible non-missile-spawn aircraft repair by tech machine shop.",
       "area": "repair",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTechAircraftHeal.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-tech-aircraft-heal.ts",
+        "notes": "NPatchExtended169TechAircraftRepair.md",
+        "scope": "Actual ordinary passive neutral tech captured by authored engineer at tick50, owner51; sole live Ready explicit UnitsGainSelfHeal=1 with authored native global cadence7/amount7; independent non-missile-spawn aircraft while moving airborne HP100\u2192107\u2192114\u2192121\u2192128 at ticks56/63/70/77 and cap195\u2192200, hostile actual tech destruction83 stops; credits unchanged. Stock, ground, hostile, missile-spawn, no-grant, invalid and multiple provider controls unaffected. Existing direct strict cold world ownership unresolved at57 and119 atomically rejects both baseline/candidate, no state/timer/codec. 10 actual Chromium cases/1164 matching independent repeated ticks, broad neighboring repair regressions. Root #169 v49 marker.",
+        "candidateRevision": "6d82df2da84ff9d9266acea6549aac0afa38129a",
+        "limitation": "Ordinary authored captured sole tech grant and explicit positive native cadence/amount only; multiple provider stacking, broader stock ground grant, docked/complex aircraft and actual native or unsupported checkpoint parity unqualified."
+      }
     },
     {
       "id": "B33",
@@ -1904,7 +1920,15 @@
       "item": "Pip retention through rule layers",
       "acceptance": "Overlay infantry changes without replacing Pip/OccupyPip; retain correct cargo and garrison art.",
       "area": "rules/presentation",
-      "status": "unqualified"
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchLayeredPips.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-layered-pips.ts",
+        "notes": "NPatchExtended169LayeredPips.md",
+        "scope": "Partial evidence only: actual base\u2192mod\u2192additional\u2192map raw Pip/OccupyPip key retention independently, typed color cargo actual atlas/UV/raster, actual board/unload/garrison/evacuate/reboard and generic occupied/empty frame count. Nine focused and Chromium cases,3375 matched authoritative ticks. Existing runtime unchanged.",
+        "candidateRevision": "7782ca8e01f6834646dd23f5e9323c8064f61d53",
+        "limitation": "Custom OccupyPip symbolic-to-native-frame reader/mapping absent and unqualified; no trusted exact mapping, no speculative implementation. B88 status stays unqualified, no native/retail content."
+      }
     },
     {
       "id": "B89",
