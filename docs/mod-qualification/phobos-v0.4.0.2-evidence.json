@@ -167,6 +167,24 @@
       "observable": "Separate profile-scoped Iron Curtain and Force Shield organic ground disposition, local/global overrides and launch-owner attribution; 32 Chromium scenarios and restored duration/damage controls.",
       "limits": "Transported, airborne and naval targets, native comparison, retail assets and public multiplayer unqualified.",
       "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 828,
+      "revision": "43012ed275e8cbe2fe0268b17d44264345882d30",
+      "document": "docs/PHOBOS_SUPERWEAPON_TAB.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosSuperWeaponTab.test.ts",
+        "redalert2/src/test/compatibility/PhobosCameoPriority.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/game/rules/SuperWeaponRules.ts",
+        "redalert2/src/game/rules/Rules.ts",
+        "redalert2/src/gui/screen/game/component/hud/viewmodel/CombatantSidebarModel.ts"
+      ],
+      "observable": "Exact Phobos profile four sidebar tabs, real grants/revocations, hidden special, mixed production progress, readiness and refresh, cold checkpoint/hash. Offline Chromium clicks moved cameos then observed correct recorded activation indices.",
+      "limits": "Invalid fallback is engine guard; native invalid-input and original-art/native UI parity, actual mod and public multiplayer not verified.",
+      "status": "verified-partial"
     }
   ],
   "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
