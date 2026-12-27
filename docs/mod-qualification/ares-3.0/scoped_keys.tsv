@@ -433,7 +433,7 @@ new/sidescountries/defaultside.txt	105	declaration candidate	Side	HunterSeeker	u
 new/sidescountries/scorescreens.txt	15	declaration candidate	Side	CampaignScore.Background	unclassified	verified-partial	ARES-CAMPAIGN-SCORE-BACKGROUND
 new/sidescountries/scorescreens.txt	21	declaration candidate	Side	CampaignScore.Transition	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	28	declaration candidate	Side	CampaignScore.Animation	unclassified	unclassified	-
-new/sidescountries/scorescreens.txt	35	declaration candidate	Side	CampaignScore.Palette	unclassified	unclassified	-
+new/sidescountries/scorescreens.txt	35	declaration candidate	Side	CampaignScore.Palette	unclassified	verified-partial	ARES-CAMPAIGN-SCORE-PALETTE
 new/sidescountries/scorescreens.txt	44	declaration candidate	Side	CampaignScore.UnderParTheme	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	48	declaration candidate	Side	CampaignScore.OverParTheme	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	66	declaration candidate	Side	MultiplayerScore.Background	unclassified	unclassified	-

@@ -1608,7 +1608,15 @@
       "item": "Mind-release sound privacy",
       "acceptance": "Only player owning controller or released unit hears relevant notification.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMindClearedVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mind-cleared-voice.ts",
+        "notes": "NPatchExtended169MindClearedVoice.md",
+        "scope": "Actual temporary ground-unit mind-control replacement and lethal controller release emit one authored local symbolic notice to each of the two exact controller/restored subject owners; third house, observer, death, permanent capture, stock and disabled key controls remain silent; 20 subsequent game hashes unchanged.",
+        "candidateRevision": "1179d389d32ab133b814ed4d08ed0f050f4faba0",
+        "limitation": "Airborne, transported, controller ownership-change anomalies, failed/blocked ownership changes, native audio and timing unqualified."
+      }
     },
     {
       "id": "B71",

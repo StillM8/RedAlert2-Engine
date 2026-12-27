@@ -280,7 +280,7 @@ new/sellunit.txt	new	feature	aabe5dcbe5228d90fe4cea9a4da176fd3987592e9b4abce366f
 new/sidescountries/defaultcountry.txt	new	feature	c13489c9dcb16fbb424cfc6602797590bac1bd6a593664373ccf62d92e4178b6	no	6	unclassified	unclassified	-
 new/sidescountries/defaultside.txt	new	feature	dfe435ea9c74a1618b6502fc22ad6be175239a99e33b7e40e983cfd0a93f0021	no	14	unclassified	unclassified	-
 new/sidescountries/index.txt	new	index/reference	b6fea2cfe85423a96100e5cddaa153379345fd70cdb7d31298614d7291aa7e82	no	0	n/a	n/a	-
-new/sidescountries/scorescreens.txt	new	feature	38b49cf371c846e74bca7c825a8389c93757a23732f5b4423a87f071f1d91720	no	13	unclassified	verified-partial	ARES-CAMPAIGN-SCORE-BACKGROUND
+new/sidescountries/scorescreens.txt	new	feature	38b49cf371c846e74bca7c825a8389c93757a23732f5b4423a87f071f1d91720	no	13	unclassified	verified-partial	ARES-CAMPAIGN-SCORE-BACKGROUND,ARES-CAMPAIGN-SCORE-PALETTE
 new/sidescountries/startinmultiplayer.txt	new	feature	e76ce8f3d12110e5f7e4f6305188493300a442c897dbc2e6189fa835a675a0f1	no	3	unclassified	verified-partial	ARES-COUNTRY-START
 new/sidescountries/uicountry.txt	new	feature	68db0b9d136bd14c9b16763c742e1aaec8cb71fdf115a0f20a0154a6b8807f57	no	16	unclassified	unclassified	-
 new/sidescountries/uiside.txt	new	feature	12c8269fdc9e99939211a1dd1bfd443c32420364a5d3dccf4f97317fcec4ed95	no	8	unclassified	unclassified	-

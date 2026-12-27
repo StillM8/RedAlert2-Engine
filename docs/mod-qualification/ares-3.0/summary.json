@@ -16,8 +16,8 @@
     "verified-partial": 33
   },
   "candidate_scoped_statuses": {
-    "unclassified": 861,
-    "verified-partial": 83
+    "unclassified": 860,
+    "verified-partial": 84
   },
   "catalog_paths": 133,
   "docs_commit": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
@@ -57,7 +57,8 @@
     "ARES-SELF-HEAL",
     "ARES-ATTACHED-REGENERATION",
     "ARES-CAMPAIGN-SCORE-BACKGROUND",
-    "ARES-GROUNDED-TECHNICIAN-PILOT"
+    "ARES-GROUNDED-TECHNICIAN-PILOT",
+    "ARES-CAMPAIGN-SCORE-PALETTE"
   ],
   "exact_matches_including_catalog_roots": 116,
   "exact_path_matches": 109,

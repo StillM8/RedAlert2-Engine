@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through private Batch58 grounded technician pilot revision baea59df27cf369dbce004d12668dd04e91b0e77, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through private Batch59 explicit campaign palette revision 0b0de92da8aab3822061c6bd70210d27688898fe, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -726,7 +726,7 @@
         "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
       ],
       "evidence": "Exact B56 authored side background metadata parsed by game factory and actual terminal ScoreScreen rendered using independently authored synthetic SHP/palette. Three baseline failures: ordinary stock/non-solo show campaign image, and missing ordinary image selects mission. Seven B57 Chromium cases prove context selection and real navigation. B58 adds two actual incomplete mission image/palette baseline throws; complete default fallback or score table without sprite now preserves Victory and NextMission, all ten offline cases and 25 focused tests / 102 assertions pass.",
-      "remaining": "Only context isolation and complete existing image/palette pair admission for CampaignScore.Background. Not a qualification of the separate CampaignScore.Palette key, malformed decoder input, transition/animation, other score keys, native graphics, actual original content or music/themes.",
+      "remaining": "Only context isolation and complete existing image/palette pair admission for CampaignScore.Background. The separate CampaignScore.Palette key is covered only by the later independently scoped palette evidence. Malformed decoder input, transition/animation, other score keys, native graphics, actual original content and music/themes remain unqualified.",
       "candidate_evidence": {
         "revision": "5d927efdb917905484a953dc12220d35d59c70de",
         "prior_context_revision": "8de0dff456f9490eceb5ef106de735f63af478f2",
@@ -765,6 +765,36 @@
           "redalert2/src/game/gameobject/trait/CrewedTrait.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-CAMPAIGN-SCORE-PALETTE",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:CampaignScore.Palette"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/extensions/ares/AresSideExtensions.ts",
+        "redalert2/src/extensions/ares/AresSides.ts",
+        "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+      ],
+      "evidence": "Actual B58 independently authored Ares score image with explicit different mission palette parsed through production side metadata and lazy VFS, wrong ordinary palette yielded 384 yellow pixels. Candidate separate complete mission pair yields 384 blue / zero yellow; valid mission without ordinary palette, missing explicit mission palette ordinary/fallback/none, missing image and actual stock/LAN controls. Eighteen offline Chromium cases and 27 focused / 119 assertions, real score table and next mission/ordinary return unchanged. Absent-key legacy behavior preserved.",
+      "remaining": "Explicit background/palette pair only; native default side palette selection, transition, animation, malformed decoder input, music, other score fields and installed original content unqualified.",
+      "candidate_evidence": {
+        "revision": "0b0de92da8aab3822061c6bd70210d27688898fe",
+        "document": "docs/CAMPAIGN_TRIGGER_WORKPLAN.md",
+        "tests": [
+          "redalert2/src/test/compatibility/AresSideExtensions.test.ts",
+          "redalert2/src/test/gui/CampaignScoreBackgroundIsolation.test.ts",
+          "redalert2/scripts/qualify-ares-campaign-score-background.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresSideExtensions.ts",
+          "redalert2/src/extensions/ares/AresSides.ts",
+          "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -788,5 +818,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "baea59df27cf369dbce004d12668dd04e91b0e77"
+  "candidate_commit": "0b0de92da8aab3822061c6bd70210d27688898fe"
 }

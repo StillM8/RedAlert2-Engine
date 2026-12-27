@@ -223,6 +223,25 @@
       "observable": "B56 actual paid production admission follows single positive owned group total, weighted members and candidate factor, genuine engineer capture, one-way membership; ten offline cases. B57 pinned queue-inclusive positive weighted excess arithmetic, actual bulk order trimmed to two paid units, genuine capture fully refunds paid head or retains progress if quantity survives, fully ready building ticket refunded before actual placement rejection, sale reopens a fresh paid delivery/placement. Ten additional offline cases, stock/ordinary and unsupported mixed/split records controls.",
       "limits": "Single positive total with unique ordinary listed candidate/member, single matching queue record in enabled production, no other pending group member. Tail reservation arithmetic and engine-owned payment/refund path only; native cameo timing, factory allocated-object and refund/ready-ticket behavior, mixed/multiple queues, nonmember candidates, queue-match, alternate forms, upgrades, any-match, per-type arrays, extra limits, native limbo and installed mod parity unqualified.",
       "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 1332,
+      "revision": "ebda7e93fbb51bfa01fb9e18442e3493f44d36ca",
+      "document": "docs/PHOBOS_PRODUCTION_VOICE.md",
+      "tests": [
+        "redalert2/src/test/game/PhobosProductionVoice.test.ts",
+        "redalert2/scripts/qualify-phobos-production-voice.ts"
+      ],
+      "runtime": [
+        "redalert2/src/game/event/FactoryProduceUnitEvent.ts",
+        "redalert2/src/game/gameobject/trait/FactoryTrait.ts",
+        "redalert2/src/game/rules/AudioVisualRules.ts",
+        "redalert2/src/gui/screen/game/SoundHandler.ts"
+      ],
+      "observable": "Actual authored paid infantry and vehicle production event target plays only owner or global custom symbolic VoiceCreated, ordinary EVA replaced only for selected event, no default/stock changes. Real free Ares clone in same tick and actual transport unlimbo are silent; ten worlds' exact ticks/hash/credits/ownership/delivery traces agree with baseline apart from paid presentation flag. Ten offline Chromium cases, no original audio loaded or played.",
+      "limits": "Explicit custom ordinary paid infantry/vehicle delivery only; native default EVA/creation timing, other spawn/capture/clone/aircraft/installed/native parity unqualified.",
+      "status": "verified-partial"
     }
   ],
   "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
