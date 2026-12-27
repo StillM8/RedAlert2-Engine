@@ -294,7 +294,10 @@ export class GameScreen extends RootScreen {
         }
         const { game, theater, hudSide, sidePresentation, useYuriArt: loadedUseYuriArt, cameoFilenames, campaign, campaignState } = gameLoadResult;
         this.sidePresentation = sidePresentation;
-        this.campaignState = campaignState ?? campaign ?? game.getCampaignState?.();
+        // Game.getCampaignState also exposes default values in an ordinary
+        // match. Those are not campaign context for replay or score routing.
+        this.campaignState = game.campaignMode === true
+            ? campaignState ?? campaign ?? game.getCampaignState?.() : undefined;
         // Ares makes the loading theme data-defined per side. The generic
         // Loading track was already started before the rules were available;
         // switch it here once the selected side is known.
@@ -1626,11 +1629,11 @@ export class GameScreen extends RootScreen {
             const campaignResult = game?.campaignResult ?? game?.getCampaignResult?.();
             const isVictory = campaignResult?.victory ?? (!localPlayer?.defeated ||
                 game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated));
-            this.campaignState = {
+            this.campaignState = game.campaignMode === true ? {
                 ...(this.campaignState ?? {}),
                 ...(game?.getCampaignState?.() ?? {}),
                 result: campaignResult,
-            };
+            } : undefined;
 
             console.log('[GameScreen] onGameEnd', {
                 singlePlayer: this.isSinglePlayer,
