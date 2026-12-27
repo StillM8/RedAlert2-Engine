@@ -614,7 +614,12 @@
       "item": "Blocked mutation spawn",
       "acceptance": "Repeated blocked mutation does not leak units or allocations; unblocking creates at most one unit.",
       "area": "superweapon",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBlockedMutation.test.ts",
+        "notes": "NPatchExtended169BlockedMutation.md",
+        "limitation": "Ground Foot non-bridge product preflight; blocked victim consumed, no product allocation or deferred retry; actual player actions, later valid spawn and strict replay hash. No native disposition or bridge/water/air qualification."
+      }
     },
     {
       "id": "B05",
@@ -1526,9 +1531,9 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 44,
+    "scoped-test-candidate": 47,
     "shared-route-unqualified": 0,
-    "unqualified": 80
+    "unqualified": 77
   },
   "nativeComparison": {
     "performed": false,
