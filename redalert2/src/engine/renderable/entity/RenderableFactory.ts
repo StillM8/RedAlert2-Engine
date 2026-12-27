@@ -34,6 +34,7 @@ import { ShipWakeTrailPlugin } from "@/engine/renderable/entity/plugin/ShipWakeT
 import { ObjectCloakPlugin } from "@/engine/renderable/entity/plugin/ObjectCloakPlugin";
 import { Debris } from "@/engine/renderable/entity/Debris";
 import { ShpAggregator } from "@/engine/renderable/builder/ShpAggregator";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import type { AresParticleSystemRules } from "@/extensions/ares/AresParticleSystems";
 import type { AresTypeSmokeRules } from "@/extensions/ares/AresAntaresTypeRules";
 interface Position {
@@ -87,6 +88,7 @@ interface UnitSelection {
 interface Alliances {
 }
 interface Rules {
+    readonly npatchEdition?: NpatchEdition;
     general: any;
     audioVisual: any;
     combatDamage: any;
