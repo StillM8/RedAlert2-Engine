@@ -593,8 +593,39 @@ reverse ordered input, tick-zero restore-only behavior and safe rejection
 of unsupported mixed/displaced/duplicate input. Full renderer/UI loading,
 general future order queues and original missions remain unqualified.
 
-Separate observed candidate: ActionsApi's ordinary order creation still
-uses strict getPlayerByName on the local display nickname and therefore
-throws when the real authored human and enemy both use Guard. This batch
-does not change generic player identity or order execution; the mixed order
-negative control uses a distinct Commander display nickname instead.
+The next authored ActionApi qualification confirmed a separate actual
+ordinary command failure in the Guard/Guard display-name collision:
+`ActionsApi.orderUnits` called the ordinary name lookup before queueing
+SelectUnits (wire action 8) and OrderUnits (wire action 9), throwing the
+PlayerList ambiguity error. It now uses the existing explicit solo
+campaign local-session resolver only when the supplied sender is the
+actual initialized local Player, and rejects a mismatched actor rather
+than resolving a guessed nickname. All other sessions retain strict
+display-name lookup. GameScreen constructs this API with its local
+Player; BotManager's name-based wrapper path is unchanged and missions
+skip that bot initialization; CombatantUi directly binds its Player
+and remains unchanged. The separate alliance-target name lookup
+continues to refuse ambiguous display labels. No generic PlayerList,
+other target, order, or wire-format semantics are changed.
+
+The actual authored campaign test processes and serializes both
+ordinary move actions at canonical player slot 0 with their original
+operands, confirms a history-only replay reconstructs the same state,
+and strict cold-restores a settled checkpoint and an active MoveTask
+checkpoint at tick 6. Full hashes, spatial trajectory, owner roster and
+flags agree; ordinary order selection does not produce the campaign
+selection event 33. A foreign colliding enemy, a name-only wrapper,
+ambiguous alliance target, and non-solo duplicate name all reject
+without queueing; a non-solo unique name retains the existing path.
+
+The asset-free Chromium gate
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-ordinary-action-identity.ts`
+(from `redalert2/`, no Vite server) runs the actual duplicate-Guard
+ActionsApi, raw ordinary wire records (no action 16), actual
+GameScreen.saveGame, ReplayManager/OPFS manifest and file, and fresh
+page strict cold continuation of the active MoveTask. It compares
+60 continued turns including another valid unoccupied-destination move,
+canonical ownership, task, exact hashes and zero selection-trigger
+side effects. This verifies the actual ordinary move and save/replay
+route through the DOM adapter, not all action-specific semantics,
+the full game renderer, original scenarios, native or stock multiplayer.
