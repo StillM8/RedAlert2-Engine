@@ -626,6 +626,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|attached-animation-regeneration-v1"));
         // Positive authored recharge minutes become whole simulation frames.
         crc.append(stringUtils.binaryStringToUint8Array("|positive-superweapon-recharge-frames-v1"));
+        // Powered charge-drain and live Battery ledger affect game simulation in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|powered-charge-drain-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v32:" + this.getNpatchEdition()));

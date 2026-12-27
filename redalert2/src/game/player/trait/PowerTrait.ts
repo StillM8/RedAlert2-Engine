@@ -268,14 +268,26 @@ export class PowerTrait {
         }
         const effectivePower = [...this.powerByObject.entries()]
             .reduce((total, [object, nominal]) => total + this.getEffectivePowerOutput(object, nominal), 0) + upgradeOutput;
-        if (effectivePower === this.power && upgradeDrain === this.upgradeDrain) return;
-        this.power = effectivePower;
+        // EMP only changes the output of physical generators. Auxiliary power
+        // from live Batteries must survive the per-frame generator rebuild.
+        const batteryOutput = this.activeAresBatteries ? this.ownedBatteries()
+            .filter(weapon => weapon.aresBatteryActive)
+            .reduce((sum, weapon) => {
+                const power = weapon.rules.ares.batteryPower;
+                return sum + (Number.isFinite(power) && power > 0 ? Math.trunc(power) : 0);
+            }, 0) : 0;
+        if (effectivePower + batteryOutput === this.power && upgradeDrain === this.upgradeDrain) return;
+        this.power = effectivePower + batteryOutput;
         this.drain += upgradeDrain - this.upgradeDrain;
         this.upgradeDrain = upgradeDrain;
         this.notifyPowerChanged(world);
     }
     private computePowerOutput(object: any, power: number, occupantBonus: number): number {
         return Math.ceil((power * object.healthTrait.health) / 100) + occupantBonus;
+    }
+    private ownedBatteries(): any[] {
+        return (this.player?.superWeaponsTrait?.getAll?.() ?? [])
+            .filter((weapon: any) => weapon.rules?.ares?.extensionType === "Battery");
     }
     private getEffectivePowerOutput(object: any, nominalPower: number): number {
         return object.empTrait?.isUnderEMP?.() ? 0 : nominalPower;
@@ -310,6 +322,8 @@ export class PowerTrait {
         }
     }
     captureState(): Record<string, unknown> {
+        const activeBatteryNames = this.activeAresBatteries ? this.ownedBatteries()
+            .filter(weapon => weapon.aresBatteryActive).map(weapon => weapon.name).sort() : [];
         return {
             version: 1,
             power: this.power,
@@ -319,6 +333,10 @@ export class PowerTrait {
             auxiliaryPower: this.auxiliaryPower,
             ...(this.upgradeDrain ? {upgradeDrain:this.upgradeDrain} : {}),
             activeAresBatteries: this.activeAresBatteries,
+            // The extension snapshot restores weapon timers after this ledger.
+            // Rebind its per-weapon contribution latches without applying power twice.
+            ...(activeBatteryNames.length && activeBatteryNames.length === this.activeAresBatteries ?
+                { activeBatteryNames } : {}),
             batteryKeepOnline: Object.fromEntries([...this.batteryKeepOnline.entries()].sort(([a], [b]) => a.localeCompare(b))),
             batteryOverpower: Object.fromEntries([...this.batteryOverpower.entries()].sort(([a], [b]) => a.localeCompare(b))),
             aresDrains: Object.fromEntries([...this.aresDrains.entries()]
@@ -335,6 +353,13 @@ export class PowerTrait {
         }
         const upgradeDrain=(state as any).upgradeDrain ?? 0;
         if (!Number.isFinite(upgradeDrain) || upgradeDrain < 0) throw Error("Invalid upgrade power drain state");
+        const names: unknown = (state as any).activeBatteryNames;
+        const batteries = this.ownedBatteries();
+        if (names !== undefined && (!Array.isArray(names) || names.length !== (state as any).activeAresBatteries ||
+            new Set(names).size !== names.length || names.some(name => typeof name !== "string" ||
+                !batteries.some(weapon => weapon.name === name)))) {
+            throw new Error("Invalid active Battery source names");
+        }
         this.power = (state as any).power;
         this.drain = (state as any).drain;
         this.upgradeDrain=upgradeDrain;
@@ -342,6 +367,10 @@ export class PowerTrait {
         this.blackoutFrames = (state as any).blackoutFrames;
         this.auxiliaryPower = Number((state as any).auxiliaryPower ?? 0);
         this.activeAresBatteries = (state as any).activeAresBatteries;
+        if (Array.isArray(names) || !this.activeAresBatteries) {
+            const active = new Set(Array.isArray(names) ? names : []);
+            for (const weapon of batteries) weapon.aresBatteryActive = active.has(weapon.name);
+        }
         this.batteryKeepOnline.clear();
         this.batteryOverpower.clear();
         for (const [key, value] of Object.entries((state as any).batteryKeepOnline ?? {})) {

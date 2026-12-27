@@ -104,6 +104,10 @@ export class SuperWeapon {
         this.status = SuperWeaponStatus.Paused;
     }
     resumeTimer(currentTick?: number): void {
+        // Providers recheck availability every tick and on power-ledger updates.
+        // A live drain is already running; its countdown is remaining active time,
+        // not time left to recharge. Only an actual loss of service may interrupt it.
+        if (this.status === SuperWeaponStatus.Draining) return;
         if (this.rules.ares?.swVirtualCharge === true &&
             currentTick !== undefined &&
             this.virtualChargeSinceTick !== undefined) {
