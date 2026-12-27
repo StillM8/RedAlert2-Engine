@@ -395,6 +395,7 @@ export class GameScreen extends RootScreen {
             this.gameTurnMgr = new SoloPlayTurnManager(game, localPlayer, actionQueue, this.actionLogger, replayRecorder, resumeReplay
                 ? {
                     records: resumeReplay.actionRecords,
+                    hashCheckpoints: resumeReplay.hashCheckpoints,
                     untilTick: resumeReplay.finishedTick,
                     actionFactory,
                     extensionState: resumeReplay.extensionState,

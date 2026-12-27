@@ -1012,3 +1012,42 @@ from redalert2/. All content is independently authored and
 asset-dependent presentation setup is adapted. This is not a
 retail/native or live service test. The previous truncated replays
 are not silently reinterpreted as longer histories.
+
+### Solo campaign resume checks the recorded turn (Batch54)
+
+The solo recorder samples simulation state **before** executing commands at
+tick 300 (and each subsequent 300-tick interval). ReplayScreen checked those
+samples, but GameScreen only copied them to the next recording: solo catch-up
+never checked the history it was using. A save with a different, valid recorded
+courier click proceeded past the first mismatch. With no snapshots the
+unmodified engine accepted the wrong history at tick 310. With snapshots it
+reached 310 and entered the strict restorers before an unrelated trigger
+reference was rejected.
+
+GameScreen now passes the recorded samples to SoloPlayTurnManager. Authored
+solo campaigns check them before dequeuing or executing commands at the sampled
+tick. A mismatch stops further turns there, before frontier snapshots, pending
+input, or terminal replay publication. No samples are generated for old saves.
+A separately supplied hash *at* finishedTick, if present, follows the viewer's
+existing convention: it describes the post-restore frontier and is checked after
+the restorers; its rejection does not roll them back. Beyond-frontier samples
+and contradictory samples for one tick are refused. No game rules, hash
+function, recording format or noncampaign resume policy changed.
+
+Offline Chromium uses two independently played legal campaign histories. The
+alternate click produces 1692530644 at tick 300; the primary click produces
+1473671168. Substituting the actual other click's serialized action into a copy
+of the OPFS save leaves both its player slot and operand valid. Both snapshot
+and record-only variants now stop at 300, before the next recorded command and
+before any terminal write. The untouched save (two genuine clicks, ticks 3
+and 300) resumes at 310 and publishes its automatic record-only replay at 361.
+All 52 sampled live, restored, and viewer frames match through the river-route
+ending, with one stored pre-turn sample and unchanged action history. This
+checks deterministic consistency, not file authenticity.
+
+Run `bun test src/test/network/CampaignResumePreTurnHash.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-resume-preturn.ts`
+from redalert2/. No live service, retail content or audio is used. Solo chat
+history was not qualified: the shipping game installs its chat recorder only
+for server games; there is no supported solo event source for the proposed
+chat/taunt history case.

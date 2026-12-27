@@ -679,3 +679,83 @@ w.runStockTerminalRecording=async()=>{
         campaign:!!scoreRoute.params.game.campaignMode,aborted:scoreRoute.params.aborted??false,
         meta:{tick:replay.finishedTick,records:replay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,[...r.data]]),world:!!replay.worldState,extension:!!replay.extensionState}};
 };
+
+// ReplayRecorder's first real checksum is at the pre-action boundary of tick 300.
+w.runCampaignResumeHash=async()=>{
+    (Engine as any).unloadTheater=noop;
+    (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const authored=outcomeIdentityMap(mapText(),"Lead",true).replace("RELEASE=1,13,0,8","RELEASE=1,13,0,24");
+    const mount=()=>deferredMount(67,authored),m=await mount();
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("campaign-resume-pre-turn",{create:true});
+    const manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    const opts=campaignLaunchToGameScreenParams(m.launchDef,{playerName:"Guard",timestamp:42000,gameOptions:{gameSpeed:5}});
+    const prefs=new Map<string,string>(),localPrefs={getItem:(k:string)=>prefs.get(k),removeItem:(k:string)=>prefs.delete(k)};
+    let terminal:Promise<string>|undefined,endTask:Promise<void>|undefined,terminalWrites=0,endRoute:any;
+    const open=async(m:Awaited<ReturnType<typeof mount>>,p:any,publish=false)=>{
+        const s:any=Object.create(GameScreen.prototype);
+        Object.assign(s,deferredCommon(m),{localPrefs,backgroundCheckpointGeneration:0,
+            replayManager:{saveReplay:(r:Replay,keep:boolean)=>{const write=manager.saveReplay(r,keep);if(!keep){terminal=write;terminalWrites++;}return write;}},
+            onGameStart:(_local:any,g:any)=>{
+                if(publish){const end=()=>{endTask=s.onGameEnd(g,g.localPlayer,undefined,s.replay);};
+                    g.onEnd.subscribe(end);s.disposables.add(()=>g.onEnd.unsubscribe(end));}
+                g.start();
+            },loadUi:()=>({}),toastApi:{push:noop},gameAnimationLoop:{stop:noop},controller:{goToScreen:(_s:any,p:any)=>endRoute=p.route}});
+        await s.onEnter(p);if(!s.game)throw Error(JSON.stringify(errors));return s;
+    };
+    const click=(s:any,y:number)=>{
+        const actor=s.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o.tile.ry===y);
+        new UnitSelectionHandler(undefined,undefined,s.game.localPlayer,s.game.getUnitSelection(),undefined,2).selectSingleUnit(actor);
+    };
+    const read=(g:any)=>[g.currentTick,g.getHash(),g.triggers.getHash(),g.campaignResult?.nextScenario??null,g.status];
+    const live=await open(m,opts);step(live,3);click(live,21);step(live,297);
+    const hash300=live.game.getHash();
+    click(live,22);step(live,10);
+    await live.saveGame(live.game);
+    const entry=(await manager.loadList())[0],saved=await manager.loadReplay(entry);
+    const rows=[read(live.game)];while(live.game.status!==2&&live.game.currentTick<400){step(live,1);rows.push(read(live.game));}
+    closeLive(live);
+    // Use the other *actual* selection record, not an illegal action/slot/operand.
+    const other=await open(await mount(),opts);step(other,3);click(other,22);step(other,297);
+    const otherHash=other.game.getHash(),otherRecord=other.replay.actionRecords[0];
+    closeLive(other);
+    const load=async(entry:any)=>{
+        let routed:any;const m=await mount(),loader:any=Object.create(LoadGameScreen.prototype);
+        Object.assign(loader,{selectedSave:entry,replayManager:manager,strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+            messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>routed=p}});
+        await loader.loadSelectedSave();if(!routed)throw Error(JSON.stringify(errors));return open(m,routed,true);
+    };
+    const wrong=new Replay();wrong.unserialize(saved.serialize());wrong.name="[SAVE] mismatched genuine selection history";
+    wrong.actionRecords[0]=otherRecord;
+    const checkRefusal=async(r:Replay)=>{
+        const badId=await manager.saveReplay(r,true),badEntry=(await manager.loadList()).find(e=>e.id===badId)!;
+        const bad=await load(badEntry);let refusal:string|null=null;
+        try{while(bad.gameTurnMgr.isResuming())bad.gameTurnMgr.doGameTurn(0);}catch(e){refusal=String(e);}
+        const result={tick:bad.game.currentTick,hash:bad.game.getHash(),stopped:bad.gameTurnMgr.getErrorState(),
+            writes:terminalWrites,refusal};closeLive(bad);return result;
+    };
+    const rejected=await checkRefusal(wrong);
+    // Same mismatch with no snapshot restorers to reject or hide divergence.
+    wrong.name="[SAVE] record-only mismatched history";wrong.worldState=wrong.extensionState=undefined;
+    const recordOnlyRefusal=await checkRefusal(wrong);
+    const cold=await load(entry);while(cold.gameTurnMgr.isResuming())cold.gameTurnMgr.doGameTurn(0);
+    const coldRows=[read(cold.game)];while(cold.game.status!==2&&cold.game.currentTick<400){step(cold,1);coldRows.push(read(cold.game));}
+    if(!terminal||!endTask)throw Error("No automatic terminal replay");
+    const id=await terminal,finalEntry=(await manager.loadList()).find(e=>e.id===id)!,record=await manager.loadReplay(finalEntry);
+    await endTask;const scoreRoute=!!endRoute;closeLive(cold);
+    const v=await mount();let replay:any;const selector:any=Object.create(ReplaySelScreen.prototype);
+    Object.assign(selector,{engineVersion:appVersion,engineModHash:v.shell,replayManager:manager,selectedReplay:finalEntry,strings,
+        errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},messageBoxApi:{show:(s:string)=>errors.push([s])},
+        rootController:{goToScreen:(_s:any,p:any)=>replay=p.replay}});
+    await selector.loadSelectedReplay();if(!replay)throw Error(JSON.stringify(errors));
+    const viewer:any=Object.create(ReplayScreen.prototype);
+    Object.assign(viewer,deferredCommon(v),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+    await viewer.onEnter({replay});const viewedRows=[];
+    while(!viewer.gameTurnMgr.isFinished()){viewer.gameTurnMgr.doGameTurn(0);if(viewer.game.currentTick>=310&&!viewer.gameTurnMgr.isFinished())viewedRows.push(read(viewer.game));}
+    const noViewerLocal=viewer.game.localPlayer===undefined;await viewer.onLeave();
+    const history=(r:Replay)=>r.actionRecords.map(a=>[a.tick,a.playerId,a.actionType,[...a.data]]);
+    return {hash300,otherHash,refusal:rejected,recordOnlyRefusal,saved:{tick:saved.finishedTick,hashes:saved.hashCheckpoints,history:history(saved),both:!!saved.extensionState&&!!saved.worldState},
+        record:{tick:record.finishedTick,hashes:record.hashCheckpoints,history:history(record),recordsOnly:!record.extensionState&&!record.worldState,keep:finalEntry.keep},
+        rows,coldRows,viewedRows,scoreRoute,noViewerLocal,terminalWrites,errors:[...errors]};
+};

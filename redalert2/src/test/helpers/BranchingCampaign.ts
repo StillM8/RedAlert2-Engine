@@ -133,7 +133,7 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const queue = new ActionQueue();
     const turns = (()=>{try{return new SoloPlayTurnManager(game, local, queue, undefined, new ReplayRecorder(game, replay),
         resume ? {
-            records: resume.actionRecords, untilTick: resume.finishedTick!, actionFactory: factory,
+            records: resume.actionRecords, hashCheckpoints: resume.hashCheckpoints, untilTick: resume.finishedTick!, actionFactory: factory,
             extensionState: resume.extensionState, worldState: resume.worldState,
             restoreExtensionState: state => restoreExtensionState(game, state, { strict:true, pendingSelectionPolicy:"solo-resume", superWeaponWorld:game }),
             restoreWorldState: state => restoreWorldState(game, state, { strict:true,

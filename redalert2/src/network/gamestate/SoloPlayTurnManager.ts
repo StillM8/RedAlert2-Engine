@@ -9,12 +9,13 @@ import { NoAction } from '@/game/action/NoAction';
 import { GameStatus } from '@/game/Game';
 import { GameSpeed } from '@/game/GameSpeed';
 import { EventDispatcher } from '@/util/event';
-import type { ActionRecord } from './Replay';
+import type { ActionRecord, HashCheckpoint } from './Replay';
 import { validateExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
 
 export interface SoloResumeData {
     records: ActionRecord[];
+    hashCheckpoints?: readonly HashCheckpoint[];
     untilTick: number;
     actionFactory: any;
     extensionState?: unknown;
@@ -31,6 +32,7 @@ export class SoloPlayTurnManager {
     private gameSpeedChanged = false;
     private resumeActionsByTick?: Map<number, ActionRecord[]>;
     private resumeUntilTick = 0;
+    private resumeCampaignHashes?: Map<number, number>;
     private resumeActionFactory?: any;
     private resumeExtensionState?: unknown;
     private resumeStateRestorer?: (state: unknown) => void;
@@ -54,6 +56,16 @@ export class SoloPlayTurnManager {
     ) {
         if (resume) {
             this.resumeUntilTick = resume.untilTick;
+            if (game.campaignMode === true && game.soloCampaignSelection === true && resume.hashCheckpoints?.length) {
+                const hashes = this.resumeCampaignHashes = new Map<number, number>();
+                for (const {tick, hash} of resume.hashCheckpoints) {
+                    if (!Number.isSafeInteger(tick) || tick < 0 || tick > resume.untilTick ||
+                        !Number.isSafeInteger(hash) || hash < 0 || hash > 0xffffffff ||
+                        (hashes.has(tick) && hashes.get(tick) !== hash))
+                        throw Error("Invalid solo campaign replay hash checkpoint at tick " + tick);
+                    hashes.set(tick, hash);
+                }
+            }
             this.pendingResumeSelections=parsePendingSoloCampaignSelections((resume.extensionState as any)?.pendingSoloCampaignSelections);
             if (this.pendingResumeSelections &&
                 (game.campaignMode !== true || game.soloCampaignSelection !== true ||
@@ -93,8 +105,11 @@ export class SoloPlayTurnManager {
     }
 
     isResuming(): boolean {
-        return !!this.resumeActionsByTick && (this.game.currentTick < this.resumeUntilTick ||
-            ((this.pendingResumeSelections !== undefined || this.zeroTickCampaignSnapshot) && this.game.currentTick === this.resumeUntilTick));
+        if (!this.resumeActionsByTick) return false;
+        if (this.game.currentTick < this.resumeUntilTick) return true;
+        return this.game.currentTick === this.resumeUntilTick &&
+            (this.pendingResumeSelections !== undefined || this.zeroTickCampaignSnapshot ||
+             (this.resumeUntilTick === 0 && this.resumeCampaignHashes?.has(0) === true));
     }
 
     init(): void {
@@ -201,6 +216,8 @@ export class SoloPlayTurnManager {
                 this.finishResume();
                 return true; // tick-zero restore only, no simulation advance
             }
+            // Same pre-action, pre-update boundary as ReplayRecorder and ReplayTurnManager.
+            this.verifyCampaignResumeHash();
             this.inputActions.dequeueAll();
             const records = this.resumeActionsByTick!.get(this.game.currentTick);
             if (records) {
@@ -254,6 +271,18 @@ export class SoloPlayTurnManager {
         return true;
     }
 
+    private verifyCampaignResumeHash(): void {
+        const tick = this.game.currentTick;
+        const expected = this.resumeCampaignHashes?.get(tick);
+        if (expected !== undefined) {
+            const actual = this.game.getHash();
+            if (actual !== expected) {
+                this.errorState = true;
+                throw Error(`Solo campaign resume desync at tick ${tick}: expected=${expected}, actual=${actual}`);
+            }
+        }
+    }
+
     private finishResume(): void {
         try {
             if (this.zeroTickCampaignSnapshot) {
@@ -292,6 +321,10 @@ export class SoloPlayTurnManager {
                     throw error;
                 }
             }
+            // A separately supplied end-frontier checkpoint, unlike an
+            // ordinary recorded pre-turn sample, describes the restored save.
+            this.verifyCampaignResumeHash();
+            this.resumeCampaignHashes = undefined;
             if (this.pendingResumeSelections) {
                 if (!this.inputActions.peekAll || !this.inputActions.push || this.inputActions.peekAll().length)
                     throw Error("Cannot restore pending campaign input over a nonempty action queue");
