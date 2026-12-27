@@ -1,3 +1,4 @@
+import {readOrganicProtectionEffect,type OrganicProtectionEffect} from "@/extensions/phobos/OrganicProtectionRules";
 export class CombatDamageRules {
     private ballisticScatter: number = 0;
     private bridgeStrength: number = 0;
@@ -13,6 +14,10 @@ export class CombatDamageRules {
     /** Ares fallback warhead for [Animation] damage. */
     public flameDamage2: string = '';
     private ironCurtainDuration: number = 0;
+    public phobosIronCurtainEffectOnOrganics:OrganicProtectionEffect="kill";
+    public phobosForceShieldEffectOnOrganics:OrganicProtectionEffect="kill";
+    public phobosIronCurtainKillOrganicsWarhead:string="";
+    public phobosForceShieldKillOrganicsWarhead:string="";
     public permaControlledAnimationType: string = '';
     public ivanDamage: number = 0;
     public ivanIconFlickerRate: number = 0;
@@ -44,6 +49,10 @@ export class CombatDamageRules {
         this.flameDamage = ini.getString("FlameDamage");
         this.flameDamage2 = ini.getString("FlameDamage2");
         this.ironCurtainDuration = ini.getNumber("IronCurtainDuration");
+        this.phobosIronCurtainEffectOnOrganics=readOrganicProtectionEffect(ini.getString("IronCurtain.EffectOnOrganics"))??"kill";
+        this.phobosForceShieldEffectOnOrganics=readOrganicProtectionEffect(ini.getString("ForceShield.EffectOnOrganics"))??"kill";
+        this.phobosIronCurtainKillOrganicsWarhead=ini.getString("IronCurtain.KillOrganicsWarhead")?.trim()??"";
+        this.phobosForceShieldKillOrganicsWarhead=ini.getString("ForceShield.KillOrganicsWarhead")?.trim()??"";
         this.permaControlledAnimationType = ini.getString("PermaControlledAnimationType");
         this.ivanDamage = ini.getNumber("IvanDamage");
         this.ivanIconFlickerRate = ini.getNumber("IvanIconFlickerRate");

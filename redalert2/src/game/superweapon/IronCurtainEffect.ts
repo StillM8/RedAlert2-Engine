@@ -1,6 +1,7 @@
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { SuperWeaponEffect } from "@/game/superweapon/SuperWeaponEffect";
 import { Game } from "@/game/Game";
+import {resolvePhobosOrganicProtection,killPhobosOrganicProtection} from "./PhobosOrganicProtection";
 export class IronCurtainEffect extends SuperWeaponEffect {
     onStart(game: Game) {
         const duration = game.rules.combatDamage.ironCurtainDuration;
@@ -14,7 +15,13 @@ export class IronCurtainEffect extends SuperWeaponEffect {
                     object.rules.missileSpawn) {
                     continue;
                 }
-                if (object.rules.organic) {
+                const organicEffect=resolvePhobosOrganicProtection(game,object,"iron-curtain");
+                if (organicEffect==="ignore") continue;
+                if (organicEffect==="kill") {
+                    killPhobosOrganicProtection(game,object,this.owner,"iron-curtain");
+                    continue;
+                }
+                if (object.rules.organic && organicEffect!=="invulnerable") {
                     if (!object.isDestroyed) {
                         game.destroyObject(object, source);
                     }

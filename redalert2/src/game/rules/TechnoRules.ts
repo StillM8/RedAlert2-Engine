@@ -1,4 +1,5 @@
 import { parseAresSecretLabProductionRules, type AresSecretLabProductionRules } from "@/extensions/ares/AresSecretLabProduction";
+import {readOrganicProtectionEffect,type OrganicProtectionEffect} from "@/extensions/phobos/OrganicProtectionRules";
 import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
 import { parseAresTypeEditingRules, type AresTypeEditingRules } from "@/extensions/ares/AresAntaresTypeRules";
 import { readMindControlRangeLimit } from "@/extensions/phobos/MindControlRange";
@@ -525,6 +526,10 @@ export class TechnoRules extends ObjectRules {
     declare phobosForceWeaponDisguised?: 0 | 1;
     /** Phobos ordinary TechnoType starting HP; distinct from maximum Strength. */
     declare phobosInitialStrength?: number;
+    declare phobosIronCurtainEffect?: OrganicProtectionEffect;
+    declare phobosForceShieldEffect?: OrganicProtectionEffect;
+    declare phobosIronCurtainKillWarhead: string;
+    declare phobosForceShieldKillWarhead: string;
     declare detectDisguise: boolean;
     declare detectDisguiseRange: number;
     declare cloakable: boolean;
@@ -1152,6 +1157,10 @@ export class TechnoRules extends ObjectRules {
         this.isHuman = !this.ini.getBool("NotHuman");
         this.deathAnims = this.ini.getArray("DeathAnims");
         this.organic = this.type === ObjectType.Infantry || this.ini.getBool("Organic");
+        this.phobosIronCurtainEffect=readOrganicProtectionEffect(this.ini.getString("IronCurtain.Effect"));
+        this.phobosForceShieldEffect=readOrganicProtectionEffect(this.ini.getString("ForceShield.Effect"));
+        this.phobosIronCurtainKillWarhead=this.ini.getString("IronCurtain.KillWarhead").trim();
+        this.phobosForceShieldKillWarhead=this.ini.getString("ForceShield.KillWarhead").trim();
         this.occupier = this.ini.getBool("Occupier");
         this.assaulter = this.type === ObjectType.Infantry && this.ini.getBool("Assaulter");
         this.engineer = this.ini.getBool("Engineer");

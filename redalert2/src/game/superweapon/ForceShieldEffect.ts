@@ -8,6 +8,7 @@ import {
 } from "@/game/superweapon/AresSuperWeaponRange";
 import { fnv32aStrings } from "@/util/math";
 import type { Game } from "@/game/Game";
+import {resolvePhobosOrganicProtection,killPhobosOrganicProtection} from "./PhobosOrganicProtection";
 
 function finiteOr(value: number | undefined, fallback: number): number {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -94,6 +95,12 @@ export class ForceShieldEffect extends SuperWeaponEffect {
                 continue;
             }
             shielded.add(object);
+            const organicEffect=resolvePhobosOrganicProtection(game,object,"force-shield");
+            if (organicEffect==="ignore") continue;
+            if (organicEffect==="kill") {
+                killPhobosOrganicProtection(game,object,this.owner,"force-shield");
+                continue;
+            }
             // Antares `ForceShield.Modifier` scales the protection each unit
             // receives, so a heavily armoured unit keeps its shield longer.
             const modifier = (object.rules as any)?.forceShieldModifier ?? 1;
