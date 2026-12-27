@@ -2,6 +2,8 @@ import { blocksNpatchRadarDemolition } from "@/extensions/npatch/RadarDemolition
 import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { LocomotorType } from "@/game/type/LocomotorType";
 import { PointerType } from '@/engine/type/PointerType';
 import { Coords } from '@/game/Coords';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
@@ -100,6 +102,7 @@ export class DefaultActionHandler {
     private currentTarget?: any;
     private currentSelected?: any[];
     private currentHover?: any;
+    private currentGuardModifiers?: boolean;
     private mostSignificantAction?: any;
     get onOrder() {
         return this._onOrder.asEvent();
@@ -290,7 +293,24 @@ export class DefaultActionHandler {
             })) return undefined;
         return chosen;
     }
+    /** #169 B28: during the finite, non-invulnerable arrival of a
+     * Chrono locomotor, Ctrl+Alt over another friendly unit previews guard.
+     * Do not change command validation or queue a command while locked. */
+    private showsNpatchUnwarpGuard(hover: any, selected: any[] | undefined, modifiers: boolean, minimap: boolean): boolean {
+        if (this.game.rules?.npatchEdition !== "extended-169" || minimap || !modifiers || selected?.length !== 1) return false;
+        const actor = selected[0], target = hover?.gameObject;
+        return !!(actor.owner === this.currentPlayer && actor.isSpawned && !actor.isDestroyed && !actor.isCrashing &&
+            actor.zone === ZoneType.Ground && (actor.isInfantry() || actor.isVehicle()) &&
+            actor.rules.locomotor === LocomotorType.Chrono &&
+            actor.warpedOutTrait?.isActive() && !actor.warpedOutTrait.isInvulnerable() &&
+            target && target !== actor && target.isUnit?.() && target.isSpawned &&
+            target.zone === ZoneType.Ground && !target.isDestroyed &&
+            this.game.areFriendly(actor, target));
+    }
     getPointerType(minimap: boolean): PointerType {
+        if (this.showsNpatchUnwarpGuard(this.currentHover, this.currentSelected, !!this.currentGuardModifiers, minimap)) {
+            return PointerType.Guard;
+        }
         if (this.mostSignificantAction instanceof SelectAction) {
             return this.mostSignificantAction.getPointerType();
         }
@@ -318,6 +338,7 @@ export class DefaultActionHandler {
     update(hover: any, selected: any[], rightClickMove: boolean, keyboardEvent: any, minimap: boolean = false): void {
         this.currentHover = hover;
         this.currentSelected = selected;
+        this.currentGuardModifiers = !!(keyboardEvent?.ctrlKey && keyboardEvent.altKey && !keyboardEvent.shiftKey);
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, ActionFilter.All, rightClickMove, false, keyboardEvent, minimap);
         this.currentTarget = this.mostSignificantAction instanceof SelectAction
             ? this.createOrderTarget(hover)
@@ -326,6 +347,14 @@ export class DefaultActionHandler {
     execute(hover: any, selected: any[], filter: ActionFilter, force: boolean, allowTypeSelect: boolean, keyboardEvent: any, minimap: boolean = false): boolean {
         this.currentHover = hover;
         this.currentSelected = selected;
+        this.currentGuardModifiers = !!(keyboardEvent?.ctrlKey && keyboardEvent.altKey && !keyboardEvent.shiftKey);
+        if (filter !== ActionFilter.SelectOnly &&
+            this.showsNpatchUnwarpGuard(hover, selected, this.currentGuardModifiers, minimap)) {
+            // The preview is an unavailable guard command until the actor
+            // has actually unwarped; consume the click without changing
+            // selection or dispatching a pending simulation order.
+            return true;
+        }
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, filter, force, allowTypeSelect, keyboardEvent, minimap);
         if (!this.mostSignificantAction) {
             return false;
