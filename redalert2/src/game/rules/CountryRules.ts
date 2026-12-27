@@ -49,6 +49,9 @@ export class CountryRules {
     public canBeDriven = false;
     /** Ares country-level gate for whether destroying this country's objects awards bounty. */
     public givesBounty = true;
+    /** Explicit Ares country powerplant list. Resolve only against the
+     * registered BuildingTypes in the built-in AI planner. */
+    public aresAiPowerPlants: readonly string[] = Object.freeze([]);
     public multiplay: boolean;
     private multiplayPassive: boolean;
     private veteranAircraft: string[];
@@ -107,6 +110,9 @@ export class CountryRules {
             ? ini.getBool("CanBeDriven")
             : this.multiplayPassive;
         this.givesBounty = ini.has("GivesBounty") ? ini.getBool("GivesBounty") : true;
+        this.aresAiPowerPlants = Object.freeze([...new Set<string>((ini.getArray("AI.PowerPlants") ?? [])
+            .map((name: string) => name.trim().toLocaleUpperCase("en-US"))
+            .filter((name: string) => name && name !== "NONE" && name !== "<NONE>"))]);
         this.veteranAircraft = ini.getArray("VeteranAircraft");
         this.veteranInfantry = ini.getArray("VeteranInfantry");
         this.veteranUnits = ini.getArray("VeteranUnits");

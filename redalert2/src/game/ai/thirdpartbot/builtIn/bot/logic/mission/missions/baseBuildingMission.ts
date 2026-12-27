@@ -1,4 +1,6 @@
 import { aresPlanDifficultyIndex } from "@/extensions/ares/AresAiBuildCounts";
+import { ObjectType } from "@/engine/type/ObjectType";
+import { BuildCat } from "@/game/rules/TechnoRules";
 import { GameApi, PlayerData, QueueStatus, QueueType, TechnoRules } from "../../../../game-api";
 import { MissionContext } from "../../common/context";
 import { DebugLogger, maxBy } from "../../common/utils";
@@ -54,6 +56,8 @@ const QUEUED_PLACEMENT_REFRESH_TICKS = 60;
 // Legacy mission encompassing the old "build queue" logic.
 export class BaseBuildingMission extends Mission {
     private cachedPlacement: { name: string; location: { rx: number; ry: number }; at: number } | null = null;
+    private readonly countryPowerPlantLogic = new PowerPlant();
+    private countryPowerPlants?: { country: unknown; rules: unknown; selected?: ReadonlySet<TechnoRules> };
 
     constructor(
         private queueType: QueueType,
@@ -209,6 +213,33 @@ export class BaseBuildingMission extends Mission {
         }
         return {priority};
     }
+    /** Antares HouseTypeExt::GetPowerplants uses the country's explicit
+     * BuildingTypes. This ordinary structure-queue slice classifies real
+     * positive registered generators and leaves stock fallback untouched
+     * when none are recognized. The normal production availability set,
+     * rather than this list, still decides owner/prerequisites/buildability.
+     * Rules and country authoring are immutable within a match; cache the
+     * exact rule identities rather than scanning every type every AI pass. */
+    private getCountryPowerPlants(game: GameApi, player: PlayerData): ReadonlySet<TechnoRules> | undefined {
+        if (this.queueType !== QueueType.Structures) return undefined;
+        const rules = game.rulesApi?.buildingRules;
+        const cached = this.countryPowerPlants;
+        if (cached && cached.country === player.country && cached.rules === rules) return cached.selected;
+        const names = player.country?.aresAiPowerPlants;
+        if (!Array.isArray(names) || !names.length || !rules?.values) {
+            this.countryPowerPlants = { country: player.country, rules };
+            return undefined;
+        }
+        const authored = new Set<string>(names);
+        const selected = new Set<TechnoRules>();
+        for (const building of rules.values() as Iterable<TechnoRules>) {
+            if (building.type === ObjectType.Building && building.buildCat !== BuildCat.Combat &&
+                !building.constructionYard && Number.isFinite(building.power) && building.power > 0 &&
+                authored.has(building.name.toLocaleUpperCase("en-US"))) selected.add(building);
+        }
+        this.countryPowerPlants = { country: player.country, rules, selected: selected.size ? selected : undefined };
+        return this.countryPowerPlants.selected;
+    }
     private getPriorityForBuildingOption(
         option: TechnoRules,
         game: GameApi,
@@ -227,8 +258,16 @@ export class BaseBuildingMission extends Mission {
             }
             return 1;
         }
-        if (BUILDING_NAME_TO_RULES.has(option.name)) {
-            let logic = BUILDING_NAME_TO_RULES.get(option.name)!;
+        const countryPowerPlants = this.getCountryPowerPlants(game, playerStatus);
+        const legacyLogic = BUILDING_NAME_TO_RULES.get(option.name);
+        // Do not let a nonlisted stock generator take over the normal
+        // country-specific power-recovery request. Zero leaves an already
+        // committed paid item intact and allows independent plan counts.
+        if (countryPowerPlants && legacyLogic instanceof PowerPlant && !countryPowerPlants.has(option)) return 0;
+        const logic = countryPowerPlants?.has(option)
+            ? (legacyLogic instanceof PowerPlant ? legacyLogic : this.countryPowerPlantLogic)
+            : legacyLogic;
+        if (logic) {
             let priority = logic.getPriority(game, playerStatus, option, threatCache);
             // Same-structure spam guard (independent of config/personality).
             // Defenses have the per-difficulty budget below and power plants
@@ -304,8 +343,11 @@ export class BaseBuildingMission extends Mission {
         playerData: PlayerData,
         objectReady: TechnoRules,
     ): { rx: number; ry: number } | undefined {
-        if (BUILDING_NAME_TO_RULES.has(objectReady.name)) {
-            let logic = BUILDING_NAME_TO_RULES.get(objectReady.name)!;
+        const legacyLogic = BUILDING_NAME_TO_RULES.get(objectReady.name);
+        const logic = this.getCountryPowerPlants(game, playerData)?.has(objectReady)
+            ? (legacyLogic instanceof PowerPlant ? legacyLogic : this.countryPowerPlantLogic)
+            : legacyLogic;
+        if (logic) {
             return logic.getPlacementLocation(game, playerData, objectReady);
         } else {
             // fallback placement logic

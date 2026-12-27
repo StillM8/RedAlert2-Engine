@@ -692,6 +692,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-harvester-no-refinery-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|self-healing-combat-checkpoint-v2"));
         crc.append(stringUtils.binaryStringToUint8Array("|player-ordinary-approach-movement-witness-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-country-ai-powerplants-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v47:" + this.getNpatchEdition()));

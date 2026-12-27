@@ -26,6 +26,7 @@ interface CountryRules {
     isMultiplayerPassive: boolean;
     canBeDriven: boolean;
     givesBounty: boolean;
+    aresAiPowerPlants?: readonly string[];
     legacySideFallback: boolean;
     order: number;
     networkIndex: number;
@@ -117,6 +118,9 @@ export class Country {
     }
     get givesBounty(): boolean {
         return this.rules.givesBounty;
+    }
+    get aresAiPowerPlants(): readonly string[] {
+        return this.rules.aresAiPowerPlants ?? [];
     }
     get name(): string {
         return this.rules.name;
