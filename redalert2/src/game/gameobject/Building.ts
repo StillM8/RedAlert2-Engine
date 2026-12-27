@@ -52,11 +52,8 @@ import { resolveAresBuildingBuildupTime } from "@/extensions/ares/AresBuildingEx
 import { AresGateTrait } from "@/game/gameobject/trait/AresGateTrait";
 import { AresTunnelTrait } from "@/game/gameobject/trait/AresTunnelTrait";
 import { AresSelfHealGrantTrait } from "@/game/gameobject/trait/AresSelfHealGrantTrait";
-export enum BuildStatus {
-    BuildUp = 0,
-    Ready = 1,
-    BuildDown = 2
-}
+import { BuildStatus } from "./BuildStatus";
+export { BuildStatus } from "./BuildStatus";
 export class Building extends Techno {
     /** First owning country for Ares FactoryOwners and engineer tech classification.
      * Player.addOwnedObject assigns it once; null is an explicitly unknown original house.

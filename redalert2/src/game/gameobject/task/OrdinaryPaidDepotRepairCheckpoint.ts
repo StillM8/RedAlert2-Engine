@@ -2,7 +2,7 @@ import {ObjectType} from "@/engine/type/ObjectType";
 import {FactoryType} from "@/game/rules/TechnoRules";
 import {QueueStatus} from "@/game/player/production/ProductionQueue";
 import {ZoneType} from "@/game/gameobject/unit/ZoneType";
-import {BuildStatus} from "@/game/gameobject/Building";
+import {BuildStatus} from "@/game/gameobject/BuildStatus";
 import {LocomotorType} from "@/game/type/LocomotorType";
 import {MovementZone} from "@/game/type/MovementZone";
 import {SpeedType} from "@/game/type/SpeedType";
