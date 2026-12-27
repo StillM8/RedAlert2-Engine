@@ -1,5 +1,6 @@
 import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
@@ -242,11 +243,12 @@ export class ReplayScreen extends RootScreen {
         this.pointer.setVisible(false);
         await this.music?.play(MusicType.Loading);
         const { gameId, gameTimestamp, gameOpts, engineVersion, modHash } = params.replay;
+        const campaignReplay = isOfflineSoloCampaignReplayOpts(gameOpts);
         let errorMessage: string | undefined;
         if (engineVersion !== this.engineVersion) {
             errorMessage = this.strings.get("GUI:ReplayVersionMismatch", engineVersion);
         }
-        else if (modHash !== this.engineModHash) {
+        else if (!campaignReplay && modHash !== this.engineModHash) {
             errorMessage = this.strings.get("GUI:ReplayModMismatch");
         }
         if (errorMessage) {
@@ -271,10 +273,20 @@ export class ReplayScreen extends RootScreen {
                 this.handleError("Map digest mismatch", this.strings.get("TS:MapMismatch", mapName));
                 return;
             }
-            if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
+            if (campaignReplay) {
+                const preparedIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (modHash !== preparedIdentity) {
+                    this.messageBoxApi.show(this.strings.get("GUI:ReplayModMismatch"), this.strings.get("GUI:Ok"), () => this.leaveAction());
+                    return;
+                }
+            } else if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
             const {input}=Engine.prepareProfileMapInput(mapFileData,true,{digest:gameOpts.phobosEffectiveMapDigest});
             const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
             gameData = await this.gameLoader.load(gameId, gameTimestamp, gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
+            if (campaignReplay && Engine.getContentIdentity() !== modHash) {
+                (gameData.game as any).dispose();
+                throw new Error("Campaign content identity changed while constructing the replay");
+            }
         }
         catch (error: any) {
             let message: string;

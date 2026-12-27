@@ -6,6 +6,7 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { MainMenuScreen } from '@/gui/screen/mainMenu/MainMenuScreen';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { Engine } from '@/engine/Engine';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { version as appVersion } from '@/version';
 
 interface SaveMeta {
@@ -157,9 +158,15 @@ export class LoadGameScreen extends MainMenuScreen {
             // The menu's initial hash can change when deferred archives are
             // mounted. Compare the identity of the prepared match graph,
             // never a stale menu-only hash or a bare historical CRC.
-            await Engine.prepareMatchContent();
+            let currentIdentity: string;
+            if (isOfflineSoloCampaignReplayOpts(replay.gameOpts)) {
+                currentIdentity = await Engine.prepareCampaignReplayContentIdentity();
+            } else {
+                await Engine.prepareMatchContent();
+                if (!isCurrent()) return;
+                currentIdentity = Engine.getContentIdentity();
+            }
             if (!isCurrent()) return;
-            const currentIdentity = Engine.getContentIdentity();
             if (typeof currentIdentity !== 'string' || !currentIdentity.trim()) {
                 throw new Error('Current match content identity unavailable');
             }

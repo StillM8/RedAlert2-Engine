@@ -13,6 +13,7 @@ import { StorageScreen } from './gui/screen/options/StorageScreen.js';
 import { Config } from './Config.js';
 import { Strings } from './data/Strings.js';
 import { Engine, EngineType } from './engine/Engine.js';
+import { isOfflineSoloCampaignReplayOpts } from './game/gameopts/CampaignReplayOpts.js';
 import { mergeGameStringsFromVfs } from './engine/GameStrings.js';
 import { MusicType } from './engine/sound/Music.js';
 import { MessageBoxApi } from './gui/component/MessageBoxApi.js';
@@ -473,10 +474,9 @@ export class Gui {
             return undefined;
         }
         const currentModId = Engine.getActiveMod() ?? null;
-        const currentModHash = Engine.getContentIdentity();
         if (typeof marker.replayId !== 'string' ||
             marker.engineVersion !== this.appVersion ||
-            marker.modHash !== currentModHash ||
+            typeof marker.modHash !== 'string' || !marker.modHash ||
             marker.profileId !== Engine.getActiveProfile().id ||
             marker.modId !== currentModId) {
             console.warn('[Gui] Ignoring background checkpoint from a different app/profile/mod');
@@ -492,11 +492,17 @@ export class Gui {
             const replay = await replayManager.loadReplay(entry);
             const playerName = replay.gameOpts?.humanPlayers?.[0]?.name;
             if (replay.engineVersion !== this.appVersion ||
-                replay.modHash !== currentModHash ||
+                replay.modHash !== marker.modHash ||
                 !replay.gameId ||
                 !Number.isFinite(replay.gameTimestamp) ||
                 !playerName ||
                 !replay.gameOpts) {
+                this.localPrefs.removeItem(StorageKey.BackgroundResume);
+                return undefined;
+            }
+            const currentModHash = isOfflineSoloCampaignReplayOpts(replay.gameOpts)
+                ? await Engine.prepareCampaignReplayContentIdentity() : Engine.getContentIdentity();
+            if (replay.modHash !== currentModHash) {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
             }

@@ -385,6 +385,20 @@ export class Engine {
         }
         await this.matchContentPromise;
     }
+    /** Deferred local map containers may also supply hashable simulation
+     * INIs. Finalize their archive precedence before explicit solo campaign
+     * replay admission, never during general shell boot. */
+    static async prepareCampaignReplayContentIdentity(): Promise<string> {
+        const vfs = this.vfs, engine = this.getActiveEngine(), profile = this.getActiveProfile(), mod = this.getActiveMod();
+        if (!vfs) throw new Error("File system not initialized");
+        const changed = () => this.vfs !== vfs || this.getActiveEngine() !== engine ||
+            this.getActiveProfile() !== profile || this.getActiveMod() !== mod;
+        if (!this.isGameResCdn()) await vfs.loadDeferredMapArchives(engine, profile);
+        if (changed()) throw new Error("Campaign replay content changed during preparation");
+        await this.prepareMatchContent();
+        if (changed()) throw new Error("Campaign replay content changed during preparation");
+        return this.getContentIdentity();
+    }
     static supportsTheater(theaterType: TheaterType): boolean {
         const currentEngine = this.getActiveEngine();
         return (this.theaterSettings.get(currentEngine)?.some((setting) => setting.type === theaterType) || false);

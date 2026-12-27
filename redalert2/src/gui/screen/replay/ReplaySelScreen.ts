@@ -7,6 +7,8 @@ import { KeepReplayBox } from '@/gui/screen/replay/KeepReplayBox';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
 import { ResourceLoader } from '@/engine/ResourceLoader';
+import { Engine } from '@/engine/Engine';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { StorageQuotaError } from '@/data/vfs/StorageQuotaError';
 import { Task } from '@puzzl/core/lib/async/Task';
 import { Parser } from '@/network/gameopt/Parser';
@@ -345,7 +347,18 @@ export class ReplaySelScreen extends MainMenuScreen {
             }
             return;
         }
-        if (replayHeader.modHash === this.engineModHash) {
+        let currentIdentity: string;
+        try {
+            currentIdentity = isOfflineSoloCampaignReplayOpts(JSON.parse(replayHeader.gameOptsSerialized))
+                ? await Engine.prepareCampaignReplayContentIdentity()
+                : this.engineModHash;
+        }
+        catch (error: any) {
+            this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
+            return;
+        }
+        if (this.selectedReplay !== replay) return;
+        if (replayHeader.modHash === currentIdentity) {
             let loadedReplay: any;
             try {
                 loadedReplay = await this.replayManager!.loadReplay(replay);

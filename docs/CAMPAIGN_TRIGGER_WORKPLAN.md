@@ -713,3 +713,67 @@ with valid-shaped network-marked campaign options and an authored
 unspecified raw CRC at the GameLoader boundary. The probes deliberately
 stop there, before asset loading or simulation/network setup: they
 qualify admission scope, not a C&C Net game or complete skirmish run.
+
+### Deferred map archive replay content identity
+
+The shell already prepares deferred profile MIX layers before capturing
+GUI consumer hashes, but local standalone MMX/YRO containers are
+intentionally deferred until map selection/loading. Such containers may
+also supply hashable simulation INIs at MapOverride precedence. A real
+synthetic YRO fixture containing the authored mission and a replacement
+rulesmd.ini exposed a separate bug: the loaded rules produced 67 HP
+couriers and a new prepared identity, while GameScreen persisted its
+pre-map shell identity. The actual Load Game screen admitted a fresh
+shell with a changed archive, yet rejected the identical already mounted
+archive. Neither result proved content equivalence.
+
+For explicit single-human campaign recordings and their local replay/save
+admission, the selected profile's deferred local map archive pass is
+completed before refreshing the Engine identity. This uses the existing
+idempotent VFS archive loader and Engine.prepareMatchContent generation
+tracking, not a new archive policy or an eager shell dependency. New
+GameScreen records and background markers use the actual prepared
+identity; the direct solo resume, Load Game, replay list, ReplayScreen
+and background recovery compare existing saved identity against the
+prepared graph. The replay screen retains its separate raw-map CRC and
+effective include digest checks. Construction is refused if the
+prepared identity changes while loading. The preparation helper verifies
+the same selected VFS/profile/engine/mod around asynchronous mounting.
+
+The predicate requires explicit campaign options, one identified
+non-observer human and no C&C Net session/initial alliance metadata;
+the actual writer additionally requires a non-LAN single-player launch.
+No new behavior is assigned to unknown or inferred legacy map flags.
+Noncampaign and network replay identity comparison, version checks,
+strict state validators, action format and profile compatibility hash
+are unchanged. A saved stale pre-mount identity is rejected rather
+than rewritten. Background recovery still checks version/profile/mod
+metadata before reading the selected automatic checkpoint; hash comparison
+uses the checkpoint's actual recorded options and occurs before launching.
+
+From redalert2/, run:
+```
+RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-deferred-identity.ts
+```
+The independently authored binary YRO contains the real map and the
+overriding authored rules. The actual VirtualFileSystem loads it
+through the deferred map archive pass, actual Engine rules preparation
+refreshes identity, and GameFactory uses those rules. The baseline
+shell identity was 27437af1.yr.mod:none.none versus the actual prepared
+44c1dbd5.yr.mod:none.none (courier HP 67); the previous GameScreen
+incorrectly recorded the shell identity. On the corrected source the
+selected original archive saves and restores from a fresh shell and
+an already-mounted graph. A replacement archive with the same mission
+bytes but authored HP 73 prepares 9cf59e53.yr.mod:none.none, and is
+refused. The actual browser OPFS save, LoadGameScreen route, strict
+cold GameScreen resume, ReplaySelScreen, ReplayScreen playback and
+strict final restore agree on tick, complete game/trigger hashes,
+owner rosters and local variables. The real auto-checkpoint writer and
+Gui background recovery agree on the prepared identity, refuse changed
+or stale legacy content; a malformed binary-header options payload is
+also refused. The earlier raw-map admission gate remains green.
+The fixture substitutes only asset-dependent preparation, theater,
+presentation boundaries and in-memory imported-file access; actual
+archive parsing, generation, rules, profile hash, game, routes and
+replay/checkpoint state are exercised. Native/retail and actual full
+visual/audio loading remain unqualified.

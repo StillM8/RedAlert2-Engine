@@ -56,6 +56,7 @@ import { MapDigest } from '@/engine/MapDigest';
 import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -237,6 +238,7 @@ export class GameScreen extends RootScreen {
             this.runtimeVars.cheatsEnabled.value = false;
         }
         let mapFile: any;
+        let campaignReplayIdentity: string | undefined;
         try {
             const mapFileData = await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
             if (!gameOpts.mapOfficial) {
@@ -269,6 +271,12 @@ export class GameScreen extends RootScreen {
                 this.playerName = playerName;
             }
             await Engine.prepareMatchContent();
+            if (isSinglePlayer && !isLanGame && isOfflineSoloCampaignReplayOpts(gameOpts)) {
+                campaignReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (params.resumeReplay && (params.resumeReplay.engineVersion !== this.engineVersion ||
+                    params.resumeReplay.modHash !== campaignReplayIdentity))
+                    throw new Error("Campaign replay content identity differs from the prepared match");
+            }
             const mapSupportError = MapSupport.check(mapFile, this.strings, gameOpts);
             if (mapSupportError) {
                 this.handleError(mapSupportError, mapSupportError);
@@ -295,6 +303,10 @@ export class GameScreen extends RootScreen {
         let gameLoadResult: any;
         try {
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
+            if (campaignReplayIdentity !== undefined && Engine.getContentIdentity() !== campaignReplayIdentity) {
+                gameLoadResult.game.dispose();
+                throw new Error("Campaign content identity changed while constructing the match");
+            }
         }
         catch (error) {
             console.error('[GameScreen] Failed to load game', {
@@ -360,7 +372,7 @@ export class GameScreen extends RootScreen {
         replay.gameOpts = gameOpts.multiEngineer === game.gameOpts.multiEngineer ? gameOpts
             : { ...gameOpts, multiEngineer: game.gameOpts.multiEngineer };
         replay.engineVersion = this.engineVersion;
-        replay.modHash = this.engineModHash;
+        replay.modHash = campaignReplayIdentity ?? this.engineModHash;
         replay.timestamp = Date.now();
         if (this.campaignState) {
             (replay as any).campaignState = this.campaignState;
@@ -1466,7 +1478,7 @@ export class GameScreen extends RootScreen {
                 const markerStored = this.localPrefs.setItem(StorageKey.BackgroundResume, JSON.stringify({
                     replayId,
                     engineVersion: this.engineVersion,
-                    modHash: this.engineModHash,
+                    modHash: checkpoint.modHash,
                     profileId: Engine.getActiveProfile().id,
                     modId: Engine.getActiveMod() ?? null,
                 }));

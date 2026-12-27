@@ -93,6 +93,7 @@ w.runAdmission=async(include:boolean)=>{
     Engine.setActiveEngine(EngineType.YurisRevenge);
     Engine.setActiveMod(include?"fixture":undefined,include?["phobos-0.4.0.2","phobos-include"]:[]);
     (Engine as any).prepareMatchContent=async()=>{};
+    (Engine as any).getContentIdentity=()=>"fixture-profile";
     (Engine as any).unloadTheater=noop;
     (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
     (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
@@ -196,5 +197,168 @@ w.runAdmission=async(include:boolean)=>{
         };
         result.outsideScope={networkMarked:await probe(true),skirmish:await probe(false)};
     }
+    return result;
+};
+
+// Deferred map-container identity: actual Engine rules, VFS mounting and
+// identity calculation, with only licensed asset-dependent loader/view seams.
+import { GAME_PROFILES } from "../../src/engine/GameProfile";
+import { MixEntry } from "../../src/data/MixEntry";
+import { VirtualFile } from "../../src/data/vfs/VirtualFile";
+import { FileNotFoundError } from "../../src/data/vfs/FileNotFoundError";
+import { LoadGameScreen } from "../../src/gui/screen/mainMenu/loadGame/LoadGameScreen";
+import { version as appVersion } from "../../src/version";
+import { Gui } from "../../src/Gui";
+import { StorageKey } from "../../src/LocalPrefs";
+function rawMix(entries:Record<string,string>){
+    const rows=Object.entries(entries).map(([k,v])=>[k,new TextEncoder().encode(v)] as const);
+    const start=6+rows.length*MixEntry.size, bytes=new Uint8Array(start+rows.reduce((n,[,b])=>n+b.length,0)), view=new DataView(bytes.buffer);
+    view.setUint16(0,rows.length,true);
+    let offset=0;
+    rows.forEach(([key,data],i)=>{
+        const entry=6+i*MixEntry.size;view.setUint32(entry,MixEntry.hashFilename(key),true);
+        view.setUint32(entry+4,offset,true);view.setUint32(entry+8,data.length,true);
+        bytes.set(data,start+offset);offset+=data.length;
+    });
+    return bytes;
+}
+async function deferredMount(strength:number){
+    const launchDef=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"})!,name=launchDef.mapFile;
+    const data=rawMix({[name]:authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
+    const rfs:any={async *getEntriesRecursive(){yield "authored.yro";},async openFile(n:string){
+        if(n.toLowerCase()!=="authored.yro")throw new FileNotFoundError(n);
+        return VirtualFile.fromBytes(data,n);
+    },async findDirectory(){return undefined;}};
+    Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined);
+    const vfs=await Engine.initVfs(rfs,{info:noop,warn:noop,error:noop},GAME_PROFILES.yr);
+    const files:Record<string,string>={};
+    for(const n of ["rulesmd.ini","artmd.ini","aimd.ini",Engine.customRulesFileName,Engine.customArtFileName,
+        Engine.customMpModesFileName,Engine.shroudFileName,...Engine.mixinRulesFileNames.values(),
+        ...Engine.theaterSettings.get(EngineType.YurisRevenge)!.map(t=>t.theaterIni)]) files[n]="";
+    files["rulesmd.ini"]=rules.toString();files["artmd.ini"]=art.toString();
+    mountIniFiles(vfs,"synthetic-shell",files);
+    // The GUI calls this before capturing its consumer identities; maps
+    // are still deferred until the actual map-file loader runs.
+    await Engine.prepareMatchContent();
+    if(vfs.hasArchive("authored.yro"))throw Error("Fixture map archive was not deferred");
+    const shell=Engine.getContentIdentity();
+    return {shell,vfs,loader:new MapFileLoader(undefined,vfs),launchDef};
+}
+function deferredCommon(mount:Awaited<ReturnType<typeof deferredMount>>){
+    return {...common(mount.loader),engineVersion:appVersion,engineModHash:mount.shell,
+        gameLoader:{clearStaticCaches:noop,load:async(gameId:string,timestamp:number,opts:any,map:any,playerName:any,solo:boolean)=>{
+            await Engine.prepareMatchContent();
+            const game=GameFactory.create(map,terrain as any,Engine.getRules(),Engine.getArt(),Engine.getAi(),new IniFile(),[],gameId,timestamp,opts,
+                {getById(){throw Error("Unexpected noncampaign game");}} as any,solo,{},undefined,new BoxedVar(false),
+                new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition());
+            game.init(playerName===undefined?undefined:game.resolveLocalPlayerForSession(playerName));
+            admissions.push({playerName:playerName??null,identity:Engine.getContentIdentity(),hp:game.world.getAllObjects().find(o=>o.name==="MECHANIC").healthTrait.getHitPoints()});
+            return {game,theater:{type:map.theaterType},hudSide:0,cameoFilenames:[]};
+        }}};
+}
+w.runDeferredIdentity=async()=>{
+    (Engine as any).unloadTheater=noop;
+    (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const m=await deferredMount(67);
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("deferred-content",{create:true});
+    manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    const live:any=Object.create(GameScreen.prototype),prefs=new Map<string,string>();
+    const localPrefs={getItem:(key:string)=>prefs.get(key),setItem:(key:string,value:string)=>{prefs.set(key,value);return true;},removeItem:(key:string)=>prefs.delete(key)};
+    Object.assign(live,deferredCommon(m),{replayManager:manager,toastApi:{push:noop},loadUi:()=>({}),onGameStart:(_local:any,g:any)=>g.start(),
+        localPrefs,backgroundStorageQueue:Promise.resolve(),backgroundCheckpointGeneration:1});
+    const params=campaignLaunchToGameScreenParams(m.launchDef,{playerName:"Guard",timestamp:42000,gameOptions:{gameSpeed:5}});
+    await live.onEnter(params);
+    if(!live.game)throw Error(JSON.stringify(errors));
+    step(live,3);
+    const click=live.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o.position.subCell===2);
+    new UnitSelectionHandler(undefined,undefined,live.game.localPlayer,live.game.getUnitSelection(),undefined,2).selectSingleUnit(click);
+    step(live,3);
+    const liveState=state(live.game),actual=Engine.getContentIdentity(),mapMounted=m.vfs.hasArchive("authored.yro"),winning=m.vfs.explain("rulesmd.ini").winner?.archive;
+    await live.saveGame(live.game);const entry=(await manager.loadList())[0],saved=await manager.loadReplay(entry);
+    await live.saveBackgroundGameState(live.game,1);
+    const marker=JSON.parse(prefs.get(StorageKey.BackgroundResume)!);
+    const autoEntry=(await manager.loadList()).find(e=>e.id===marker.replayId)!,auto=await manager.loadReplay(autoEntry);
+    closeLive(live);
+    const result:any={shell:m.shell,actual,recorded:saved.modHash,autoRecorded:auto.modHash,markerIdentity:marker.modHash,raw:saved.gameOpts.mapDigest,liveState,mapMounted,winning,initialAdmissions:[...admissions]};
+    const legacy=new Replay();legacy.unserialize(saved.serialize());legacy.modHash=m.shell;legacy.name="legacy-stale";
+    const legacyId=await manager.saveReplay(legacy,true),legacyEntry=(await manager.loadList()).find(e=>e.id===legacyId)!;
+    // The loading screen actually compares prepared replay content. Assert
+    // fresh startup and already mounted paths independently.
+    const loadSelected=async(strength:number,preMount=false,selected=entry,resume=false)=>{
+        const mount=await deferredMount(strength);if(preMount){await mount.loader.load(params.gameOpts.mapName!);await Engine.prepareMatchContent();}
+        errors.length=0;let routed:any;
+        const screen:any=Object.create(LoadGameScreen.prototype);
+        Object.assign(screen,{selectedSave:selected,replayManager:manager,strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+            messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>routed=p}});
+        await screen.loadSelectedSave();
+        let resumed:any;
+        if(resume&&routed){
+            const cold:any=Object.create(GameScreen.prototype);
+            Object.assign(cold,deferredCommon(mount),{replayManager:manager,toastApi:{push:noop},loadUi:()=>({}),onGameStart:(_local:any,g:any)=>g.start()});
+            await cold.onEnter(routed);
+            if(cold.game){step(cold,saved.finishedTick);resumed={state:state(cold.game),identity:cold.replay.modHash};}
+            closeLive(cold);
+        }
+        return {shell:mount.shell,current:Engine.getContentIdentity(),routed:!!routed,errors:[...errors],resumed};
+    };
+    result.sameFresh=await loadSelected(67,false,entry,true);
+    result.sameMounted=await loadSelected(67,true);
+    result.changedFresh=await loadSelected(73);
+    result.legacyFresh=await loadSelected(67,false,legacyEntry);
+    // Real replay list admission and observer entry from a newly prepared shell;
+    // explicitly invoke the viewer with a changed archive too, exercising its
+    // independent defense rather than relying solely on the list gate.
+    const viewer=async(strength:number,selected=entry,bypass=false)=>{
+        const mount=await deferredMount(strength);errors.length=0;let routed:any;
+        const selector:any=Object.create(ReplaySelScreen.prototype);
+        Object.assign(selector,{engineVersion:appVersion,engineModHash:mount.shell,replayManager:manager,selectedReplay:selected,
+            strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+            messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>routed=p.replay}});
+        if(bypass)routed=await manager.loadReplay(selected);else await selector.loadSelectedReplay();
+        let viewed:any;
+        if(routed){
+            const screen:any=Object.create(ReplayScreen.prototype);
+            Object.assign(screen,deferredCommon(mount),{onGameStart:(game:any)=>game.start(),leaveAction:noop});
+            await screen.onEnter({replay:routed});
+            if(screen.game){
+                step(screen,saved.finishedTick);step(screen,1);
+                viewed={state:state(screen.game),finished:screen.gameTurnMgr.isFinished()};
+            }
+            await screen.onLeave();
+        }
+        return {routed:!!routed,viewed,errors:[...errors],current:Engine.getContentIdentity()};
+    };
+    result.sameViewer=await viewer(67);
+    result.changedSelector=await viewer(73);
+    result.changedViewer=await viewer(73,entry,true);
+    result.legacyViewer=await viewer(67,legacyEntry,true);
+    const background=async(strength:number)=>{
+        await deferredMount(strength);prefs.set(StorageKey.BackgroundResume,JSON.stringify(marker));
+        const gui:any=Object.create(Gui.prototype);Object.assign(gui,{appVersion,localPrefs});
+        const routed=await gui.loadBackgroundResumeParams(manager);
+        return {routed:!!routed,identity:routed?.resumeReplay?.modHash??null,markerRetained:prefs.has(StorageKey.BackgroundResume),current:Engine.getContentIdentity()};
+    };
+    result.sameBackground=await background(67);result.changedBackground=await background(73);
+    const staleAuto=new Replay();staleAuto.unserialize(auto.serialize());staleAuto.modHash=m.shell;
+    staleAuto.name="[AUTO] legacy-stale";const staleId=await manager.saveReplay(staleAuto,true);
+    await deferredMount(67);prefs.set(StorageKey.BackgroundResume,JSON.stringify({...marker,replayId:staleId,modHash:m.shell}));
+    const staleGui:any=Object.create(Gui.prototype);Object.assign(staleGui,{appVersion,localPrefs});
+    result.legacyBackground={routed:!!await staleGui.loadBackgroundResumeParams(manager),markerRetained:prefs.has(StorageKey.BackgroundResume)};
+    // A parseable binary header with malformed option JSON must not admit
+    // or trigger map preparation. No legacy text parser fallback.
+    const malformed=new Replay();malformed.unserialize(saved.serialize());malformed.name="malformed-options";
+    const malformedId=await manager.saveReplay(malformed,true),malformedEntry=(await manager.loadList()).find(e=>e.id===malformedId)!;
+    const original=atob(malformed.serialize()),edited=original.replace('{"gameMode":','{!gameMode":');
+    if(edited===original)throw Error("Expected encoded fixture options");
+    await (manager as any).storage.saveReplayData(malformedEntry,btoa(edited));
+    result.malformedSelector=await viewer(67,malformedEntry);
+    // Bypass selection/load screens and attempt to resume obsolete identity
+    // at GameScreen itself. It must not construct or start a simulation.
+    const stale=await deferredMount(67);const screen:any=Object.create(GameScreen.prototype);
+    Object.assign(screen,deferredCommon(stale),{replayManager:manager,toastApi:{push:noop},loadUi:()=>({}),onGameStart:(_local:any,g:any)=>g.start()});
+    errors.length=0;await screen.onEnter({...params,resumeReplay:legacy,gameOpts:legacy.gameOpts});
+    result.directLegacy={game:!!screen.game,errors:[...errors]};closeLive(screen);
     return result;
 };
