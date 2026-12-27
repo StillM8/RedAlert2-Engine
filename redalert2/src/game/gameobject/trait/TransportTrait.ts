@@ -93,6 +93,9 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
     getAvailableCapacity(): number {
         return this.getMaxCapacity() - this.getOccupiedCapacity();
     }
+    hasQueuedEntry(): boolean {
+        return this.loadQueue.length !== 0;
+    }
     addToLoadQueue(unit: GameObject): number {
         this.loadQueue.push(unit);
         return this.loadQueue.length - 1;

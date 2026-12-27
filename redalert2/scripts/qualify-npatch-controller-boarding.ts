@@ -41,5 +41,12 @@ try{
  const r=await page.evaluate(()=>(window as any).rebindControllerBoarding());assert(r.displaced&&r.restored&&r.snapshotExact);
  assert.deepEqual(r.rejected,["wrong-carrier","missing-marker","wrong-controller-owner","unreciprocated-target","missing-reciprocal","unrelated-extension","actual-reparent","duplicate-hold","nonspawned-host","foreign-owner"]);
  assert.deepEqual(r.source,r.rebound);assert(r.left.length>60);assert.deepEqual(r.left,r.right);check(r.source);
+ for(const killCraft of [false,true]){
+   const n=await page.evaluate(k=>(window as any).rebindNestedController(k),killCraft);
+   assert.equal(n.tick,180);assert(killCraft?n.movingTick===null:n.movingTick>n.tick);assert(n.displaced&&n.restored&&n.snapshotExact);assert.equal(n.rejected.length,19);
+   assert.deepEqual(n.left,n.right);assert.equal(n.left.length,killCraft?16:186);assert.deepEqual(n.source,n.rebound);
+   assert.equal(n.source.final.state.subject.owner,1);assert.equal(n.source.final.state.subject.linked,null);
+   console.log("PASS B62 strict nested",JSON.stringify({killCraft,tick:n.tick,movingTick:n.movingTick,matched:n.left.length,rejected:n.rejected,final:n.source.final.state.tick}));
+ }
  assert.deepEqual(errors,[]);console.log("PASS",browser.version(),"eight B61 cases, matched hashes",r.left.length,"tamper rejections",r.rejected.join(","),"no external requests or sockets");
 }finally{await browser.close();}

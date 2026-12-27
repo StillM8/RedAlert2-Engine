@@ -17,7 +17,7 @@ import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 
-export function runNestedControllerLinks(edition:NpatchEdition="extended-169",acquire=true,killNested=false,cloak=false,victimDeath=false){
+export function runNestedControllerLinks(edition:NpatchEdition="extended-169",acquire=true,killNested=false,cloak=false,victimDeath=false, checkpoint?:{atNested:(game:any,controller:any,subject:any,host:any,craft:any)=>void; hashes:number[];moving?:(game:any,controller:any)=>void}){
  const cfg=rules.clone(),graphics=art.clone();
  cfg.mergeWith(new IniFile(`[VAN]
 Strength=150
@@ -168,7 +168,9 @@ Theater=SNOW
     queue:host.transportTrait?.captureState().loadQueueUnitIds??[],hostWeapon:host.primaryWeapon?.name??null,armedPassengers:host.openToppedTrait?.getArmedPassengerCount()??0,gun:gun.id,events:events.slice(),shots:shots.slice()});
  const pointer=(u:any)=>new EnterTransportOrder(game).set(u,game.createTarget(host,host.tile)).getPointerType(false)===PointerType.Occupy;
 
- const tick=()=>{active.doGameTurn(game.currentTick*active.getTurnMillis());};
+ let trace=false,movingChecked=false;
+ const tick=()=>{active.doGameTurn(game.currentTick*active.getTurnMillis());if(trace){checkpoint!.hashes.push(game.getHash());
+   if(!movingChecked&&craft.isSpawned&&craft.transportTrait.units.includes(host)&&craft.moveTrait.isMoving()){movingChecked=true;checkpoint!.moving?.(game,controller);}}};
  const step=(n:number)=>{for(let i=0;i<n;i++)tick();};
  const until=(p:()=>boolean,label:string,n=250)=>{for(let i=0;i<n&&!p();i++)tick();if(!p())throw Error(label+" "+JSON.stringify(read()));};
  const selection=game.getUnitSelection(), viewer={value:blue}, effects=new Set<MindControlLinkFx>();
@@ -212,6 +214,7 @@ Theater=SNOW
    until(()=>craft.transportTrait.units.includes(host),"Actual nested entry failed");step(8);
    const nested={state:state(),render:render(craft),deselected:render(undefined),enemy:render(craft,true),wrongHost:render(host),canNest};
    const nestedLive=render(craft);
+   if(checkpoint){until(()=>game.triggers.captureState().pendingEventCount===0,"settled nested turn",90);checkpoint.atNested(game,controller,subject,host,craft);trace=true;}
    if(victimDeath){
      active=remoteTurns;remoteApi.orderUnits([gun.id],OrderType.Attack,subject.id);until(()=>subject.isDestroyed,"Subject not killed");step(10);
      return {foot,direct,nested,final:{state:state(),render:render(craft)}};

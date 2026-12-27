@@ -1,4 +1,7 @@
 import { parsePendingSoloCampaignSelections, validatePendingSoloCampaignSelections, type PendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
+import { MovementZone } from "@/game/type/MovementZone";
+import { SpeedType } from "@/game/type/SpeedType";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { allowsNpatchControllerBoarding } from "@/extensions/npatch/ControllerBoarding";
 import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -98,6 +101,8 @@ export interface ExtensionStateObjectEntry {
     state: unknown;
     /** Only #169 held mind-controller entries may carry this direct carrier identity. */
     heldTransportId?: number;
+    /** Only a proven two-edge path through a spawned #169 hover landing craft. */
+    outerLandingCraftId?: number;
 }
 
 export interface ExtensionStateSnapshot {
@@ -167,10 +172,11 @@ function collectObjects(game: any): any[] {
     return game?.world?.getAllObjects?.() ?? game?.getAllObjects?.() ?? [];
 }
 
-/** B61 admits a controller that is absent from the spawned world while
- * held. Only accept an actual, direct ground-vehicle hold and the rider's
- * real owned-object membership. No arbitrary limbo, nested or ID inference. */
-function collectNpatchHeldControllers(game: any): Array<{rider:any;host:any}> {
+type HeldController = {rider:any;host:any;outer?:any};
+
+/** B61 direct hold or the specific B62 infantry -> ground vehicle -> hover craft.
+ * Never resolve arbitrary limbo IDs or walk recursively. */
+function collectNpatchHeldControllers(game: any): HeldController[] {
     if (game?.rules?.npatchEdition !== "extended-169") return [];
     const roster = new Map<number, Array<{object:any;owner:any}>>();
     const players = game?.playerList?.getAll?.() ?? [];
@@ -192,16 +198,36 @@ function collectNpatchHeldControllers(game: any): Array<{rider:any;host:any}> {
     for(const host of carriers) for(const rider of host.transportTrait?.units??[]){
         if(isCanonicalId(rider?.id))memberships.set(rider.id,(memberships.get(rider.id)??0)+1);
     }
-    const held:Array<{rider:any;host:any}>=[];
+    const held:HeldController[]=[];
+    const liveHeld=(object:any)=>object && !object.isSpawned && !object.isDestroyed && !object.isDisposed &&
+        object.limboData?.inTransport===true && isCanonicalId(object.id) && memberships.get(object.id)===1 &&
+        !game.world?.hasObjectId?.(object.id) && hasCanonicalOwner(object);
+    const collectRiders=(host:any,outer?:any)=>{
+        for(const rider of host.transportTrait?.units??[]){
+            if (!allowsNpatchControllerBoarding(game.rules.npatchEdition,rider,host) ||
+                !rider.mindControllerTrait || !liveHeld(rider) ||
+                (outer ? rider.owner!==host.owner || rider.isCrashing :
+                    rider.owner!==host.owner && game.areFriendly?.(host,rider)!==true)) continue;
+            if(outer && rider.mindControllerTrait.getTargets().length!==1)continue;
+            held.push({rider,host,outer});
+        }
+    };
+    const settled=(object:any)=>object?.unitOrderTrait?.isIdle?.()===true && object.moveTrait?.isMoving?.()===false;
     for (const host of collectObjects(game)) {
         if (!host?.isSpawned || host.isDestroyed || host.isDisposed || !isCanonicalId(host.id) || !hasCanonicalOwner(host)) continue;
-        for (const rider of host.transportTrait?.units ?? []) {
-            if (!allowsNpatchControllerBoarding(game.rules.npatchEdition, rider, host) ||
-                !rider.mindControllerTrait || rider.isSpawned || rider.isDestroyed || rider.isDisposed ||
-                !rider.limboData?.inTransport || !isCanonicalId(rider.id) || memberships.get(rider.id)!==1 ||
-                game.world?.hasObjectId?.(rider.id) || !hasCanonicalOwner(rider) ||
-                (host.owner!==rider.owner && game.areFriendly?.(host,rider)!==true)) continue;
-            held.push({rider,host});
+        collectRiders(host);
+        // Only the B62 exact same-house, land-side normal hover craft. Require
+        // uniquely held limbo vehicle and uniquely held infantry; no third edge.
+        if(host.isVehicle?.()!==true || host.zone!==ZoneType.Ground || host.onBridge || host.isCrashing ||
+            memberships.has(host.id) || host.rules.speedType!==SpeedType.Hover ||
+            host.rules.movementZone!==MovementZone.Amphibious || !settled(host) || host.transportTrait?.units.length!==1 ||
+            host.transportTrait.hasQueuedEntry()) continue;
+        for(const inner of host.transportTrait?.units??[]){
+            if(inner?.isVehicle?.()===true && inner.transportTrait && inner.owner===host.owner &&
+                inner.zone===ZoneType.Ground && !inner.onBridge && !inner.isCrashing && liveHeld(inner) &&
+                !inner.rules.openTopped && settled(inner) && inner.transportTrait.units.length===1 &&
+                !inner.transportTrait.hasQueuedEntry() && settled(inner.transportTrait.units[0]))
+                collectRiders(inner,host);
         }
     }
     return held;
@@ -209,19 +235,29 @@ function collectNpatchHeldControllers(game: any): Array<{rider:any;host:any}> {
 
 /** Validate exact held host and reciprocal target references before any
  * extension restore. A caller must first restore the matching world graph. */
-function prepareNpatchHeldControllerRestore(game:any, snapshot:ExtensionStateSnapshot):Map<number,any> {
+function prepareNpatchHeldControllerRestore(game:any, snapshot:ExtensionStateSnapshot, strict:boolean):Map<number,any> {
     const resolved=new Map<number,any>();
     const entries=parseObjectEntries(snapshot.mindControllerStates,"mindControllerStates");
     const held=collectNpatchHeldControllers(game);
     const victims=parseObjectEntries(snapshot.mindControlStates,"mindControlStates");
     for(const entry of entries){
         if(entry.heldTransportId===undefined) continue;
-        const match=held.find(({rider,host})=>rider.id===entry.objectId && host.id===entry.heldTransportId);
+        const match=held.find(({rider,host,outer})=>rider.id===entry.objectId && host.id===entry.heldTransportId &&
+            outer?.id===entry.outerLandingCraftId);
         const targets=(entry.state as any)?.targetIds;
         if(!match || !Array.isArray(targets) || !targets.length ||
             targets.some(id=>!isCanonicalId(id)) || new Set(targets).size!==targets.length)
             throw Error("Cannot restore #169 held mind-controller: unresolved carrier or targets");
         const {rider}=match;
+        // The world snapshot already restored the actual two-edge graph. An
+        // extension marker cannot manufacture a different target or capacity.
+        if(match.outer) {
+            if(!strict) throw Error("Cannot restore #169 nested mind-controller without strict validation");
+            const actual=rider.mindControllerTrait.captureState(),record=entry.state as any;
+            if(targets.length!==1 || actual.targetIds.length!==1 || targets[0]!==actual.targetIds[0] ||
+                actual.version!==record.version || actual.maxCapacity!==record.maxCapacity)
+                throw Error("Cannot restore #169 nested mind-controller: world controller mismatch");
+        }
         const reciprocal=victims.filter(v=>(v.state as any)?.controllerId===rider.id);
         if(reciprocal.length!==targets.length || reciprocal.some(v=>!targets.includes(v.objectId)) ||
             entries.some(other=>other!==entry && other.objectId!==entry.objectId &&
@@ -234,11 +270,17 @@ function prepareNpatchHeldControllerRestore(game:any, snapshot:ExtensionStateSna
                 object.owner!==rider.owner || state.permanent!==false ||
                 state.controllerPlayerIndex!==rider.owner?.playerListIndex)
                 throw Error("Cannot restore #169 held mind-controller: invalid target owner or link");
+            if(match.outer){
+                const actual=object.mindControllableTrait.captureState();
+                if(object.mindControllableTrait.getController()!==rider ||
+                    Object.keys({...actual,...state}).some(key=>actual[key]!==state[key]))
+                    throw Error("Cannot restore #169 nested mind-controller: world subject mismatch");
+            }
         }
         resolved.set(rider.id,rider);
     }
-    if(held.some(({rider})=>!resolved.has(rider.id) &&
-        victims.some(v=>(v.state as any)?.controllerId===rider.id)))
+    if(held.some(({rider,outer})=>!resolved.has(rider.id) &&
+        ((outer && rider.mindControllerTrait.isActive()) || victims.some(v=>(v.state as any)?.controllerId===rider.id))))
         throw Error("Cannot restore #169 held mind-controller: missing carrier identity");
     return resolved;
 }
@@ -445,7 +487,11 @@ function parseObjectEntries(
         ids.add(entry.objectId);
         if(entry.heldTransportId!==undefined && (label!=="mindControllerStates" || !isCanonicalId(entry.heldTransportId)))
             throw Error(`Invalid extension state snapshot: ${label} held transport identity`);
+        if(entry.outerLandingCraftId!==undefined && (!isCanonicalId(entry.outerLandingCraftId) ||
+            entry.heldTransportId===undefined || entry.outerLandingCraftId===entry.heldTransportId ||
+            entry.outerLandingCraftId===entry.objectId)) throw Error("Invalid extension state snapshot: outer landing craft identity");
         return { objectId: entry.objectId, state: entry.state,
+            ...(entry.outerLandingCraftId!==undefined?{outerLandingCraftId:entry.outerLandingCraftId}:{}),
             ...(entry.heldTransportId!==undefined?{heldTransportId:entry.heldTransportId}:{}) };
     });
 }
@@ -582,7 +628,8 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         mindControllerStates: [
             ...captureObjectStates(game, findMindControllerTrait, "captureState"),
             ...collectNpatchHeldControllers(game).filter(({rider})=>rider.mindControllerTrait.isActive())
-                .map(({rider,host})=>({objectId:rider.id,state:rider.mindControllerTrait.captureState(),heldTransportId:host.id})),
+                .map(({rider,host,outer})=>({objectId:rider.id,state:rider.mindControllerTrait.captureState(),heldTransportId:host.id,
+                    ...(outer?{outerLandingCraftId:outer.id}:{})})),
         ].sort((a,b)=>a.objectId-b.objectId),
         ...(laserFenceState !== undefined ? { laserFenceState } : {}),
         ...(game?.aresParticleRuntime?.serialize ? { aresParticleState: { particles: game.aresParticleRuntime.serialize(), damageClouds: game.aresParticleDamageRuntime?.serialize?.() ?? [] } } : {}),
@@ -630,7 +677,7 @@ export function restoreExtensionState(
         // The solo turn manager separately enqueues these after strict restore;
         // a viewer inspects only the already committed simulation boundary.
     }
-    const heldControllers=prepareNpatchHeldControllerRestore(game,parsed);
+    const heldControllers=prepareNpatchHeldControllerRestore(game,parsed,strict);
     const resolveMindControlObject=(id:number)=>resolveObjectById(game,id)??heldControllers.get(id);
     const playerList = game?.playerList?.getAll?.() ?? [];
     const productionContext: ProductionRestoreContext = {
