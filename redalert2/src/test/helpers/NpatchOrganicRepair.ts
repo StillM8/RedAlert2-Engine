@@ -11,11 +11,11 @@ import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;}
+export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;damagedGarage?:boolean;repairSpread?:number;}
 /** Real paid authored vehicles and infantry, actual loading, and direct
  * player repair orders. Targets start with authored map damage and identical
  * armor; neither their health nor the selected IFV slot is assigned by tests. */
-export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false}:OrganicRepairOptions={}){
+export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false,damagedGarage=false,repairSpread=0}:OrganicRepairOptions={}){
     const cfg=rules.clone(),graphics=art.clone(),hostName=ordinary?"MENDER":"FIELDVAN";
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.15
@@ -152,7 +152,7 @@ Warhead=MENDWH
 1=MENDWH
 [MENDWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
-CellSpread=0
+CellSpread=${repairSpread}
 [GAME_INSTANT]
 Inviso=yes
 AG=yes
@@ -179,7 +179,7 @@ Theater=SNOW
 1=30026
 [Structures]
 0=Blue,DEPOT,256,18,19,0,None,0,0,1,Guard,0,0,0,0,0
-1=Blue,GARAGE,256,23,19,0,None,0,0,1,Guard,0,0,0,0,0
+1=Blue,GARAGE,${damagedGarage?128:256},23,19,0,None,0,0,1,Guard,0,0,0,0,0
 2=Blue,BARRACK,256,20,22,0,None,0,0,1,Guard,0,0,0,0,0
 3=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
@@ -253,7 +253,7 @@ Theater=SNOW
             }
             return {initial,defaultMode,booked,organic,forced,normal,unloaded,standardAttack,produced};
         };
-        return {game,booked,exercise,beginTrace,getTrace,dispose(){turns.dispose();game.dispose();}};
+        return {game,actions,step,wait,garage,plate,host,shots,impacts,produced,initial,booked,exercise,beginTrace,getTrace,dispose(){turns.dispose();game.dispose();}};
     }catch(e){turns.dispose();game.dispose();throw e;}
 }
 

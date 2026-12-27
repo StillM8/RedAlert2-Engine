@@ -124,6 +124,7 @@ interface TechnoObject extends GameObject {
     crashableTrait?: CrashableTrait;
     submergibleTrait?: SubmergibleTrait;
     delayedKillTrait?: DelayedKillTrait;
+    gunnerTrait?: object;
     transportTrait?: {
         units: GameObject[];
         getMaxCapacity(): number;
@@ -884,6 +885,17 @@ export class Warhead {
             this.settleCredits(gameWorld,sourcePlayer,sourceObj,centerTile,elevation,centerCoords);
         }
         const cellSpread = customSpread ? customSpread / Coords.LEPTONS_PER_TILE : this.rules.cellSpread;
+        // #169 B35: a direct, zero-spread repair IFV hit on a parked
+        // vehicle must not heal the overlapping building. Its footprint
+        // still participates in independently authored impact effects.
+        // No special factory name, visual bib, or armor is required.
+        const isolateRepairBody = gameWorld.rules.npatchEdition === "extended-169" &&
+            weaponInfo?.ordinaryProjectileImpact && !areaDetonation && cellSpread === 0 &&
+            baseDamage < 0 && weapon?.rules?.damage < 0 && target.obj?.isVehicle() &&
+            target.obj.zone === ZoneType.Ground && zone === ZoneType.Ground &&
+            target.obj.tile === centerTile && sourceObj?.isVehicle() &&
+            !!(sourceObj as TechnoObject).gunnerTrait &&
+            !!(sourceObj as TechnoObject).transportTrait?.units.length;
         const percentAtMax = this.rules.percentAtMax;
         const processedObjects = new Set<GameObject>();
         const objectDistances = new Map<GameObject, number[]>();
@@ -1030,6 +1042,12 @@ export class Warhead {
             let shieldDamage=shield ? this.computeDamage(baseDamage,obj,gameWorld,isWeatherStorm,
                 (weaponInfo as any)?.aresIgnoreLightningRod === true,
                 shield.definition.inheritArmor ? obj.rules.armor : shield.definition.armor) : 0;
+            if (isolateRepairBody && obj.isBuilding()) {
+                // Suppress only healing, not an explicitly damaging sign
+                // conversion or other independent warhead effects.
+                damage = Math.max(0, damage);
+                shieldDamage = Math.max(0, shieldDamage);
+            }
             if ((baseDamage > 0 || shield) && obj.isTechno() && sourcePlayer &&
                 !this.canAffectTarget(obj, sourcePlayer, gameWorld)) {
                 damage = 0;

@@ -936,7 +936,14 @@
       "item": "Repair beam target isolation",
       "acceptance": "Repair a damaged vehicle on damaged structure's bib; structure health stays unchanged.",
       "area": "repair",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchRepairBib.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-repair-bib.ts",
+        "notes": "NPatchExtended169RepairBib.md",
+        "scope": "Exact #169 actual paid Repair IFV, boarded engineer, ordinary and forced direct zero-spread repair of parked vehicle overlapping damaged factory ramp; building HP unchanged, positive CellSpread and stock controls; 90 strict same-seed continuation rows.",
+        "limitation": "Partial only: no delayed impact, mid-flight mode, shield/mixed effects, other structures, native art/play or crossplay proof."
+      }
     },
     {
       "id": "B36",
@@ -1505,9 +1512,9 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 42,
+    "scoped-test-candidate": 43,
     "shared-route-unqualified": 0,
-    "unqualified": 82
+    "unqualified": 81
   },
   "nativeComparison": {
     "performed": false,
