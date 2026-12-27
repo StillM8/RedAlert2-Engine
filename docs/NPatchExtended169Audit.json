@@ -1307,7 +1307,15 @@
       "item": "Mirrored salvo origins",
       "acceptance": "Opposite sides use symmetrical authored AA missile origins.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMirroredSalvoOrigins.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mirrored-salvo-origins.ts",
+        "notes": "NPatchExtended169MirroredSalvoOrigins.md",
+        "scope": "Evidence only: actual authored naval AA-only source on water and actual AircraftType settled airborne by owner Move; actual selected cardinal turret orientation, two complete even salvos per case, all four/opposite facing, signed authored lateral art equal opposing counts in each, centered/negative offset controls; stock and independent land-only type. Actual spawn/fire/unspawn and selected factory-created synthetic SHP root position/name/mesh match actual origin,88 individually GPU-visible spawned sprite meshes and actual visual retirement.12 Chromium/1434 exact render/no-render full logical/PRNG/world ticks,45/1118 focused. Existing runtime unchanged.",
+        "candidateRevision": "345ee5c924452877c5d728728930c24b583378c0",
+        "limitation": "Ordinary authored virtual complete even salvo synthetic origins only, no native Aegis definition/art, odd/partial/turning cases, real-world physics/design, or installed native parity."
+      }
     },
     {
       "id": "B44",
@@ -1484,7 +1492,15 @@
       "item": "Interrupted multi-shot attack",
       "acceptance": "Stop or destroy target during burst; no indefinite fire.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchInterruptedBurst.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-interrupted-burst.ts",
+        "notes": "NPatchExtended169InterruptedBurst.md",
+        "scope": "Evidence only: actual ordinary infantry and vehicle five-shot burst, owner Stop at live residual3 tick46 clears actual target/firing/remaining and settles48; own actual lethal third shot54 residual2 clears56, independent actual finisher lethal49 residual3 clears51.100 actual silent turns, real Move without phantom firing, fresh eligible target full5 and HP1000\u2192950, then Stop and70 silent ticks. Wrong-unit Stop and uninterrupted actual10 shots/two bursts retained, stock identical.28 focused+neighbor/87 Bun asserts+strict shared traces,40 offline Chromium/6102 equal repeat ticks. Existing runtime unchanged.",
+        "candidateRevision": "7d6a7ee0da890833f47ed4ebfa9aeead2126cb89",
+        "limitation": "Ordinary synthetic five-shot infantry/vehicle, actual accepted Stop and ordinary terminal target loss only; compound/queued/active checkpoint/native/retail parity unqualified."
+      }
     },
     {
       "id": "B55",
@@ -1984,7 +2000,15 @@
       "item": "AI friendly repair",
       "acceptance": "AI operates repair vehicle against damaged allied unit.",
       "area": "AI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiAlliedRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-allied-repair.ts",
+        "notes": "NPatchExtended169AiAlliedRepair.md",
+        "scope": "Evidence only: actual BuiltInBotAdapter AI repairer and true allied other-country wounded ordinary eligible target, genuine hostile shot16 HP100\u219240; autonomous passive task and actual move-in-range19, moves20\u219223; real negative-weapon impacts59/67/75 HP40\u219265\u219290\u2192100, target clears77 and returns/clears154 exact home position. Near idle hold-ground positive; healthy near/far, hostile same-country wounded, missing negative primary, disabled/idle out-of-range, own and stock controls.13/290 focused,13 Chromium/2860 equal pair ticks. Existing runtime unchanged.",
+        "candidateRevision": "1414e57eb5ef7f00963f59559b4796caeaddddd7",
+        "limitation": "Ordinary eligible threat-posed allied ground target and normal AI passive repair path only; actual low-threat ally remains wounded, exact native requirement/oracle unavailable, unqualified; not broad strategic AI/own depot/native/retail claim."
+      }
     },
     {
       "id": "B88",
