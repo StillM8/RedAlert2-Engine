@@ -15,6 +15,8 @@ import {
     getAresSideSurvivorOverride,
     getAresSurvivorPilotChance,
     getAresSurvivorPilotCount,
+    getAresTechnicianChance,
+    usesOriginalAirbornePassengerDeath,
     rollAresSurvivorPercent,
 } from "@/extensions/ares/AresSurvivors";
 
@@ -117,6 +119,23 @@ export class CrewedTrait implements NotifyCrash {
         }
         if (!infantryRules) return;
 
+        // Ares explicitly permits a side's Technician in place of an
+        // ordinary unit crew member. This slice handles ordinary grounded
+        // vehicle pilots, not the crash/paradrop or authored survivor-override
+        // combinations. Invalid/missing Technician declarations keep the crew.
+        let technicianRules: any;
+        let technicianChance = 0;
+        if (!airborne && target.isVehicle?.() && target.zone === ZoneType.Ground &&
+            !target.rules.naval && !usesOriginalAirbornePassengerDeath(target) &&
+            !getAresSideSurvivorOverride(target)) {
+            technicianChance = getAresTechnicianChance(target);
+            const technician = target.owner.country.sideDefinition?.technician;
+            if (Number.isInteger(technicianChance) && technicianChance > 0 && technician &&
+                context.rules.hasObject(technician, ObjectType.Infantry)) {
+                technicianRules = context.rules.getObject(technician, ObjectType.Infantry);
+            }
+        }
+
         for (let index = 0; index < pilotCount; index++) {
             if (!rollAresSurvivorPercent(context, chance)) {
                 // Ares attributes a failed positive-chance pilot as a casualty
@@ -124,11 +143,14 @@ export class CrewedTrait implements NotifyCrash {
                 // limbo-kill primitive yet, so do not fabricate a spawned unit.
                 continue;
             }
-            const landing = this.resolvePilotLanding(target, context, infantryRules);
+            // A failed survivor roll never allocates or rolls a technician.
+            const pilotRules = technicianRules && rollAresSurvivorPercent(context, technicianChance)
+                ? technicianRules : infantryRules;
+            const landing = this.resolvePilotLanding(target, context, pilotRules);
             if (!landing) {
                 continue;
             }
-            const unit = context.createUnitForPlayer(infantryRules, target.owner);
+            const unit = context.createUnitForPlayer(pilotRules, target.owner);
             if (unit.isInfantry()) {
                 unit.position.subCell = Infantry.SUB_CELLS[0];
             }
