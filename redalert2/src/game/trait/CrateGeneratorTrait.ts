@@ -33,6 +33,7 @@ interface CrateInfo {
     ticksLeft: number;
 }
 export class CrateGeneratorTrait implements NotifyTick {
+    readonly deterministicStateKey = "CrateGeneratorTrait";
     private randomCrateSpawn: boolean;
     private crates: CrateInfo[] = [];
     private availEdgeTiles: any[] = [];
@@ -94,43 +95,51 @@ export class CrateGeneratorTrait implements NotifyTick {
             gameState.gameOpts.humanPlayers.filter((player: any) => player.countryId !== OBS_COUNTRY_ID).length;
     }
     getHash(): number {
-        return fnv32aStrings([
-            "CrateGeneratorTrait",
-            ...this.crates.map(crate => [crate.obj?.id ?? -1, crate.powerup?.type ?? "", crate.ticksLeft] as const).flat(),
-        ]);
+        return fnv32aStrings(["CrateGeneratorTrait", ...this.crates.flatMap(({obj, powerup, ticksLeft}) =>
+            [obj.id, powerup.type, JSON.stringify(powerup.data ?? null), ticksLeft])]);
     }
-    captureState(): Record<string, unknown> {
-        return {
-            version: 1,
-            crates: this.crates.map(crate => ({
-                objectId: crate.obj?.id,
-                powerupType: crate.powerup?.type,
-                ticksLeft: crate.ticksLeft,
-            })),
-        };
+    // Append-only object IDs define processing order, including simultaneous expiry.
+    // ticksLeft is the remaining fractional lifetime at the snapshot's tick boundary.
+    captureState() {
+        return { version: 2, crates: this.crates.map(({obj, powerup, ticksLeft}) =>
+            ({ objectId: obj.id, powerupType: powerup.type, data: powerup.data ?? null, ticksLeft })) };
     }
-    restoreState(state: unknown, context: { resolveObjectById?: (id: number) => any; resolvePowerup?: (type: string) => any; strict?: boolean } = {}): void {
-        if (!state || typeof state !== "object" || (state as any).version !== 1 || !Array.isArray((state as any).crates)) {
-            throw new Error("Invalid crate generator state");
+    /** Strict replay-backed restore: resolve and validate every row before touching any world state.
+     *  Reuse the proven live award (including action 108's special Money data), never spawn or draw RNG. */
+    prepareRestore(state: any, game: any, markers: Map<number, any>, resolve: (id: number) => any): () => void {
+        if (state?.version !== 2 || !Array.isArray(state.crates)) {
+            throw Error("Unsupported crate registry: replay to the checkpoint and save again (requires registry v2)");
         }
-        const crates: CrateInfo[] = [];
-        const seen = new Set<number>();
-        for (const entry of (state as any).crates) {
-            if (!entry || !Number.isSafeInteger(entry.objectId) || entry.objectId < 0 || seen.has(entry.objectId) ||
-                typeof entry.powerupType !== "string" || !Number.isFinite(entry.ticksLeft)) {
-                throw new Error("Invalid crate entry");
-            }
-            seen.add(entry.objectId);
-            const object = context.resolveObjectById?.(entry.objectId);
-            const powerup = context.resolvePowerup?.(entry.powerupType);
-            if ((!object || !powerup) && context.strict) {
-                throw new Error(`Cannot restore crate ${entry.objectId}: unresolved`);
-            }
-            if (object && powerup) {
-                crates.push({ obj: object, powerup, ticksLeft: entry.ticksLeft });
-            }
+        const live = new Map(this.crates.map(c => [c.obj.id, c]));
+        if (state.crates.length !== markers.size || state.crates.length !== live.size) {
+            throw Error("Invalid crate registry: generated overlay membership differs; replay to checkpoint");
         }
-        this.crates = crates;
+        const next: CrateInfo[] = [];
+        let last = -1;
+        for (const row of state.crates) {
+            if (!row || !Number.isSafeInteger(row.objectId) || row.objectId <= last ||
+                !Number.isSafeInteger(row.powerupType) || !(row.data === null || typeof row.data === "string") ||
+                !Number.isFinite(row.ticksLeft) || row.ticksLeft < 0 || row.ticksLeft > Number.MAX_SAFE_INTEGER) {
+                throw Error("Invalid crate registry row or order");
+            }
+            last = row.objectId;
+            const saved = markers.get(row.objectId), crate = live.get(row.objectId), obj = crate?.obj;
+            const rule = game.rules.powerups.powerups.find((p: any) => p.type === row.powerupType);
+            const rules = game.rules.crateRules;
+            if (!saved?.spawned || saved.type !== ObjectType.Overlay || !saved.position || !obj ||
+                resolve(row.objectId) !== obj || game.world.getObjectById(row.objectId) !== obj ||
+                !obj.isSpawned || obj.generatedCrate !== true || obj.type !== ObjectType.Overlay || !obj.rules.crate ||
+                obj.name !== saved.name || (saved.name !== rules.crateImg && saved.name !== rules.waterCrateImg) ||
+                obj.overlayId !== game.rules.getOverlayId(saved.name) || obj.tile.rx !== saved.position.rx ||
+                obj.tile.ry !== saved.position.ry || (obj.owner?.playerListIndex ?? null) !== saved.ownerIndex ||
+                row.ticksLeft > 120 * rules.crateRegen * GameSpeed.BASE_TICKS_PER_SECOND ||
+                !rule || crate!.powerup.type !== row.powerupType || (crate!.powerup.data ?? null) !== row.data ||
+                ((rule.data ?? null) !== row.data && !(row.powerupType === PowerupType.Money && row.data === "5000"))) {
+                throw Error("Invalid crate registry reference or award; replay to the same checkpoint");
+            }
+            next.push({obj, powerup: crate!.powerup, ticksLeft: row.ticksLeft});
+        }
+        return () => { this.crates = next; };
     }
     [NotifyTick.onTick](gameState: any): void {
         for (const crate of this.crates) {
@@ -171,6 +180,7 @@ export class CrateGeneratorTrait implements NotifyTick {
             const crateObject = gameState.createObject(ObjectType.Overlay, crateImage);
             crateObject.overlayId = gameState.rules.getOverlayId(crateImage);
             crateObject.value = 0;
+            crateObject.generatedCrate = true;
             gameState.spawnObject(crateObject, tile);
             const ticksLeft = 60 * crateRules.crateRegen * GameSpeed.BASE_TICKS_PER_SECOND *
                 (0.5 + 1.5 * gameState.generateRandom());

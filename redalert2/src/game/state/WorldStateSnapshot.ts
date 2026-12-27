@@ -56,6 +56,7 @@ export interface WorldPlayerState {
     index: number;
     credits: number;
     score: number;
+    cratesPickedUp?: number;
     buildingsCaptured?: number; // absent in earlier v1 checkpoints
     defeated: boolean;
     resigned: boolean;
@@ -260,7 +261,7 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
         name,
         ownerIndex: owner,
         spawned,
-        core: captureObjectCore(object),
+        core: { ...captureObjectCore(object), ...(object.generatedCrate === true ? { generatedCrate: true } : {}) },
         traits: objectTraits
             .filter((trait: any) => getRuntimeAttachKey(trait) === undefined)
             .map(captureTraitState)
@@ -318,6 +319,7 @@ function capturePlayer(player: any, index: number): WorldPlayerState {
         index,
         credits: player.credits,
         score: player.score,
+        cratesPickedUp: player.cratesPickedUp ?? 0,
         buildingsCaptured: player.buildingsCaptured ?? 0,
         defeated: player.defeated === true,
         resigned: player.resigned === true,
@@ -364,7 +366,8 @@ function captureSelection(selection: any, resolveId: (object: any) => number): W
 // also enable unrelated, potentially overlapping serializers.
 function captureWorldTraits(game: any): WorldTraitOwnerState[] {
     const shroud = captureTraitState(game?.mapShroudTrait);
-    return shroud ? [shroud] : [];
+    const crates = captureTraitState(game?.crateGeneratorTrait);
+    return [shroud, crates].filter((entry): entry is WorldTraitState => entry !== undefined);
 }
 
 function parseObjectState(value: unknown, label: string): WorldObjectState {
@@ -471,6 +474,7 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
     for (const player of candidate.players) {
         if (!player || !Number.isSafeInteger(player.index) || player.index < 0 ||
             !Number.isSafeInteger(player.credits) || player.credits < 0 ||
+            (player.cratesPickedUp !== undefined && (!Number.isSafeInteger(player.cratesPickedUp) || player.cratesPickedUp < 0)) ||
             (player.buildingsCaptured !== undefined && (!Number.isSafeInteger(player.buildingsCaptured) || player.buildingsCaptured < 0)) ||
             !Number.isSafeInteger(player.score) || !Number.isSafeInteger(player.cheerCooldownTicks) ||
             !Array.isArray(player.traits)) {
@@ -548,6 +552,7 @@ function restorePlayer(
     }
     player.credits = state.credits;
     player.score = state.score;
+    if (state.cratesPickedUp !== undefined) player.cratesPickedUp = state.cratesPickedUp;
     player.buildingsCaptured = state.buildingsCaptured ?? 0;
     player.defeated = state.defeated;
     player.resigned = state.resigned;
@@ -953,6 +958,39 @@ function prepareOccupiedGarrisonWeapons(parsed:WorldStateSnapshot,resolveObject:
     return prepared;
 }
 
+// World checkpoints restore against a replayed world. Static crate-looking map overlays
+// never enter this registry. Missing provenance must not silently create a collectible.
+function prepareCrates(parsed: WorldStateSnapshot, game: any, resolve: (id: number) => any) {
+    const registry = parsed.traits.filter(t => t?.key === "CrateGeneratorTrait");
+    if (parsed.limboObjects.some(o => o.core.generatedCrate !== undefined)) {
+        throw Error("Invalid generated crate in limbo collection");
+    }
+    const marked = new Map<number, WorldObjectState>();
+    for (const saved of parsed.objects) {
+        const marker = saved.core.generatedCrate;
+        if (marker !== undefined && (marker !== true || saved.type !== ObjectType.Overlay || !saved.spawned || saved.limbo)) {
+            throw Error("Invalid generated crate marker");
+        }
+        if (saved.type !== ObjectType.Overlay) continue;
+        const live = resolve(saved.id);
+        if ((marker === true) !== (live?.generatedCrate === true)) {
+            throw Error("Crate provenance mismatch: replay to the saved tick and save again");
+        }
+        if (!live && (saved.name === game.rules?.crateRules?.crateImg || saved.name === game.rules?.crateRules?.waterCrateImg)) {
+            throw Error("Crate overlay origin unknown: replay to the saved tick");
+        }
+        if (marker) marked.set(saved.id, saved);
+    }
+    if (!registry.length && !marked.size && !game.crateGeneratorTrait?.captureState?.().crates?.length) return;
+    if (registry.length !== 1 || !game.crateGeneratorTrait?.prepareRestore) {
+        throw Error("Missing or duplicate active crate registry: replay to the saved tick and save again");
+    }
+    if (parsed.players.some(p => p.cratesPickedUp === undefined)) {
+        throw Error("Missing pickup counters in crate checkpoint");
+    }
+    return game.crateGeneratorTrait.prepareRestore(registry[0].state, game, marked, resolve);
+}
+
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const parsed = parseWorldState(state);
     const strict = options.strict === true;
@@ -988,6 +1026,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return { player, entry };
     });
+    const applyCrates = prepareCrates(parsed, game, resolveObject);
     preflightTunnelRestore(parsed,game,players,strict);
     const occupiedGarrisonWeapons=prepareOccupiedGarrisonWeapons(parsed,resolveObject,strict);
     const snapshotIds = new Set(
@@ -1175,6 +1214,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     if (parsed.traits.length) {
         const used = new Set<any>();
         for (const entry of parsed.traits) {
+            if (entry.key === "CrateGeneratorTrait") continue; // preflighted separately
             const trait = findTrait(game, entry.key, used);
             if (!trait) {
                 if (strict) throw new Error(`Cannot restore world state: world trait ${entry.key} is unresolved`);
@@ -1193,6 +1233,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
             trait[method](entry.state, traitContext);
         }
     }
+    applyCrates?.();
     game.currentTick = parsed.tick;
     game.currentTime = parsed.currentTime;
     game.status = parsed.status;

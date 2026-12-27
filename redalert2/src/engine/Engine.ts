@@ -612,6 +612,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|settled-garrison-primary-checkpoint-v1"));
         // Money crates change the wallet even with stock rules and no named mod.
         crc.append(stringUtils.binaryStringToUint8Array("|money-crate-additive-v1"));
+        // Generated overlays now carry the pending award and exact lifetime in replay-backed checkpoints.
+        crc.append(stringUtils.binaryStringToUint8Array("|active-generated-crate-checkpoint-v2"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v30:" + this.getNpatchEdition()));
