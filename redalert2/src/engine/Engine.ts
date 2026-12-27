@@ -632,6 +632,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|campaign-shell-isolation-v1"));
         // Authored object and cell tags bind by case-insensitive opaque INI identity.
         crc.append(stringUtils.binaryStringToUint8Array("|authored-tag-identity-v1"));
+        // Authored infantry sharing a tile bind to their actual tagged subcell.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-infantry-subcell-tag-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v34:" + this.getNpatchEdition()));
