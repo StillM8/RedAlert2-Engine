@@ -455,7 +455,9 @@ export class ScoreScreen extends MainMenuScreen {
         const fallbackAssetsAvailable = hasAssetPair(fallbackPresentation.image, fallbackPresentation.palette);
         // Antares `CampaignScore.Background`: the campaign score screen shows
         // its own background image when the content authors one.
-        const campaignBackground = this.campaignScorePresentation?.background;
+        // A side can author both score backgrounds. The campaign image
+        // must not override the ordinary skirmish/multiplayer presentation.
+        const campaignBackground = campaign ? this.campaignScorePresentation?.background : undefined;
         const campaignBackgroundAvailable = campaignBackground
             ? (() => {
                 try {

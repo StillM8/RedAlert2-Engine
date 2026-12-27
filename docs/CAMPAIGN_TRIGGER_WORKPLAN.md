@@ -1132,3 +1132,40 @@ not a LAN transport, native/platform or live service qualification.
 Run `bun scripts/qualify-skirmish-score-route.ts` with the local Chromium
 path in RA2_CHROMIUM. Focused regression:
 `bun test src/test/campaign/CampaignProgression.test.ts src/test/network/SoloTurnCommitFrontier.test.ts src/test/network/ReplaySeedTimestamp.test.ts src/test/network/CampaignResumePreTurnHash.test.ts`.
+
+### Isolate Ares campaign score background from ordinary match visuals (Batch57)
+
+A side may declare both `CampaignScore.Background` and
+`MultiplayerScore.Background`. ScoreScreen previously selected the campaign
+image whenever it existed, regardless of the correctly resolved score route.
+That meant Batch56 correctly returned ordinary matches to their menu, yet
+displayed the wrong authored background beforehand. The side INI's campaign
+background is now considered only while the score context is a campaign.
+Ordinary skirmish and multiplayer score art follow the existing custom pair
+and retail fallback selection; absent images continue to fall back normally.
+This changes a visual selection only. Score result, retry/return, simulation,
+replay, palette fallback policy and music/theme handling are unchanged.
+
+The offline browser gate derives both backgrounds from actual side rules and
+ends authored stock and two-human non-solo matches through the real
+GameScreen terminal method. The latter uses an offline LAN transport adapter,
+not a live LAN qualification. A real campaign's trigger selects its alternate
+continuation via the same score route. Each enters production ScoreScreen,
+renders its real ScoreTable and passes its actual selected sprite through
+production JsxRenderer, SHP/palette decoding and WebGL batching. All images
+and their tiny palettes are independently authored in memory. In baseline
+stock and non-solo matches the wrong mission image produces 384 blue pixels
+and no ordinary red pixels. The corrected ordinary match uses the authored
+ordinary red background (384 pixels, zero blue); real campaign uses blue,
+missing campaign image falls back to the authored ordinary pair, and an
+ordinary match with campaign art present but its ordinary image missing uses
+the fallback green pair. Missing all artwork yields no sprite. Score
+buttons continue to route to their exact respective destinations. A focused
+test reuses the same ScoreScreen instance for campaign, stock, non-solo and
+another campaign; no mission background leaks between contexts.
+
+Run from redalert2/:
+`bun test src/test/gui/CampaignScoreBackgroundIsolation.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
+No audio is played or generated. This is not a full native renderer,
+retail asset, live LAN or platform qualification.
