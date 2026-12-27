@@ -878,7 +878,15 @@
       "item": "Parasite ejected midair",
       "acceptance": "When air transport carrying parasite is destroyed, parasite falls from current height instead of instantly appearing on ground.",
       "area": "movement",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAirborneParasite.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
+        "notes": "NPatchExtended169AirborneParasite.md",
+        "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
+        "candidateRevision": "449caa0507866966ad4612ce4fc50282ef9865cc",
+        "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
+      }
     },
     {
       "id": "B27",
@@ -1679,14 +1687,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 64,
+    "scoped-test-candidate": 65,
     "shared-route-unqualified": 0,
-    "unqualified": 60
+    "unqualified": 59
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "9e2575b90b34964e5c6acca0cb9db45a16e5561c"
+  "candidateRevision": "449caa0507866966ad4612ce4fc50282ef9865cc"
 }
