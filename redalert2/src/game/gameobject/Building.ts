@@ -113,7 +113,12 @@ export class Building extends Techno {
             building.traits.add(building.aresSecretLabPlanTrait);
         }
         if (rules.canBeOccupied) {
-            building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants);
+            building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants, {
+                // #169 B34: TechLevel=-1 is the civilian urban-building
+                // behavior; all other authored levels use the permanent
+                // Battle Bunker rule (unrelated to Bunker=yes tank docking).
+                npatchPersistentBattleBunker: gameRules.npatchEdition === "extended-169" && Number.isFinite(rules.techLevel) && rules.techLevel !== -1,
+            });
             building.traits.add(building.garrisonTrait);
         }
         // Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: a building that

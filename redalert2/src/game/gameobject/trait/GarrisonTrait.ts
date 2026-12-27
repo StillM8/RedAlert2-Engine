@@ -20,6 +20,8 @@ import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 export interface GarrisonTraitOptions {
     /** Resolves a live player to its canonical PlayerList identity. */
     getPlayerIndex?(player: any): number | undefined;
+    /** #169 permanent Battle Bunker red-health rule, not civilian or tank bunker. */
+    npatchPersistentBattleBunker?: boolean;
 }
 
 export const GARRISON_STATE_VERSION = 1 as const;
@@ -47,6 +49,7 @@ export class GarrisonTrait implements NotifyTick {
     private maxOccupants: number;
     private units: Unit[] = [];
     private readonly getPlayerIndex?: (player: any) => number | undefined;
+    private readonly npatchPersistentBattleBunker: boolean;
     /** Owner that must receive a neutral/raidable bunker again once the
      * temporary occupants leave. This is explicit state instead of the old
      * TechLevel=-1 heuristic so player-owned Bunker.Raidable buildings work. */
@@ -62,13 +65,18 @@ export class GarrisonTrait implements NotifyTick {
         this.evacThreshold = evacThreshold;
         this.maxOccupants = maxOccupants;
         this.getPlayerIndex = options.getPlayerIndex;
+        this.npatchPersistentBattleBunker = options.npatchPersistentBattleBunker === true;
         this.trueOwner = (building as any).owner;
     }
     isOccupied(): boolean {
         return this.units.length > 0;
     }
     canBeOccupied(): boolean {
-        return (this.building as any).healthTrait.health > 100 * this.evacThreshold;
+        const building = this.building as any;
+        if (this.npatchPersistentBattleBunker) {
+            return building.isSpawned && !building.isDestroyed && !building.isDisposed && building.healthTrait.health > 0;
+        }
+        return building.healthTrait.health > 100 * this.evacThreshold;
     }
     getOccupantCount(): number {
         return this.units.length;
@@ -352,7 +360,10 @@ export class GarrisonTrait implements NotifyTick {
         }
     }
     [NotifyDamage.onDamage](building: Building, context: GameContext): void {
-        if ((building as any).healthTrait.health <= 100 * this.evacThreshold) {
+        // The permanent #169 Battle Bunker retains occupants on ordinary
+        // damage, including red health. The separate destruction callback
+        // still owns lethal evacuation/cleanup.
+        if (!this.npatchPersistentBattleBunker && (building as any).healthTrait.health <= 100 * this.evacThreshold) {
             this.evacuate(context);
         }
     }
