@@ -126,7 +126,7 @@ export class GameFactory {
         const gameModeType = campaignMode ? GameModeType.Campaign : gameModeRegistry.getById(gameOpts.gameMode).type;
         const playerList: PlayerList = new PlayerList();
         const alliances: Alliances = new Alliances(playerList);
-        const unitSelection: UnitSelection = new UnitSelection();
+        const unitSelection: UnitSelection = new UnitSelection(npatchEdition);
         const tickCounter: BoxedVar<number> = new BoxedVar<number>(1);
         const objectFactory: ObjectFactory = new ObjectFactory(gameMap.tiles, gameMap.tileOccupation, gameMap.bridges, tickCounter, playerList);
         const actionFactory: ActionFactory = new ActionFactory();

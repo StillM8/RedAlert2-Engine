@@ -370,7 +370,7 @@ interface SuppressionTrait {
 interface MissileSpawnTrait {
 }
 interface CrashableTrait {
-    crash(source?: WeaponInfo): void;
+    crash(source?: WeaponInfo, world?: GameWorld): void;
 }
 interface SubmergibleTrait {
 }
@@ -681,7 +681,7 @@ export class Warhead {
                 // simply die where it is.
                 if (!npatchImmediateAirborneDeath(gameWorld.rules.npatchEdition, target) &&
                     isAresCrashableType((target as any).rules)) {
-                    (target as TechnoObject).crashableTrait!.crash(weaponInfo);
+                    (target as TechnoObject).crashableTrait!.crash(weaponInfo, gameWorld);
                 }
                 else {
                     gameWorld.destroyObject(target, weaponInfo, undefined, isDirectHit);

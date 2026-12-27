@@ -1,3 +1,4 @@
+import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import { PointerType } from '@/engine/type/PointerType';
@@ -56,7 +57,7 @@ class SelectAction {
             selected[0].owner === this.currentPlayer) {
             return false;
         }
-        return (target.rules.selectable && !isNpatchLinkedAircraft(this.game.rules?.npatchEdition, target) &&
+        return (target.rules.selectable && !isNpatchDyingInfantry(this.game.rules?.npatchEdition,target) && !isNpatchLinkedAircraft(this.game.rules?.npatchEdition, target) &&
             !isNpatchUndeliveredFactoryVehicle(this.game.rules?.npatchEdition, target, this.game) &&
             (this.toggleSelect ||
                 this.force ||

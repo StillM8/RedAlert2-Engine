@@ -1,3 +1,4 @@
+import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { ObjectCrashingEvent } from "@/game/event/ObjectCrashingEvent";
 import { LocomotorType } from "@/game/type/LocomotorType";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -77,9 +78,15 @@ export class CrashableTrait {
             context.destroyObject(target, this.attackerInfo);
         }
     }
-    crash(attacker: any): void {
+    crash(attacker: any, context?: any): void {
         this.attackerInfo = attacker;
         this.gameObject.isCrashing = true;
+        if (isNpatchDyingInfantry(context?.rules?.npatchEdition,this.gameObject)) {
+            // Release at the lethal hit, not the later crash tick or impact.
+            const selection = context.getUnitSelection?.();
+            if (selection?.isSelected(this.gameObject)) selection.removeFromSelection([this.gameObject]);
+            selection?.removeUnitsFromGroup([this.gameObject]);
+        }
         this.gameObject.cachedTraits.tick.length = 0;
         this.gameObject.cachedTraits.tick = [this];
     }

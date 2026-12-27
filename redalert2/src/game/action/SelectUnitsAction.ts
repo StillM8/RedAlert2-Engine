@@ -47,6 +47,6 @@ export class SelectUnitsAction extends Action {
                 units.push(unit);
             }
         }
-        this.orderActionContext.getOrCreateSelection(player).update(units);
+        this.orderActionContext.getOrCreateSelection(player).update(units,this.game?.rules?.npatchEdition);
     }
 }

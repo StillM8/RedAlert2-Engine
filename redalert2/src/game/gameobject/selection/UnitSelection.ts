@@ -1,3 +1,5 @@
+import {isNpatchDyingInfantry} from "@/extensions/npatch/DyingInfantrySelection";
+import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import { SelectionModel } from './SelectionModel';
 import { fnv32a } from '@/util/math';
 import { GameObject } from '../GameObject';
@@ -8,7 +10,7 @@ export class UnitSelection {
     private hashNeedsUpdate: boolean;
     private hash: number;
     private selectionEventSink?: (unit: GameObject) => void;
-    constructor() {
+    constructor(private readonly npatchEdition: NpatchEdition = "none") {
         this.selectedUnits = new Set();
         this.selectionModelsByUnit = new Map();
         this.groups = new Map();
@@ -31,6 +33,7 @@ export class UnitSelection {
         this.hashNeedsUpdate = true;
     }
     addToSelection(unit: GameObject): void {
+        if (isNpatchDyingInfantry(this.npatchEdition,unit)) return;
         const wasSelected = this.selectedUnits.has(unit);
         this.selectedUnits.add(unit);
         this.getOrCreateSelectionModel(unit).setSelected(true);
@@ -83,6 +86,7 @@ export class UnitSelection {
             group.clear();
         }
         for (const unit of units) {
+            if (isNpatchDyingInfantry(this.npatchEdition,unit)) continue;
             group.add(unit);
             this.getOrCreateSelectionModel(unit).setControlGroupNumber(groupNumber);
         }

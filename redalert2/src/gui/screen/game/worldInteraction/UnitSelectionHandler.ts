@@ -1,3 +1,4 @@
+import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import * as THREE from 'three';
@@ -57,7 +58,7 @@ export class UnitSelectionHandler {
         return this._onUserSelectionUpdate.asEvent();
     }
     private isSelectable(unit: any): boolean {
-        return !!unit?.rules?.selectable && !isNpatchLinkedAircraft(this.npatchEdition, unit) &&
+        return !!unit?.rules?.selectable && !isNpatchDyingInfantry(this.npatchEdition,unit) && !isNpatchLinkedAircraft(this.npatchEdition, unit) &&
             !isNpatchUndeliveredFactoryVehicle(this.npatchEdition, unit, this.game);
     }
     addToSelection(unit: any): void {
