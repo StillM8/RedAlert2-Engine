@@ -1704,6 +1704,15 @@ export class Game {
             return;
         }
         this.updateDefeatedPlayers(this.playerList.getCombatants());
+        // Explicit solo campaign defeat is a simulation outcome of the
+        // authored human, even when there is no local UI player in playback.
+        // This branch is reached only without a scripted terminal outcome.
+        // Preserve the existing observer/sandbox/no-hostile policies below.
+        const soloHuman = this.getSoloCampaignHuman();
+        if (soloHuman?.defeated && !soloHuman.isObserver) {
+            this.end();
+            return;
+        }
         const shouldEnd = (this.localPlayer?.defeated && !this.localPlayer.isObserver) ||
             (!this.alliances.getHostilePlayers().length &&
                 this.gameOpts.humanPlayers.length + this.gameOpts.aiPlayers.filter((p: any) => !!p).length > 1);
@@ -1858,10 +1867,14 @@ export class Game {
                 }
             }
             else if (this.status !== GameStatus.Ended && !this.campaignResult) {
+                const scripted = this.hasScriptedCampaignOutcome();
+                // Automatic campaign end has the same authored-human
+                // perspective as its defeat check, not the viewer's UI.
+                const human = !scripted ? this.getSoloCampaignHuman() ?? this.localPlayer : this.localPlayer;
                 this.campaignResult = {
                     outcome: "force-end",
-                    victory: !this.localPlayer?.defeated,
-                    scripted: this.hasScriptedCampaignOutcome(),
+                    victory: !human?.defeated,
+                    scripted,
                     nextScenario: this.getSelectedNextScenario(),
                     altNextScenario: this.altNextScenario,
                     endOfGame: this.endOfGame,

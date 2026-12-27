@@ -916,3 +916,52 @@ record a canonical slot-zero selection at tick 3, and yield the intended
 Victory/Next Mission or Defeat/Retry. The fixtures adapt asset-dependent
 initialization, rendering and score presentation boundaries; they do not
 claim retail mission, native client, or full asset qualification.
+
+### Automatic authored-human defeat without an explicit outcome action (Batch52)
+
+The preceding scripted Win/Lose fix did not cover maps with no authored
+Win, Lose, or ForceEnd action. In a new independently authored scenario,
+selection arms the relay countdown. The eventual real action 119
+(DestroyAll Lead) destroys the human's two infantry without attribution.
+Guard and allied Support each retain one actual asset and remain hostile
+to each other. The existing defeated-player update marks Lead defeated
+at tick 78. Live play ends at tick 79 with the existing automatic
+force-end loss (scripted=false); the no-local-player record-only replay
+instead reached the same tick and simulation hash, yet left the game
+Started with no result. A world snapshot could obscure that result
+mismatch by supplying the saved Ended status.
+
+The existing explicit solo campaign authored human now supplies the
+automatic loss criterion and the unscripted fallback result perspective.
+The earlier scripted outcome and pending AllowWin guards run first,
+and the existing generic observer and no-hostile-player end policies
+remain unchanged. No automatic victory is added to a sandbox/no-outcome
+mission, and no observer qualifies as a human merely because they have
+resigned or been defeated. The actual authoring factory assigns one
+human, and here that human becomes defeated but **not** an observer:
+the defeat update excludes them from combatants before checking for
+remaining human conflict. Campaign single-player also disables the
+voluntary Observe control. This fixture therefore does not establish
+a separate observer-transition defect, and no observer eligibility
+or voluntary resignation behavior is modified.
+
+The strict save before the authored destruction, uninterrupted live
+play, record-only viewer and strict terminal snapshot viewer match at
+every compared tick and all report the same loss while both surviving
+AI houses remain in conflict. Control cases preserve the same
+no-script sandbox behavior when Guard or Support is destroyed, or
+neither is lost; the authored non-solo path and explicit ForceEnd
+remain unchanged. The earlier held Win/Lose, tick-zero checkpoint
+and pending selection/move tests remain green.
+
+Run `bun test src/test/campaign/CampaignExhaustion.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-exhaustion.ts`.
+The browser uses the actual deferred synthetic YRO, GameScreen
+manual OPFS saves, LoadGameScreen admission and strict catch-up,
+ReplaySelScreen/ReplayScreen for both record-only and terminal
+snapshot replay, and real ScoreScreen showing Defeat and Retry
+to beacon.map. All 57 samples from tick 23 through tick 79 match;
+the replay contains one canonical slot-zero selection at tick 3.
+These are authored/synthetic presentation-adapted checks, not
+retail/native qualification. The terminal automatic replay writer's
+in-turn recording frontier is a separate issue, not changed here.
