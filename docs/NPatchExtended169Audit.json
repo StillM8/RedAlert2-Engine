@@ -1057,7 +1057,14 @@
       "item": "Dying infantry selection",
       "acceptance": "Click dying/crashing infantry and verify it cannot remain or become selected.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDyingSelection.test.ts",
+        "notes": "NPatchExtended169DyingSelection.md",
+        "scope": "Actual airborne lethal infantry hit releases selected badge, encoded selection and control group; click/toggle/recall/decode and post-impact stale click rejected while wounded, stock and vehicle controls retain behavior.",
+        "candidateRevision": "da023af7fffb829045e854a2e97a705bfdf11343",
+        "limitation": "Ground death animation, native picking, mid-crash restore, original retail art and stock-client comparison unqualified."
+      }
     },
     {
       "id": "B47",
@@ -1144,7 +1151,15 @@
       "item": "Owner-specific XP cost ratios",
       "acceptance": "Use each unit's actual owner's price multiplier for XP gain/threshold.",
       "area": "veterancy/economy",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchOwnerExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-owner-experience.ts",
+        "notes": "NPatchExtended169OwnerExperience.md",
+        "scope": "Actual queued kills with independent current owner plant categories for victim value and recipient threshold, roster sale, exact rank rounding, independently reconstructed settled world rebind and continuation.",
+        "candidateRevision": "d8d83904f2eafc9e204d4cc4c72c5c3f5acd96a4",
+        "limitation": "Per-kill normalized award is scoped authored behavior, not native differential; country modifiers, full save UI, arbitrary extension combinations and stock crossplay unqualified."
+      }
     },
     {
       "id": "B56",
@@ -1531,14 +1546,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 47,
+    "scoped-test-candidate": 49,
     "shared-route-unqualified": 0,
-    "unqualified": 77
+    "unqualified": 75
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "eda56f791bf97a397897ac1550576628e5c89877"
+  "candidateRevision": "d8d83904f2eafc9e204d4cc4c72c5c3f5acd96a4"
 }
