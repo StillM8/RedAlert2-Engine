@@ -174,7 +174,7 @@ export class FactoryTrait {
                     }
                     else {
                         let ordinaryNavalSpawn;
-                        if (this.isOrdinarySurfaceNavalPlacement(building, item.rules, production, routed)) {
+                        if (this.isOrdinarySurfaceNavalPlacement(building, item.rules, production)) {
                             const rally = building.rallyTrait?.getRallyPoint();
                             const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, world.map);
                             if (!internal) return;
@@ -285,15 +285,17 @@ export class FactoryTrait {
         return !world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) ||
             (unit.rules.consideredAircraft && unit.position.tileElevation >= building.art.height);
     }
-    /** The stock surface Float/Water route only. Unqualified submarine,
-     * transport, amphibious/air, special factory/routed and morph output
-     * retain their existing behavior; no AI quota policy changes here. */
-    private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any, routed: boolean): boolean {
+    /** The actual winning ordinary surface Float/Water provider only.
+     * Ares routing can activate merely because an unrelated owned
+     * explicit-only factory exists; that does not make this eligible
+     * ordinary provider or hull special. Keep the existing winning-source
+     * resolver and all actual special provider/type/plan exclusions. */
+    private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any): boolean {
         return this.type === FactoryType.NavalUnitType && !this.isCloningVats &&
             building.buildStatus === BuildStatus.Ready && building.rules?.factory === FactoryType.NavalUnitType &&
             building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
             !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
-            !routed && rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
+            rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
             rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
             !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
             !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
