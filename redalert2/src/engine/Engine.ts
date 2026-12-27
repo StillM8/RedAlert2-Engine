@@ -673,6 +673,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-independent-armor-flags-v1"));
         // Independent armor targeting modes retain requested eligibility through deferred retaliation.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-independent-armor-mode-runtime-v1"));
+        // Building destruction uses the current owner side for authored ordinary crew.
+        crc.append(stringUtils.binaryStringToUint8Array("|building-survivor-side-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v45:" + this.getNpatchEdition()));
