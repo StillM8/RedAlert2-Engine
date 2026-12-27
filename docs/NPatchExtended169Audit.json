@@ -643,7 +643,15 @@
       "item": "Cloning sound",
       "acceptance": "Trigger cloning and verify CreateUnitSound on its creation event.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchCloningSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-cloning-sound.ts",
+        "notes": "NPatchExtended169CloningSound.md",
+        "scope": "Actual successful legacy vat cloning emits free delivery with exact typed source provenance and resolves per-source authored CreateUnitSound at the real vat; owner-only, shared and remote payer controls, blocked source silent, omitted/none/no-clone/custom/stock silent. Paid Phobos VoiceCreated behavior retained; 9 offline Chromium, 1305 matching authoritative hashes, real paid/free/credits/spawn traces unchanged. Symbolic effect sink only.",
+        "candidateRevision": "3775e80ff84ad33f353a03e65cda9222f66ce27d",
+        "limitation": "Authored ordinary legacy infantry cloning only; actual original audio, multi-entry key/per-unit CreateSound precedence, native and retail behavior unqualified."
+      }
     },
     {
       "id": "B04",
@@ -845,7 +853,15 @@
       "item": "Prism support readiness",
       "acceptance": "Building under construction or being sold cannot supply support beam.",
       "area": "prism",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrismReadiness.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prism-readiness.ts",
+        "notes": "NPatchExtended169PrismReadiness.md",
+        "scope": "Evidence only: paid actual provider placement BuildUp, genuine Ready then actual BuildDown/sale, no support while nonready even before attack-disabled recomputation. Actual 40/100/40 HP #169; stock 40/40/40 with existing Ready visual. Same-turn placement and both sale orderings, existing previously assigned Ready beam then sale before master discharge loses bonus, foreign/range/absent controls. Five actual Ready visual events and GPU geometry; 2882 render/no-render exact tick samples, actual 120-credit placement/once-only 60 refund. No runtime edits.",
+        "candidateRevision": "532df6679b05593d09efd143d77995cd8b2a515d",
+        "limitation": "Ordinary implicit authored synthetic one-tile providers and normal paid lifecycle; native timing/styles, mixed/custom multi-hop, active save and original content unqualified."
+      }
     },
     {
       "id": "B19",
@@ -1712,7 +1728,15 @@
       "item": "Interrupt traction",
       "acceptance": "Stop command during Magnetron traction releases suspended target.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTractionStop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-traction-stop.ts",
+        "notes": "NPatchExtended169TractionStop.md",
+        "scope": "Accepted actual unqueued human Stop for authored #169 passive-enabled ordinary sole live ground MagBeam/IsLocomotor hold releases exact matching logical victim immediately through existing release, one damage outcome and subsequent normal movement; manual release29\u219230/passive5\u21926 instead of natural69/45. Real local hotkey and serialized wire, actual renderer link disappears on release. Stock/passive-no/Move/wrong actor/idle/local queued/secondary-armed/uninterrupted controls retain earlier lifecycle. 12 Chromium,968 render/no-render and100 key/wire matching ticks, 570 original control and68 pre-Stop baseline/candidate ticks byte equal. v48 profile marker for changed simulation.",
+        "candidateRevision": "b8aba4eb6157652f9367e5b5e9f6c8bafdb96f3c",
+        "limitation": "Ordinary fictional game logical suspension only, excludes in-flight projectiles, multiple holds/unusual endpoints/compound weapons or actual native/physical lifting, active save remains unsupported; no codec admission change."
+      }
     },
     {
       "id": "B75",
