@@ -821,11 +821,15 @@
         "supplementalNotes": "NPatchExtended169QueuedTrappedTransport.md",
         "supplementalRevision": "ea7c6fd1a462ba1a90301dee68f6bce7a808015d",
         "supplementalScope": "Evidence-only actual accepted queue=true delayed embark before hostile parasite captures free carrier, guard stops late callback before shore move; repair+retreat no latent order, fresh physical boarding; stock/nonparalyzing controls, recorded-action independent replay 375 matching future ticks and isolated mutation guard sensitivity.",
-        "limitation": "Capture during final land-bound segment, arbitrary active hover route, strict active movement/callback restore, non-hover transport and native art/water physics unqualified.",
+        "limitation": "Arbitrary active hover route, strict active infestation/movement/callback restore, non-hover transport and native art/water physics unqualified. Independent baseline organic rocking cooldown reads nonexistent static Vehicle.ROCKING_TICKS; separate cadence defect not fixed.",
         "runningApproachTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
         "runningApproachNotes": "NPatchExtended169RunningTrappedTransport.md",
         "runningApproachRevision": "a61525ef30bf3947ddce24557d49e91d85116b2e",
-        "runningApproachScope": "Evidence-only actual prior nonqueued embark, capture during second reserved water waypoint; completes that reserved waypoint, pauses offshore; new rider order rejected, original task identity retained, actual repair resumes prior first passenger route only, fresh second passenger boards. Stock/direct-own-move/nonparalyzing controls; independent recorded-action replay 555 paired future ticks and repair endpoint; strict active move/callback rejected."
+        "runningApproachScope": "Evidence-only actual prior nonqueued embark, capture during second reserved water waypoint; completes that reserved waypoint, pauses offshore; new rider order rejected, original task identity retained, actual repair resumes prior first passenger route only, fresh second passenger boards. Stock/direct-own-move/nonparalyzing controls; independent recorded-action replay 555 paired future ticks and repair endpoint; strict active move/callback rejected.",
+        "landBoundTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "landBoundNotes": "NPatchExtended169LandBoundTrappedTransport.md",
+        "landBoundRevision": "26db6075449c3f9e037c2a325fa1ddf9826a6927",
+        "landBoundScope": "Evidence-only actual prior accepted route target land cell28 on tick148 while host in water27, actual parasite captures tick151 before shore; reserved segment finishes on land tick165 but live parasite stays bound, original move/callback and disabled state remain, two new rider commands do not affect hold/queue, 120 XZ stable ticks, repair resumes only original route, fresh second command boards; stock/direct/nonparalyzing controls. Record-only actual replay370 paired future ticks plus repair endpoint; strict active state rejects NaN organic cooldown and separately unclassified move/callback."
       }
     },
     {
