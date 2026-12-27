@@ -255,6 +255,7 @@ export class SoundHandler {
                 break;
             case EventType.FactoryProduceUnit:
                 if (this.handlePhobosCreatedVoice(event)) break;
+                this.handleNpatchCloningSound(event);
                 if (event.unit?.owner === this.player) {
                     this.eva.play('EVA_UnitReady');
                 }
@@ -662,6 +663,19 @@ export class SoundHandler {
             // lost, instead of the retail "unit lost" line.
             this.eva.play(target.rules.evaLost ?? 'EVA_UnitLost');
         }
+    }
+    /** #169 B03 restores the ordinary Cloning Vats' authored creation
+     * sound, at the actual successful free-clone source. Neither the paid
+     * factory nor the AudioVisual default is the source of this cue. */
+    private handleNpatchCloningSound(event:any):void {
+        if(this.game.rules?.npatchEdition!=="extended-169"||event.paid!==false)return;
+        const source=event.cloningSource,unit=event.target;
+        if(!source?.isBuilding?.()||source.rules?.cloning!==true||source.factoryTrait?.isCloningVats!==true||
+            !source.isSpawned||source.isDestroyed||!unit?.isInfantry?.()||!unit.isSpawned||
+            !unit.owner||source.owner!==unit.owner)return;
+        const name=source.rules.ini?.getString("CreateUnitSound")?.trim();
+        if(!name||/^(?:none|<none>)$/i.test(name))return;
+        this.worldSound.playEffect(name,source,source.owner);
     }
     /** Qualified Phobos paid factory delivery, not a generic ObjectSpawn.
      * The actual FactoryProduceUnitEvent carries target; leave the preexisting

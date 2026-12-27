@@ -119,7 +119,7 @@ export function produceAresClones(factory:any,produced:any,world:any):void {
         world.spawnObject(clone,tile);
         world.traits.filter(NotifyProduceUnit).forEach((trait:any)=>
             trait[NotifyProduceUnit.onProduce](clone,world));
-        world.events.dispatch(new FactoryProduceUnitEvent(clone));
+        world.events.dispatch(new FactoryProduceUnitEvent(clone, false, facility));
         // Legal kickout is already complete. A stock vat still accepts a
         // player rally, so send this unit to the vat's own eligible destination
         // without claiming the paid queue or treating a plain clone source
