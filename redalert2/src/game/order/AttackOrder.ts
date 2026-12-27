@@ -176,7 +176,7 @@ export class AttackOrder extends Order {
     }
     process(): any[] {
         if (this.isC4) {
-            return [new PlantC4Task(this.game, this.target.obj)];
+            return [new PlantC4Task(this.game, this.target.obj, this.forceAttack)];
         }
         const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
         return [

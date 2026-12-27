@@ -862,7 +862,14 @@
       "item": "Sabotage after capture",
       "acceptance": "Ownership changes or garrison entry invalidate hostile assault/sabotage on the formerly enemy building.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSabotageOwnership.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sabotage-ownership.ts",
+        "notes": "NPatchExtended169SabotageOwnership.md",
+        "scope": "Ordinary queued sabotage and targeted attack-move contact checks current owner/alliance; own/allied transfer, neutral garrison, enemy transfer, destroyed target, explicit force, subsequent move and disabled profile controls.",
+        "limitation": "Active entry/return task checkpoint still rejected; no native parity, complete save/load or stock-client multiplayer qualification."
+      }
     },
     {
       "id": "B31",
