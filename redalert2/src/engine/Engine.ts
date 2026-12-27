@@ -640,6 +640,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|pending-campaign-owner-proof-v1"));
         // Exact authored campaign trigger house names precede runtime display aliases.
         crc.append(stringUtils.binaryStringToUint8Array("|authored-campaign-trigger-house-v1"));
+        // Authored campaign map ownership and solo UI identity precede colliding display names.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-campaign-map-house-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v37:" + this.getNpatchEdition()));
