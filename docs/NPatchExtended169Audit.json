@@ -723,7 +723,15 @@
       "item": "Ship under repair",
       "acceptance": "Repairing ship remains vulnerable to nonstandard eligible damage.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchShipRepairDamage.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ship-repair-damage.ts",
+        "notes": "NPatchExtended169ShipRepairDamage.md",
+        "scope": "Evidence only: actual ordinary nonorganic naval ship explicit paid dock repair, actual direct and separately eligible lateral CellSpread impact centered on wood yard while steel ship in berth. Same-tick real charged pulse at128 HP60\u219270 then directly or indirectly damaged70\u219250, credits996\u2192992; eligible cases repair to100 with 7 charged pulses/972 credits vs no-hit/explicit steel Verses=0 with yard damage 5/980. Stock and ordinary nonrepair dock control. 11 focused/295 and11 offline Chromium/2714 equal repeat ticks; no runtime edit.",
+        "candidateRevision": "09c7daec4929a78687d31f369d7e665e2f6e228a",
+        "limitation": "Ordinary authored direct and eligible lateral area scope; exact historical native nonstandard damage class unavailable, no all-weapon or original native/retail checkpoint parity claims."
+      }
     },
     {
       "id": "B09",
@@ -747,7 +755,15 @@
       "item": "Enemy harvester guard",
       "acceptance": "Guard command cannot make opposing ore collection stall via the exploit.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchForeignHarvesterGuard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-foreign-harvester-guard.ts",
+        "notes": "NPatchExtended169EnemyHarvesterGuard.md",
+        "scope": "Evidence only: genuine visible foreign ore collector inspection selection while actual gather or return, real G via registered UI and recorded targetless Guard wire three turns35/38/41 or58/61/64; canonical player-owned order selection empty, real economy/ore/cargo/dock reservation/deposit exactly equal no-order idle at232/552 credits1000\u21921050\u21921100,700 full ticks per foreign trace. Actual owner positive Guard admitted and changes payout (gather211/531, return487), no Blue credit change. Both #169/stock,24 actual offline Chromium/8400 matching complete projections and hashes; existing runtime unchanged.",
+        "candidateRevision": "0c8e05d0349586fa0c405fe62569ffb2a468aeef",
+        "limitation": "Actual ordinary targetless G and serialized Guard while foreign harvester gathers/returns; distinct GuardArea or extraordinary capture/ownership/save/live native cases unqualified."
+      }
     },
     {
       "id": "B11",
@@ -885,7 +901,15 @@
       "item": "Pulled-unit motion/audio",
       "acceptance": "Magnetron traction does not play voluntary move sound; inspect jumpjet speed and destruction.",
       "area": "movement/presentation",
-      "status": "unqualified"
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchPulledMoveSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-pulled-move-sound.ts",
+        "notes": "NPatchExtended169PulledMoveSound.md",
+        "scope": "Partial evidence-only: actual ordinary cargo MoveSound loop existing real nonzero movement, genuine MagBeam/Locomotor projectile acquisition14 ends exact target loop despite continuing finite ordinary cell-completion displacement and retained nonzero velocity/non-idle state, actual second lifter refresh19 and expiry54/59; no target voluntary cues while held, genuine new movement cue on release, unrelated and source loops continue. Actual shipping RenderableFactory/Vehicle/MoveSoundFxPlugin/WorldSound symbolic sink only; stock/ordinary hit/no-key/instant controls. Seven actual Chromium/735 exact presentation on/off ticks; no runtime change.",
+        "candidateRevision": "d105402a3aa2a873a9397a9e00f5c7ff4c2d9bbd",
+        "limitation": "Current logical ordinary ground suspension does not establish physical pulling/lift or documented jumpjet speed/crash behavior; latter unresolved, B19 remains unqualified. No actual audio/music/native parity."
+      }
     },
     {
       "id": "B20",
