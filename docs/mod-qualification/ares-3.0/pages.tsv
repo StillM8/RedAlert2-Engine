@@ -158,7 +158,7 @@ new/airrate.txt	new	feature	d676e7f9d28a113c031eb8fcf53a36ed31ecd0422544eddfecf8
 new/airstrike.txt	new	feature	dafa91d853c6019175f7130be97496dbd30b03fb4a107eaf171d4a16579657d0	no	2	unclassified	unclassified	-
 new/alternatetheaterart.txt	new	feature	2dc10c9290673a7c5fd7f22c3b70a9efbbba927a0478e1c4fe7888fc55990bd0	yes	1	verified-partial	verified-partial	ARES-THEATER-ART
 new/animations.txt	new	feature	7d8f097def23a79865e59d97a0e4a41a37b7cf3b3a46f63dcb1ede220a9fd2b7	no	2	unclassified	unclassified	-
-new/attacheffect.txt	new	feature	036c3e59eae49b1bfd88c3a90906ac2c0de289d479febd1b796c53a0247dbd15	yes	15	unclassified	unclassified	-
+new/attacheffect.txt	new	feature	036c3e59eae49b1bfd88c3a90906ac2c0de289d479febd1b796c53a0247dbd15	yes	15	unclassified	verified-partial	ARES-ATTACHED-REGENERATION
 new/bounty.txt	new	feature	876bf41a41ac78ce8e4fc39e96b07427ea04372236dc3d41b85bb9a14a29bdba	no	9	unclassified	unclassified	-
 new/buildings/academy.txt	new	feature	9ff3650d8300678f583bb9e382d184e98582bfc986ca91882830acb9a5deb461	no	6	verified-partial	verified-partial	ARES-ACADEMY
 new/buildings/assaulter.txt	new	feature	6d26c1297012a9b678ae89e5fbff476933cceeb2c59a54eb351f32ef74170003	no	1	unclassified	unclassified	-

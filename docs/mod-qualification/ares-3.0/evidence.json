@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through private Batch33 self-healing revision fe1cdf766b9eb79c2be57ff0e012a39765b6c672, incorporating the prior eda56f7 registry. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through private Batch34 attached regeneration revision 8c033491020e89f3f59973a7ebea6d8c680811c2, incorporating prior self-healing and registry. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -689,6 +689,30 @@
           "redalert2/src/game/gameobject/trait/VeteranTrait.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-ATTACHED-REGENERATION",
+      "page": "new/attacheffect.txt",
+      "keys": [
+        "Section:AttachEffect.Animation",
+        "Section:AttachEffect.Duration"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Exact private Batch33: 3/5 authored baseline controls passed, two healing/lifetime scenarios failed. Signed fractional attached animation healing uses normal Warhead/HealthTrait path, same current codec and exact cold checkpoint game-hash continuation; all five and 41 related tests passed. Existing positive delay unaffected.",
+      "remaining": "Standalone negative animation admission, warhead house filters, all other AttachEffect keys, native equivalence and owned mod gameplay outside this slice.",
+      "candidate_evidence": {
+        "revision": "8c033491020e89f3f59973a7ebea6d8c680811c2",
+        "document": "docs/ARES_ATTACHED_REGENERATION.md",
+        "tests": [
+          "redalert2/src/test/game/AresAttachedRegeneration.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresAnimationDamage.ts",
+          "redalert2/src/game/gameobject/trait/AresAttachEffectTrait.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -712,5 +736,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "fe1cdf766b9eb79c2be57ff0e012a39765b6c672"
+  "candidate_commit": "8c033491020e89f3f59973a7ebea6d8c680811c2"
 }

@@ -21,8 +21,8 @@ new/airstrike.txt	16	declaration candidate	TechnoType	VoiceAirstrikeAbort	unclas
 new/alternatetheaterart.txt	13	declaration candidate	TechnoType	AlternateTheaterArt	verified-partial	verified-partial	ARES-THEATER-ART
 new/animations.txt	11	declaration candidate	Animation	Weapon	unclassified	unclassified	-
 new/animations.txt	32	declaration candidate	Animation	Damage.Delay	unclassified	unclassified	-
-new/attacheffect.txt	20	declaration candidate	Section	AttachEffect.Animation	unclassified	unclassified	-
-new/attacheffect.txt	31	declaration candidate	Section	AttachEffect.Duration	unclassified	unclassified	-
+new/attacheffect.txt	20	declaration candidate	Section	AttachEffect.Animation	unclassified	verified-partial	ARES-ATTACHED-REGENERATION
+new/attacheffect.txt	31	declaration candidate	Section	AttachEffect.Duration	unclassified	verified-partial	ARES-ATTACHED-REGENERATION
 new/attacheffect.txt	35	declaration candidate	Section	AttachEffect.TemporalHidesAnim	unclassified	unclassified	-
 new/attacheffect.txt	41	declaration candidate	Section	AttachEffect.SpeedMultiplier	unclassified	unclassified	-
 new/attacheffect.txt	44	declaration candidate	Section	AttachEffect.ArmorMultiplier	unclassified	unclassified	-

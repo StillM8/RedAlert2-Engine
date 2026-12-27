@@ -12,12 +12,12 @@
   },
   "candidate_page_statuses": {
     "n/a": 24,
-    "unclassified": 350,
-    "verified-partial": 30
+    "unclassified": 349,
+    "verified-partial": 31
   },
   "candidate_scoped_statuses": {
-    "unclassified": 865,
-    "verified-partial": 79
+    "unclassified": 863,
+    "verified-partial": 81
   },
   "catalog_paths": 133,
   "docs_commit": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
@@ -54,7 +54,8 @@
     "ARES-UPGRADE-PREREQUISITES",
     "ARES-UPGRADE-CASH",
     "ARES-UPGRADE-FACTORY-PLANS",
-    "ARES-SELF-HEAL"
+    "ARES-SELF-HEAL",
+    "ARES-ATTACHED-REGENERATION"
   ],
   "exact_matches_including_catalog_roots": 116,
   "exact_path_matches": 109,
