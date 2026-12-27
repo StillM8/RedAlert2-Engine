@@ -173,7 +173,8 @@ export class DominatorControlAnimationPlugin {
     private animation?: any;
     private animationName?: string;
 
-    constructor(gameObject: any, renderable: any) {
+    constructor(gameObject: any, renderable: any,
+        private readonly edition?: NpatchEdition, private readonly controlledAnimation?: string) {
         this.gameObject = gameObject;
         this.renderable = renderable;
     }
@@ -184,13 +185,28 @@ export class DominatorControlAnimationPlugin {
 
     update(time?: number): void {
         const permanent = this.gameObject.mindControllableTrait?.isPermanent?.() === true;
-        const name = permanent ? animationName(this.gameObject.dominatorControlAnimation) : undefined;
+        const name = permanent ? animationName(this.gameObject.dominatorControlAnimation) :
+            this.temporaryAnimationName();
         if (name !== this.animationName) {
             this.animationName = name;
             this.disposeAnimation();
         }
         if (name && !this.animation) this.createAnimation(name);
         if (Number.isFinite(time)) this.animation?.update?.(time);
+    }
+
+    private temporaryAnimationName(): string | undefined {
+        // #169 B64 concerns the ordinary controller's ring only. A cloaked
+        // subject has no ring, including when visible to the controlling
+        // house. Do not suppress the unit/link itself or the distinct
+        // permanent Dominator animation.
+        const subject = this.gameObject;
+        if (this.edition !== "extended-169" || !alive(subject) || !subject.isSpawned ||
+            subject.cloakableTrait?.isCloaked() === true) return undefined;
+        const controller = subject.mindControllableTrait?.getController();
+        if (!alive(controller) || controller.owner !== subject.owner ||
+            !controller.mindControllerTrait?.getTargets().includes(subject)) return undefined;
+        return animationName(this.controlledAnimation);
     }
 
     onRemove(): void {

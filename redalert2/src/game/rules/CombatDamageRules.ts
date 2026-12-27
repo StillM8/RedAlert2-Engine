@@ -18,6 +18,8 @@ export class CombatDamageRules {
     public phobosForceShieldEffectOnOrganics:OrganicProtectionEffect="kill";
     public phobosIronCurtainKillOrganicsWarhead:string="";
     public phobosForceShieldKillOrganicsWarhead:string="";
+    /** Retail temporary mind-control marker (distinct from Dominator). */
+    public controlledAnimationType: string = '';
     public permaControlledAnimationType: string = '';
     public ivanDamage: number = 0;
     public ivanIconFlickerRate: number = 0;
@@ -53,6 +55,7 @@ export class CombatDamageRules {
         this.phobosForceShieldEffectOnOrganics=readOrganicProtectionEffect(ini.getString("ForceShield.EffectOnOrganics"))??"kill";
         this.phobosIronCurtainKillOrganicsWarhead=ini.getString("IronCurtain.KillOrganicsWarhead")?.trim()??"";
         this.phobosForceShieldKillOrganicsWarhead=ini.getString("ForceShield.KillOrganicsWarhead")?.trim()??"";
+        this.controlledAnimationType = ini.getString("ControlledAnimationType");
         this.permaControlledAnimationType = ini.getString("PermaControlledAnimationType");
         this.ivanDamage = ini.getNumber("IvanDamage");
         this.ivanIconFlickerRate = ini.getNumber("IvanIconFlickerRate");

@@ -320,7 +320,8 @@ export class RenderableFactory {
                 plugins.push(new AresPromotionFlashPlugin(entity, this.rules.audioVisual));
             }
             if (entity.mindControllableTrait && entity.isUnit()) {
-                plugins.push(new DominatorControlAnimationPlugin(entity, renderable));
+                plugins.push(new DominatorControlAnimationPlugin(entity, renderable, this.rules.npatchEdition,
+                    this.rules.combatDamage.controlledAnimationType));
             }
             const damageSmokeParticleSystems = getDamageSmokeParticleSystems(entity.rules);
             const damageSparkParticleSystems = getDamageSparkParticleSystems(entity.rules);
