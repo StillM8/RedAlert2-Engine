@@ -128,7 +128,8 @@ Map-placed technos and cell tags resolve their attachment against the full
 case-insensitive key in `[Tags]`, not the tag's display name. The tag object,
 target list and retirement record keep the authored key spelling. The authored
 `CampaignTagIdentity.test.ts` scenario uses a mixed-case, leading-zero key
-on a courier: selecting a nearby courier with a display-name operand does
+on a courier. Repeating the definition with different case keeps one tag with
+the first spelling and the last definition's lifetime and label. Selecting a nearby courier with a display-name operand does
 nothing, while selecting the tagged courier arms the objective, survives a
 cold save, and wins the ridge route. A movement order onto a separately
 mixed-case-tagged cell sets its local objective and retires that tag. This

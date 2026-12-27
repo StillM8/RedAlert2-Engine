@@ -8,7 +8,7 @@ import { routes, startBranchingCampaign as start } from "@/test/helpers/Branchin
 const map = (source: string) => source
     .replace("0,PRIMARYTAG,0", "0,00aA9,0")
     .replace("0,ALTTAG,0", "0,West courier,0")
-    .replace("PRIMARYTAG=0", "00Aa9=0")
+    .replace("PRIMARYTAG=0,West courier,PRIMARY", "00Aa9=2,Old label,PRIMARY\n00AA9=0,West courier,PRIMARY")
     .replace("ALTTAG=0", "000Aa9=0")
     .replace("[Tags]", "[Tags]\nAb00CD=0,Goal cell,ENTER")
     .replace("[Triggers]", "[Triggers]\nENTER=Lead,<none>,Reach tile,0,1,1,1,0")
@@ -23,7 +23,8 @@ test("mixed-case object tag binds to its authored ID, retires once and preserves
         const couriers = live.game.world.getAllObjects().filter(o => o.name === "MECHANIC");
         const primary = couriers.find(o => o.tile.ry === 22)!;
         const alternate = couriers.find(o => o.tile.ry === 21)!;
-        expect(primary.tag?.id).toBe("00Aa9");
+        expect(live.game.map.getTags().filter((t: { id: string }) => t.id.toLowerCase() === "00aa9")).toHaveLength(1);
+        expect(primary.tag).toMatchObject({ id: "00Aa9", name: "West courier", lifetime: 0 });
         expect(alternate.tag).toBeUndefined();
         live.select("alternate"); live.step(3);
         expect(live.status().armed).toBe(false);
