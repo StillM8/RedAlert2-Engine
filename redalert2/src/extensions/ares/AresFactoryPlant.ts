@@ -11,8 +11,7 @@ type Product = {
 /** Ares applies the authored type multiplier to the reduction of the whole
  * house, not independently to every plant. Derive the category product from
  * current owned structures rather than caching mutable discounts on a house. */
-export function resolveAresFactoryPlantCost(type: Product | undefined, house?: any, npatchEdition?: NpatchEdition): number {
-    const baseCost = Number(type?.cost ?? 0);
+export function resolveAresFactoryPlantCost(type: Product | undefined, house?: any, npatchEdition?: NpatchEdition, baseCost = Number(type?.cost ?? 0)): number {
     if (!Number.isFinite(baseCost)) return 0;
     // #169 §3.71 excludes organic vehicles from factory-plant price
     // bonuses, but not organic infantry or conventional vehicles. Both

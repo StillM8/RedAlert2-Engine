@@ -12,7 +12,8 @@ import {
     type KillAttribution,
 } from '@/game/KillExperience';
 import { getAresPassengerRules } from '@/extensions/ares/AresPassengers';
-import { getAresEffectiveCost } from '@/extensions/ares/AresAntaresTypeRules';
+import { resolveAresFactoryPlantCost } from '@/extensions/ares/AresFactoryPlant';
+import type { NpatchEdition } from '@/extensions/npatch/Edition';
 import {
     applyAresPromotionTypeConversion,
     resolveAresPromotionTypeConversion,
@@ -33,6 +34,7 @@ function getEffectiveCost(rules: any): number {
     return typeof cost === "number" && Number.isFinite(cost) ? cost : 0;
 }
 interface GameObject {
+    owner?: unknown;
     rules: {
         cost: number;
         veteranAbilities: Set<VeteranAbility>;
@@ -73,6 +75,7 @@ interface VeteranRules {
 }
 interface GameManager {
     rules: {
+        npatchEdition?: NpatchEdition;
         general: {
             cloakDelay: number;
         };
@@ -159,7 +162,24 @@ export class VeteranTrait implements NotifyTargetDestroy {
             .find(candidate => candidate.object === this.gameObject);
         if (!recipient || this.veteranLevel >= this.veteranRules.veteranCap)
             return;
-        const xpGain = getEffectiveCost(target.rules) * (target.veteranLevel + 1) * recipient.multiplier;
+        let targetPrice = getEffectiveCost(target.rules);
+        let thresholdScale = 1;
+        if (gameManager?.rules?.npatchEdition === "extended-169") {
+            // #169 B55: price the victim against its own house, and each
+            // recipient against its own house. Never borrow the victim's
+            // plant roster for the recipient. Evaluate at the kill, not spawn.
+            targetPrice = resolveAresFactoryPlantCost(target.rules, target.owner, "extended-169", targetPrice);
+            const nominalPrice = getEffectiveCost(this.gameObject.rules);
+            const ownerPrice = resolveAresFactoryPlantCost(this.gameObject.rules, this.gameObject.owner, "extended-169", nominalPrice);
+            if (ownerPrice !== nominalPrice) {
+                const ratio = (this.gameObject.rules as any).aresGeneralVeteranRatio ?? this.veteranRules.veteranRatio;
+                const ownerThreshold = ownerPrice * ratio + 1;
+                // Store the award in the existing nominal XP scale. A plant
+                // gained/lost later must not reprice already earned progress.
+                if (ownerThreshold > 0) thresholdScale = this.promotionThresh / ownerThreshold;
+            }
+        }
+        const xpGain = targetPrice * (target.veteranLevel + 1) * recipient.multiplier * thresholdScale;
         if (this.gainXP(xpGain) && gameManager) {
             this.handlePromotion(this.gameObject, gameManager);
         }
