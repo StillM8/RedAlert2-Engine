@@ -205,18 +205,23 @@
     {
       "page": "New-or-Enhanced-Logics.md",
       "line": 1022,
-      "revision": "e6ba1bb253ffe7826c2702961ceb26e724e7198f",
+      "revision": "79dc394e1bc8ba37a631a5beada1b571a9f5899d",
+      "admission_revision": "e6ba1bb253ffe7826c2702961ceb26e724e7198f",
       "document": "docs/PHOBOS_BUILD_LIMIT_GROUP.md",
+      "queue_document": "docs/PHOBOS_BUILD_LIMIT_QUEUE.md",
       "tests": [
         "redalert2/src/test/game/PhobosBuildLimitGroup.test.ts",
-        "redalert2/scripts/qualify-phobos-build-limit-group.ts"
+        "redalert2/scripts/qualify-phobos-build-limit-group.ts",
+        "redalert2/src/test/game/PhobosBuildLimitQueue.test.ts",
+        "redalert2/scripts/qualify-phobos-build-limit-queue.ts"
       ],
       "runtime": [
         "redalert2/src/extensions/phobos/BuildLimitGroup.ts",
-        "redalert2/src/game/player/production/Production.ts"
+        "redalert2/src/game/player/production/Production.ts",
+        "redalert2/src/game/trait/ProductionTrait.ts"
       ],
-      "observable": "Actual paid production admission follows single positive owned group total, weighted members and candidate factor. Genuine engineer capture transfers owned cap, and untagged one-way member stays independently buildable. Ten offline Chromium cases include stock, omission, individual BuildLimit and explicit unsupported duplicate/queue/extra cap controls.",
-      "limits": "Single total with unique positive ordinary members and candidate, without alternate deploy/upgrade forms, queue exceptions/quantity trimming, any-match, per-type arrays or extra limits. Native limbo counting, AI, timing and installed mod parity unqualified.",
+      "observable": "B56 actual paid production admission follows single positive owned group total, weighted members and candidate factor, genuine engineer capture, one-way membership; ten offline cases. B57 pinned queue-inclusive positive weighted excess arithmetic, actual bulk order trimmed to two paid units, genuine capture fully refunds paid head or retains progress if quantity survives, fully ready building ticket refunded before actual placement rejection, sale reopens a fresh paid delivery/placement. Ten additional offline cases, stock/ordinary and unsupported mixed/split records controls.",
+      "limits": "Single positive total with unique ordinary listed candidate/member, single matching queue record in enabled production, no other pending group member. Tail reservation arithmetic and engine-owned payment/refund path only; native cameo timing, factory allocated-object and refund/ready-ticket behavior, mixed/multiple queues, nonmember candidates, queue-match, alternate forms, upgrades, any-match, per-type arrays, extra limits, native limbo and installed mod parity unqualified.",
       "status": "verified-partial"
     }
   ],
