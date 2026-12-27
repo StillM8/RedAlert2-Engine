@@ -849,6 +849,12 @@ export class Warhead {
         }
         else if (target.isInfantry()) {
             const infantry = target as InfantryObject;
+            // Extended #169 B69: a swimming infantry hit must not start
+            // or refresh the ground prone response. The ordinary damage,
+            // retaliation, scatter and existing suppression timers remain.
+            if (gameWorld.rules.npatchEdition === "extended-169" && infantry.zone === ZoneType.Water) {
+                return;
+            }
             if ((infantry.moveTrait.isIdle() || infantry.suppressionTrait?.isSuppressed()) && infantry.suppressionTrait) {
                 infantry.suppressionTrait.suppress();
             }
