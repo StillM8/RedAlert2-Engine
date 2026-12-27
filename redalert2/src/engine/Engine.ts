@@ -622,6 +622,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
         // Self-healing intervals and combat delay now affect deterministic checkpoints.
         crc.append(stringUtils.binaryStringToUint8Array("|self-healing-cadence-v1"));
+        // Attached animation regeneration uses the signed deterministic damage path.
+        crc.append(stringUtils.binaryStringToUint8Array("|attached-animation-regeneration-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v31:" + this.getNpatchEdition()));

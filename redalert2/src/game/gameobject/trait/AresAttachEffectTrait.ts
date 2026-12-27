@@ -740,7 +740,7 @@ export class AresAttachEffectTrait implements NotifySpawn, NotifyTick, NotifyUns
                 definition.animation,
                 animation?.art,
             );
-            if (!animationDamage || animationDamage.damage <= 0) continue;
+            if (!animationDamage || animationDamage.damage === 0) continue;
 
             const hiddenByTemporal = definition.temporalHidesAnim &&
                 this.gameObject.warpedOutTrait?.isActive?.() === true;
@@ -758,7 +758,7 @@ export class AresAttachEffectTrait implements NotifySpawn, NotifyTick, NotifyUns
             for (let frame = 0; frame < framesToAdvance; frame++) {
                 const step = advanceAresAnimationDamage(animationDamage, state);
                 state.accumulator = step.state.accumulator;
-                if (step.damage > 0) {
+                if (step.damage !== 0) {
                     applyDamage.call(context, {
                         target: this.gameObject,
                         animation: animationDamage,

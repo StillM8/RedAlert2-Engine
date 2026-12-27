@@ -88,7 +88,11 @@ function truncInteger(value: number): number {
  *
  * With Damage.Delay and Damage >= 1, Ares waits for the authored delay and
  * then delivers the full integer damage. Without a delay it accumulates
- * fractional Damage values and spends whole points as soon as available.
+ * fractional Damage magnitudes and spends whole points as soon as available.
+ * Negative attached animation damage heals through the same warhead path.
+ * Keep a nonnegative accumulator for either sign, so the existing snapshot
+ * format and validation also work for partially accrued healing. Damage.Delay
+ * remains limited to positive Damage >= 1 as documented by Ares 2.0.
  */
 export function advanceAresAnimationDamage(
     definition: AresAnimationDamageDefinition,
@@ -111,12 +115,12 @@ export function advanceAresAnimationDamage(
         };
     }
 
-    accumulator += definition.damage;
+    accumulator += Math.abs(definition.damage);
     if (accumulator < 1) {
         return { state: { accumulator }, damage: 0 };
     }
 
     const damage = Math.max(0, truncInteger(accumulator));
     accumulator -= damage;
-    return { state: { accumulator }, damage };
+    return { state: { accumulator }, damage: definition.damage < 0 ? -damage : damage };
 }
