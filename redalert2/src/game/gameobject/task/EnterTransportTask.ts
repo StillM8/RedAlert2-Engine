@@ -63,7 +63,10 @@ export class EnterTransportTask extends Task {
         }
     }
     onTick(unit: any): boolean {
-        if ((this.isCancelling() && this.state !== EnterTransportState.EnterTransport) ||
+        // A destroyed carrier cannot service its queue, even when it never
+        // moved. In particular, a non-first rider must not wait forever.
+        if (this.target.isDestroyed ||
+            (this.isCancelling() && this.state !== EnterTransportState.EnterTransport) ||
             this.state === EnterTransportState.ClearTransport ||
             unit.moveTrait.isDisabled()) {
             return true;

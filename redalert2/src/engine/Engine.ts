@@ -614,6 +614,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|money-crate-additive-v1"));
         // Generated overlays now carry the pending award and exact lifetime in replay-backed checkpoints.
         crc.append(stringUtils.binaryStringToUint8Array("|active-generated-crate-checkpoint-v2"));
+        // A destroyed transport releases all pending approaches, including non-first riders.
+        crc.append(stringUtils.binaryStringToUint8Array("|transport-destroy-queue-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v30:" + this.getNpatchEdition()));

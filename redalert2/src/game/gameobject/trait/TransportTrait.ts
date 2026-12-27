@@ -167,6 +167,10 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
         this.crashPassengersResolved = true;
     }
     [NotifyDestroy.onDestroy](gameObject: GameObject, world: World, context?: any, forceDestroy?: boolean): void {
+        // Approaching units are not held passengers. A removed carrier will
+        // not tick its queue again; its existing approach tasks terminate
+        // through their ordinary target/lifecycle checks.
+        this.loadQueue = [];
         if (this.crashPassengersResolved) {
             this.units = [];
             return;

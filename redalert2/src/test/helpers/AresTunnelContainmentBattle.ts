@@ -7,7 +7,7 @@ import {EventType} from "@/game/event/EventType";
 import {startBranchingCampaign} from "./BranchingCampaign";
 
 export interface PenetrationConfig {
-    second?:boolean;lift?:boolean;iron?:string;force?:string;stock?:boolean;npatch?:boolean;protection?:"iron"|"force"|"both"|"none";
+    oneSeat?:boolean;twoRiders?:boolean;second?:boolean;lift?:boolean;iron?:string;force?:string;stock?:boolean;npatch?:boolean;protection?:"iron"|"force"|"both"|"none";
     area?:boolean;delay?:boolean;duration?:number;verses?:number;damage?:number;effects?:"blocked"|"allowed";mindControl?:boolean;shield?:boolean;
 }
 export function hiddenAreaBattle(cfg:PenetrationConfig={},resume?:Replay) {
@@ -207,7 +207,7 @@ Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
 CanPassiveAquire=no
 [CARRIER]
 ${target}
-Passengers=2
+Passengers=${cfg.oneSeat?1:2}
 SizeLimit=2
 Size=3
 ROT=10
@@ -215,7 +215,7 @@ ROT=10
 ${target}
 Size=1
 ROT=9`));
-    const b=startBranchingCampaign(resume,undefined,1,s=>s.replace("[Infantry]","[Infantry]\n2=Lead,RIDER,256,24,25,1,Guard,0,None,0,0,0,0").replace("0=Guard,DEPOT,256,22,22","0=Guard,DEPOT,256,28,26")
+    const b=startBranchingCampaign(resume,undefined,1,s=>s.replace("[Infantry]","[Infantry]\n2=Lead,RIDER,256,24,25,1,Guard,0,None,0,0,0,0"+(cfg.twoRiders?"\n3=Lead,RIDER,256,23,26,1,Guard,0,None,0,0,0,0":"")).replace("0=Guard,DEPOT,256,22,22","0=Guard,DEPOT,256,28,26")
         .replace("[Structures]","[Structures]\n1=Lead,SUPPORT,256,18,18,0,None,0,0,1,Guard,0,0,0,0,0\n2=Lead,FORT,256,24,22,0,None,0,0,1,Guard,0,0,0,0,0"+(cfg.second?"\n3=Lead,EXIT,256,19,25,0,None,0,0,1,Guard,0,0,0,0,0":""))+
         "\n[Units]\n0=Lead,VAN,256,19,20,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0"+
         "\n1=Guard,TARGET,256,22,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0"+
