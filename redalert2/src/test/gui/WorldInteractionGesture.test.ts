@@ -16,7 +16,7 @@ function harness(modern:boolean) {
         update:()=>{},getPointerType:()=>0};
     const hover={onHoverChange:new EventDispatcher(),getCurrentHover:()=>({tile:{}}),update:()=>{},finish:()=>{}};
     const noopEvent=new EventDispatcher();
-    new WorldInteraction({add(){},viewport:{x:0,y:0,width:300,height:300}},inert,pointer,{}, {...inert,isScrolling:()=>false},
+    new WorldInteraction({add(){},viewport:{x:0,y:0,width:300,height:300}},inert,pointer,{}, {...inert,isScrolling:()=>false,resetInput(){}},
         hover,inert,{},selection,actions,inert,inert,inert,
         {minimap:{onClick:noopEvent,onRightClick:noopEvent,onMouseOver:noopEvent,onMouseMove:noopEvent,onMouseOut:noopEvent}},
         {},{addEventListener(){}} as any,{onFrame:frame},{},{value:modern},{value:false},undefined).init();

@@ -104,7 +104,7 @@ function wire(canvas:HTMLCanvasElement,m:ReturnType<typeof startBranchingCampaig
     keyboard.registerCommand(KeyCommandType.TeamCreate_1,()=>selection.createGroup(1));
     keyboard.registerCommand(KeyCommandType.TeamSelect_1,new SelectGroupCmd(1,selection,{forceShow:noop},
         {computeCameraPanFromTile:(x:number,y:number)=>({x,y})},{setPan:noop}));
-    const input=new WorldInteraction(scene,{getPosition:()=>pos,setPointerType:noop},pointerEvents,inert,{...inert,isScrolling:()=>false},
+    const input=new WorldInteraction(scene,{getPosition:()=>pos,setPointerType:noop},pointerEvents,inert,{...inert,isScrolling:()=>false,resetInput:noop},
         hoverHandler,inert,intersect,selection,action,keyboard,inert,inert,minimap,{},document,{onFrame:frame},{},{value:modern},{value:false},undefined);
     input.init();
     const ctx=canvas.getContext("2d")!;

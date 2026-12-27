@@ -1435,7 +1435,12 @@
       "item": "Scroll input focus loss",
       "acceptance": "Hold movement key when battlefield loses control, release it elsewhere, return; no stuck scroll.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/gui/NpatchBattlefieldScrollFocus.test.ts",
+        "notes": "NPatchExtended169BattlefieldScroll.md",
+        "limitation": "Shared browser UI lifecycle (menu control loss, blur/visibility, arrow input); no native differential, campaign or simulation claim."
+      }
     },
     {
       "id": "B91",
@@ -1512,9 +1517,9 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 43,
+    "scoped-test-candidate": 44,
     "shared-route-unqualified": 0,
-    "unqualified": 81
+    "unqualified": 80
   },
   "nativeComparison": {
     "performed": false,
