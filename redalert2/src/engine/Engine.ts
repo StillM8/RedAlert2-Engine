@@ -663,6 +663,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|assigned-airport-descent-checkpoint-v1"));
         // Canonical explicit solo local actor for ordinary action admission.
         crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-ordinary-action-identity-v1"));
+        // Organic parasite damage waits for the shared vehicle rocking cycle in all editions.
+        crc.append(stringUtils.binaryStringToUint8Array("|organic-parasite-rocking-cadence-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v40:" + this.getNpatchEdition()));
