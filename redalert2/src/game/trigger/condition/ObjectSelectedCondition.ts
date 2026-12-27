@@ -6,8 +6,9 @@ export class ObjectSelectedCondition extends TriggerCondition {
     check(context: any, events: any[]): any[] {
         // Campaign event 33 watches the human's selection of the tagged object.
         // Original Boot Camp deliberately gives its trigger to a different house.
-        const player = context.campaignMode ? context.localPlayer :
-            this.player ?? resolveTriggerHousePlayer(context, this.trigger);
+        const player = context.campaignMode
+            ? context.soloCampaignSelection === true ? context.getSoloCampaignHuman?.() : context.localPlayer
+            : this.player ?? resolveTriggerHousePlayer(context, this.trigger);
         if (!player) {
             return [];
         }

@@ -19,9 +19,9 @@ export class CampaignSelectionAction extends Action {
         this.unitId = new DataStream(data).readUint32();
     }
     process(): void {
-        if (this.game.campaignMode !== true || this.game.soloCampaignSelection !== true || this.player !== this.game.localPlayer ||
+        if (this.game.campaignMode !== true || this.game.soloCampaignSelection !== true || !this.player || this.player !== this.game.getSoloCampaignHuman() ||
             !this.game.getWorld().hasObjectId(this.unitId)) return;
-        this.game.dispatchObjectSelected(this.game.getObjectById(this.unitId));
+        this.game.dispatchCampaignSelection(this.game.getObjectById(this.unitId), this.player);
     }
     print(): string { return `Campaign selected unit ${this.unitId}`; }
 }

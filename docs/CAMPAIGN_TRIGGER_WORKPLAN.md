@@ -156,7 +156,16 @@ before registering the new action; multiplayer-authored campaign maps
 retain their existing selection hash and action contracts. The UI selection
 remains local and its hash is no longer part of the campaign simulation
 hash (the multiplayer hash is unchanged). Replay/catch-up ignores viewer/live
-clicks while processing recorded selections at their original turns. Standard
+clicks while processing recorded selections at their original turns. An
+observer-style game with no UI player uses the unique non-AI, non-neutral,
+non-observer player with an authored map house from GameFactory, not a
+guessed name or the replay-supplied actor alone. Both event dispatch and
+event 33 use that canonical authored player without assigning the viewer
+a fake local player. Foreign/missing actor and foreign-owned target controls
+emit nothing. The recorded action resolves the transfer and objective before
+snapshot restoration, with matching preturn/final hashes. Other campaign
+actions that depend on UI player identity and ReplayScreen integration
+remain outside this qualification. Standard
 replay wire parsing is retained; old saves missing authoritative selection
 actions may still diverge and are not repaired by the new action.
 

@@ -494,9 +494,9 @@ export class Game {
         }
         return worker;
     }
-    private canDispatchObjectSelected(unit: any): boolean {
-        return Boolean(this.localPlayer &&
-            unit.owner === this.localPlayer &&
+    private canDispatchObjectSelected(unit: any, player = this.localPlayer): boolean {
+        return Boolean(player &&
+            unit.owner === player &&
             unit.isDestroyed !== true &&
             unit.isDisposed !== true &&
             unit.isSpawned !== false &&
@@ -506,6 +506,20 @@ export class Game {
     dispatchObjectSelected(unit: any): void {
         if (this.canDispatchObjectSelected(unit)) {
             this.events.dispatch(new ObjectSelectedEvent(unit, this.localPlayer));
+        }
+    }
+    /** The authored human house chosen by GameFactory is simulation
+     * identity, independent of a viewer's absent UI player. */
+    getSoloCampaignHuman(): any {
+        if (!this.campaignMode || !this.soloCampaignSelection) return undefined;
+        const humans = this.playerList.getAll().filter(player =>
+            player.mapHouse && !player.isAi && !player.isNeutral && !player.isObserver);
+        return humans.length === 1 ? humans[0] : undefined;
+    }
+    dispatchCampaignSelection(unit: any, actor: any): void {
+        if (actor && actor === this.getSoloCampaignHuman() &&
+            this.canDispatchObjectSelected(unit, actor)) {
+            this.events.dispatch(new ObjectSelectedEvent(unit, actor));
         }
     }
     setCampaignSelectionSink(sink: ((unitId: number) => void) | undefined): void {

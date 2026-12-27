@@ -192,3 +192,44 @@ test("GameFactory-created non-solo campaign map retains the old selection hash a
         expect(snapshot(run)).toMatchObject({ owners:["Lead","Lead","Lead"], flags:[false,false], retired:undefined });
     } finally { run.dispose(); }
 });
+
+test("observer-style campaign replay without local player processes the canonical authored human click only", () => {
+    const live = start(undefined, undefined, 1, map, undefined, true, false, true);
+    const viewer = start(undefined, undefined, 1, map, undefined, true, true);
+    let playback: ReplayTurnManager | undefined;
+    try {
+        expect(viewer.game.localPlayer).toBeUndefined();
+        expect(viewer.game.soloCampaignSelection).toBe(true);
+        expect(viewer.game.gameOpts.humanPlayers).toHaveLength(1);
+        live.step(3);
+        live.replay.hashCheckpoints.push({ tick:3, hash:live.game.getHash() });
+        choose(live,2); live.step(2);
+        const replay = new Replay(); replay.unserialize(live.checkpoint(true));
+        // Exercise the actual recorded input before any world snapshot can
+        // correct it. Observer playback must continue without a fake local player.
+        const factory = new ActionFactory();
+        new ActionFactoryReg().register(factory, viewer.game, undefined);
+        playback = new ReplayTurnManager(viewer.game, replay, factory);
+        playback.init();
+        const events: [number,number,string][] = [];
+        viewer.game.events.subscribe(EventType.ObjectSelected, (event:any) =>
+            events.push([viewer.game.currentTick,event.target.id,event.player.houseName]));
+        const refused = new CampaignSelectionAction(viewer.game);
+        refused.unitId = unit(viewer,2).id;
+        refused.process(); // missing actor
+        refused.player = viewer.game.getPlayerByHouseName("Guard");
+        refused.unitId = viewer.game.world.getAllObjects().find(o => o.name === "DEPOT").id;
+        refused.process(); // other house acting on its own object
+        refused.player = viewer.game.getSoloCampaignHuman();
+        refused.process(); // canonical human cannot select enemy-owned object
+        expect(events).toEqual([]);
+        for (let i=0;i<4;i++) playback.doGameTurn(0);
+        expect(events).toEqual([[3,unit(viewer,2).id,"Lead"]]);
+        expect(snapshot(viewer)).toMatchObject({ owners:["Lead","Guard","Lead"], roster:[["Lead",[1,3]],["Guard",[2]]],
+            flags:[true,false], retired:{tags:["PRIMARYTAG"],triggers:["PRIMARY"]} });
+        expect(viewer.game.localPlayer).toBeUndefined();
+        while (!playback.isFinished()) playback.doGameTurn(0);
+        expect(snapshot(viewer)).toEqual(snapshot(live));
+        expect(viewer.game.getHash()).toEqual(live.game.getHash());
+    } finally { playback?.dispose(); viewer.dispose(); live.dispose(); }
+});
