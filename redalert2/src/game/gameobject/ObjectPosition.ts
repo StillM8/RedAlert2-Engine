@@ -61,6 +61,10 @@ export class ObjectPosition {
             this._onPositionChange.dispatch(this, { tileChanged });
         }
     }
+    /** Exact absolute-Y authority for narrow checkpoint codecs. */
+    getAbsoluteElevationWorld(): number | undefined {
+        return this._tileElevation === undefined ? this._absoluteElevation : undefined;
+    }
     get tileElevation(): number {
         if (this._tileElevation === undefined) {
             if (this._computedTileElevation === undefined) {

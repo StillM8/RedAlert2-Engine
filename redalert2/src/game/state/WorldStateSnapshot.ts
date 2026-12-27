@@ -1,3 +1,7 @@
+import { Coords } from "@/game/Coords";
+import { roundToDecimals } from "@/util/math";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
 import {preflightPlayerGroundBoarding} from "./PlayerGroundBoardingPreflight";
 import { selectGarrisonOccupyWeapon,isOrdinaryGarrisonWeaponHost } from "@/game/gameobject/trait/GarrisonOccupyWeapon";
 import type { PreparedOccupiedGarrisonWeapon } from "@/game/gameobject/trait/ArmedTrait";
@@ -243,6 +247,32 @@ function captureObjectCore(object: any): Record<string, unknown> {
     return core;
 }
 
+/** This codec only covers assigned, stationary, conventional airport-bound
+ * descent. Reservation/approach/callback-bearing tasks keep their existing
+ * unsupported status. Do not generalize absolute-Y to terrain-based units. */
+function airportLandingOffset(pad:any,slot:number,tile:any): [number,number]|undefined {
+    const dockOffset=pad.dockTrait.getDockOffset(slot),map=pad.position.getMapPosition();
+    const offset:[number,number]=[map?.x+dockOffset?.x-tile.rx*Coords.LEPTONS_PER_TILE,
+        map?.y+dockOffset?.z-tile.ry*Coords.LEPTONS_PER_TILE];
+    return offset.every(Number.isFinite)?offset:undefined;
+}
+function captureAirportLandingDescent(object:any): {version:1;padId:number}|undefined {
+    const pad=object?.airportBoundTrait?.preferredAirport,tile=object?.position?.tile;
+    if(!object?.isAircraft?.()||object.zone!==ZoneType.Air||!object.isSpawned||object.isDestroyed||object.isCrashing||
+        !object.rules?.landable||object.spawnLinkTrait?.getParent?.()||!object.moveTrait?.isIdle?.()||
+        object.unitOrderTrait?.getTasks?.().length!==0||!pad?.helipadTrait||pad.owner!==object.owner||
+        !pad.isSpawned||pad.isDestroyed||!pad.dockTrait?.isValidUnitForDock(object)||!pad.dockTrait.isDocked(object)||
+        !pad.dockTrait.getAllDockTiles().includes(tile)||tile?.rampType!==0||tile?.onBridgeLandType||
+        object.position.worldPosition.y<=Coords.tileHeightToWorld(tile.z)||
+        object.position.getAbsoluteElevationWorld?.()!==object.position.worldPosition.y||
+        !Number.isSafeInteger(pad.id)||pad.id<0)return undefined;
+    const slot=pad.dockTrait.captureState().docked.indexOf(object.id);
+    if(slot<0)return undefined;
+    const expected=airportLandingOffset(pad,slot,tile),actual=object.position.getTileOffset?.();
+    if(!expected||!actual||actual.x!==expected[0]||actual.y!==expected[1])return undefined;
+    return {version:1,padId:pad.id};
+}
+
 function captureObject(object: any, game: any, spawned: boolean): WorldObjectState {
     const id = assertSafeId(object?.id, "object id");
     const type = assertSafeId(object?.type, `object ${id} type`);
@@ -272,6 +302,8 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
             .filter((entry: WorldTraitState | undefined): entry is WorldTraitState => !!entry),
         ...(attachedTraits.length ? { attachedTraits } : {}),
     };
+    const landing=spawned?captureAirportLandingDescent(object):undefined;
+    if(landing) record.core.airportLandingDescent=landing;
     if (spawned && object?.position) {
         const tile = object.position.tile;
         if (!tile || !Number.isSafeInteger(tile.rx) || !Number.isSafeInteger(tile.ry)) {
@@ -724,7 +756,14 @@ function setObjectPosition(object: any, state: WorldObjectState, tile: any): voi
         position.subCell = state.position.subCell;
     }
     if (state.position.desiredSubCell !== undefined) position.desiredSubCell = state.position.desiredSubCell;
-    position.tileElevation = state.position.tileElevation;
+    if (state.core.airportLandingDescent !== undefined) {
+        // Preflight proves this is a flat assigned-pad air descent, with
+        // compatible exact saved Y and tile elevation. Inverting the rounded
+        // tile elevation would lose bits of the absolute flight coordinate.
+        position.setAbsoluteElevationWorld(state.position.worldY);
+    } else {
+        position.tileElevation = state.position.tileElevation;
+    }
 }
 
 function restoreObjectMembership(object: any, state: WorldObjectState, game: any, options: WorldStateRestoreOptions): void {
@@ -998,6 +1037,72 @@ function prepareCrates(parsed: WorldStateSnapshot, game: any, resolve: (id: numb
     return game.crateGeneratorTrait.prepareRestore(registry[0].state, game, marked, resolve);
 }
 
+
+/** Independent saved slot, rules and exact cell validation, before mutating
+ * any object or player. Reject markers on unqualified phases or forged pad
+ * identities, even if the actor happens to hold a legitimate dock currently. */
+function preflightAirportLandingDescents(parsed:WorldStateSnapshot,resolveObject:(id:number)=>any,strict:boolean):void{
+    const snapshots=[...parsed.objects,...parsed.limboObjects];
+    const records=new Map(snapshots.map(o=>[o.id,o]));
+    const recorded=(record:WorldObjectState,trait:any)=>trait?record.traits.filter(e=>e.key===objectKey(trait)):[];
+    const docks=snapshots.flatMap(record=>{
+        const host=record.type===ObjectType.Building?resolveObject(record.id):undefined;
+        return host?.dockTrait ? [{record,host,states:recorded(record,host.dockTrait)}] : [];
+    });
+    for(const saved of snapshots){
+        const marker=saved.core.airportLandingDescent as any;
+        if(marker===undefined&&(saved.type!==ObjectType.Aircraft||saved.core.zone!==ZoneType.Air))continue;
+        const actor=resolveObject(saved.id),pos=saved.position;
+        const orders=recorded(saved,actor?.unitOrderTrait),move=recorded(saved,actor?.moveTrait);
+        const stationary=orders.length===1&&Array.isArray((orders[0].state as any)?.tasks)&&
+            (orders[0].state as any).tasks.length===0&&move.length===1&&(move[0].state as any)?.moveState===0&&
+            Array.isArray((move[0].state as any)?.reservedPathNodes)&&(move[0].state as any).reservedPathNodes.length===0&&
+            (move[0].state as any)?.currentWaypoint==null;
+        const assignments=docks.flatMap(d=>{
+            const slots=d.states[0]?.state as any;
+            return Array.isArray(slots?.docked) && slots.docked.includes(saved.id)?[{...d,slots,slot:slots.docked.indexOf(saved.id)}]:[];
+        });
+        if(marker===undefined){
+            // A saved positive-altitude, stopped aircraft already assigned
+            // to a valid same-owner flat helipad cell needs an explicit
+            // elevation authority. Do not guess the missing legacy state.
+            if(strict&&actor?.airportBoundTrait&&actor.rules?.landable&&stationary&&pos&&pos.tileElevation>0&&assignments.some(d=>{
+                const cell=d.host.dockTrait.getAllDockTiles()[d.slot];
+                return d.host.helipadTrait&&d.record.ownerIndex===saved.ownerIndex&&cell?.rampType===0&&!cell.onBridgeLandType&&
+                    cell.rx===pos.rx&&cell.ry===pos.ry&&d.host.dockTrait.isValidUnitForDock(actor);
+            }))throw Error("Missing airport landing descent checkpoint marker");
+            continue;
+        }
+        const padRecord=records.get(marker?.padId),pad=resolveObject(marker?.padId);
+        const fail=()=>{throw Error("Invalid airport landing descent checkpoint");};
+        if(!marker||typeof marker!=="object"||Array.isArray(marker)||Object.keys(marker).sort().join(",")!=="padId,version"||
+            marker.version!==1||!Number.isSafeInteger(marker.padId)||marker.padId<0||
+            !saved.spawned||saved.type!==ObjectType.Aircraft||saved.core.zone!==ZoneType.Air||
+            saved.core.isDestroyed||saved.core.isDisposed||saved.core.isCrashing||!(Number(saved.core.healthHitPoints)>0)||
+            !actor?.isAircraft?.()||actor.name!==saved.name||!actor.airportBoundTrait||!actor.rules?.landable||
+            actor.owner?.playerListIndex!==saved.ownerIndex||actor.spawnLinkTrait?.getParent?.()||
+            !actor.traits?.find(DockableTrait)||!pos||!stationary||
+            !padRecord||!padRecord.spawned||padRecord.type!==ObjectType.Building||padRecord.ownerIndex!==saved.ownerIndex||
+            padRecord.core.isDestroyed||padRecord.core.isDisposed||!pad?.helipadTrait||!pad.dockTrait||
+            pad.owner?.playerListIndex!==saved.ownerIndex||pad.name!==padRecord.name||!pad.dockTrait.isValidUnitForDock(actor)||
+            padRecord.position?.rx!==pad.tile?.rx||padRecord.position?.ry!==pad.tile?.ry||
+            padRecord.position?.tileOffset?.[0]!==pad.position.getTileOffset?.().x||
+            padRecord.position?.tileOffset?.[1]!==pad.position.getTileOffset?.().y)fail();
+        if(assignments.length!==1||assignments[0].host!==pad||assignments[0].states.length!==1)fail();
+        const {slots,slot}=assignments[0];
+        if(slots?.version!==1||slots.docked.lastIndexOf(saved.id)!==slot||
+            slots.docked.length!==pad.dockTrait.getAllDockTiles().length||
+            !Array.isArray(slots.reserved)||slots.reserved.length!==slots.docked.length||slots.reserved[slot]!==null||
+            docks.some(d=>d.states.some(e=>Array.isArray((e.state as any)?.reserved)&&(e.state as any).reserved.includes(saved.id))))fail();
+        const cell=pad.dockTrait.getAllDockTiles()[slot];
+        if(!cell||cell.rampType!==0||cell.onBridgeLandType||cell.rx!==pos!.rx||cell.ry!==pos!.ry||
+            pos!.tileElevation<=0||pos!.worldY<=Coords.tileHeightToWorld(cell.z)||
+            roundToDecimals(Coords.worldToTileHeight(pos!.worldY),14)-cell.z!==pos!.tileElevation)fail();
+        const offset=airportLandingOffset(pad,slot,cell);
+        if(!offset||pos!.tileOffset?.[0]!==offset[0]||pos!.tileOffset?.[1]!==offset[1])fail();
+    }
+}
+
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const parsed = parseWorldState(state);
     const strict = options.strict === true;
@@ -1037,6 +1142,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         return { player, entry };
     });
     const applyCrates = prepareCrates(parsed, game, resolveObject);
+    preflightAirportLandingDescents(parsed,resolveObject,strict);
     preflightTunnelRestore(parsed,game,players,strict);
     const occupiedGarrisonWeapons=prepareOccupiedGarrisonWeapons(parsed,resolveObject,strict);
     preflightPlayerGroundBoarding(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
@@ -1189,6 +1295,13 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
                     trait.restoreState(entry.state, objectContext);
                 }
             }
+        }
+    }
+    for(const entry of parsed.objects){
+        const marker=entry.core.airportLandingDescent as any;
+        if(marker!==undefined){
+            const actor=objectMap.get(entry.id),pad=objectMap.get(marker.padId);
+            actor.airportBoundTrait.preferredAirport=pad;
         }
     }
     if (typeof game?.alliances?.restoreState === "function") {
