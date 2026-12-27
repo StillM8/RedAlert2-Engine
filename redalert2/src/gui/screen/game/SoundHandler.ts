@@ -180,6 +180,14 @@ export class SoundHandler {
             case EventType.InflictDamage:
                 this.handleDamageSound(event);
                 break;
+            case EventType.NpatchMindCleared: {
+                const sound = this.game.rules.audioVisual.mindClearedSound;
+                if (sound && this.game.rules.npatchEdition === "extended-169" && this.player && !this.player.isObserver &&
+                    (event.controllerOwner === this.player || event.subjectOwner === this.player)) {
+                    this.sound.play(sound, ChannelType.Effect);
+                }
+                break;
+            }
             case EventType.ObjectCloakChange:
                 this.handleObjectCloakChangeSound(event);
                 break;

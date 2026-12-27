@@ -1,4 +1,5 @@
 import { exceedsMindControlRange } from "@/extensions/phobos/MindControlRange";
+import { NpatchMindClearedEvent } from "@/game/event/NpatchMindClearedEvent";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { NotifyUnspawn } from './interface/NotifyUnspawn';
 import { GameObject } from '@/game/gameobject/GameObject';
@@ -94,6 +95,17 @@ export class MindControllableTrait {
     restore(world: World): void {
         if (this.permanent) return;
         if (this.prevOwner) {
+            const controller = this.controller;
+            const controllerOwner = controller?.owner, restoredOwner = this.prevOwner;
+            const subject = this.gameObject;
+            // #169 B70: take the exact audience from this real reversible
+            // link before removing it; arbitrary ownership changes do not
+            // identify mind release. The controller may already be dying.
+            const notifyRelease = world.rules?.npatchEdition === "extended-169" &&
+                controllerOwner && restoredOwner !== controllerOwner && subject.owner === controllerOwner &&
+                subject.isSpawned && !subject.isDestroyed && !subject.isDisposed &&
+                subject.zone === ZoneType.Ground && (subject.isInfantry() || subject.isVehicle()) &&
+                controller?.zone === ZoneType.Ground && (controller.isInfantry() || controller.isVehicle());
             this.controller?.mindControllerTrait?.cleanTarget?.(this.gameObject);
             if (world.changeObjectOwner) {
                 world.changeObjectOwner(this.gameObject, this.prevOwner);
@@ -103,6 +115,9 @@ export class MindControllableTrait {
             }
             this.prevOwner = undefined;
             this.controller = undefined;
+            if (notifyRelease && subject.owner === restoredOwner) {
+                world.events?.dispatch(new NpatchMindClearedEvent(controllerOwner, restoredOwner));
+            }
         }
     }
 

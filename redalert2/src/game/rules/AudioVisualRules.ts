@@ -3,6 +3,8 @@ export class AudioVisualRules {
     public npatchShakeThreshold=0;
     /** Native IFV repair-order voice used by the selected Extended #169 profile. */
     public voiceIfvRepair?: string;
+    /** Extended #169 release notification, addressed only to involved houses. */
+    public mindClearedSound?: string;
     private ini: any;
     private ambientChangeRate: number = 0;
     private ambientChangeStep: number = 0;
@@ -101,6 +103,9 @@ export class AudioVisualRules {
             return value && value.length ? value : fallback;
         };
         this.voiceIfvRepair = ini.getString("VoiceIFVRepair") || undefined;
+        const mindClearedSound = ini.getString("MindClearedSound").trim();
+        this.mindClearedSound = mindClearedSound && !/^(?:none|<none>)$/i.test(mindClearedSound)
+            ? mindClearedSound : undefined;
         this.npatchShakeThreshold = npatchEdition==="extended-169" ? ini.getNumber("ShakeScreen",0) : 0;
         this.ambientChangeRate = ini.getNumber("AmbientChangeRate");
         this.ambientChangeStep = ini.getNumber("AmbientChangeStep");

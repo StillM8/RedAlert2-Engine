@@ -96,5 +96,6 @@ export enum EventType {
      */
     AresSilosNeeded = 86,
     PhobosShieldBroken = 87,
-    PhobosImpactCreditDisplay = 88
+    PhobosImpactCreditDisplay = 88,
+    NpatchMindCleared = 89
 }
