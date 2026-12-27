@@ -414,13 +414,20 @@ export class SoundHandler {
     }
     private handleDamageSound(event: any): void {
         if (event.target.isBuilding() && !event.target.wallTrait) {
-            const damagePercent = (event.damageHitPoints / event.target.healthTrait.maxHitPoints) * 100;
             const rules = this.game.rules.audioVisual;
             const redThreshold = 100 * rules.conditionRed;
             const yellowThreshold = 100 * rules.conditionYellow;
-            const health = event.target.healthTrait.health;
-            if ((health <= yellowThreshold && yellowThreshold < health + damagePercent) ||
-                (health <= redThreshold && redThreshold < health + damagePercent)) {
+            // #169 B65: use the actual emitted transition. Reconstructing the
+            // previous percentage (current + nominal damage) rounds some
+            // exact-half hits above the threshold and misreads clamped lethal
+            // damage as another crossing. The damage event already contains
+            // both percentages used by the health display.
+            const exact = this.game.rules.npatchEdition === "extended-169";
+            const health = exact ? event.currentHealth : event.target.healthTrait.health;
+            const previous = exact ? event.prevHealth :
+                health + (event.damageHitPoints / event.target.healthTrait.maxHitPoints) * 100;
+            if ((health <= yellowThreshold && yellowThreshold < previous) ||
+                (health <= redThreshold && redThreshold < previous)) {
                 this.worldSound.playEffect(SoundKey.BuildingDamageSound, event.target, event.target.owner);
             }
         }
