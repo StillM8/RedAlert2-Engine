@@ -725,10 +725,11 @@
       "baseline_files": [
         "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
       ],
-      "evidence": "Exact B56 authored side background metadata parsed by the game factory and actual terminal ScoreScreen rendered using original synthetic SHP/palette. Three baseline failures: ordinary stock and adapted offline non-solo show campaign image, and missing ordinary image incorrectly selects available mission image. Seven exact B57 Chromium cases use production WebGL pixel counts and actual navigation: campaign uses authored mission image, stock/non-solo use ordinary image or existing fallback, no assets selects none. 24 focused tests, 94 assertions.",
-      "remaining": "Only context isolation for CampaignScore.Background image selection; transition/animation, other score keys, native graphics, actual original content and music/themes are not qualified.",
+      "evidence": "Exact B56 authored side background metadata parsed by game factory and actual terminal ScoreScreen rendered using independently authored synthetic SHP/palette. Three baseline failures: ordinary stock/non-solo show campaign image, and missing ordinary image selects mission. Seven B57 Chromium cases prove context selection and real navigation. B58 adds two actual incomplete mission image/palette baseline throws; complete default fallback or score table without sprite now preserves Victory and NextMission, all ten offline cases and 25 focused tests / 102 assertions pass.",
+      "remaining": "Only context isolation and complete existing image/palette pair admission for CampaignScore.Background. Not a qualification of the separate CampaignScore.Palette key, malformed decoder input, transition/animation, other score keys, native graphics, actual original content or music/themes.",
       "candidate_evidence": {
-        "revision": "8de0dff456f9490eceb5ef106de735f63af478f2",
+        "revision": "5d927efdb917905484a953dc12220d35d59c70de",
+        "prior_context_revision": "8de0dff456f9490eceb5ef106de735f63af478f2",
         "document": "docs/CAMPAIGN_TRIGGER_WORKPLAN.md",
         "tests": [
           "redalert2/src/test/gui/CampaignScoreBackgroundIsolation.test.ts",
