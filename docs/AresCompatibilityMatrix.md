@@ -253,3 +253,7 @@ Ares `VeteranFlashTimer`, `EliteFlashTimer`, `Promote.VeteranFlash`, and `Promot
 ### Powered superweapon provider timer coupling (2026-11-11)
 
 The world `SuperWeaponsTrait` now rechecks powered-superweapon provider validity on every power-ledger output change, not only house-wide low-power transitions. This covers the important Ares case where an EMP-disabled provider stops contributing output while the house remains above its low-power threshold: the weapon timer is paused until an eligible provider is operational again. Existing low-power, restore, and warp callbacks remain intact. Availability grant/removal and AI behavior are separate catalog dimensions and are not claimed complete by this seam.
+
+### Bounded current-owner building survival identity (Batch54)
+
+The [building destruction crew evidence](ARES_BUILDING_SURVIVOR_SIDE.md) exercises authored `Survivor.Side#` in actual crewed building destruction, including a real engineer capture and new owner side, registered infantry only and explicit reset/default, invalid, no-crew and sale controls. This is a bounded extension to partial survivor runtime proof, not native parity or a whole pinned declaration/page qualification; the existing pinned declaration ledger counts remain unchanged.

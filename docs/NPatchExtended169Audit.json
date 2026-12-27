@@ -878,7 +878,7 @@
         "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
         "notes": "NPatchExtended169RadarDemolition.md",
         "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
-        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
+        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
         "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
       }
     },
@@ -894,7 +894,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
+        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -1031,7 +1031,7 @@
         "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
         "notes": "NPatchExtended169DockedFighterRepair.md",
         "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
-        "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7",
+        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
         "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
       }
     },
@@ -1080,7 +1080,15 @@
       "item": "Elite secondary voice fallback",
       "acceptance": "If elite secondary voice is missing, use the normal secondary voice, without replacing explicit elite audio.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSecondaryOrderVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-secondary-order-voice.ts",
+        "notes": "NPatchExtended169SecondaryOrderVoice.md",
+        "scope": "Actual ordinary local grounded direct body attack from parsed dual weapon type after two earned combat promotions chooses selected secondary normal/explicit elite voice with fallback to generic; actual winning group actor feedback, stock/primary/force/move and no keys controls, 36 identical post-command simulation hashes; silent symbolic identifiers only.",
+        "candidateRevision": "ae3b0866ed86073de1bb5c8e88ecba5784cfbe20",
+        "limitation": "Explicit #169 presentation only, ordinary direct body attack; mixed-mode gunner/gattling/deploy-fire, airborne actors, special orders, native audio banks and timing unqualified."
+      }
     },
     {
       "id": "B41",
@@ -1760,14 +1768,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 72,
+    "scoped-test-candidate": 73,
     "shared-route-unqualified": 0,
-    "unqualified": 52
+    "unqualified": 51
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "68b85732413a7a4c2838d6e8553682e77b8d35f7"
+  "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e"
 }
