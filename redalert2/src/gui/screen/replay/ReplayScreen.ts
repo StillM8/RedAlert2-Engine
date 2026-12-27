@@ -1,3 +1,4 @@
+import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
@@ -271,7 +272,7 @@ export class ReplayScreen extends RootScreen {
                 return;
             }
             const mapFile = new MapFile(mapFileData);
-            gameData = await this.gameLoader.load(gameId, gameTimestamp, gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
+            gameData = await this.gameLoader.load(gameId, replaySeedTimestamp(gameId, gameTimestamp, gameOpts), gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
         }
         catch (error: any) {
             let message: string;
