@@ -1,3 +1,4 @@
+import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
 import {PAID_VEHICLE_TAIL_EXIT_TASK} from "../PaidVehicleTailExitType";
 import {capturePaidVehicleTailIdentity,validatePaidVehicleTail,type PaidVehicleTailReleaseReceipt} from "../PaidVehicleTailExitCheckpoint";
 import {PAID_INFANTRY_TAIL_EXIT_TASK} from "../PaidInfantryTailExitType";
@@ -95,6 +96,7 @@ export class ExitFactoryTask extends MoveTask {
         if(held?.phase!=="held-outside"||held.delivery?.member!==actor.id)return;
         this.paidVehicleTailRelease=Object.freeze({version:1,factory:factory.id,member:actor.id,
             price:this.paidPrice!,tick:world.currentTick,rally:Object.freeze({...held.delivery.rally})});
+        actor.traits?.find?.(DockableTrait)?.recordOrdinaryPaidDepotDelivery?.(actor,this.paidVehicleTailRelease);
     }
     /** The recorded release belongs to the existing real replay task, not
      * to an independently supplied descriptor. This avoids depending on

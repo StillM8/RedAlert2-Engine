@@ -1,3 +1,6 @@
+import {captureOrdinaryPaidDepotPulse,captureOrdinaryPaidDepotRepairIdentity} from "../task/OrdinaryPaidDepotRepairCheckpoint";
+import type {OrdinaryPaidDepotPulse} from "../task/OrdinaryPaidDepotRepairType";
+import {DockableTrait} from "./DockableTrait";
 import { selectedGroundDockRepair, repairDockVehicle } from "@/extensions/phobos/GroundDockRepair";
 import { fnv32aStrings } from "@/util/math";
 import { UnitRepairFinishEvent } from '@/game/event/UnitRepairFinishEvent';
@@ -19,6 +22,21 @@ export class UnitRepairTrait {
     private status: RepairStatus = RepairStatus.Idle;
     private cooldownTicks: number = 0;
     private lastRepairTickSuccessful: boolean = false;
+    private ordinaryPaidDepotPulse?:OrdinaryPaidDepotPulse;
+    isFreshOrdinaryPaidDepotClock():boolean{return this.status===RepairStatus.Idle&&this.cooldownTicks===0&&!this.lastRepairTickSuccessful&&!this.ordinaryPaidDepotPulse;}
+    captureOrdinaryPaidDepotRepairCheckpoint(host:any,game:any):Record<string,unknown>|undefined {
+        const docked=host?.dockTrait?.getDockedUnits?.()??[];
+        if(docked.length!==1)return;
+        return captureOrdinaryPaidDepotRepairIdentity(game,docked[0],host,this.ordinaryPaidDepotPulse,this.status,this.cooldownTicks,this.lastRepairTickSuccessful);
+    }
+    hasMarkedOrdinaryPaidDepotDock(host:any):boolean {
+        return (host?.dockTrait?.getDockedUnits?.()??[]).some((u:any)=>u.traits?.find?.(DockableTrait)?.getOrdinaryPaidDepotDock?.()?.host===host.id);
+    }
+    /** Invoked only by the prepared exact world checkpoint commit after its
+     * preflight validates matching independently replayed receipts and state. */
+    applyOrdinaryPaidDepotClock(state:{status:RepairStatus;cooldownTicks:number;lastRepairTickSuccessful:boolean}):void {
+        this.status=state.status;this.cooldownTicks=state.cooldownTicks;this.lastRepairTickSuccessful=state.lastRepairTickSuccessful;
+    }
     [NotifySpawn.onSpawn](gameObject: GameObject, world: World): void {
         this.resetRallyPoint(gameObject, world);
     }
@@ -62,8 +80,12 @@ export class UnitRepairTrait {
                 if (unit.zone === ZoneType.Air)
                     continue;
                 if (unit.healthTrait.health < 100 && world.areFriendly(unit, gameObject)) {
+                    const beforeHp=unit.healthTrait.getHitPoints(),beforeCredits=unit.owner.credits;
                     if (selected ? repairDockVehicle(unit, world, gameObject, selected) : this.tickRepair(unit, world, gameObject)) {
                         repairSuccessful = true;
+                        if(unit.traits?.find?.(DockableTrait)?.getOrdinaryPaidDepotDock?.()){
+                            this.ordinaryPaidDepotPulse=selected?undefined:captureOrdinaryPaidDepotPulse(world,unit,gameObject,this.ordinaryPaidDepotPulse,beforeHp,beforeCredits,this.cooldownTicks);
+                        }
                     }
                     if (repairSuccessful &&
                         this.status === RepairStatus.Idle &&

@@ -1,3 +1,5 @@
+import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
+import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
 import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
@@ -317,6 +319,8 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
     if (crateOrigin) record.core.generatedCrateOrigin = { ...crateOrigin };
     const landing=spawned?captureAirportLandingDescent(object):undefined;
     if(landing) record.core.airportLandingDescent=landing;
+    const depotClock=spawned?object.unitRepairTrait?.captureOrdinaryPaidDepotRepairCheckpoint?.(object,game):undefined;
+    if(depotClock) record.core[ORDINARY_PAID_DEPOT_REPAIR_KEY]=depotClock;
     if (spawned && object?.position) {
         const tile = object.position.tile;
         if (!tile || !Number.isSafeInteger(tile.rx) || !Number.isSafeInteger(tile.ry)) {
@@ -1145,6 +1149,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     preflightPaidInfantryExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightPaidVehicleExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightOrdinaryPaidOreUnload(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    const restoreOrdinaryPaidDepotRepair=prepareOrdinaryPaidDepotRepairRestore(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
     );
@@ -1355,6 +1360,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
             trait[method](entry.state, traitContext);
         }
     }
+    restoreOrdinaryPaidDepotRepair();
     restoreGeneratedCrates?.();
     if(redeploy!==undefined)game.phobosCampaignRedeploy?.restoreEnabled(redeploy);
     game.currentTick = parsed.tick;

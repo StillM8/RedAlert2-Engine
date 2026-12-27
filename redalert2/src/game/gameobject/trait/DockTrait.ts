@@ -397,6 +397,7 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
         if (unit) {
             this.unitsByDockNumber[dockIndex] = undefined;
             this.building.unitReloadTrait?.forgetAircraft(unit.id);
+            unit.traits.get(DockableTrait).clearOrdinaryPaidDepotDock?.();
             unit.traits.get(DockableTrait).dock = undefined;
         }
     }

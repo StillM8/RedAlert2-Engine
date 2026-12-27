@@ -55,7 +55,7 @@ export class DockOrder extends Order {
         }
         if (targetObj.unitRepairTrait ||
             this.sourceObject.rules.dock.includes(targetObj.name)) {
-            return [new MoveToDockTask(this.game, targetObj)];
+            return [MoveToDockTask.forExplicitPlayerDock(this.game,targetObj,this.sourceObject)];
         }
         return [];
     }
