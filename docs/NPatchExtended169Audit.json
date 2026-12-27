@@ -750,7 +750,13 @@
       "item": "Alternate delivery factories",
       "acceptance": "With primary crowded, allow same production-category factory of different type ID to serve as alternate exit.",
       "area": "production",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAlternateFactory.test.ts",
+        "notes": "NPatchExtended169AlternateFactory.md",
+        "scope": "Evidence-only ordinary paid land vehicle alternate completed matching factory with different type ID when primary busy/blocked, real primary switch, same-ID control, actual debit/one birth/exit; wrong category, naval, ownership and BuiltAt controls.",
+        "limitation": "Verified existing shared engine behavior; no runtime change. Native tie-break across 3+, naval delivery, native save or multiplayer remain unqualified."
+      }
     },
     {
       "id": "B17",
@@ -1499,9 +1505,9 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 41,
+    "scoped-test-candidate": 42,
     "shared-route-unqualified": 0,
-    "unqualified": 83
+    "unqualified": 82
   },
   "nativeComparison": {
     "performed": false,
