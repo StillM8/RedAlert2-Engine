@@ -8,6 +8,7 @@ import { TagRepeatType } from "@/data/map/tag/TagRepeatType";
 import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
 import { TriggerEventType } from "@/data/map/trigger/TriggerEventType";
 import { EventType } from "@/game/event/EventType";
+import { ObjectOwnerChangeEvent } from "@/game/event/ObjectOwnerChangeEvent";
 import { TriggerExecutorFactory } from "@/game/trigger/TriggerExecutorFactory";
 import {
     canRememberTriggerEvent,
@@ -74,6 +75,16 @@ export interface TriggerManagerAllowWinHoldState {
     count: number;
 }
 
+// Replay-matched proof only: never fabricate an event or restore references
+// from untrusted operands. Tuple order is event type, target ID/type/name,
+// previous owner slot, current target owner slot.
+type PendingOwnerChangeIdentity = [EventType.ObjectOwnerChange, number, number, string, number, number];
+interface PendingOwnerChangeProof {
+    version: 1;
+    tick: number;
+    events: PendingOwnerChangeIdentity[];
+}
+
 export interface TriggerManagerState {
     version: typeof TRIGGER_MANAGER_STATE_VERSION;
     phobosVariables?: PhobosVariableSnapshot;
@@ -83,12 +94,14 @@ export interface TriggerManagerState {
     globalVariables: [string, boolean][];
     localVariables: [string, boolean][];
     pendingEventCount: number;
+    pendingOwnerChanges?: PendingOwnerChangeProof;
     pendingTagDestructions?: string[];
     allowWinHolds?: TriggerManagerAllowWinHoldState[];
 }
 
 type TriggerManagerRestorePlan = {
     applyPhobos?: ()=>void;
+    preservePendingEvents: boolean;
     retiredTriggers: Set<string>;
     retiredTags: Set<string>;
     restores: Array<{
@@ -737,8 +750,55 @@ export class TriggerManager {
         return triggers.length || tags.length ? { triggers, tags } : undefined;
     }
 
+    private pendingOwnerChangeProof(): PendingOwnerChangeProof | undefined {
+        const context = this.context;
+        if (!context?.campaignMode || !context?.soloCampaignSelection ||
+            !Number.isSafeInteger(context.currentTick) || context.currentTick < 0 ||
+            !this.pendingGameEvents.length) return undefined;
+        const players = context.getAllPlayers?.();
+        const world = context.getWorld?.();
+        if (!Array.isArray(players) || !world) return undefined;
+        const playerSlot = (player: any): number => {
+            const slot = player?.playerListIndex;
+            return Number.isSafeInteger(slot) && slot >= 0 && players[slot] === player ? slot : -1;
+        };
+        const events: PendingOwnerChangeIdentity[] = [];
+        for (const event of this.pendingGameEvents) {
+            if (!(event instanceof ObjectOwnerChangeEvent) ||
+                Object.getPrototypeOf(event) !== ObjectOwnerChangeEvent.prototype ||
+                event.type !== EventType.ObjectOwnerChange ||
+                Reflect.ownKeys(event).length !== 3 ||
+                Object.keys(event).sort().join(",") !== "prevOwner,target,type") return undefined;
+            const target = event.target, id = target?.id;
+            if (!Number.isSafeInteger(id) || id < 0 || !world.hasObjectId?.(id) ||
+                world.getObjectById?.(id) !== target || target.isTechno?.() !== true ||
+                !Number.isSafeInteger(target.type) || typeof target.name !== "string") return undefined;
+            const prevOwner = playerSlot(event.prevOwner), owner = playerSlot(target.owner);
+            if (prevOwner < 0 || owner < 0 ||
+                players[owner].getOwnedObjectById?.(id) !== target) return undefined;
+            events.push([EventType.ObjectOwnerChange,id,target.type,target.name,prevOwner,owner]);
+        }
+        return { version: 1, tick: context.currentTick, events };
+    }
+
+    private matchesPendingOwnerChangeProof(candidate: TriggerManagerState): boolean {
+        const proof = candidate.pendingOwnerChanges;
+        const actual = this.pendingOwnerChangeProof();
+        return Boolean(proof && actual && typeof proof === "object" &&
+            Object.keys(proof).sort().join(",") === "events,tick,version" && proof.version === actual.version &&
+            proof.tick === actual.tick && Array.isArray(proof.events) &&
+            candidate.pendingEventCount === actual.events.length && proof.events.length === actual.events.length &&
+            actual.events.every((row,index) => {
+                const represented = proof.events[index];
+                return Array.isArray(represented) && represented.length === row.length &&
+                    Object.keys(represented).length === row.length &&
+                    row.every((value,column) => represented[column] === value);
+            }));
+    }
+
     captureState(): TriggerManagerState {
         const retired = this.retiredState();
+        const pendingOwnerChanges = this.pendingOwnerChangeProof();
         return {
             ...(retired ? {retired} : {}),
             version: TRIGGER_MANAGER_STATE_VERSION,
@@ -767,6 +827,7 @@ export class TriggerManager {
                 .sort(([left], [right]) => compareText(left, right))
                 .map(([id, variable]) => [id, variable.value] as [string, boolean]),
             pendingEventCount: this.pendingGameEvents.length,
+            ...(pendingOwnerChanges ? { pendingOwnerChanges } : {}),
             pendingTagDestructions: [...this.pendingTagDestructions].sort(compareText),
             allowWinHolds: this.allowWinHoldEntries(),
         };
@@ -842,7 +903,7 @@ export class TriggerManager {
         for (const [key, count] of plan.allowWinHolds) {
             this.allowWinHolds.set(key, count);
         }
-        this.pendingGameEvents.length = 0;
+        if (!plan.preservePendingEvents) this.pendingGameEvents.length = 0;
         this.pendingTagDestructions.clear();
         this.pendingSemiDetachments.clear();
         for (const id of plan.pendingTagDestructions) {
@@ -881,9 +942,15 @@ export class TriggerManager {
             throw new Error("Invalid trigger manager state: pendingEventCount");
         }
         const strict = options.strict === true;
-        if (candidate.pendingEventCount > 0 && strict) {
+        const requiresPendingProof = candidate.pendingEventCount > 0 ||
+            candidate.pendingOwnerChanges !== undefined ||
+            (this.context?.campaignMode === true && this.context?.soloCampaignSelection === true &&
+                this.pendingGameEvents.length > 0);
+        const preservePendingEvents = strict && requiresPendingProof &&
+            this.matchesPendingOwnerChangeProof(candidate);
+        if (strict && requiresPendingProof && !preservePendingEvents) {
             throw new Error(
-                "Cannot restore trigger state: in-flight trigger events are not restorable",
+                "Cannot restore trigger state: in-flight trigger events are not restorable without an exact ordered replay proof",
             );
         }
         const pendingTagDestructions = new Set<string>();
@@ -1070,7 +1137,7 @@ export class TriggerManager {
         if (strict && [...this.triggerInstances.keys()].some(id => !seenTriggers.has(id) && !retiredTriggers.has(id))) {
             throw new Error("Cannot restore trigger state: trigger snapshot is incomplete");
         }
-        return { applyPhobos, retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
+        return { applyPhobos, preservePendingEvents, retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
     }
 
     update(context: GameContext): void {

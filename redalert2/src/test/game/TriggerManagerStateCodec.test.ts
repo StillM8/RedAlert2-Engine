@@ -9,8 +9,9 @@ import { captureExtensionState, restoreExtensionState } from "@/game/state/Exten
 /**
  * Versioned trigger slice for the extension snapshot walk: instance
  * completion/disabled state, remaining-target fingerprints, and variable
- * maps restore transactionally; in-flight events are counted but never
- * fabricated, and strict restore refuses snapshots holding them.
+ * maps restore transactionally; unsupported in-flight events are counted
+ * but never fabricated. The explicit solo ownership-event proof is
+ * separately exercised with real replay and world state in campaign tests.
  */
 
 function makeManager() {

@@ -233,3 +233,121 @@ test("observer-style campaign replay without local player processes the canonica
         expect(viewer.game.getHash()).toEqual(live.game.getHash());
     } finally { playback?.dispose(); viewer.dispose(); live.dispose(); }
 });
+
+// Both selected infantry transfer during one turn. A linked persistent tag
+// consumes the first ownership event next turn and returns that infantry once.
+const pendingMap = (source: string) => map(source)
+    .replace("PRIMARYTAG=0", "PRIMARYTAG=2")
+    .replace("PRIMARY=Lead,<none>,First capture", "PRIMARY=Lead,AFTER,First capture")
+    .replace("[Triggers]", "[Triggers]\nAFTER=Lead,<none>,Transfer verified,0,1,1,1,0")
+    .replace("[Events]", "[Events]\nAFTER=1,29,0,0")
+    .replace("PRIMARY=2,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0",
+        "PRIMARY=3,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0,54,0,PRIMARY,0,0,0,0,0")
+    .replace("[Actions]", "[Actions]\nAFTER=3,14,0,Lead,0,0,0,0,0,56,0,32,0,0,0,0,0,54,0,AFTER,0,0,0,0,0")
+    .replace("[VariableNames]", "[VariableNames]\n32=TransferVerified,0");
+
+function pendingTransfer(run: Run) {
+    run.step(3);
+    select(run,2);
+    run.game.getUnitSelection().addToSelection(unit(run,3));
+    run.step();
+}
+
+test("immediate recorded post-transfer snapshot preserves queued ownership events and linked follow-up", () => {
+    const a = start(undefined, undefined, 1, pendingMap);
+    let b: Run|undefined;
+    try {
+        pendingTransfer(a);
+        expect(snapshot(a)).toMatchObject({ owners:["Lead","Guard","Guard"], flags:[true,true] });
+        expect(a.game.triggers.getLocalVariable(32)).toBe(false);
+        const queue = (a.game.triggers as any).pendingGameEvents;
+        expect(queue.map((e:any)=>[e.type,e.target.id,e.prevOwner.playerListIndex]))
+            .toEqual([[EventType.ObjectOwnerChange,unit(a,2).id,a.local.playerListIndex],
+                [EventType.ObjectOwnerChange,unit(a,3).id,a.local.playerListIndex]]);
+        const save = new Replay(); save.unserialize(a.checkpoint(true));
+        const history = new Replay(); history.unserialize(a.checkpoint(true));
+        history.extensionState = undefined; history.worldState = undefined;
+        const reconstructed = start(history, undefined, 1, pendingMap);
+        try {
+            reconstructed.step(history.finishedTick);
+            const replayQueue = (reconstructed.game.triggers as any).pendingGameEvents;
+            const identity = (e:any) => [e.type,e.target.id,e.prevOwner.playerListIndex,e.target.owner.playerListIndex];
+            expect(replayQueue.map(identity)).toEqual(queue.map(identity));
+            expect(reconstructed.game.triggers.getHash()).toEqual(a.game.triggers.getHash());
+        } finally { reconstructed.dispose(); }
+        b = start(save, undefined, 1, pendingMap);
+        b.step(save.finishedTick);
+        expect(snapshot(b)).toEqual(snapshot(a));
+        expect(b.game.getHash()).toEqual(a.game.getHash());
+        expect((save.extensionState as any).triggerState.pendingOwnerChanges)
+            .toEqual(a.game.triggers.captureState().pendingOwnerChanges);
+        expect(b.game.triggers.captureState().pendingOwnerChanges)
+            .toEqual(a.game.triggers.captureState().pendingOwnerChanges);
+        expect(b.game.triggers.getLocalVariable(32)).toBe(false);
+        const observed: [number,number][] = [];
+        b.game.events.subscribe(EventType.ObjectOwnerChange,(event:any)=>observed.push([b!.game.currentTick,event.target.id]));
+        a.step(); b.step();
+        expect(observed).toEqual([[4,unit(b,2).id]]);
+        expect(snapshot(b)).toEqual(snapshot(a));
+        expect(snapshot(b)).toMatchObject({owners:["Lead","Lead","Guard"]});
+        expect(b.game.triggers.getLocalVariable(32)).toBe(true);
+        a.step(3); b.step(3);
+        expect(observed).toEqual([[4,unit(b,2).id]]);
+        expect(b.game.getHash()).toEqual(a.game.getHash());
+    } finally { b?.dispose(); a.dispose(); }
+});
+
+test("strict pending ownership proof rejects absent, altered, unsupported and reordered events before mutation", () => {
+    const a = start(undefined, undefined, 1, pendingMap);
+    const blank = start(undefined, undefined, 1, pendingMap);
+    try {
+        pendingTransfer(a);
+        const manager = a.game.triggers;
+        const saved = JSON.parse(JSON.stringify(manager.captureState()));
+        expect(saved.pendingOwnerChanges).toEqual({
+            version:1, tick:4, events:[2,3].map(n=>[EventType.ObjectOwnerChange,unit(a,n).id,
+                unit(a,n).type,unit(a,n).name,a.local.playerListIndex,
+                a.game.getPlayerByHouseName("Guard").playerListIndex]),
+        });
+        const originals = [...(manager as any).pendingGameEvents];
+        for (const mutate of [
+            (s:any)=>delete s.pendingOwnerChanges,
+            (s:any)=>{delete s.pendingOwnerChanges; s.pendingEventCount=0;},
+            (s:any)=>s.pendingOwnerChanges.version=2,
+            (s:any)=>s.pendingOwnerChanges.tick++,
+            (s:any)=>s.pendingOwnerChanges.events.reverse(),
+            (s:any)=>s.pendingOwnerChanges.events.pop(),
+            (s:any)=>s.pendingOwnerChanges.events[0][0]=EventType.ObjectSelected,
+            (s:any)=>s.pendingOwnerChanges.events[0][1]=unit(a,1).id,
+            (s:any)=>s.pendingOwnerChanges.events[0][2]++,
+            (s:any)=>s.pendingOwnerChanges.events[0][3]="AnotherType",
+            (s:any)=>s.pendingOwnerChanges.events[0][4]=a.game.getPlayerByHouseName("Guard").playerListIndex,
+            (s:any)=>s.pendingOwnerChanges.events[0][5]=a.local.playerListIndex,
+            (s:any)=>s.pendingOwnerChanges.events[0].push("unexpected"),
+            (s:any)=>s.pendingOwnerChanges.extra=true,
+            (s:any)=>s.pendingEventCount++,
+        ]) {
+            const changed = JSON.parse(JSON.stringify(saved)); mutate(changed);
+            const before = manager.getHash();
+            expect(()=>manager.restoreState(changed,{strict:true})).toThrow(/in-flight/);
+            expect(manager.getHash()).toBe(before);
+            expect(manager.captureState()).toEqual(saved);
+            originals.forEach((event,i)=>expect((manager as any).pendingGameEvents[i]).toBe(event));
+        }
+
+        expect(()=>blank.game.triggers.restoreState(saved,{strict:true})).toThrow(/in-flight/);
+        manager.restoreState(saved,{strict:true});
+        originals.forEach((event,i)=>expect((manager as any).pendingGameEvents[i]).toBe(event));
+
+        // Dispatch an actual unsupported event into the live event bus, not
+        // a fabricated ownership object. Mixed queues do not gain a proof.
+        a.game.dispatchObjectSelected(unit(a,1));
+        const unsupported = manager.captureState();
+        expect(unsupported.pendingEventCount).toBe(3);
+        expect(unsupported.pendingOwnerChanges).toBeUndefined();
+        expect(()=>manager.restoreState(unsupported,{strict:true})).toThrow(/in-flight/);
+        expect(()=>manager.restoreState(saved,{strict:true})).toThrow(/in-flight/);
+        expect(()=>manager.restoreState({...unsupported,pendingEventCount:0},{strict:true})).toThrow(/in-flight/);
+        expect(manager.captureState()).toEqual(unsupported);
+    } finally { blank.dispose(); a.dispose(); }
+});

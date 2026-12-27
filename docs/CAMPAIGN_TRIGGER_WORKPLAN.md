@@ -178,10 +178,36 @@ including successive restore, exact owner rosters and trigger tombstones,
 and matching full game hash. It also exercises the real ReplayTurnManager
 with a preturn hash and ignored viewer click. These are realistic headless
 recorded checkpoints using the GameFactory mission, not a full browser
-GameScreen/ReplayScreen acceptance. A snapshot immediately after an ownership
-change can contain pending trigger events and is still strictly rejected;
-the qualified test lets those events settle before saving. The validator
-has not been weakened.
+GameScreen/ReplayScreen acceptance.
+
+Immediately after an explicit solo campaign ownership change, the replay
+can reconstruct the same pending events as the source snapshot. The
+optional nested `pendingOwnerChanges` proof (version 1) carries the exact
+tick and ordered tuple per event: event type, target stable object ID,
+object type and name, previous owner PlayerList slot, current owner's slot.
+It is emitted only for a nonempty queue of actual ObjectOwnerChangeEvent
+instances with the exact known payload shape, targets resolving to the same
+live world object, canonical previous/current roster slots and current
+owner roster membership. Strict restore preserves the already-reconstructed
+queue only if the entire proof and count match exactly. It does not dispatch
+an event, rebind arbitrary object IDs, reconstruct missing events, or rely
+on a hash or count alone. Old nonempty snapshots lacking proof still fail;
+an unsupported or mixed queue cannot acquire a proof. Even an empty
+declared queue with unrelated live pending events fails closed in explicit
+solo campaign strict restore, rather than silently discarding them.
+Non-solo strict and existing permissive behavior are unchanged.
+
+The immediate checkpoint regression records two real ownership changes on
+one turn, proves history-only replay reconstructs their order/payload
+and trigger hash, restores the real strict world/extension snapshot, then
+observes a linked captured-object trigger returning the intended infantry
+exactly once on the next tick. Full game hashes agree through continuation.
+Negative controls reject wrong tick/version, missing/count-zero proof,
+wrong type, target ID/type/name, owner slots, reorder, truncation, unknown
+fields, missing reconstructed queue and a live mixed unsupported event
+queue without any state mutation. This qualifies the named headless solo
+ownership-change case only; no general pending-event codec or shipping
+browser acceptance is implied.
 
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or
