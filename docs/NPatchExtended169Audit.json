@@ -898,7 +898,15 @@
       "item": "Helicopter factory roof",
       "acceptance": "Leave and return to camera while helicopter exits; roof art remains synced.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFactoryRoof.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-factory-roof.ts",
+        "notes": "NPatchExtended169FactoryRoof.md",
+        "scope": "Evidence only: actual paid 120-credit vehicle-type JumpJet ConsideredAircraft Landable exit through authored height3 roof, real camera culling 3 and88 frames, roof/underroof animation and main/door visibility release tick133; uninterrupted per-tick visual/game hashes matched and genuine WebGL return pixel/call fingerprints equal. Stock and ordinary tracked door controls, seven cases/560 paired samples. No runtime change.",
+        "candidateRevision": "ee6d603e7982adf9bb64d36887657d9920d55aa9",
+        "limitation": "Authored vehicle-type jumpjet and tracked ordinary delivery only, not all AircraftType airport/dock, native art/voxel or original installed rendering."
+      }
     },
     {
       "id": "B24",
@@ -1712,7 +1720,15 @@
       "item": "Shake after reset",
       "acceptance": "Start new session during active camera shake; new session starts with no old effect.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169CameraShake.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-camera-shake-reset.ts",
+        "notes": "NPatchExtended169CameraShake.md",
+        "scope": "Evidence only: exact unchanged runtime actual WorldView initialization, real GameScreen leave/cleanup and new WorldView on same renderer with frozen 0ms reset. Actual launch tick0 or impact tick22 world GPU displacement; old hook removed, new projection/pan/zoom and first framebuffer steady with UI unchanged, independent subsequent pulse, seven stock/no-shake and #169 controls. Related F10 19 GPU/6 focused pass; no runtime change.",
+        "candidateRevision": "0c93bc9a701d5ca190b499294a15d754cfb95768",
+        "limitation": "Synthetic authored scene, not complete lobby-to-match loader/HUD/menu/live transport, native reset timing or other render backends."
+      }
     },
     {
       "id": "B80",
@@ -1744,7 +1760,15 @@
       "item": "Prepromoted cameo",
       "acceptance": "Use alternate cameo for unit types already promoted at production.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrepromotedCameo.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prepromoted-cameo.ts",
+        "notes": "NPatchExtended169PrepromotedCameo.md",
+        "scope": "Actual paid listed trainable ordinary land unit and infantry rank1/alternate cameo already correct; unlisted rank0 base. Adjacent #169 listed Trainable=no rank0 falsely alternate fixed only in sidebar. Real spy land factory infiltration rebuilds sidebar and genuine trainable vehicle rank1/alternate, stock/other ranks unchanged; 24 paid deliveries, actual synthetic SHP mesh/frame, no simulation change.",
+        "candidateRevision": "76a5458edec6fd9cedfcabf0fbfa3600d01a9c23",
+        "limitation": "Ordinary nonnaval non-aircraft infantry/vehicle only; contradictory native tags, case mismatch, academy/other rank sources, B83 naval and native visual parity unqualified."
+      }
     },
     {
       "id": "B83",
