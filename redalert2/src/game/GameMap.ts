@@ -1,3 +1,4 @@
+import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import { TileCollection } from '@/game/map/TileCollection';
 import { TileOccupation } from '@/game/map/TileOccupation';
 import { Terrain } from '@/game/map/Terrain';
@@ -144,11 +145,11 @@ export class GameMap {
         this.tileOcclusion = new TileOcclusion(this.tiles);
         this.terrain = new Terrain(this.tiles, this.mapFile.theaterType, this.mapBounds, this.tileOccupation, i);
         this.bridges = new Bridges(t, this.tiles, this.tileOccupation, this.mapBounds, i);
-        const tags = this.mapFile.tags;
+        const findTag = indexTagsById(this.mapFile.tags);
         for (const cellTag of this.mapFile.cellTags) {
             const tile = this.tiles.getByMapCoords(cellTag.coords.x, cellTag.coords.y);
             if (tile) {
-                (tile as any).tag = tags.find((tag) => tag.id === cellTag.tagId);
+                (tile as any).tag = findTag(cellTag.tagId);
             }
         }
         const mapSize = this.tiles.getMapSize();

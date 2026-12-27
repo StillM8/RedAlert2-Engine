@@ -1,3 +1,4 @@
+import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import type { PhobosMissionVariables, PhobosVariableSnapshot } from "@/extensions/phobos/MissionVariables";
 import { variableKey } from "@/game/trigger/MissionVariableId";
 import { fnv32aStrings } from "@/util/math";
@@ -385,6 +386,8 @@ export class TriggerManager {
         this.pendingGameEvents.length = 0;
         this.context = context;
 
+        const authoredTags = [...(context.map.getTags?.() ?? [])];
+        const findTag = indexTagsById(authoredTags);
         const initialObjects = context.map.getInitialMapObjects?.()?.["technos"] ?? [];
         for (const obj of initialObjects) {
             const id = keyOf(obj.tag);
@@ -398,7 +401,7 @@ export class TriggerManager {
             const mapObj = context.map.getObjectsOnTile?.(tile)
                 ?.find((entry: any) => entry.name === obj.name && entry.type === obj.type);
             if (mapObj) {
-                this.addTarget(id, mapObj);
+                this.addTarget(findTag(id)?.id ?? id, mapObj);
             }
         }
         for (const cellTag of context.map.getCellTags?.() ?? []) {
@@ -408,13 +411,13 @@ export class TriggerManager {
             }
             const tile = context.map.tiles?.getByMapCoords?.(cellTag.coords.x, cellTag.coords.y);
             if (tile) {
-                this.addTarget(id, tile);
+                this.addTarget(findTag(id)?.id ?? id, tile);
             }
             else {
                 console.warn(`CellTag out of bounds at (${cellTag.coords.x}, ${cellTag.coords.y}). Skipping.`);
             }
         }
-        for (const tag of context.map.getTags?.() ?? []) {
+        for (const tag of authoredTags) {
             this.ensureTagRuntime(tag, this.targetsByTag.get(tagIdOf(tag)));
         }
         for (const [id, variable] of (this.phobosVariables ? [] : context.map.getVariables?.() ?? [])) {

@@ -124,6 +124,17 @@ a tagged scout dispatches those actions and changes the expected local flags;
 selecting an untagged scout changes none. This tests the parser, selection
 event, manager and executors together, not a retail mission or native parity.
 
+Map-placed technos and cell tags resolve their attachment against the full
+case-insensitive key in `[Tags]`, not the tag's display name. The tag object,
+target list and retirement record keep the authored key spelling. The authored
+`CampaignTagIdentity.test.ts` scenario uses a mixed-case, leading-zero key
+on a courier: selecting a nearby courier with a display-name operand does
+nothing, while selecting the tagged courier arms the objective, survives a
+cold save, and wins the ridge route. A movement order onto a separately
+mixed-case-tagged cell sets its local objective and retires that tag. This
+qualifies these synthetic paths only, not retail mission progress or all
+dynamic attachment and overlapping-object cases.
+
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or
 executing the known subset. This conservative policy avoids partial mission

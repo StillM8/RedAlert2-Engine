@@ -1,3 +1,4 @@
+import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import { ConstructionWorker } from "./ConstructionWorker";
 import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
 import type { CampaignSession } from "./gameopts/GameOpts";
@@ -693,7 +694,7 @@ export class Game {
         }
     }
     createInitialMapTechnos(technos: any[]) {
-        const tags = this.map.getTags();
+        const findTag = indexTagsById(this.map.getTags());
         for (const techno of technos) {
             const name = techno.name;
             if (!this.validateMapObjectRulesAndArt(name, techno.type)) {
@@ -711,7 +712,7 @@ export class Game {
             }
             const obj = this.createObject(techno.type, name);
             if (techno.tag) {
-                obj.tag = tags.find((tag: any) => tag.id === techno.tag);
+                obj.tag = findTag(techno.tag);
             }
             obj.healthTrait.health = (techno.health / 256) * 100;
             let shouldDestroy = false;
