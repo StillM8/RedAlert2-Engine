@@ -840,7 +840,8 @@ export class TriggerManager {
                 return !instance.disabled && !instance.finished && !instance.markedForDestruction &&
                     !instance.trigger.hasUnknownEvents && !instance.trigger.hasUnknownActions &&
                     instance.trigger.events.some(event=>event.type===TriggerEventType.DestroyedByAny) &&
-                    instance.targets.includes(target) && !!runtime && !runtime.destroyed && runtime.targets.includes(target);
+                    instance.targets.some(ref => Object.is(ref, target)) && !!runtime && !runtime.destroyed &&
+                    runtime.targets.some(ref => Object.is(ref, target));
             }) ||
                 liveInstances.some(instance => hasCompetingRef(instance.targets)) ||
                 [...this.tagRuntimes.values()].some(runtime=>hasCompetingRef(runtime.targets)))
