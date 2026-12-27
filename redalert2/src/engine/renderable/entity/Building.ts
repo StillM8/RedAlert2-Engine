@@ -913,16 +913,16 @@ export class Building {
         }
         if (this.gameObject.primaryWeapon ||
             this.gameObject.rules.hasRadialIndicator) {
-            a = this.getRangeCircleRadius();
-            if (a) {
-                a = this.rangeCircle = this.createRangeCircle(a) as any;
+            const radius = this.getRangeCircleRadius();
+            if (radius) {
+                const circle = this.rangeCircle = this.createRangeCircle(radius);
                 let e = (this.rangeCircleWrapper = new THREE.Object3D());
                 (e.matrixAutoUpdate = false),
                     (e.position.x = s.x / 2),
                     (e.position.z = s.y / 2),
                     e.updateMatrix(),
                     (e.visible = false),
-                    e.add(a as any),
+                    e.add(circle),
                     t.add(e);
             }
         }
