@@ -1,4 +1,6 @@
 import { Order } from "./Order";
+import { rejectsPhobosDeployAmmoUnlock } from "@/extensions/phobos/DeployAmmoUnlock";
+import { DeployNotAllowedEvent } from "@/game/event/DeployNotAllowedEvent";
 import { OrderType } from "./OrderType";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { PointerType } from "@/engine/type/PointerType";
@@ -74,6 +76,9 @@ export class DeployOrder extends Order {
         if (!target || !source.isVehicle() || source.transportTrait) return undefined;
         return this.game.rules.hasObject(target, ObjectType.Building) ? undefined : target;
     }
+    rejectsPhobosAmmoUnlock(): boolean {
+        return rejectsPhobosDeployAmmoUnlock(this.sourceObject, this.game);
+    }
     isAllowed(): boolean {
         const sourceObject = this.sourceObject;
         if(sourceObject.isBuilding()&&sourceObject.tunnelTrait)return sourceObject.tunnelTrait.canEject();
@@ -86,7 +91,7 @@ export class DeployOrder extends Order {
                     this.game.map.terrain.getPassableSpeed(sourceObject.tile, SpeedType.Foot, false, sourceObject.onBridge));
         }
         if ((sourceObject.isInfantry() || sourceObject.isVehicle()) && sourceObject.deployerTrait) {
-            return true;
+            return !this.rejectsPhobosAmmoUnlock();
         }
         if (sourceObject.isVehicle() && sourceObject.rules.deploysInto) {
             if (sourceObject.parasiteableTrait?.isInfested() &&
@@ -132,8 +137,16 @@ export class DeployOrder extends Order {
             return this.unresolvedMorphTarget() === undefined ? [new DeployIntoTask(this.game)] : undefined;
         }
         if ((sourceObject.isInfantry() || sourceObject.isVehicle()) && sourceObject.deployerTrait) {
+            if (this.rejectsPhobosAmmoUnlock()) return undefined;
             return [
                 new CallbackTask(() => {
+                    // A queued order may have passed isAllowed before the
+                    // standard wait. Re-read the real magazine at contact
+                    // with the toggle, not just when issuing the order.
+                    if (this.rejectsPhobosAmmoUnlock()) {
+                        this.game.events.dispatch(new DeployNotAllowedEvent(sourceObject));
+                        return;
+                    }
                     sourceObject.deployerTrait.toggleDeployed();
                     this.game.events.dispatch(new UnitDeployUndeployEvent(sourceObject, sourceObject.deployerTrait.isDeployed() ? "deploy" : "undeploy"));
                 }),

@@ -293,7 +293,7 @@ export class OrderUnitsAction extends Action {
                     this.game.events.dispatch(new DeployNotAllowedEvent(unit));
                     // A temporarily blocked or not-yet-supported requested
                     // true conversion is not an instruction to move/guard.
-                    if (baseOrder.isNpatchTrueConversion()) continue;
+                    if (baseOrder.isNpatchTrueConversion() || baseOrder.rejectsPhobosAmmoUnlock()) continue;
                 }
             }
             if (baseOrder.singleSelectionRequired && selectedUnits.length > 1) {
