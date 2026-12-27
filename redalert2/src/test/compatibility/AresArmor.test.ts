@@ -91,3 +91,23 @@ Versus.mist.ForceFire=yes`);
     expect(parsed.verses.get(ArmorType.Steel)).toBe(0.02);
     expect(parsed.behavior.get(ArmorType.Steel)).toEqual(parsed.behavior.get(paper));
 });
+
+test("one enabled named mode at zero never changes other requested-mode gates or negative efficiency",()=>{
+ const registry=new ArmorRegistry();const magic=registry.register("magic");
+ const section=new IniFile(`[Modes]
+Versus.magic=0%
+Versus.magic.ForceFire=no
+Versus.magic.PassiveAcquire=yes
+Versus.magic.Retaliate=yes`).getSection("Modes")!;
+ const parsed=parseAresWarheadVerses(section,registry);
+ const {verses,behavior}=parsed;
+ expect(canUseArmorVersus(verses,behavior,magic,{passiveAcquire:true})).toBe(true);
+ expect(canUseArmorVersus(verses,behavior,magic,{retaliate:true})).toBe(true);
+ expect(canUseArmorVersus(verses,behavior,magic,{passiveAcquire:true,retaliate:true})).toBe(true);
+ expect(canUseArmorVersus(verses,behavior,magic,{forceFire:true,passiveAcquire:true})).toBe(false);
+ expect(canUseArmorVersus(verses,behavior,magic,{})).toBe(false);
+ section.set("Versus.magic","-50%");
+ const neg=parseAresWarheadVerses(section,registry);
+ expect(canUseArmorVersus(neg.verses,neg.behavior,magic,{passiveAcquire:true})).toBe(false);
+ expect(canUseArmorVersus(neg.verses,neg.behavior,magic,{retaliate:true})).toBe(false);
+});

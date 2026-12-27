@@ -355,7 +355,10 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                 this.retaliateTarget = undefined;
                 let e;
                 if (!a.unitOrderTrait.hasTasks() && n.isValidTarget(o)) {
-                    e = this.selectWeaponVersus(a, o, n, false);
+                    // Keep the same retaliation eligibility used when the
+                    // incoming hit reserved this target. Ordinary selection
+                    // could silently switch to a prohibited primary weapon.
+                    e = this.selectWeaponVersus(a, o, n, false, false, true);
                     if (e) {
                         a.unitOrderTrait.addTask(this.createAttackTask(n, o, o.tile, e, {
                             holdGround: a.rules.movementZone === MovementZone.Fly,

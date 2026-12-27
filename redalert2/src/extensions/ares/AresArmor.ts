@@ -174,7 +174,12 @@ export function canUseArmorVersus(
     if (mode.passiveAcquire && !armorBehavior.passiveAcquire) {
         return false;
     }
-    return multiplier > 0 || armorBehavior.forceFire;
+    // A named armor may explicitly allow one autonomous mode at zero
+    // efficiency even when force-fire is forbidden. The requested flags
+    // were all checked above; do not additionally demand ForceFire for it.
+    // Keep the ordinary/no-mode and negative multiplier behavior unchanged.
+    return multiplier > 0 || armorBehavior.forceFire ||
+        (multiplier === 0 && (mode.retaliate === true || mode.passiveAcquire === true));
 }
 
 export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegistry): ParsedWarheadVerses {
