@@ -28,6 +28,14 @@ export class CaptureBuildingTask extends EnterBuildingTask {
         t.owner.buildingsCaptured++;
         const previousOwner = this.target.owner;
         this.game.changeObjectOwner(this.target, t.owner);
+        // #169 B68: an actual engineer capture supersedes temporary control.
+        // A damage-only entry returns above; a refused transfer must not break
+        // an existing controller link, nor should permanent control be toggled.
+        const mindControl = this.target.mindControllableTrait;
+        if (this.game.rules.npatchEdition === "extended-169" && this.target.owner === t.owner &&
+            mindControl?.getController() && !mindControl.isPermanent()) {
+            mindControl.makePermanent(false);
+        }
         // A conventional engineer capture establishes a new true owner. This
         // is distinct from Ares Bunker.Raidable's temporary garrison ownership.
         this.target.garrisonTrait?.setTrueOwner?.(t.owner);

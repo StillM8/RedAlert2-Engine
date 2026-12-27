@@ -1140,7 +1140,11 @@ export class Projectile extends GameObject {
             const permanent = warhead.rules.mindControlPermanent === true;
             const sourcePlayer = this.fromPlayer ?? this.fromObject?.owner;
             const targetTrait = targetObj?.mindControllableTrait;
-            const ordinaryTarget = !!targetObj && !targetObj.isBuilding();
+            // #169 B68 presupposes temporary building control. Admit only a
+            // building explicitly made psionically susceptible in this profile;
+            // do not change defaults or the permanent-capture route.
+            const ordinaryTarget = !!targetObj && (!targetObj.isBuilding() ||
+                (game.rules.npatchEdition === "extended-169" && targetObj.rules.npatchMindControlBuilding === true));
             const eligible = !!targetObj &&
                 !!sourcePlayer &&
                 !!targetTrait &&

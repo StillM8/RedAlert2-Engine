@@ -422,6 +422,8 @@ export class TechnoRules extends ObjectRules {
     declare immune: boolean;
     declare immuneToRadiation: boolean;
     declare immuneToPsionics: boolean;
+    /** Require a valid explicitly false immunity value for #169 temporary building mind control. */
+    declare npatchMindControlBuilding: boolean;
     /** Antares Firestorm contact immunity for FootClass objects. */
     declare ignoresFirestorm: boolean;
     /** Ares EMP immunity and target-specific duration modifier. */
@@ -1077,6 +1079,8 @@ export class TechnoRules extends ObjectRules {
         this.immune = this.ini.getBool("Immune");
         this.immuneToRadiation = this.ini.getBool("ImmuneToRadiation");
         this.immuneToPsionics = this.ini.getBool("ImmuneToPsionics");
+        this.npatchMindControlBuilding = this.type === ObjectType.Building &&
+            !this.ini.getBool("ImmuneToPsionics", true);
         this.ignoresFirestorm = this.ini.getBool("IgnoresFirestorm");
         this.typeImmune = this.ini.getBool("TypeImmune");
         this.warpable = this.ini.getBool("Warpable", true);
