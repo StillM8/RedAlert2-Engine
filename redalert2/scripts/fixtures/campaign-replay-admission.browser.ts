@@ -544,3 +544,138 @@ w.runOutcomeIdentity=async(c:{action:1|2;target:"Lead"|"Guard"|"Support";hold:bo
     return {c,checkpoint,final,liveRows,coldRows,viewerRows,observerFinal,viewerLocal,observerFinished,
         record:finalReplay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,[...r.data]]),scoreText,scoreButton,routedScore,errors:[...errors],recordOnly};
 };
+
+import { captureWorldState } from "../../src/game/state/WorldStateSnapshot";
+import { captureExtensionState } from "../../src/game/state/ExtensionStateSnapshot";
+w.runTerminalRecording=async(c:{action:1|2;exhaustion?:boolean;held?:boolean;route:"primary"|"alternate";terminalInput?:boolean})=>{
+    (Engine as any).unloadTheater=noop;
+    (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const authored=c.exhaustion?exhaustionMap(mapText(c.action)):outcomeIdentityMap(mapText(c.action),"Lead",!!c.held);
+    const mount=()=>deferredMount(67,authored),m=await mount();
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("automatic-terminal-"+JSON.stringify(c).replace(/[^a-zA-Z0-9]/g,""),{create:true});
+    const storage=new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any);
+    const realManager=new ReplayManager(storage);
+    let scoreRoute:any,saveTick:number|undefined,saveAsync:Promise<string>|undefined,saveCalls=0,endEventTick:number|undefined,animationStops=0,endTask:Promise<void>|undefined;
+    const opts=campaignLaunchToGameScreenParams(m.launchDef,{playerName:"Guard",timestamp:42000,gameOptions:{gameSpeed:5}});
+    const prefs=new Map<string,string>();
+    const localPrefs={getItem:(k:string)=>prefs.get(k),setItem:(k:string,v:string)=>{prefs.set(k,v);return true;},removeItem:(k:string)=>prefs.delete(k)};
+    const live:any=Object.create(GameScreen.prototype);
+    Object.assign(live,deferredCommon(m),{localPrefs,backgroundCheckpointGeneration:0,
+        replayManager:{saveReplay:(r:Replay)=>{
+            // Actual OPFS serialization occurs synchronously at the entry
+            // to ReplayManager.saveReplay; keep its exact observed frontier.
+            saveCalls++;saveTick=live.game.currentTick;return saveAsync=realManager.saveReplay(r);
+        }},toastApi:{push:noop},loadUi:()=>({}),gameAnimationLoop:{stop:()=>animationStops++},
+        controller:{goToScreen:(_s:any,p:any)=>scoreRoute=p.route},
+        onGameStart:(_local:any,g:any)=>{
+            const handle=()=>{endEventTick=g.currentTick;endTask=live.onGameEnd(g,g.localPlayer,undefined,live.replay);};
+            g.onEnd.subscribe(handle);live.disposables.add(()=>g.onEnd.unsubscribe(handle));
+            g.start();
+        }});
+    await live.onEnter(opts);
+    if(!live.game)throw Error(JSON.stringify(errors));
+    const read=(g:any)=>{
+        const r=g.campaignResult;
+        return {tick:g.currentTick,hash:g.getHash(),triggerHash:g.triggers.getHash(),ended:g.status===2,
+            result:r?{outcome:r.outcome,victory:r.victory,house:r.houseName??null,slot:r.house?.playerListIndex??null,next:r.nextScenario,scripted:r.scripted}:null,
+            owner:g.getAllPlayers().map((p:any)=>[p.playerListIndex,p.houseName,p.defeated,p.getOwnedObjects(true).map((o:any)=>o.id).sort((a:number,b:number)=>a-b)])};
+    };
+    step(live,3);
+    const clicked=live.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o.tile.ry===(c.route==="alternate"?21:22));
+    new UnitSelectionHandler(undefined,undefined,live.game.localPlayer,live.game.getUnitSelection(),undefined,2).selectSingleUnit(clicked);
+    const rows=[];
+    for(let i=0;i<175&&live.game.status!==2;i++){
+        // The authored hold-release timer is known from the existing
+        // fixture. The actual final turn also receives a real fresh click.
+        if(c.terminalInput&&live.game.currentTick===120){
+            const other=live.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o!==clicked&&o.owner===live.game.localPlayer);
+            new UnitSelectionHandler(undefined,undefined,live.game.localPlayer,live.game.getUnitSelection(),undefined,2).selectSingleUnit(other);
+        }
+        step(live,1);rows.push(read(live.game));
+    }
+    if(!endTask||!saveAsync)throw Error("Actual GameScreen end handler did not save");
+    const final=read(live.game),finalWorld=captureWorldState(live.game),finalExtension=captureExtensionState(live.game);
+    const stopped=live.gameTurnMgr.doGameTurn(0);
+    const id=await saveAsync,entries=await realManager.loadList(),entry=entries.find(e=>e.id===id)!;
+    const recorded=await realManager.loadReplay(entry);
+    // Wait for the actual normal score-path delay and use the routed params,
+    // not a synthetic result or a manually supplied launch.
+    await endTask;
+    if(!scoreRoute)throw Error("Actual onGameEnd did not route to score");
+    const view=document.createElement("section");document.body.replaceChildren(view);
+    let next:any,buttons:any[]=[];
+    const labels:Record<string,string>={"gui:gameresultvictory":"Victory!","gui:gameresultdefeat":"Defeat!"};
+    const score=new ScoreScreen({get:(k:string)=>labels[k]??k},makeScoreRenderer(view),undefined,undefined,
+        {goToScreen:(_s:any,p:any)=>next=p.campaignLaunch?.mapFile},{catalog:campaignCatalog});
+    score.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,setSidebarButtons:(b:any[])=>buttons=b});
+    await score.onEnter(scoreRoute.params);
+    const scoreText=view.querySelector(".game-result")?.textContent,scoreButton=buttons[0]?.label;
+    if(buttons[0])await buttons[0].onClick();
+    closeLive(live);
+    const vMount=await mount();let replay:any;
+    const selector:any=Object.create(ReplaySelScreen.prototype);
+    Object.assign(selector,{engineVersion:appVersion,engineModHash:vMount.shell,replayManager:realManager,selectedReplay:entry,
+        strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+        messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>replay=p.replay}});
+    await selector.loadSelectedReplay();if(!replay)throw Error(JSON.stringify(errors));
+    const viewer:any=Object.create(ReplayScreen.prototype);
+    Object.assign(viewer,deferredCommon(vMount),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+    await viewer.onEnter({replay});
+    const viewedRows=[];
+    for(let i=0;i<=replay.finishedTick+1&&!viewer.gameTurnMgr.isFinished();i++){
+        viewer.gameTurnMgr.doGameTurn(0);
+        if(viewer.game.currentTick>3&&!viewer.gameTurnMgr.isFinished())viewedRows.push(read(viewer.game));
+    }
+    const viewed=read(viewer.game),viewedWorld=captureWorldState(viewer.game),viewedExtension=captureExtensionState(viewer.game);
+    // UI selection is intentionally absent in record-only viewers. Compare
+    // simulation and trigger snapshots separately without inventing UI data.
+    delete finalWorld.selection;delete viewedWorld.selection;
+    const sameWorld=JSON.stringify(finalWorld)===JSON.stringify(viewedWorld),sameExtension=JSON.stringify(finalExtension)===JSON.stringify(viewedExtension);
+    const viewerFinished=viewer.gameTurnMgr.isFinished(),viewerLocal=viewer.game.localPlayer??null;
+    await viewer.onLeave();
+    return {c,endEventTick,saveTick,saveCalls,animationStops,stopped,scoreText,scoreButton,next,final,viewed,rows,viewedRows,sameWorld,sameExtension,viewerFinished,viewerLocal,
+        meta:{finishedTick:recorded.finishedTick,keep:entry.keep,world:!!recorded.worldState,extension:!!recorded.extensionState,manifestCount:entries.length,
+            history:recorded.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,[...r.data]])},errors:[...errors]};
+};
+
+import { terminalSkirmish } from "../../src/test/helpers/TerminalSkirmish";
+import { ReplayTurnManager } from "../../src/network/gamestate/ReplayTurnManager";
+import { OrderType } from "../../src/game/order/OrderType";
+w.runStockTerminalRecording=async()=>{
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("automatic-terminal-stock",{create:true});
+    const manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    const live=terminalSkirmish(),screen:any=Object.create(GameScreen.prototype);
+    let endEventTick:number|undefined,saveTick:number|undefined,saveCalls=0,animationStops=0,scoreRoute:any,
+        saved:Promise<string>|undefined,endTask:Promise<void>|undefined;
+    const prefs=new Map<string,string>();
+    Object.assign(screen,{isSinglePlayer:true,isLanGame:false,backgroundCheckpointGeneration:0,
+        localPrefs:{getItem:(k:string)=>prefs.get(k),removeItem:(k:string)=>prefs.delete(k)},
+        gameTurnMgr:live.turns,replay:live.replay,replayManager:{saveReplay:(r:Replay)=>{saveCalls++;saveTick=live.game.currentTick;return saved=manager.saveReplay(r);}},
+        gameAnimationLoop:{stop:()=>animationStops++},controller:{goToScreen:(_s:any,p:any)=>scoreRoute=p.route}});
+    const onEnd=()=>{endEventTick=live.game.currentTick;endTask=screen.onGameEnd(live.game,live.local,undefined,live.replay);};
+    live.game.onEnd.subscribe(onEnd);
+    const read=(g:any)=>({tick:g.currentTick,hash:g.getHash(),triggerHash:g.triggers.getHash(),ended:g.status===2,
+        players:g.getAllPlayers().map((p:any)=>[p.playerListIndex,p.defeated,p.getOwnedObjects(true).map((o:any)=>o.id).sort((a:number,b:number)=>a-b)])});
+    const actor=live.local.getOwnedObjects().find((o:any)=>o.name==="VAN")!;
+    live.actions.orderUnits([actor.id],OrderType.Move,20,22);
+    const rows=[];
+    for(let i=0;i<120&&live.game.status!==2;i++){live.turns.doGameTurn(0);rows.push(read(live.game));}
+    if(!saved||!endTask)throw Error("Stock terminal did not save");
+    const final=read(live.game),id=await saved;await endTask;
+    const item=(await manager.loadList()).find(e=>e.id===id)!,replay=await manager.loadReplay(item);
+    if(!scoreRoute)throw Error("Stock terminal did not route");
+    const stopped=live.turns.doGameTurn(0);live.game.onEnd.unsubscribe(onEnd);live.dispose();
+    const viewer=terminalSkirmish(true),playback=new ReplayTurnManager(viewer.game,replay,viewer.factory);
+    playback.init();const observed=[];
+    for(let i=0;i<=replay.finishedTick&&!playback.isFinished();i++){
+        playback.doGameTurn(0);
+        if(!playback.isFinished())observed.push(read(viewer.game));
+    }
+    const viewed=read(viewer.game),finished=playback.isFinished(),viewerLocal=viewer.game.localPlayer??null;
+    playback.dispose();viewer.dispose();
+    return {endEventTick,saveTick,saveCalls,animationStops,stopped,final,viewed,rows,observed,finished,viewerLocal,
+        campaign:!!scoreRoute.params.game.campaignMode,aborted:scoreRoute.params.aborted??false,
+        meta:{tick:replay.finishedTick,records:replay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,[...r.data]]),world:!!replay.worldState,extension:!!replay.extensionState}};
+};

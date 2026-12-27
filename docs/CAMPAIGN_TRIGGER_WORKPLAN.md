@@ -965,3 +965,50 @@ the replay contains one canonical slot-zero selection at tick 3.
 These are authored/synthetic presentation-adapted checks, not
 retail/native qualification. The terminal automatic replay writer's
 in-turn recording frontier is a separate issue, not changed here.
+
+### Automatic solo terminal replay recording frontier (Batch53)
+
+The actual GameScreen on-end handler runs synchronously inside a solo
+simulation turn. Previously it called Replay.finish(currentTick) and
+ReplayManager.saveReplay before Game.update advanced the terminal tick.
+This produced genuine automatic, record-only OPFS artifacts that stopped
+one simulation turn early. On independently authored fixtures the held
+scripted win recorded 120 instead of 121, the true scripted loss 63
+instead of 64, and automatic human exhaustion 78 instead of 79. The
+terminal viewer had no outcome despite the real game reaching its score
+screen. A stock offline skirmish similarly recorded 47 instead of 48.
+
+The existing solo turn manager now exposes a callback on the actual
+successful synchronous turn commit. The GameScreen end handler still
+stops simulation immediately and follows its original result/score path,
+but finalizes and saves the automatic replay only after that current
+turn has completed. No additional tick is run and no constant is added
+to the timestamp. A terminal event outside a turn uses the existing
+frontier; a failed update, failed strict catch-up or disposed turn
+cannot publish its partial state through a stale deferred callback.
+A zero-tick strict restore-only turn can commit without advancing time.
+The automatic replay retains its original record-only format. There is
+no change to past replay extent, manual/background checkpoints, quit
+or disconnect saves, multiplayer turn managers or simulation identity.
+
+The actual browser gate drives the shipping GameScreen onEnd handler,
+automatic ReplayManager OPFS write, real five-second score-route
+handoff, supplied ScoreScreen result view and retry/continuation, and
+ReplaySelScreen/ReplayScreen playback. The held-win fixture also issues
+a genuine second selection action on the terminal turn (tick 120);
+both historical inputs (ticks 3 and 120) are strictly before the
+saved actual frontier of 121. The record-only viewer matches every
+sample through the terminal tick, including the outcome and captured
+world (apart from UI selection) and extension snapshots. Scripted
+loss and automatic exhaustion likewise match through their terminal
+ticks. A separate actual stock offline skirmish, with ordinary serialized
+SelectUnits/Move and authored destruction of the opponent, exercises the
+same GameScreen automatic recording and ReplayTurnManager playback;
+its terminal extent and simulation hashes match through tick 48.
+
+Run `bun test src/test/network/SoloTurnCommitFrontier.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-terminal-recording.ts`
+from redalert2/. All content is independently authored and
+asset-dependent presentation setup is adapted. This is not a
+retail/native or live service test. The previous truncated replays
+are not silently reinterpreted as longer histories.

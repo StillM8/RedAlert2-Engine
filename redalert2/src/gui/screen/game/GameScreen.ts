@@ -1717,13 +1717,21 @@ export class GameScreen extends RootScreen {
             }
 
             if (replay) {
-                replay.finish(game?.currentTick ?? 0);
-                if (this.campaignState) {
-                    (replay as any).campaignState = this.campaignState;
-                    (replay as any).nextScenario = this.campaignState.nextScenario;
-                    (replay as any).altNextScenario = this.campaignState.altNextScenario;
-                }
-                this.saveReplay(replay);
+                const saveTerminalReplay = () => {
+                    replay.finish(game?.currentTick ?? 0);
+                    if (this.campaignState) {
+                        (replay as any).campaignState = this.campaignState;
+                        (replay as any).nextScenario = this.campaignState.nextScenario;
+                        (replay as any).altNextScenario = this.campaignState.altNextScenario;
+                    }
+                    this.saveReplay(replay);
+                };
+                // An end event can fire before the current solo simulation
+                // turn has committed. Its replay frontier must include that
+                // turn (and its actual recorded inputs).
+                if (this.gameTurnMgr instanceof SoloPlayTurnManager)
+                    this.gameTurnMgr.afterCurrentTurnCommit(saveTerminalReplay);
+                else saveTerminalReplay();
             }
 
             if (this.usesServerConnection() && game) {

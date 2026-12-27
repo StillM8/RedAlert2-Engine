@@ -26,6 +26,8 @@ export interface SoloResumeData {
 export class SoloPlayTurnManager {
     private gameTurnMillis = 1000 / GameSpeed.BASE_TICKS_PER_SECOND;
     private errorState = false;
+    private disposed = false;
+    private turnCommitCallbacks?: (() => void)[];
     private gameSpeedChanged = false;
     private resumeActionsByTick?: Map<number, ActionRecord[]>;
     private resumeUntilTick = 0;
@@ -156,11 +158,38 @@ export class SoloPlayTurnManager {
         return this.gameTurnMillis;
     }
 
-    doGameTurn(_timestamp: number): boolean {
-        if (this.errorState) {
-            return false;
-        }
+    /** A terminal observer may be notified in the middle of a live action
+     * or simulation update. Use the actual committed turn frontier, never
+     * estimate an extra tick. Outside a turn the current frontier is final. */
+    afterCurrentTurnCommit(callback: () => void): void {
+        if (this.disposed) return;
+        if (this.turnCommitCallbacks) this.turnCommitCallbacks.push(callback);
+        else callback();
+    }
 
+    doGameTurn(_timestamp: number): boolean {
+        if (this.errorState || this.disposed) return false;
+        if (this.turnCommitCallbacks) throw Error("Reentrant solo turn");
+        const callbacks: (() => void)[] = this.turnCommitCallbacks = [];
+        try {
+            const processed = this.runGameTurn();
+            // The current synchronous turn (including strict catch-up if
+            // applicable) completed. A disposed or failed turn must not
+            // publish the intermediate state as a terminal replay.
+            if (this.turnCommitCallbacks === callbacks) {
+                this.turnCommitCallbacks = undefined;
+                for (const callback of callbacks) {
+                    if (this.disposed) break;
+                    callback();
+                }
+            }
+            return processed;
+        } finally {
+            this.turnCommitCallbacks = undefined;
+        }
+    }
+
+    private runGameTurn(): boolean {
         // Save-game catch-up: replay the recorded actions for this tick and
         // ignore live input until the saved tick is reached.
         if (this.isResuming()) {
@@ -319,6 +348,8 @@ export class SoloPlayTurnManager {
     }
 
     dispose(): void {
+        this.disposed = true;
+        this.turnCommitCallbacks = undefined;
         if (this.game.campaignMode === true && this.game.soloCampaignSelection === true) this.game.setCampaignSelectionSink?.(undefined);
         this.game.desiredSpeed.onChange.unsubscribe(this.onGameSpeedChanged);
     }
