@@ -811,7 +811,14 @@
       "item": "Captured-by-squid transport",
       "acceptance": "A boarding order does not release trapped transport or move it ashore.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTrappedTransport.test.ts",
+        "notes": "NPatchExtended169TrappedTransport.md",
+        "scope": "Actual offshore hover carrier held by paralyzing limbo parasite rejects new cursor and serialized boarding, no latent host/rider tasks after normal repair, new genuine shore approach and boarding succeeds; ordinary and stock controls.",
+        "candidateRevision": "a66333f850c7ceeb494e27700e8eb4bcfe447213",
+        "limitation": "No immediate native escape claim. Active previously accepted boarding race, callback restore, non-hover transport and native art/water physics unqualified."
+      }
     },
     {
       "id": "B22",
@@ -1167,7 +1174,15 @@
       "item": "Defeat and captured tech",
       "acceptance": "Transfer surviving garrisonable/tech structures to civilian rather than razing them on defeat.",
       "area": "defeat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDefeatStructures.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-defeat-structures.ts",
+        "notes": "NPatchExtended169DefeatStructures.md",
+        "scope": "Actual engineer capture and occupation, lethal multiplayer short-game defeat, default and named passive origins, explicit Ares controls, independently reconstructed occupied graph strict continuation through defeat.",
+        "candidateRevision": "6e3a0d0685448ee2d8c9b871453acd4cbf07e3cb",
+        "limitation": "Default only when ReturnStructures and Returnable omitted; proven original live passive house. No arbitrary ownership restore, native or original content, exact combination priority or other originally owned buildings."
+      }
     },
     {
       "id": "B57",
@@ -1546,14 +1561,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 49,
+    "scoped-test-candidate": 51,
     "shared-route-unqualified": 0,
-    "unqualified": 75
+    "unqualified": 73
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "d8d83904f2eafc9e204d4cc4c72c5c3f5acd96a4"
+  "candidateRevision": "77ab8dcd69f882711cce273379857decfa9c22d2"
 }
