@@ -1,3 +1,7 @@
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { Coords } from "@/game/Coords";
+import { NpatchParasiteFallTask } from "@/game/gameobject/task/NpatchParasiteFallTask";
+import { TaskRunner } from "@/game/gameobject/task/system/TaskRunner";
 import { fnv32aStrings } from "@/util/math";
 import { DeathType } from '../common/DeathType';
 import { ZoneType } from '../unit/ZoneType';
@@ -138,7 +142,8 @@ export class ParasiteableTrait implements NotifyTick, NotifyHeal, NotifyDamage, 
         }, gameState);
         if (target.isCrashing) {
             this.parasiteWeapon.expireCooldown();
-            this.evictOrDestroyParasite(target, gameState);
+            if (!this.ejectNpatchFallingParasite(target, gameState))
+                this.evictOrDestroyParasite(target, gameState);
         }
         else if (!target.isDestroyed &&
             target.isVehicle() &&
@@ -244,6 +249,44 @@ export class ParasiteableTrait implements NotifyTick, NotifyHeal, NotifyDamage, 
             parasite.submergibleTrait.setCooldown(10 * GameSpeed.BASE_TICKS_PER_SECOND);
         }
     }
+    private ejectNpatchFallingParasite(host: any, gameState: any): boolean {
+        const parasite = this.parasite;
+        const rate = Math.abs(gameState.rules?.general?.noParachuteMaxFallRate);
+        const fallRules = parasite?.rules?.aresUnit?.fallRate;
+        // Only the actual fatal parasite tick on an airborne, crashing
+        // helicopter carrying a mechanical vehicle parasite. Other ejection
+        // causes retain the existing suppression/teleport/repair paths. Limit
+        // this initial candidate to ordinary flat ground without bridges.
+        if (gameState.rules?.npatchEdition !== "extended-169" ||
+            host.isAircraft?.() !== true || !host.isCrashing || host.zone !== ZoneType.Air ||
+            !host.rules.landable || host.rules.airportBound || host.rules.spawned || host.rules.missileSpawn ||
+            host.rules.locomotor !== LocomotorType.Aircraft ||
+            !host.tile || host.tile.rampType !== 0 || host.tile.onBridgeLandType ||
+            gameState.map.getTileZone(host.tile, true) !== ZoneType.Ground ||
+            parasite?.isVehicle?.() !== true || parasite.rules.organic ||
+            parasite.rules.locomotor !== LocomotorType.Vehicle ||
+            (fallRules && (fallRules.noParachute !== 1 || fallRules.noParachuteMax !== undefined)) ||
+            parasite.isDestroyed || parasite.isDisposed || parasite.isSpawned || !parasite.limboData ||
+            !Number.isFinite(rate) || rate <= 0) return false;
+        const height = host.position.worldPosition.y;
+        if (!Number.isFinite(height) || height <= Coords.tileHeightToWorld(host.tile.z)) return false;
+        parasite.onBridge = false;
+        parasite.zone = ZoneType.Air;
+        parasite.position.subCell = 0;
+        parasite.position.setAbsoluteElevationWorld(height);
+        parasite.unitOrderTrait.clearOrders();
+        parasite.unitOrderTrait.cancelAllTasks();
+        const fall = new NpatchParasiteFallTask(gameState, rate);
+        // Initialize before making the falling parasite selectable. A regular
+        // next-turn replacement order removes all not-started tasks, even an
+        // uncancellable one; the real running fall must not be discarded.
+        new TaskRunner().startTask(fall, parasite);
+        parasite.unitOrderTrait.addTaskToFront(fall);
+        gameState.unlimboObject(parasite, host.tile, true);
+        this.uninfest();
+        return true;
+    }
+
     private evictOrDestroyParasite(host: any, gameState: any, teleporting: boolean = false): void {
         if (!this.parasite || this.parasite.isDestroyed)
             return;
