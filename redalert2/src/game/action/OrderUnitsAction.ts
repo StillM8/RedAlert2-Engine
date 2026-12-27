@@ -268,7 +268,7 @@ export class OrderUnitsAction extends Action {
             // Rejected explicit Phobos MOVE/ForceMove must not turn into an
             // unrelated priority order or consume a formation destination.
             // Other explicit gameplay orders retain normal validation.
-            if (baseOrder instanceof MoveOrder && baseOrder.rejectsPhobosManualMove()) continue;
+            if (baseOrder instanceof MoveOrder && (baseOrder.rejectsPhobosManualMove() || baseOrder.rejectsNpatchSaleRepack())) continue;
             if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
                 const target = baseOrder.unresolvedMorphTarget();
                 if (target !== undefined) {

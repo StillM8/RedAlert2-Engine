@@ -1,3 +1,4 @@
+import { BuildStatus } from "@/game/gameobject/Building";
 import { fnv32aStrings } from "@/util/math";
 import { NotifySell } from "@/game/gameobject/trait/interface/NotifySell";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
@@ -48,6 +49,13 @@ export class CrewedTrait implements NotifyCrash {
         if (isSell || (damageInfo?.obj === target && damageInfo.weapon?.rules.suicide)) {
             return;
         }
+        // #169 B06: a selling/repacking undeployable building has
+        // already resolved its crew. A sale releases them once, repack
+        // keeps them with the mobile form, and neither pays a second crew
+        // on destruction during the pack animation.
+        if (context.rules?.npatchEdition === "extended-169" &&
+            target.isBuilding?.() && target.rules.undeploysInto &&
+            target.buildStatus === BuildStatus.BuildDown) return;
         if (this.aresSurvivorsEnabled && (target.isVehicle?.() || target.isAircraft?.())) {
             if (!this.crashPilotsResolved) {
                 this.spawnAresPilots(target, context, damageInfo, false);

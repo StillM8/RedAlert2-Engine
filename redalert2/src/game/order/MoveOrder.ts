@@ -67,8 +67,18 @@ export class MoveOrder extends Order {
             source.rules?.movementZone !== MovementZone.Fly &&
             source.rules?.movementZone !== MovementZone.Subterranean;
     }
+    /** A sale's uncancellable pack task is not an undeploy mission. Do not
+     * queue a repack behind it. A real ongoing repack can still redirect its
+     * existing movement task (ordinary right-click destination changes). */
+    rejectsNpatchSaleRepack(): boolean {
+        const source = this.sourceObject;
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            source.isBuilding() && !!source.rules.undeploysInto &&
+            source.buildStatus === BuildStatus.BuildDown &&
+            !source.unitOrderTrait.getTasks().some(task => task instanceof UndeployIntoTask && !task.isCancelling());
+    }
     getPointerType(isMini: boolean): PointerType {
-        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally()) {
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally() || this.rejectsNpatchSaleRepack()) {
             return isMini ? PointerType.NoActionMini :
                 resolveAresCursorPointerTypeOr(this.sourceObject.rules?.aresAntaresType?.cursor?.noMove, PointerType.NoMove);
         }
@@ -146,7 +156,7 @@ export class MoveOrder extends Order {
         return false;
     }
     isAllowed(): boolean {
-        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally()) return false;
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally() || this.rejectsNpatchSaleRepack()) return false;
         if (this.sourceObject.isUnit() &&
             this.sourceObject.moveTrait.isDisabled()) {
             return false;
