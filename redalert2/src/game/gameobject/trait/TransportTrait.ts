@@ -1,3 +1,5 @@
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { DeathType } from "@/game/gameobject/common/DeathType";
 import { fnv32aStrings } from '@/util/math';
 import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyCrash } from './interface/NotifyCrash';
@@ -196,6 +198,23 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
         }
         this.units = [];
     }
+    /** #169 B29: an ordinary lethal hit on a landed, nonexploding
+     * crashable helicopter may let its infantry passengers leave. Do not
+     * infer that a helicopter whose airborne crash reaches land was
+     * already grounded at the lethal hit, or change an authored chance. */
+    private permitsNpatchGroundedHelicopterEscape(transport: GameObject, world: World, context: any, airborne: boolean): boolean {
+        return world.rules?.npatchEdition === "extended-169" && !airborne &&
+            !transport.isCrashing && transport.deathType === DeathType.Normal &&
+            transport.isVehicle() && transport.rules.locomotor === LocomotorType.Jumpjet &&
+            transport.rules.consideredAircraft && transport.rules.landable && transport.rules.crashable &&
+            !transport.rules.balloonHover && !transport.rules.explodes && !transport.rules.deathWeapon &&
+            !!transport.crashableTrait && transport.zone === ZoneType.Ground &&
+            transport.tileElevation === 0 && !transport.onBridge && transport.tile?.rampType === 0 &&
+            !transport.tile.onBridgeLandType && world.map.getTileZone(transport.tile, true) === ZoneType.Ground &&
+            getAresSurvivorPassengerChance(transport) < 0 &&
+            !!context?.weapon?.warhead?.rules && !context.weapon.warhead.rules.temporal &&
+            this.units.every(unit => unit.isInfantry());
+    }
     private resolvePassengerDestruction(
         transport: GameObject,
         world: World,
@@ -203,9 +222,10 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
         airborne: boolean,
     ): void {
         const passengers = [...this.units];
+        const groundedEscape = this.permitsNpatchGroundedHelicopterEscape(transport, world, context, airborne);
         let survivors = 0;
         for (const unit of passengers) {
-            if (!shouldAresPassengerSurvive(transport, world)) {
+            if (!groundedEscape && !shouldAresPassengerSurvive(transport, world)) {
                 this.destroyPassenger(unit, transport, world, context, false);
                 continue;
             }
