@@ -131,17 +131,17 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const factory = new ActionFactory();
     new ActionFactoryReg().register(factory, game, local.name);
     const queue = new ActionQueue();
-    const turns = new SoloPlayTurnManager(game, local, queue, undefined, new ReplayRecorder(game, replay),
+    const turns = (()=>{try{return new SoloPlayTurnManager(game, local, queue, undefined, new ReplayRecorder(game, replay),
         resume ? {
             records: resume.actionRecords, untilTick: resume.finishedTick!, actionFactory: factory,
             extensionState: resume.extensionState, worldState: resume.worldState,
-            restoreExtensionState: state => restoreExtensionState(game, state, { strict:true, superWeaponWorld:game }),
+            restoreExtensionState: state => restoreExtensionState(game, state, { strict:true, pendingSelectionPolicy:"solo-resume", superWeaponWorld:game }),
             restoreWorldState: state => restoreWorldState(game, state, { strict:true,
                 createObject:(type,name)=>game.createObject(type,name),
                 spawnObject:(obj,tile)=>game.restoreSpawnedObject(obj,tile), unspawnObject:obj=>game.restoreUnspawnedObject(obj) }),
-        } : undefined);
+        } : undefined);}catch(error){game.dispose();throw error;}})();
     turns.init();
-    return {game, local, replay, actions: new ActionsApi(game as any, factory, queue, local),
+    return {game, local, replay, queue, turns, actions: new ActionsApi(game as any, factory, queue, local),
         status() {
             return { tick: game.currentTick, armed: game.triggers.getLocalVariable("7"),
                 alternate: game.isCampaignGlobalVariableEnabled(1), ended: game.status === GameStatus.Ended,
@@ -166,6 +166,8 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
                 save.eventRecords = [...replay.eventRecords];
                 save.hashCheckpoints = [...replay.hashCheckpoints];
             }
+            const pending=turns.capturePendingSoloCampaignSelections();
+            if (pending) save.extensionState={...save.extensionState as object,pendingSoloCampaignSelections:pending};
             save.finish(game.currentTick); return save.serialize();
         },
         dispose() { turns.dispose(); game.dispose(); },

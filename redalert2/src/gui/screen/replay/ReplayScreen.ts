@@ -338,6 +338,7 @@ export class ReplayScreen extends RootScreen {
             this.actionLogger as any,
             state => restoreExtensionState(game, state, {
                 strict: true,
+                pendingSelectionPolicy: "viewer",
                 superWeaponWorld: game,
             }),
             state => restoreWorldState(game, state, {

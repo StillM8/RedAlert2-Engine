@@ -373,6 +373,7 @@ export class GameScreen extends RootScreen {
                     worldState: resumeReplay.worldState,
                     restoreExtensionState: state => restoreExtensionState(game, state, {
                         strict: true,
+                        pendingSelectionPolicy: "solo-resume",
                         superWeaponWorld: game,
                     }),
                     restoreWorldState: state => restoreWorldState(game, state, {
@@ -1382,6 +1383,9 @@ export class GameScreen extends RootScreen {
         if (!source || !this.isSinglePlayer || !this.replayManager) {
             return undefined;
         }
+        const pendingSelections = this.gameTurnMgr instanceof SoloPlayTurnManager
+            ? this.gameTurnMgr.capturePendingSoloCampaignSelections()
+            : undefined;
         const checkpoint = new Replay();
         checkpoint.gameId = source.gameId;
         checkpoint.gameTimestamp = source.gameTimestamp;
@@ -1412,6 +1416,15 @@ export class GameScreen extends RootScreen {
         catch (error) {
             console.warn('[GameScreen.createReplayCheckpoint] world state capture failed', error);
         }
+        if (pendingSelections) {
+            if (checkpoint.actionRecords.some(record=>record.tick>=game.currentTick))
+                throw Error("Cannot save pending campaign selections with conflicting replay history");
+            if (!checkpoint.extensionState || !checkpoint.worldState) {
+                throw Error("Cannot save pending campaign selections without both strict snapshots");
+            }
+            checkpoint.extensionState = {...checkpoint.extensionState as object,
+                pendingSoloCampaignSelections:pendingSelections};
+        }
         checkpoint.finish(game.currentTick);
         checkpoint.name = Replay.sanitizeFileName(name);
         return checkpoint;
@@ -1422,11 +1435,9 @@ export class GameScreen extends RootScreen {
         }
         const mapTitle = this.replay?.gameOpts?.mapTitle ?? this.replay?.gameOpts?.mapName ?? 'Skirmish';
         const minutes = Math.floor(game.currentTick / (15 * 60));
-        const checkpoint = this.createReplayCheckpoint(game, `[AUTO] ${mapTitle} - ${minutes}min`);
-        if (!checkpoint) {
-            return;
-        }
         try {
+            const checkpoint = this.createReplayCheckpoint(game, `[AUTO] ${mapTitle} - ${minutes}min`);
+            if (!checkpoint) return;
             await this.enqueueBackgroundStorage(async () => {
                 const previousId = this.readBackgroundResumeReplayId();
                 const replayId = await this.replayManager.saveReplay(checkpoint, true);

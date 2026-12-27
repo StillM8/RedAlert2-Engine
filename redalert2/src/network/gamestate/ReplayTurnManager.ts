@@ -39,6 +39,7 @@ export class ReplayTurnManager {
         this.extensionStateRestorer = extensionStateRestorer ??
             (state => restoreExtensionState(this.game, state, {
                 strict: true,
+                pendingSelectionPolicy: "viewer",
                 superWeaponWorld: this.game,
             }));
         this.worldStateRestorer = worldStateRestorer ??

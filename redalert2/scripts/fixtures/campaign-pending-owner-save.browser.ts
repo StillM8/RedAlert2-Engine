@@ -61,7 +61,7 @@ w.mountPendingOwnerSave=async (name:string,nickname="Commander",collision=false)
     });
     button("Save mission",async()=>{
         const screen:any=Object.create(GameScreen.prototype);
-        Object.assign(screen,{isSinglePlayer:true,replay:run!.replay,replayManager:manager,
+        Object.assign(screen,{isSinglePlayer:true,replay:run!.replay,replayManager:manager,gameTurnMgr:run!.turns,
             toastApi:{push:(message:string)=>w.toasts.push(message)}});
         await screen.saveGame(run!.game);
         const list=await manager!.loadList();
@@ -74,6 +74,7 @@ w.mountPendingOwnerSave=async (name:string,nickname="Commander",collision=false)
             records:replay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength).getUint32(0,true)]),
             proof:(replay.extensionState as any)?.triggerState?.pendingOwnerChanges??null,
             pendingCount:(replay.extensionState as any)?.triggerState?.pendingEventCount,
+            queued:(replay.extensionState as any)?.pendingSoloCampaignSelections??null,
             toasts:[...w.toasts]};
     });
     button("Load mission",async()=>{

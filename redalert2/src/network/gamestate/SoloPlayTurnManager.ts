@@ -1,3 +1,4 @@
+import { parsePendingSoloCampaignSelections, validatePendingSoloCampaignSelections, type PendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { CampaignSelectionAction } from "@/game/action/CampaignSelectionAction";
 import { NoAction } from '@/game/action/NoAction';
 import { GameStatus } from '@/game/Game';
@@ -27,6 +28,7 @@ export class SoloPlayTurnManager {
     private resumeStateRestorer?: (state: unknown) => void;
     private resumeWorldState?: unknown;
     private resumeWorldStateRestorer?: (state: unknown) => void;
+    private pendingResumeSelections?: PendingSoloCampaignSelections;
     public readonly onActionsSent = new EventDispatcher<this, void>();
 
     private readonly onGameSpeedChanged = () => {
@@ -36,13 +38,22 @@ export class SoloPlayTurnManager {
     constructor(
         private readonly game: any,
         private readonly currentPlayer: any,
-        private readonly inputActions: { dequeueAll(): any[]; push?(action: CampaignSelectionAction): void },
+        private readonly inputActions: { dequeueAll(): any[]; push?(...actions: CampaignSelectionAction[]): void; peekAll?(): readonly unknown[] },
         private readonly actionLogger?: { debug(message: string): void },
         private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void; recordPreTurn?(tick: number): void },
         resume?: SoloResumeData
     ) {
         if (resume) {
             this.resumeUntilTick = resume.untilTick;
+            this.pendingResumeSelections=parsePendingSoloCampaignSelections((resume.extensionState as any)?.pendingSoloCampaignSelections);
+            if (this.pendingResumeSelections &&
+                (game.campaignMode !== true || game.soloCampaignSelection !== true ||
+                    this.pendingResumeSelections.tick!==resume.untilTick || resume.worldState===undefined ||
+                    game.getSoloCampaignHuman?.()!==currentPlayer || game.localPlayer!==currentPlayer ||
+                    currentPlayer?.playerListIndex!==this.pendingResumeSelections.playerId ||
+                    !inputActions.peekAll || !inputActions.push ||
+                    resume.records.some(record=>record.tick>=resume.untilTick)))
+                throw Error("Invalid pending solo campaign selection resume boundary");
             this.resumeActionFactory = resume.actionFactory;
             this.resumeExtensionState = resume.extensionState;
             this.resumeStateRestorer = resume.restoreExtensionState;
@@ -65,7 +76,8 @@ export class SoloPlayTurnManager {
     }
 
     isResuming(): boolean {
-        return !!this.resumeActionsByTick && this.game.currentTick < this.resumeUntilTick;
+        return !!this.resumeActionsByTick && (this.game.currentTick < this.resumeUntilTick ||
+            (this.pendingResumeSelections !== undefined && this.game.currentTick === this.resumeUntilTick));
     }
 
     init(): void {
@@ -79,6 +91,22 @@ export class SoloPlayTurnManager {
         }
         this.game.desiredSpeed.onChange.subscribe(this.onGameSpeedChanged);
         this.computeGameTurn(this.game.speed.value);
+    }
+
+    capturePendingSoloCampaignSelections(): PendingSoloCampaignSelections | undefined {
+        const pending=this.inputActions.peekAll?.()??[];
+        if (!pending.length) return undefined;
+        if (this.game.campaignMode !== true || this.game.soloCampaignSelection !== true) {
+            if (pending.some(action=>action instanceof CampaignSelectionAction))
+                throw Error("Pending solo campaign selections are not supported in this session");
+            return undefined;
+        }
+        if (this.isResuming() || this.errorState || pending.some(action=>!(action instanceof CampaignSelectionAction)))
+            throw Error("Cannot save mixed or resuming campaign input; allow the next turn to finish first");
+        const state=parsePendingSoloCampaignSelections({version:1,tick:this.game.currentTick,
+            playerId:this.currentPlayer.playerListIndex,unitIds:pending.map(action=>(action as CampaignSelectionAction).unitId)})!;
+        validatePendingSoloCampaignSelections(this.game,this.currentPlayer,state);
+        return state;
     }
 
     private computeGameTurn(speed: number): void {
@@ -105,6 +133,14 @@ export class SoloPlayTurnManager {
         // Save-game catch-up: replay the recorded actions for this tick and
         // ignore live input until the saved tick is reached.
         if (this.isResuming()) {
+            if (this.pendingResumeSelections && this.inputActions.peekAll?.().length) {
+                this.errorState=true;
+                throw Error("Cannot restore pending campaign input over a nonempty action queue");
+            }
+            if (this.game.currentTick === this.resumeUntilTick) {
+                this.finishResume();
+                return true; // tick-zero restore only, no simulation advance
+            }
             this.inputActions.dequeueAll();
             const records = this.resumeActionsByTick!.get(this.game.currentTick);
             if (records) {
@@ -121,40 +157,8 @@ export class SoloPlayTurnManager {
                 }
             }
             this.game.update();
-            if (!this.isResuming()) {
-                if (this.resumeWorldState !== undefined) {
-                    if (!this.resumeWorldStateRestorer) {
-                        this.errorState = true;
-                        throw new Error("Saved world state cannot be restored");
-                    }
-                    try {
-                        this.resumeWorldStateRestorer(this.resumeWorldState);
-                    }
-                    catch (error) {
-                        this.errorState = true;
-                        throw error;
-                    }
-                }
-                if (this.resumeExtensionState !== undefined) {
-                    if (!this.resumeStateRestorer) {
-                        this.errorState = true;
-                        throw new Error("Saved extension state cannot be restored");
-                    }
-                    try {
-                        this.resumeStateRestorer(this.resumeExtensionState);
-                    }
-                    catch (error) {
-                        this.errorState = true;
-                        throw error;
-                    }
-                }
-                this.resumeActionsByTick = undefined;
-                this.resumeActionFactory = undefined;
-                this.resumeExtensionState = undefined;
-                this.resumeStateRestorer = undefined;
-                this.resumeWorldState = undefined;
-                this.resumeWorldStateRestorer = undefined;
-            }
+            if (this.game.currentTick >= this.resumeUntilTick) this.finishResume();
+
             if (this.gameSpeedChanged) {
                 this.game.speed.value = this.game.desiredSpeed.value;
                 this.computeGameTurn(this.game.speed.value);
@@ -188,6 +192,56 @@ export class SoloPlayTurnManager {
         }
 
         return true;
+    }
+
+    private finishResume(): void {
+        try {
+            if (this.resumeWorldState !== undefined) {
+                if (!this.resumeWorldStateRestorer) {
+                    this.errorState = true;
+                    throw new Error("Saved world state cannot be restored");
+                }
+                try {
+                    this.resumeWorldStateRestorer(this.resumeWorldState);
+                }
+                catch (error) {
+                    this.errorState = true;
+                    throw error;
+                }
+            }
+            if (this.resumeExtensionState !== undefined) {
+                if (!this.resumeStateRestorer) {
+                    this.errorState = true;
+                    throw new Error("Saved extension state cannot be restored");
+                }
+                try {
+                    this.resumeStateRestorer(this.resumeExtensionState);
+                }
+                catch (error) {
+                    this.errorState = true;
+                    throw error;
+                }
+            }
+            if (this.pendingResumeSelections) {
+                if (!this.inputActions.peekAll || !this.inputActions.push || this.inputActions.peekAll().length)
+                    throw Error("Cannot restore pending campaign input over a nonempty action queue");
+                validatePendingSoloCampaignSelections(this.game,this.currentPlayer,this.pendingResumeSelections);
+                const actions=this.pendingResumeSelections.unitIds.map(id=>{
+                    const action=new CampaignSelectionAction(this.game);action.unitId=id;return action;
+                });
+                this.inputActions.push(...actions);
+                this.pendingResumeSelections=undefined;
+            }
+            this.resumeActionsByTick = undefined;
+            this.resumeActionFactory = undefined;
+            this.resumeExtensionState = undefined;
+            this.resumeStateRestorer = undefined;
+            this.resumeWorldState = undefined;
+            this.resumeWorldStateRestorer = undefined;
+        } catch (error) {
+            this.errorState=true;
+            throw error;
+        }
     }
 
     private processActions(actions: any[]): void {

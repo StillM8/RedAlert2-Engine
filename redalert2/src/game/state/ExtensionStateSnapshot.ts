@@ -1,3 +1,4 @@
+import { parsePendingSoloCampaignSelections, validatePendingSoloCampaignSelections, type PendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { allowsNpatchControllerBoarding } from "@/extensions/npatch/ControllerBoarding";
 import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -107,6 +108,8 @@ export interface ExtensionStateSnapshot {
     /** World radar tick cadence and active lightning-outage bindings. */
     radarState?: RadarTraitState;
     triggerState?: unknown;
+    /** Explicit future input; only SoloPlayTurnManager restores the queue. */
+    pendingSoloCampaignSelections?: PendingSoloCampaignSelections;
     objectTechLevelState?: ObjectTechLevelOverrideState;
     countdownTimerState?: CountdownTimerState;
     players: ExtensionStatePlayerEntry[];
@@ -130,6 +133,9 @@ export interface ExtensionStateSnapshot {
 }
 
 export interface ExtensionStateRestoreOptions {
+    /** Solo manager consumes future input; replay viewer explicitly validates
+     * but does not enqueue it. Other snapshot callers must reject it. */
+    pendingSelectionPolicy?: "solo-resume" | "viewer";
     /** Reject unresolved references before mutating anything. */
     strict?: boolean;
     animationDamageContext?: AresAnimationDamageRestoreContext;
@@ -614,7 +620,16 @@ export function restoreExtensionState(
     options: ExtensionStateRestoreOptions = {},
 ): void {
     const parsed = parseSnapshot(snapshot);
+    const pendingSelections=parsePendingSoloCampaignSelections(parsed.pendingSoloCampaignSelections);
     const strict = options.strict === true;
+    if (pendingSelections) {
+        if (!strict || (options.pendingSelectionPolicy !== "solo-resume" && options.pendingSelectionPolicy !== "viewer"))
+            throw Error("Pending solo campaign selections require an explicit solo resume or viewer inspection");
+        validatePendingSoloCampaignSelections(game,game.getSoloCampaignHuman?.(),pendingSelections,
+            options.pendingSelectionPolicy === "viewer");
+        // The solo turn manager separately enqueues these after strict restore;
+        // a viewer inspects only the already committed simulation boundary.
+    }
     const heldControllers=prepareNpatchHeldControllerRestore(game,parsed);
     const resolveMindControlObject=(id:number)=>resolveObjectById(game,id)??heldControllers.get(id);
     const playerList = game?.playerList?.getAll?.() ?? [];

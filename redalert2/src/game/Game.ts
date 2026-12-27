@@ -536,9 +536,12 @@ export class Game {
             player.mapHouse && !player.isAi && !player.isNeutral && !player.isObserver);
         return humans.length === 1 ? humans[0] : undefined;
     }
+    canDispatchCampaignSelection(unit: any, actor:any): boolean {
+        return Boolean(actor && actor === this.getSoloCampaignHuman() &&
+            this.canDispatchObjectSelected(unit, actor));
+    }
     dispatchCampaignSelection(unit: any, actor: any): void {
-        if (actor && actor === this.getSoloCampaignHuman() &&
-            this.canDispatchObjectSelected(unit, actor)) {
+        if (this.canDispatchCampaignSelection(unit,actor)) {
             this.events.dispatch(new ObjectSelectedEvent(unit, actor));
         }
     }

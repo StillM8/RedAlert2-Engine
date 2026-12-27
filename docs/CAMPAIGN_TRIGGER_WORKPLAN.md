@@ -537,3 +537,64 @@ Local target scenario results and platform:
 ```
 
 Keep raw proprietary map content and personal paths out of public issues.
+
+
+### Checkpoint before queued solo selection reaches the next turn
+
+The authored Chromium gate initially saved at tick 3 just after selecting
+two couriers, before the next simulation turn. The UI selection appeared
+in the strict world snapshot, but the queue was absent from recorded
+history. Cold load showed the original tick-3 state; the next live turn
+transferred both couriers while the loaded turn transferred neither.
+
+GameScreen checkpoints now capture a separate version-1
+`pendingSoloCampaignSelections` payload in the extension snapshot only
+for eligible explicit solo campaign input: tick, canonical local human
+PlayerList slot, and ordered unique unit IDs matching the complete current
+local selected set. Inputs must exclusively be CampaignSelectionAction
+instances; mixed or other pending solo campaign actions, duplicate/stale
+selection or missing strict snapshots reject the save rather than silently
+keep a partial queue. Ordinary non-solo queues retain their prior behavior.
+The background save catches this diagnostic and leaves the prior checkpoint
+intact. No replay wire version changes and no speculative command is appended
+to past action history.
+
+On solo catch-up the payload must match the exact saved tick, canonical
+authored local human, strict world and extension snapshots, an empty input
+queue, and no historical action record at or beyond that frontier. The
+fully reconstructed selected set must exactly match valid spawned owned
+world objects and their actual owner roster references. The same queued
+actions are re-enqueued in stored order without dispatching them or
+advancing the simulation at restore. At tick zero the restore-only
+frontier completes before the first simulation tick. The next live turn
+then records and processes each action exactly once at that tick, after
+which the future-input payload disappears. Re-saving at the same boundary
+keeps the stored order even when the restored UI selection is sorted by ID.
+Order is explicit saved future input, not authenticated prior replay history:
+a valid permutation of the same selected set is allowed. Direct/manual
+extension-state restores reject the payload; the actual solo-resume
+callback must explicitly opt in to validating it, and the solo manager
+enqueues only after both snapshots restore. Replay viewers explicitly
+validate the canonical selected roster and tick but do not enqueue this
+future input or fabricate a local player. Invalid shape/version/tick/owner, duplicate
+or unrelated/missing target IDs, extra keys, conflicting future history,
+missing world snapshot, non-solo session and an already populated queue
+are rejected; validation has not been weakened.
+
+The offline gate
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-queued-selection-save.ts`
+from `redalert2/` uses actual GameScreen.saveGame, ReplayManager and OPFS
+in a colliding-nickname authored campaign with a cold factory/solo
+reconstruction. It saves tick 3 before processing selection, then saves
+tick 4 after processing the two records and a fresh page continues with
+both other runs. Five subsequent turns include the linked return exactly
+once and exact full-state hashes. The headless tests also exercise
+reverse ordered input, tick-zero restore-only behavior and safe rejection
+of unsupported mixed/displaced/duplicate input. Full renderer/UI loading,
+general future order queues and original missions remain unqualified.
+
+Separate observed candidate: ActionsApi's ordinary order creation still
+uses strict getPlayerByName on the local display nickname and therefore
+throws when the real authored human and enemy both use Guard. This batch
+does not change generic player identity or order execution; the mixed order
+negative control uses a distinct Commander display nickname instead.

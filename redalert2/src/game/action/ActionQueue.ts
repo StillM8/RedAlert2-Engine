@@ -7,6 +7,9 @@ export class ActionQueue {
     push(...actions: Action[]): void {
         this.actions.push(...actions);
     }
+    peekAll(): readonly Action[] {
+        return [...this.actions];
+    }
     getLast(): Action | undefined {
         return this.actions[this.actions.length - 1];
     }
