@@ -196,6 +196,9 @@ export class SuperWeaponFxHandler {
     }
     disposeChronoSphereAnim(): void {
         const anim = this.chronoSphereAnim;
+        // Targeting can be abandoned before a later launch or host teardown.
+        // Retire the preview reference before releasing its scene resources.
+        this.chronoSphereAnim = undefined;
         if (anim) {
             this.renderableManager.getRenderableContainer()?.remove(anim);
             anim.dispose();
