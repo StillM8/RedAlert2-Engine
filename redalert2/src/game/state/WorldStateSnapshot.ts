@@ -229,6 +229,9 @@ function captureObjectCore(object: any): Record<string, unknown> {
     if (object?.poweredTrait && typeof object.poweredTrait.isPoweredOn === "function") {
         core.poweredOn = object.poweredTrait.isPoweredOn(false);
     }
+    // B66 ordinary emitted-shot provenance is canonical in-flight but
+    // the general active-projectile restore codec is not yet qualified.
+    if (object?.isProjectile?.() && object.npatchGarrisonFiring) core.npatchGarrisonFiringPending = true;
     // The Ares wave's own state: the remaining energy and the age decide
     // how the wave behaves, so a save taken mid-wave has to carry them.
     if (object?.isProjectile?.() && typeof object.captureAresWaveState === "function") {
@@ -385,6 +388,9 @@ function parseObjectState(value: unknown, label: string): WorldObjectState {
     if (typeof candidate.spawned !== "boolean" || !candidate.core || !Array.isArray(candidate.traits)) {
         throw new Error(`Invalid world state ${label}`);
     }
+    if (candidate.core.npatchGarrisonFiringPending !== undefined &&
+        (candidate.type !== ObjectType.Projectile || candidate.core.npatchGarrisonFiringPending !== true))
+        throw Error("Invalid world state: active garrison firing marker");
     const originalCountry = candidate.core.initialFactoryOwnerId;
     if (originalCountry !== undefined && (candidate.type !== ObjectType.Building ||
         (originalCountry !== null && (typeof originalCountry !== "string" || !originalCountry.length)))) {
@@ -995,6 +1001,9 @@ function prepareCrates(parsed: WorldStateSnapshot, game: any, resolve: (id: numb
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const parsed = parseWorldState(state);
     const strict = options.strict === true;
+    if ([...parsed.objects,...parsed.limboObjects].some(o=>o.core.npatchGarrisonFiringPending===true) ||
+        game?.world?.getAllObjects?.().some((o:any)=>o.isProjectile?.() && o.npatchGarrisonFiring))
+        throw Error("Cannot restore active #169 garrison projectile: fire-time state not qualified");
     const playerList = game?.playerList?.getAll?.() ?? [];
     const resolvePlayer = options.resolvePlayerByIndex ?? ((index: number) => playerList[index]);
     const resolveObject = options.resolveObjectById ?? ((id: number) => {

@@ -2,14 +2,16 @@ import {
     createAresKillAttribution, resolveAresVeterancyRecipients,
     type AresKillAttribution, type AresVeterancyRecipient,
 } from "@/extensions/ares/AresVeterancy";
+import {validNpatchGarrisonRecipient,type GarrisonFiringAttribution} from "@/extensions/npatch/GarrisonFireAttribution";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { VeteranLevel } from "./gameobject/unit/VeteranLevel";
 
-export interface KillAttribution extends AresKillAttribution { firingPassenger?: any }
+export interface KillAttribution extends AresKillAttribution { firingPassenger?: any; firingGarrison?: GarrisonFiringAttribution }
 
 export function createKillAttribution(killer: any): KillAttribution {
     return { ...createAresKillAttribution(killer),
-        firingPassenger: killer?.obj?.openToppedTrait?.getFiringPassenger?.(killer.weapon) };
+        firingPassenger: killer?.obj?.openToppedTrait?.getFiringPassenger?.(killer.weapon),
+        ...(killer?.npatchGarrisonFiring ? {firingGarrison:killer.npatchGarrisonFiring} : {}) };
 }
 
 export function resolveKillRecipients(attribution: KillAttribution, game?: {
@@ -18,6 +20,10 @@ export function resolveKillRecipients(attribution: KillAttribution, game?: {
 }): readonly AresVeterancyRecipient[] {
     const {source, firingPassenger: passenger, spawner} = attribution;
     if (game?.rules?.npatchEdition !== "extended-169") return resolveAresVeterancyRecipients(attribution, game);
+    if (attribution.firingGarrison) {
+        return validNpatchGarrisonRecipient(attribution.firingGarrison)
+            ? [{object:attribution.firingGarrison.occupant,multiplier:1}] : [];
+    }
     let recipients: readonly AresVeterancyRecipient[];
     if (source?.isVehicle?.() &&
         source.rules.openTopped && source.rules.trainPassengers && passenger) {

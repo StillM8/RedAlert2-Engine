@@ -147,14 +147,16 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.xp = candidate.xp;
     }
     [NotifyTargetDestroy.onDestroy](source: GameObject, target: GameObject, weapon?: Weapon, gameManager?: GameManager, attribution?: KillAttribution): void {
-        if (source.isDestroyed && !source.isCrashing)
+        const actualSource = gameManager?.rules?.npatchEdition === "extended-169"
+            ? attribution?.firingGarrison?.occupant ?? source : source;
+        if (actualSource.isDestroyed && !actualSource.isCrashing)
             return;
         if (!target.isTechno())
             return;
         if (target.rules.dontScore || target.rules.insignificant)
             return;
-        const isParasiteKill = weapon?.warhead.rules.parasite === true && source.rules.organic;
-        if (isParasiteKill || gameManager?.areFriendly(source, target)) {
+        const isParasiteKill = weapon?.warhead.rules.parasite === true && actualSource.rules.organic;
+        if (isParasiteKill || gameManager?.areFriendly(actualSource, target)) {
             return;
         }
         const killAttribution = attribution ?? createKillAttribution({ obj: source, weapon });

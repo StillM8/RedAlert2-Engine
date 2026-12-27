@@ -1,3 +1,4 @@
+import type { GarrisonFiringAttribution } from "@/extensions/npatch/GarrisonFireAttribution";
 import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
 import { GameObject } from './GameObject';
 import { ObjectType } from '@/engine/type/ObjectType';
@@ -65,6 +66,7 @@ export enum ProjectileState {
 }
 export class Projectile extends GameObject {
     private _fromObject?: any;
+    public npatchGarrisonFiring?: GarrisonFiringAttribution;
     private tileOccupation: TileOccupation;
     private state: ProjectileState;
     private detonationTimer: number;
@@ -359,7 +361,10 @@ export class Projectile extends GameObject {
      * disagree about them are not in the same game.
      */
     getHash(): number {
-        const base = super.getHash();
+        const objectHash = super.getHash();
+        const attribution = this.npatchGarrisonFiring;
+        const base = attribution ? fnv32aStrings([objectHash, "npatch-garrison-shot", attribution.occupant.id,
+            attribution.owner.playerListIndex]) : objectHash;
         if (!this.waveState) {
             return base;
         }
@@ -978,6 +983,7 @@ export class Projectile extends GameObject {
             weapon: weapon.rules,
             player: this.fromPlayer,
             obj: this.fromObject,
+            ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
         };
         if (decision.kind === "occupant-fatal") {
             warhead.inflictDamage(Number.POSITIVE_INFINITY, occupant, weaponInfo, game, true);
@@ -1291,6 +1297,7 @@ export class Projectile extends GameObject {
                     weapon: weapon,
                     obj: this.fromObject,
                     projectileImpactMoneySettled: true,
+                    ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
                     if (!isAresActiveFirestormWall(object, this.fromPlayer)) return true;
                     const coefficient = game.rules.general.damageToFirestormDamageCoefficient ?? 1;

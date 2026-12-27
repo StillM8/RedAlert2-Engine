@@ -1,3 +1,4 @@
+import {captureNpatchGarrisonFiringAttribution,type GarrisonFiringAttribution} from "@/extensions/npatch/GarrisonFireAttribution";
 import { authoredWeaponAmmo, weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { getNpatchRofBurstDelay, usesNpatchAlternateBurstFlh } from "@/extensions/npatch/BurstRof";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
@@ -70,6 +71,7 @@ interface GameObject {
         removeOwnedObject(obj: GameObject): void;
     };
     baseDamageMultiplier?: number;
+    npatchGarrisonFiring?: GarrisonFiringAttribution;
     isBuilding(): boolean;
     isUnit(): boolean;
     isAircraft(): boolean;
@@ -497,6 +499,8 @@ export class Weapon {
         }
         const projectile = spawnedProjectile ??
             engine.createProjectile(this.projectileRules.name, gameObject, this, target, false);
+        const garrisonFiring = captureNpatchGarrisonFiringAttribution(engine.rules?.npatchEdition, gameObject, this);
+        if (garrisonFiring && !projectile.isAircraft()) projectile.npatchGarrisonFiring = garrisonFiring;
         projectile.baseDamageBonus = shotBonus;
         projectile.prismBeamThicknessOffset = options.beamThicknessOffset ?? 0;
         if (!projectile.isAircraft()) {

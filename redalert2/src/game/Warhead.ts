@@ -261,6 +261,7 @@ interface WarheadRules extends ShieldWarheadFilter {
     aresExtension?: AresWarheadExtensionRules;
 }
 interface WeaponInfo {
+    npatchGarrisonFiring?: import("@/extensions/npatch/GarrisonFireAttribution").GarrisonFiringAttribution;
     ordinaryProjectileImpact?: boolean;
     /** The projectile already settled its separate per-detonation effects. */
     readonly projectileImpactMoneySettled?:boolean;
