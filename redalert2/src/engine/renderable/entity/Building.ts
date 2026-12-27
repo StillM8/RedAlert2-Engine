@@ -1199,6 +1199,17 @@ export class Building {
                 }
             });
     }
+    /** #169 B95: before an engineer claims a passive income structure,
+     * keep the primary pump animation at its authored resting frame even if
+     * its damaged art normally permits animation without power. Other active
+     * decoration keeps its own authored power/presentation rules. */
+    private shouldHoldNeutralDerrickPump():boolean {
+        const object=this.gameObject, rules=this.objectRules;
+        return this.rules?.npatchEdition==="extended-169" &&
+            object?.owner?.isNeutral===true && !!object.oilDerrickTrait &&
+            rules?.capturable===true && rules.needsEngineer===true &&
+            rules.produceCashAmount>0 && rules.produceCashDelay>0;
+    }
     setPowered(r) {
         if (((this.powered = r),
             this.currentAnimType === A.AnimationType.IDLE &&
@@ -1219,8 +1230,8 @@ export class Building {
                 let i = this.animations.get(e);
                 i &&
                     (!r &&
-                        this.animArtProps.getByType(A.AnimationType.ACTIVE)[t]
-                            .pauseWhenUnpowered
+                        (this.animArtProps.getByType(A.AnimationType.ACTIVE)[t]
+                            .pauseWhenUnpowered || (t === 0 && this.shouldHoldNeutralDerrickPump()))
                         ? i.pause()
                         : i.unpause());
             });
