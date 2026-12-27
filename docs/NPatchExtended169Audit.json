@@ -1243,7 +1243,15 @@
       "item": "MCV/conyard type select",
       "acceptance": "Check original command's exclusion of other MCV/conyard selections as specified; exact cross-type scope needs native trace.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBaseTypeSelect.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-base-type-select.ts",
+        "notes": "NPatchExtended169BaseTypeSelect.md",
+        "scope": "Actual local Type Select by command bar and T key; owned ordinary same-name/type construction yard and BaseUnit MCV DeploysInto validated yard no longer add unselected siblings across on-screen/on-map; existing multi-seeds remain, mixed ordinary grows by ordinary siblings. Real badges/ObjectSelected, stock, explicit Ares GroupAs and B78 category controls. Pure no-op hashes unchanged, game/PRNG projections unchanged.",
+        "candidateRevision": "25843f8532dc05593e261833fb1671e5de9d6e66",
+        "limitation": "Exact authored ordinary same-ID cases only; other unlisted or cross-type MCV/yard and mixed authored group interactions, native selection and installed content unqualified."
+      }
     },
     {
       "id": "B46",
@@ -1664,7 +1672,15 @@
       "item": "Building looping fire audio",
       "acceptance": "Terminate firing loop on selling active gattling building.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSellingGattlingLoop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-selling-gattling-loop.ts",
+        "notes": "NPatchExtended169SellingGattlingLoop.md",
+        "scope": "Genuine Blue sale starts BuildDown at tick31 on live firing IsGattling building; baseline own symbolic loop stops next regular poll tick32, candidate at actual sale-start event31 exactly once, unrelated loop continues, foreign sale denied, actual refund100 tick57 with no later shots. Stock/non-gattling and one-shot controls, duplicate event idempotent,252 exact gameplay hashes and 10-shot traces each identical. No audio loaded or played.",
+        "candidateRevision": "18687034f74973955fee3a7f47cd967204501476",
+        "limitation": "Only immediate own active symbolic handle retirement on actual sale BuildDown; native playback/decay, armed morph, arbitrary loop lifecycle and original assets unqualified."
+      }
     },
     {
       "id": "B74",
@@ -1680,7 +1696,15 @@
       "item": "Traction link presence",
       "acceptance": "Check visible beam when target is being levitated.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTraction.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-traction.ts",
+        "notes": "NPatchExtended169TractionLink.md",
+        "scope": "Existing actual ordinary ground single MagBeam/IsLocomotor logical hold ticks29–68 after transient event28, no live projectile during hold; scoped #169 presentation line follows genuine source/target movement, actual camera departure/return, local independent shroud/cloak endpoints, observer, release and lethal endpoint removal. 6 baseline missing-link reds/5 controls,11 exact browser and776 paired gameplay/PRNG/trait/HP/position/event samples unchanged. Read-only lifter/shroud accessors only.",
+        "candidateRevision": "b34b18a8be873a6f7c1472fc63fa0c441ea3b5f9",
+        "limitation": "Existing logical suspension (sim altitude remains0), synthetic cyan visible link, sole uncomplicated ground source; native physical lifting, beam geometry/style, compound weapons, unusual endpoints and actual original content unqualified."
+      }
     },
     {
       "id": "B76",
