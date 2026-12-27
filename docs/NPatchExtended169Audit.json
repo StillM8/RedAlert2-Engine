@@ -1800,7 +1800,15 @@
       "item": "Special-target selection cleanup",
       "acceptance": "Switch from selected superweapon to repair, sell or control group; clear targeting circle.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSpecialTargetCleanup.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-special-target-cleanup.ts",
+        "notes": "NPatchExtended169SpecialTargetCleanup.md",
+        "scope": "Actual Chronosphere source preview, repair/sell HUD or populated numeric recall remove the target mesh and reset mode/pointer in #169 and stock (already correct baseline); adjacent stale resource double disposal after genuine later activation/teardown fixed exactly once, legitimate repair/sell target actions and group movement preserved. Empty group retains preview until explicit cancellation; simulation hashes unchanged except ordinary expected selection/warp.",
+        "candidateRevision": "3beda6b73a00547bda220f8a899b3cf200606fc9",
+        "limitation": "Other reference-circle visuals, arbitrary superweapon modes and native input/rendering unqualified."
+      }
     },
     {
       "id": "B90",
@@ -1861,7 +1869,15 @@
       "item": "Neutral derrick animation",
       "acceptance": "Damaging uncaptured oil structure does not start pumping animation.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNeutralDerrick.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-neutral-derrick.ts",
+        "notes": "NPatchExtended169NeutralDerrick.md",
+        "scope": "Genuine #169 neutral capturable engineer-required positive recurring income trait damaged 200→80, primary damaged pump animation holds frame1 while decorative secondary animates; actual engineer capture resumes frames1–5 and payouts +5 at ticks77/87. Stock, preowned, noncash neutral and authored powered-art controls preserved; all 14 game phase hashes and economic/HP/owner states match baseline, individual render samples hash-neutral.",
+        "candidateRevision": "a1bca8ba3b16aeb0304183c65a7f5bcb3071b21e",
+        "limitation": "Only primary ordinary cash pump pause during unpowered neutral ownership; native artwork, delayed/random loops, additional cash variants, arbitrary owner/power transitions and installed parity unqualified."
+      }
     },
     {
       "id": "B96",
