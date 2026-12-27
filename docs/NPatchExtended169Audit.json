@@ -1286,7 +1286,14 @@
       "item": "Nested transport link endpoint",
       "acceptance": "Render mind link from outer vehicle when inner transport loads into landing craft.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNestedControllerLinks.test.ts",
+        "notes": "NPatchExtended169NestedControllerLinks.md",
+        "scope": "Actual held controller with reciprocal spawned target, ground VAN actually nests into amphibious hover landing craft, selected outer live endpoint follows actual movement then returning to inner/on-foot endpoint through unload; nested death and target death clean up.",
+        "candidateRevision": "bfc26ee76190f7a8dcee2484ea6651667fedc922",
+        "limitation": "Explicit #169 renderer geometry only; no native pixels, arbitrary nesting, nested checkpoint, other carrier classes, bridge/air routes or B64 separate hidden marker."
+      }
     },
     {
       "id": "B63",
@@ -1294,7 +1301,14 @@
       "item": "Transport link selection",
       "acceptance": "Selecting the carrier can display its rider's mind link.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNestedControllerLinks.test.ts",
+        "notes": "NPatchExtended169NestedControllerLinks.md",
+        "scope": "Selected actual direct or one-level nested held infantry controller carrier provides real link effect; unselected/wrong host/enemy viewer, unlinked cargo, stock, controlled subject death and hostile cloaked-subject controls.",
+        "candidateRevision": "bfc26ee76190f7a8dcee2484ea6651667fedc922",
+        "limitation": "Explicit #169 renderer geometry only; no native pixels, arbitrary nesting, nested checkpoint, other carrier classes, bridge/air routes or B64 separate hidden marker."
+      }
     },
     {
       "id": "B64",
