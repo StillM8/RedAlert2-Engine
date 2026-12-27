@@ -1,0 +1,13 @@
+# NPatch Extended #169: blocked voluntary garrison evacuation (B52)
+
+[LH_Mouse's #169 manual, bug 52](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) (dated 2010-12-30) identifies the original game's voluntary evacuation of a fully enclosed garrison: when infantry have no available exit, the occupant list must remain intact.
+
+The existing shared engine correctly preserves occupants in an ordinary voluntary Deploy order. Exact Batch 25 parent `89ba1dfc70b5959aa8e6ebe00be55f35fdadf3aa`, tree `207d0d99d57ab21b982e39d0397bcd359f890933` passes the independently authored runtime checks without production changes or a peer-profile fingerprint change.
+
+## Authored skirmish behavior
+
+Two actual infantry enter a 1×1 shelter through the only open neighbor. Seven solid structures enclose the other adjacent tiles. An ordinary player Move order moves a real vehicle onto the remaining opening at [24,22], verified by the actual terrain obstacle query. Targeted self-Deploy orders (the same order used when clicking the occupied building) at ticks 222 and 252 both execute but leave the identical two infantry in limbo, with unchanged health, ownership, entry order and original retained owner. There is no unit spawn or destruction, including after another 60 simulation ticks. This proves the command is not simply dropped.
+
+The vehicle then moves away. At tick 432 another actual voluntary evacuation releases the identical two infantry at the sole opening, with one spawn each, 100 HP apiece, and no death. The formerly neutral shelter returns to its original neutral owner; the separately tested permanently player-owned shelter remains owned. Both original infantry subsequently re-enter successfully via normal orders. All four profile/ownership combinations pass. A strict extension state rebind at the blocked boundary into an independently constructed same-order world compares every tick through further failed evacuation, actual opening and successful release.
+
+The bounded fixture and offline runner are `redalert2/src/test/game/NpatchBlockedGarrison.test.ts` and `redalert2/scripts/qualify-npatch-blocked-garrison.ts`. The game and related scoped suite passed 39 tests / 585 assertions. Both TypeScript configurations passed. Five offline Chromium authored scenarios passed, including 210 strict per-tick state/hash comparisons through the blocked retry, movement, real opening and successful evacuation; no page errors, sockets or external requests. This is evidence-only for ordinary voluntary commands and a complete eight-neighbor enclosure; partial capacity, destruction/automatic health-threshold ejection, large irregular foundations, native graphics/audio and native/full-save/stock-client parity remain outside its scope.

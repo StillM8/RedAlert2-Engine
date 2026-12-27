@@ -1,3 +1,6 @@
+import { HttpDirectory } from "@/data/vfs/HttpDirectory";
+import { RealFileSystem } from "@/data/vfs/RealFileSystem";
+import { VirtualFile } from "@/data/vfs/VirtualFile";
 import { describe, expect, test } from "bun:test";
 import {
     ACTIVE_CONTENT_STORAGE_KEY,
@@ -352,5 +355,36 @@ test("an existing incomplete package cannot be selected using its SDK display ma
             await expect(registry.resolveSelection({location:location(`?content=mod:${mod}`),storage}))
                 .resolves.toMatchObject({kind:"builtin",rejectedPackage:{modId:mod,issue:"invalid-record"}});
         }
+    });
+});
+// Independent review of the actual registry and HTTP VFS path, no network.
+// Windows-equivalent duplicate root archive names are valid syntax but
+// ambiguous in the runtime's existing exact-key resolver.
+const duplicated = [...ra2,"RA2.MIX"];
+test("ambiguous served required root must not claim served-only base ready",async()=>{
+    await withFixture({served:{files:duplicated}},async ({urls})=>{
+        const registry=new ContentRegistry(),library=await registry.listLibrary();
+        const served=new HttpDirectory(baseUrl,duplicated);
+        const rfs=new RealFileSystem();rfs.addHttpDirectory(served);
+        expect(served.has("ra2.mix")).toBe(false);
+        await expect(rfs.openFile("ra2.mix")).rejects.toThrow();
+        const item=lookup(library,"builtin:ra2");
+        expect(urls).toEqual([baseUrl+"/manifest.json"]);
+        expect(item).toMatchObject({installed:false,status:"needs-base"});
+    });
+});
+test("complete local base still wins over an ambiguous served entry",async()=>{
+    await withFixture({local:ra2,served:{files:duplicated}},async ({urls})=>{
+        const registry=new ContentRegistry(),library=await registry.listLibrary();
+        expect(lookup(library,"mod:ra2-fixture")).toMatchObject({status:"ready",profileId:"ra2"});
+        const served=new HttpDirectory(baseUrl,duplicated);
+        const rfs=new RealFileSystem();rfs.addHttpDirectory(served);
+        // Small in-memory marker only; exercise actual RFS precedence.
+        rfs.addDirectory({getEntries:()=>["ra2.mix"],openFile:async()=>VirtualFile.fromBytes(Uint8Array.of(77),"ra2.mix")} as any);
+        const opened=await rfs.openFile("ra2.mix");
+        expect([...opened.getBytes()]).toEqual([77]);
+        const layers=await rfs.openFilesFromLayers("ra2.mix");
+        expect(layers).toHaveLength(1);expect([...layers[0].file.getBytes()]).toEqual([77]);
+        expect(urls).toEqual([baseUrl+"/manifest.json"]);
     });
 });

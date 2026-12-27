@@ -38,7 +38,7 @@ export interface OrderStateContext {
 function isOrderType(value: unknown): value is OrderType {
     return Number.isSafeInteger(value) &&
         (value as number) >= 0 &&
-        (value as number) <= OrderType.DetonateBomb;
+        (value as number) <= OrderType.Carryall;
 }
 
 export function captureOrderTarget(target: any): OrderTargetState | null {

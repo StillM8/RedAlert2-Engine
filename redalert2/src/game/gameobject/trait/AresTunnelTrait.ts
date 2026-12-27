@@ -1,136 +1,130 @@
-import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
-import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
-import { NotifyUnspawn } from "@/game/gameobject/trait/interface/NotifyUnspawn";
+import { NotifyDestroy } from "./interface/NotifyDestroy";
+import { NotifyUnspawn } from "./interface/NotifyUnspawn";
+import { NotifySell } from "./interface/NotifySell";
+import { EnterTransportEvent } from "@/game/event/EnterTransportEvent";
+import { LeaveTransportEvent } from "@/game/event/LeaveTransportEvent";
+import { BuildStatus } from "@/game/gameobject/Building";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
+import { normalizeAresTunnelName,type AresTunnelType } from "@/extensions/ares/AresTunnelTypes";
+import type { AresTunnelNetworksTrait } from "@/game/player/trait/AresTunnelNetworksTrait";
 
-/**
- * Antares `Tunnel`: a building that is an entrance to a tunnel network.
- *
- * Antares groups tunnel buildings by the tunnel type they name. Friendly
- * infantry that enters one tunnel building is carried through the network
- * and comes out at another tunnel building of the same type.
- *
- * The engine's tunnel support is the Tunnel *locomotor* for mobile units,
- * which is a different mechanic. This trait implements the building side:
- * the network membership, the passenger list and the transfer between two
- * tunnel buildings of the same type.
- */
-
-/** The tunnel type a building belongs to, or undefined when it is not a tunnel. */
-export function getAresTunnelType(building: any): string | undefined {
-    const tunnel = building?.rules?.aresBuilding?.tunnel;
-    if (!tunnel) {
-        return undefined;
-    }
-    return tunnel.trim().toLocaleLowerCase("en-US");
+/** Raw authored identity, for diagnostics/lookup. Runtime entrance requires a
+ * declared type and a valid BuildingType (see resolveAresTunnelType). */
+export function getAresTunnelType(building:any):string|undefined{
+    return normalizeAresTunnelName(building?.rules?.aresBuilding?.tunnel)||undefined;
 }
-
-/** True when the building is a tunnel entrance. */
-export function isAresTunnelBuilding(building: any): boolean {
-    return getAresTunnelType(building) !== undefined;
+export function isAresTunnelBuilding(building:any):boolean{return getAresTunnelType(building)!==undefined;}
+export function findAresTunnelNetwork(building:any):any[]{
+    const type=getAresTunnelType(building),owner=building?.owner;
+    if(!type||!owner?.buildings)return [];
+    return [...owner.buildings as Iterable<any>].filter(candidate=>candidate!==building&&!candidate.isDestroyed&&candidate.isSpawned&&getAresTunnelType(candidate)===type)
+        .sort((a,b)=>String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase(),"en")||a.id-b.id);
 }
-
-/**
- * Find the tunnel buildings of the same house that share a tunnel type.
- *
- * The result is sorted by the building's name so the choice of exit is
- * deterministic in a lockstep multiplayer game.
- */
-export function findAresTunnelNetwork(building: any): any[] {
-    const tunnelType = getAresTunnelType(building);
-    if (!tunnelType) {
-        return [];
+/** An ordinary ground tunnel entrance. Passenger state lives once on the
+ * current house, not on a chosen building. There is no movement/intermediate
+ * travel between entrances. */
+export class AresTunnelTrait implements NotifyDestroy,NotifyUnspawn,NotifySell {
+    constructor(private readonly building:any,readonly definition:AresTunnelType){}
+    private network(owner=this.building.owner):AresTunnelNetworksTrait|undefined{return owner?.aresTunnelNetworksTrait;}
+    private otherEntrances(owner=this.building.owner):boolean{
+        return [...(owner?.buildings??[])].some((b:any)=>b!==this.building&&b.owner===owner&&b.isSpawned&&!b.isDestroyed&&!b.isDisposed&&
+            b.tunnelTrait?.definition.name===this.definition.name);
     }
-    const owner = building?.owner;
-    if (!owner?.buildings) {
-        return [];
+    private isReady():boolean{
+        const b=this.building;
+        return !!(b.isSpawned&&!b.isDestroyed&&!b.isDisposed&&b.buildStatus===BuildStatus.Ready&&!b.warpedOutTrait?.isActive?.());
     }
-    return [...owner.buildings as Iterable<any>]
-        .filter((candidate: any) =>
-            candidate !== building &&
-            !candidate.isDestroyed &&
-            candidate.isSpawned &&
-            getAresTunnelType(candidate) === tunnelType)
-        .sort((left: any, right: any) => {
-            const leftName = String(left?.name ?? "").trim().toLocaleLowerCase("en-US");
-            const rightName = String(right?.name ?? "").trim().toLocaleLowerCase("en-US");
-            if (leftName !== rightName) {
-                return leftName < rightName ? -1 : 1;
-            }
-            return (left?.id ?? 0) - (right?.id ?? 0);
-        });
-}
-
-/**
- * The trait that owns a tunnel building's network membership and its
- * passengers.
- */
-export class AresTunnelTrait implements NotifySpawn, NotifyUnspawn, NotifyDestroy {
-    private building: any;
-    private passengers: any[] = [];
-    constructor(building: any) {
-        this.building = building;
+    getPassengers():readonly any[]{return this.network()?.getPassengers(this.definition.name)??[];}
+    hasPassenger(passenger:any):boolean{return this.getPassengers().includes(passenger);}
+    canEnter(passenger:any):boolean{
+        const size=Number(passenger?.rules?.size);
+        return this.isReady()&&passenger?.owner===this.building.owner&&passenger.zone===ZoneType.Ground&&
+            !passenger.onBridge&&!passenger.rules?.balloonHover&&!passenger.rules?.naval&&
+            !passenger.mindControllableTrait?.isActive?.()&&!passenger.mindControllerTrait?.isActive?.()&&
+            !(passenger.transportTrait?.units?.length)&&size<=this.building.rules.sizeLimit&&
+            this.network()?.canEnter(this.definition.name,passenger)===true;
     }
-    /** The passengers currently inside the tunnel. */
-    getPassengers(): any[] {
-        return [...this.passengers];
-    }
-    [NotifySpawn.onSpawn](): void {
-        this.passengers = [];
-    }
-    [NotifyUnspawn.onUnspawn](): void {
-        this.passengers = [];
-    }
-    /**
-     * Antares kills the passengers when the last tunnel of a network is lost.
-     * A tunnel that is still part of a network hands its passengers over to
-     * the remaining tunnels instead.
-     */
-    [NotifyDestroy.onDestroy](target: any, context: any): void {
-        const network = findAresTunnelNetwork(target);
-        if (network.length === 0) {
-            for (const passenger of this.passengers) {
-                context?.destroyObject?.(passenger);
-            }
-            this.passengers = [];
-            return;
-        }
-        // Hand the passengers to the next tunnel of the network so they are
-        // not lost when this entrance dies.
-        const next = network[0];
-        const nextTrait = next?.tunnelTrait;
-        if (nextTrait) {
-            nextTrait.passengers.push(...this.passengers);
-        }
-        this.passengers = [];
-    }
-    /**
-     * Move a passenger into the tunnel network.
-     */
-    enterTunnel(passenger: any, world: any): boolean {
-        if (!passenger || passenger.isDestroyed) {
-            return false;
-        }
-        this.passengers.push(passenger);
-        world?.unspawnObject?.(passenger);
+    enterTunnel(passenger:any,world:any):boolean{
+        if(!this.canEnter(passenger))return false;
+        const group=world.getUnitSelection()?.getOrCreateSelectionModel(passenger)?.getControlGroupNumber();
+        world.limboObject(passenger,{selected:false,controlGroup:group,inTransport:true});
+        passenger.limboData.tunnelType=this.definition.name;
+        this.network()!.add(this.definition.name,passenger);
+        world.events.dispatch(new EnterTransportEvent(this.building));
         return true;
     }
-    /**
-     * Release a passenger at the given exit tunnel.
-     */
-    exitTunnel(passenger: any, exit: any, world: any): boolean {
-        const index = this.passengers.indexOf(passenger);
-        if (index === -1) {
-            return false;
+    canEject():boolean{return this.isReady()&&this.getPassengers().length>0;}
+    private exitTile(passenger:any,world:any):any{
+        const map=world.map,b=this.building;
+        // Ordinary ground perimeter only. No teleport into a blocked structure,
+        // water, bridge or occupied cell; a blocked ejection keeps the roster.
+        return new RadialTileFinder(map.tiles,map.mapBounds,b.tile,b.getFoundation(),1,1,tile=>
+            !map.tileOccupation.getBridgeOnTile(tile)&&map.getTileZone(tile,true)===ZoneType.Ground&&
+            map.terrain.getPassableSpeed(tile,passenger.rules.speedType,passenger.isInfantry(),false)>0&&
+            map.terrain.findObstacles({tile,onBridge:undefined},passenger).length===0
+        ).getNextTile();
+    }
+    private release(passenger:any,world:any,network:AresTunnelNetworksTrait):boolean{
+        const tile=this.exitTile(passenger,world);
+        if(!tile)return false;
+        if(passenger.limboData?.tunnelType!==this.definition.name)throw Error("Unresolved Ares tunnel occupant");
+        passenger.position.tileElevation=0;passenger.onBridge=false;passenger.zone=ZoneType.Ground;
+        const limbo=passenger.limboData;
+        network.remove(this.definition.name,passenger);
+        delete limbo.tunnelType;
+        try{world.unlimboObject(passenger,tile);}
+        catch(error){
+            // Preserve the FIFO head if the expected normal spawn did not
+            // occur. Do not duplicate an already-spawned object on failure.
+            if(!passenger.isSpawned){
+                passenger.limboData=limbo;
+                limbo.tunnelType=this.definition.name;
+                network.add(this.definition.name,passenger,true);
+            }
+            throw error;
         }
-        this.passengers.splice(index, 1);
-        if (!exit?.isSpawned) {
-            return false;
-        }
-        world?.spawnObject?.(passenger, exit.tile);
         return true;
     }
-    dispose(): void {
-        this.passengers = [];
-        this.building = undefined;
+    /** Eject FIFO through this selected entrance. A blocked head stays in
+     * limbo; never drop or silently discard it when attempting an exit. */
+    ejectAll(world:any,allowInactive=false,owner=this.building.owner):number{
+        if(!allowInactive&&!this.canEject())return 0;
+        const network=this.network(owner);
+        if(!network)return 0;
+        let count=0;
+        for(const unit of network.getPassengers(this.definition.name)){
+            if(!this.release(unit,world,network))break;
+            count++;
+        }
+        if(count)world.events.dispatch(new LeaveTransportEvent(this.building));
+        return count;
+    }
+    private destroyRoster(world:any,killer:any,owner=this.building.owner):void{
+        const network=this.network(owner);
+        if(!network)return;
+        for(const unit of network.getPassengers(this.definition.name)){
+            network.remove(this.definition.name,unit);
+            if(unit.limboData)delete unit.limboData.tunnelType;
+            // Occupants are already owned but limboed; Game.destroyObject
+            // performs normal kill attribution and removes ownership once.
+            world.destroyObject(unit,killer,true);
+        }
+    }
+    [NotifyDestroy.onDestroy](_target:any,world:any,killer:any):void{
+        if(!this.otherEntrances())this.destroyRoster(world,killer);
+    }
+    [NotifySell.onSell](_target:any,world:any):void{
+        if(!this.otherEntrances())this.ejectAll(world,true);
+    }
+    [NotifyUnspawn.onUnspawn](_target:any,world:any):void{
+        if(!this.otherEntrances()){
+            // Last sold/deleted entrance tries adjacent legal cells. Any
+            // impossible remainder is cleaned up without awarding a phantom kill.
+            this.ejectAll(world,true);this.destroyRoster(world,undefined);
+        }
+    }
+    wouldOrphanOnOwnerChange():boolean{
+        return this.getPassengers().length>0&&!this.otherEntrances();
     }
 }

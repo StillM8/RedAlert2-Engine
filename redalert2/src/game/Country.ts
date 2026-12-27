@@ -1,4 +1,5 @@
 import { ObjectType } from '@/engine/type/ObjectType';
+import type { AresStartInMultiplayerRules } from "@/extensions/ares/AresSideExtensions";
 import { SideType } from '@/game/SideType';
 import type { CountryId, SideId, SideDescriptor } from '@/extensions/ares/AresSides';
 import type { AresCameoSelectionHouse } from '@/extensions/ares/AresCameoSelection';
@@ -6,6 +7,7 @@ interface CountryRules {
     id: CountryId;
     side: SideType;
     sideId: SideId;
+    aresStartInMultiplayer?: AresStartInMultiplayerRules;
     sideDefinition: SideDescriptor;
     name: string;
     uiName: string;
@@ -50,6 +52,9 @@ export class Country {
     }
     get side(): SideType {
         return this.rules.side;
+    }
+    get aresStartInMultiplayer(): AresStartInMultiplayerRules | undefined {
+        return this.rules.aresStartInMultiplayer;
     }
     get sideId(): string {
         return this.rules.sideId;

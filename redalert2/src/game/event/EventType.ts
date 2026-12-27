@@ -94,5 +94,7 @@ export enum EventType {
      * Antares `Message.SilosNeeded`: the house has tiberium in storage but no
      * Silo to convert it, so the message is shown.
      */
-    AresSilosNeeded = 86
+    AresSilosNeeded = 86,
+    PhobosShieldBroken = 87,
+    PhobosImpactCreditDisplay = 88
 }

@@ -74,7 +74,10 @@ export interface VfsResolution {
 interface ArchiveRecord {
     archive: Archive;
     descriptor: ArchiveDescriptor;
+    /** Unique physical mount ID, never reused for a later source. */
     order: number;
+    /** Logical position in the same-priority mount sequence, even if reading was deferred. */
+    precedenceOrder: number;
 }
 
 interface RfsEntryIndex {
@@ -212,6 +215,7 @@ export class VirtualFileSystem {
     private deferredMapArchivesPromise?: Promise<void>;
     private deferredExtraMixFiles = new Map<string, {
         filename: string;
+        precedenceOrder: number;
         rfsFile?: string;
         metadata?: ArchiveMetadata;
     }>();
@@ -224,28 +228,26 @@ export class VirtualFileSystem {
         this.allArchives = new Map<string, ArchiveRecord>();
         this.archivesByPriority = [];
     }
-    private containsFileDirect(filename: string): boolean {
-        const normalized = normalizeGamePath(filename);
-        for (const record of this.archivesByPriority) {
-            if (record.archive.containsFile(normalized)) {
-                return true;
-            }
-        }
-        return false;
-    }
     private resolveFilename(filename: string): string {
         return normalizeGamePath(filename);
     }
-    fileExists(filename: string): boolean {
-        return this.containsFileDirect(this.resolveFilename(filename));
-    }
-    openFile(filename: string): VirtualFile {
-        const resolvedFilename = this.resolveFilename(filename);
+
+    /** Resolve one winning member without opening it or enumerating hash-only MIX archives. */
+    findFileSource(filename: string): { id: number; archive: Archive; path: string } | undefined {
+        const path = this.resolveFilename(filename);
         for (const record of this.archivesByPriority) {
-            if (record.archive.containsFile(resolvedFilename)) {
-                return record.archive.openFile(resolvedFilename);
+            if (record.archive.containsFile(path)) {
+                return { id: record.order, archive: record.archive, path };
             }
         }
+        return undefined;
+    }
+    fileExists(filename: string): boolean {
+        return this.findFileSource(filename) !== undefined;
+    }
+    openFile(filename: string): VirtualFile {
+        const source = this.findFileSource(filename);
+        if (source) return source.archive.openFile(source.path);
         throw new FileNotFoundError(`File "${filename}" not found in VFS`);
     }
     addArchive(
@@ -271,9 +273,11 @@ export class VirtualFileSystem {
                     normalizedName.toLocaleLowerCase("en-US")
                 ? [...inheritedProvenance]
                 : [...inheritedProvenance, normalizedName];
+            const order = this.nextArchiveOrder++;
             const record: ArchiveRecord = {
                 archive,
-                order: this.nextArchiveOrder++,
+                order,
+                precedenceOrder: this.deferredExtraMixFiles.get(gamePathKey(normalizedName))?.precedenceOrder ?? order,
                 descriptor: {
                     id: metadata.id ?? normalizedName,
                     filename: normalizedName,
@@ -290,7 +294,8 @@ export class VirtualFileSystem {
             this.allArchives.set(key, record);
             this.archivesByPriority.push(record);
             this.archivesByPriority.sort((a, b) =>
-                b.descriptor.priority - a.descriptor.priority || a.order - b.order);
+                b.descriptor.priority - a.descriptor.priority ||
+                a.precedenceOrder - b.precedenceOrder || a.order - b.order);
             this.contentGeneration++;
             this.logger.info(`Added archive "${name}" to VFS`);
         }
@@ -635,14 +640,16 @@ export class VirtualFileSystem {
             }
         }
         let loaded = 0;
+        // Equal-priority archives resolve first-in-order. With several explicit
+        // overlays, their most recently mounted directory comes before older ones.
         for (const { file, directoryIndex } of [...selectedByDirectory.values()]
-            .sort((a, b) => a.directoryIndex - b.directoryIndex)) {
+            .sort((a, b) => b.directoryIndex - a.directoryIndex)) {
             const metadata = {
                 ...this.metadataForExtraMix(filename, profile),
                 ...metadataOverrides,
                 // The root installation is the fallback layer; each
                 // explicitly mounted directory after it is an active overlay.
-                layer: directoryIndex === 0
+                layer: directoryIndex <= 0
                     ? ResourceLayer.ModCore
                     : ResourceLayer.ModPatch,
                 source: "mod" as const,
@@ -739,7 +746,10 @@ export class VirtualFileSystem {
         if (this.hasArchive(filename) || this.deferredExtraMixFiles.has(key)) {
             return;
         }
-        this.deferredExtraMixFiles.set(key, { filename, rfsFile, metadata });
+        // Reserve the eager position now. Delaying the read must not let a later
+        // same-priority pack permanently shadow this one. Cache/source IDs are
+        // still unique per actual mount, including multiple physical directories.
+        this.deferredExtraMixFiles.set(key, { filename, rfsFile, metadata, precedenceOrder: this.nextArchiveOrder++ });
     }
     private getCampaignArchiveCandidateNames(profile?: GameProfileDescriptor): string[] {
         const names = new Set<string>();
@@ -800,10 +810,7 @@ export class VirtualFileSystem {
     }
     private getArchiveDescriptor(filename: string): ArchiveDescriptor | undefined {
         const key = gamePathKey(filename);
-        return [...this.allArchives.values()]
-            .filter((record) => gamePathKey(record.descriptor.filename) === key)
-            .sort((left, right) => right.descriptor.priority - left.descriptor.priority || left.order - right.order)
-            .map((record) => record.descriptor)[0];
+        return this.archivesByPriority.find((record) => gamePathKey(record.descriptor.filename) === key)?.descriptor;
     }
     private async loadCampaignArchive(
         filename: string,

@@ -1,3 +1,4 @@
+import { getAresInstalledUpgradeSuperWeaponNames } from "@/extensions/ares/AresSuperWeaponProviders";
 import { resolveAresSuperWeaponAITargeting, type AresSuperWeaponAITargetingProfile } from "@/extensions/ares/AresSuperWeaponAI";
 import { getAresPreferredTargetingCell } from "@/extensions/ares/AresSuperWeaponTargetingCell";
 import { ShroudType } from "@/game/map/MapShroud";
@@ -320,6 +321,7 @@ function worldProviderTargets(world: any, player: any, rules: any): AresSuperWea
             object.rules?.superWeapon2,
             ...(Array.isArray(object.rules?.superWeapons) ? object.rules.superWeapons : []),
             ...(object.superWeaponTraits ?? []).map((trait: any) => trait?.name),
+            ...getAresInstalledUpgradeSuperWeaponNames(object),
         ].filter((value: any) => typeof value === "string")
             .map((value: string) => value.trim().toLocaleLowerCase("en-US"));
         const tile = getObjectTile(object);

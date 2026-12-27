@@ -1,5 +1,5 @@
 import { ObjectType } from "@/engine/type/ObjectType";
-import { getAresSuperWeaponProviderNames } from "@/extensions/ares/AresSuperWeaponProviders";
+import { getAresBuildingSuperWeaponProviderNames } from "@/extensions/ares/AresSuperWeaponProviders";
 import { getBuildingSuperWeaponTraits } from "@/game/gameobject/trait/SuperWeaponTrait";
 
 type TileLike = { rx: number; ry: number; z?: number };
@@ -128,8 +128,7 @@ function matchesConfiguredName(object: any, names: Set<string>): boolean {
 function providerNames(building: any): string[] {
     const traits = getBuildingSuperWeaponTraits(building);
     const traitNames = traits.map(trait => trait?.name).filter(Boolean);
-    if (traitNames.length) return traitNames;
-    return getAresSuperWeaponProviderNames(building?.rules ?? {});
+    return [...traitNames, ...getAresBuildingSuperWeaponProviderNames(building ?? {})];
 }
 
 function getProviderBuildings(owner: any, superWeaponName: string | undefined): any[] {

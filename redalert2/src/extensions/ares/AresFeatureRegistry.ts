@@ -606,12 +606,12 @@ export const DEFAULT_ARES_FEATURES: readonly ExtensionFeature[] = [
     },
     {
         id: "ares.secret-labs",
-        description: "Ares secret-lab capture bonuses",
-        implemented: true,
+        description: "Ares Secret Lab held production plans",
+        implemented: false,
         parserImplemented: true,
         runtimeImplemented: true,
-        tests: ["AresSecretLabs.test.ts", "AresSecretLabPresentation.test.ts", "WorldStateSnapshotQualification.test.ts"],
-        notes: "A `SecretLab=yes` BuildingType pays the capturing house a bonus on capture. `SecretLab.PossibleBoons` accepts `Kind[:argument]` entries (a bare number is a money amount), `SecretLab.GenerateOnCapture` defaults to yes, and `Secret.RequiredHouses`/`Secret.ForbiddenHouses` restrict eligibility with forbidden winning over required. Eligibility is enforced inside the grant itself so a future call site cannot bypass it. The payout rolls from the shared PRNG, so the granted set is hashed and restored through the world snapshot rather than re-rolled on resume; a payout with no placement cell still consumes the roll and is recorded as undelivered. The SECRETLAB presentation is now emitted: the payout plays the authored lab animation and announces the capture, the reveal boon plays the same flourish over the uncovered map, and the selection is part of the grant, so it is hashed and restored with it. The boon vocabulary accepts the content's aliases (Cash/Credits, Veteran/Promotion, Map, Plane) and the veterancy boon promotes the house's units at the requested rank. The remaining gaps are the live map-reveal VISUAL effect (the shroud itself is uncovered) and real target-content verification; AI use and multiplayer certification remain open.",
+        tests: ["AresSecretLabPlanSkirmish.test.ts", "AresSecretLabs.test.ts", "AresSecretLabPresentation.test.ts", "WorldStateSnapshotQualification.test.ts"],
+        notes: "Documented Secret Labs provide a per-building held production plan, not a capture payout. Building-level PossibleBoons, fixed stock plans and General stock fallback are modeled; GenerateOnCapture defaults to no. Candidate selection filters per-boon country eligibility and insufficient RequirementsMet, and capture, loss, paid factory production and strict plan restoration use normal engine paths. Native authoring takes precedence over historical engine-only payouts, which now require explicit LegacySecretLab.Payouts=yes. Authored engine tests are not native or target-content certification; AI valuation, native art/voice, exact stock buildability edge cases and multiplayer remain unqualified.",
     },
     {
         id: "ares.status-effects",

@@ -1,3 +1,6 @@
+import { PhobosImpactCreditDisplayEvent } from "./event/PhobosImpactCreditDisplayEvent";
+import type {ImpactCreditDisplay} from "@/extensions/phobos/ImpactCreditDisplay";
+import { settleImpactMoney } from "@/extensions/phobos/ImpactMoney";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -5,6 +8,7 @@ import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { ScatterTask } from "@/game/gameobject/task/ScatterTask";
 import { BridgeOverlayTypes, OverlayBridgeType } from "@/game/map/BridgeOverlayTypes";
 import { NotifyAttack } from "@/game/trait/interface/NotifyAttack";
+import type { DamageNotificationPolicy } from "@/game/gameobject/trait/interface/NotifyDamage";
 import { ArmorType } from "@/game/type/ArmorType";
 import { CollisionType } from "@/game/gameobject/unit/CollisionType";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
@@ -38,15 +42,24 @@ import { applyAresChronoPrison } from "@/extensions/ares/AresChronoPrisonIntegra
 import { canAffectAresWarheadTarget } from "@/extensions/ares/AresWarheadEffects";
 import { resolveMakeInfantryAnimationChain } from "@/extensions/ares/AresMakeInfantry";
 import { isAresCrashableType } from "@/extensions/ares/AresTechnoUnitRules";
+import { npatchImmediateAirborneDeath } from "@/extensions/npatch/AircraftDeath";
+import { npatchLegacyEmpDuration } from "@/extensions/npatch/LegacyEMP";
+import { npatchBunkerPenetrationMode } from "@/extensions/npatch/BunkerPenetration";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { shouldApplyAresCulling } from "@/extensions/ares/AresWarheadExtensions";
 import type { AresWarheadExtensionRules } from "@/extensions/ares/AresWarheadExtensions";
+import { effectiveShieldArmor, penetratesShield, type ShieldWarheadFilter, type ShieldHitLimits } from "@/extensions/phobos/ShieldRules";
+import type { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
+import { PhobosShieldBrokenEvent } from "@/game/event/PhobosShieldBrokenEvent";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
 interface GameObject {
+    id?: number;
     isSpawned: boolean;
     isDisposed: boolean;
     isDestroyed: boolean;
     isCrashing: boolean;
     healthTrait?: HealthTrait;
+    phobosShieldTrait?: PhobosShieldTrait;
     /** The damage flash, which makes the object show white for a few frames. */
     flashTrait?: {
         flash(durationFrames: number): void;
@@ -80,6 +93,16 @@ interface TechnoObject extends GameObject {
     invulnerableTrait: InvulnerableTrait;
     cloakableTrait?: CloakableTrait;
     veteranTrait?: VeteranTrait;
+    disguiseTrait?:{
+        isDisguised():boolean;
+        removeOnImpact(object:GameObject,world:GameWorld):void;
+    };
+    mindControllableTrait?:{
+        getController():unknown;
+        isPermanent():boolean;
+        restore(world:GameWorld):void;
+    };
+    phobosInnateEffectTrait?:{adjustArmor(damage:number,warhead:string):number};
     aresAttachEffectTrait?: {
         getAggregateMultipliers(): AresAttachEffectAggregateInput;
         apply(
@@ -110,6 +133,7 @@ interface TechnoObject extends GameObject {
         isUnderEMP(): boolean;
         getRemainingFrames?(): number;
         apply(duration: number, cap: number, modifier?: number, sourcePlayer?: any, world?: any): boolean;
+        applyNpatch?(duration: number, sourcePlayer?: any, world?: any): boolean;
     };
     /** The damage flash, which makes the object show white for a few frames. */
     flashTrait?: {
@@ -119,6 +143,7 @@ interface TechnoObject extends GameObject {
 }
 interface UnitObject extends TechnoObject {
     crateBonuses: CrateBonuses;
+    parasiteableTrait?:{removeByWarhead(target:GameObject,world:GameWorld,source?:GameObject):void};
 }
 interface InfantryObject extends UnitObject {
     stance: StanceType;
@@ -129,10 +154,11 @@ interface HealthTrait {
     health: number;
     getHitPoints(): number;
     getMaxHitPoints?(): number;
-    inflictDamage(amount: number, weaponInfo?: WeaponInfo, gameWorld?: GameWorld): void;
-    healBy(amount: number, healer: GameObject, gameWorld: GameWorld): void;
+    inflictDamage(amount: number, weaponInfo?: WeaponInfo, gameWorld?: GameWorld, policy?:DamageNotificationPolicy): void;
+    healBy(amount: number, healer: GameObject, gameWorld: GameWorld, options?:{skipParasiteRemoval?:boolean}): void;
 }
 interface GameObjectRules {
+    explodes?: boolean;
     armor: ArmorType;
     warpable: boolean;
     immune: boolean;
@@ -152,7 +178,16 @@ interface GameObjectRules {
     lightningRod?: boolean;
     lightningRodModifier?: number;
 }
-interface WarheadRules {
+interface WarheadRules extends ShieldWarheadFilter {
+    readonly impactMoney?:number;
+    readonly phobosImpactSpySat?:boolean;
+    readonly phobosImpactBigGap?:boolean;
+    readonly impactCreditDisplay?:ImpactCreditDisplay;
+    phobosShieldBreak?: boolean;
+    phobosShieldBreakTypes?: readonly string[];
+    phobosShieldAbsorbPercent?: number;
+    phobosShieldPassPercent?: number;
+    phobosShieldHitLimits?: ShieldHitLimits;
     aresAttachEffect?: AresAttachEffectDefinition;
     temporal: boolean;
     radiation: boolean;
@@ -166,6 +201,8 @@ interface WarheadRules {
      * detonation starts reaching the units in the air.
      */
     damageAirThreshold: number;
+    npatch3dExplosion?: boolean;
+    npatchFlatExplosion?: boolean;
     killDriverBelowPercent: number;
     killDriverChance: number;
     killDriverOwner: string;
@@ -182,6 +219,7 @@ interface WarheadRules {
     infDeathAnim?: string;
     affectsAllies: boolean;
     affectsEnemies?: boolean;
+    npatchBunkerPenetrationLevel?: number;
     affectsOwner?: boolean;
     allowZeroDamage?: boolean;
     malicious?: boolean;
@@ -199,10 +237,18 @@ interface WarheadRules {
     ironCurtainDuration: number;
     ironCurtainCap: number;
     rippleRadius: number;
+    npatchImpactRipple?: boolean;
     deployedDamage: number;
     temporalWarpAway?: string;
     preImpactAnim?: string;
     mindControlPermanent?: boolean;
+    readonly phobosParasiteRemoval?:"always"|"never"|"negative";
+    readonly phobosRemoveDisguise?:boolean;
+    readonly phobosRemoveMindControl?:boolean;
+    readonly phobosNonprovocative?:boolean;
+    readonly phobosDecloakDamagedTargets?:boolean;
+    readonly phobosPenetratesIronCurtain?:boolean;
+    readonly phobosPenetratesForceShield?:boolean;
     animList: string[];
     name: string;
     cellSpread: number;
@@ -214,6 +260,9 @@ interface WarheadRules {
     aresExtension?: AresWarheadExtensionRules;
 }
 interface WeaponInfo {
+    ordinaryProjectileImpact?: boolean;
+    /** The projectile already settled its separate per-detonation effects. */
+    readonly projectileImpactMoneySettled?:boolean;
     minRange: number;
     range: number;
     speed: number;
@@ -236,6 +285,10 @@ interface GameWorld {
     rules: GameRules;
     gameOpts: GameOptions;
     mapRadiationTrait: MapRadiationTrait;
+    mapShroudTrait?:{
+        revealMap(player:Player,game:GameWorld):void;
+        resetShroud(player:Player,game:GameWorld):void;
+    };
     destroyObject(obj: GameObject, source?: WeaponInfo, cause?: any, isDirectHit?: boolean): void;
     startAresMakeInfantryFromInfDeathAnim?(
         victim: GameObject,
@@ -263,6 +316,10 @@ interface GameMap {
     getObjectsOnTile(tile: Position): GameObject[];
 }
 interface Player {
+    credits:number;
+    isAi?:boolean;
+    isObserver?:boolean;
+    defeated?:boolean;
     isCombatant(): boolean;
 }
 interface Position {
@@ -282,10 +339,13 @@ interface Rectangle {
     height: number;
 }
 interface WarpedOutTrait {
+    isActive(): boolean;
     isInvulnerable(): boolean;
 }
 interface InvulnerableTrait {
     isActive(): boolean;
+    isIronCurtained?(): boolean;
+    isForceShielded?(): boolean;
     applyIronCurtain?(duration: number, cap: number, modifier: number, timestamp?: number): unknown;
 }
 interface VeteranTrait {
@@ -327,6 +387,7 @@ interface EventDispatcher {
     dispatch(event: any): void;
 }
 interface GameRules {
+    npatchEdition?: NpatchEdition;
     general: { cloakDelay: number };
     audioVisual: AudioVisualRules;
     combatDamage: CombatDamageRules;
@@ -370,7 +431,37 @@ export class Warhead {
     static readonly SPECIAL_WARHEAD_NAME = "Special";
     static readonly HE_WARHEAD_NAME = "HE";
     constructor(public rules: WarheadRules) { }
-    canDamage(obj: GameObject, tile: Position, zone: ZoneType, detonationHeight?: number): boolean {
+    /** Once per attributed detonation, independently of damage and of the UI. */
+    applyImpactVision(world:GameWorld,house:Player|undefined):void{
+        if(!house || !world.mapShroudTrait)return;
+        // Source order matters for combinations: opposing maps are first
+        // covered, then the owner's map is revealed, then credit effects.
+        if(this.rules.phobosImpactBigGap){
+            for(const player of world.getAllPlayers?.()??[]){
+                if(player!==house && player.isCombatant() && !player.isAi && !player.isObserver && !player.defeated &&
+                    !world.alliances.areAllied(house,player)){
+                    world.mapShroudTrait.resetShroud(player,world);
+                }
+            }
+        }
+        if(this.rules.phobosImpactSpySat)world.mapShroudTrait.revealMap(house,world);
+    }
+    settleCredits(world:{events:EventDispatcher;currentTick?:number},house:{credits:number}|undefined,
+        source:{position?:{worldPosition?:Vector3};tile?:any;tileElevation?:number;isDestroyed?:boolean;isDisposed?:boolean}|undefined,
+        tile:any,elevation:number,point:Vector3):void {
+        const amount=this.rules.impactMoney;
+        if(!amount || !house)return;
+        settleImpactMoney(amount,house);
+        const display=this.rules.impactCreditDisplay;
+        if(!display)return;
+        if(display.atFirer && source && !source.isDestroyed && !source.isDisposed && source.tile && source.position?.worldPosition){
+            tile=source.tile;elevation=source.tileElevation??0;point=source.position.worldPosition;
+        }
+        if(!tile || !point || !Number.isFinite(tile.rx) || !Number.isFinite(tile.ry))return;
+        world.events.dispatch(new PhobosImpactCreditDisplayEvent(house,amount,display,tile.rx,tile.ry,elevation,
+            {x:point.x,y:point.y,z:point.z},world.currentTick??0));
+    }
+    canDamage(obj: GameObject, tile: Position, zone: ZoneType, detonationHeight?: number, ordinaryExplosion = false): boolean {
         if (!obj.isSpawned || obj.isDisposed || obj.isDestroyed || obj.isCrashing) {
             return false;
         }
@@ -386,13 +477,20 @@ export class Warhead {
         if (!obj.healthTrait) {
             return false;
         }
-        if (obj.isUnit() && obj.zone === ZoneType.Air && zone !== ZoneType.Air) {
-            // Ares `DamageAirThreshold`: a detonation only reaches the units
-            // in the air once it is high enough above the ground. The
-            // threshold is the height the detonation has to clear.
-            const threshold = this.rules.damageAirThreshold ?? 0;
-            if (!(detonationHeight !== undefined && detonationHeight > threshold)) {
-                return false;
+        if (obj.isUnit() && obj.zone === ZoneType.Air) {
+            if (ordinaryExplosion && this.rules.npatch3dExplosion) {
+                // #169 ordinary detonations may reach airborne units even
+                // at ground height. A flat explosion never affects an
+                // airborne unit, including an airborne direct hit.
+                if (this.rules.npatchFlatExplosion) return false;
+            }
+            else if (zone !== ZoneType.Air) {
+                // Stock/Ares DamageAirThreshold and all non-detonation
+                // callers (e.g. projectile collision) retain their route.
+                const threshold = this.rules.damageAirThreshold ?? 0;
+                if (!(detonationHeight !== undefined && detonationHeight > threshold)) {
+                    return false;
+                }
             }
         }
         if (!obj.isUnit() && zone === ZoneType.Air) {
@@ -422,7 +520,23 @@ export class Warhead {
         return canAffectAresWarheadTarget(target, sourcePlayer, gameWorld, this.rules as any);
     }
 
-    computeDamage(baseDamage: number, target: GameObject, gameWorld: GameWorld, isWeatherStorm = false, ignoreLightningRod = false): number {
+    /** Phobos v0.4.0.2 ReceiveDamage_PenetratesIronCurtain: inspect the
+     * protection source at impact. Only the ordinary nonorganic ground
+     * vehicle/building body-damage seam is qualified. Generic protection,
+     * live named Phobos shield pools and other damage mechanisms keep their
+     * previous gates, rather than letting HP leak through a second shield. */
+    private penetratesPhobosProtection(target: GameObject): boolean {
+        if ((!this.rules.phobosPenetratesIronCurtain && !this.rules.phobosPenetratesForceShield) ||
+            !target.isTechno() || target.rules.organic || this.rules.temporal || this.rules.radiation ||
+            !(target.isBuilding() || (target.isVehicle() && target.zone === ZoneType.Ground)) ||
+            target.phobosShieldTrait?.isActive()) return false;
+        const inv = (target as TechnoObject).invulnerableTrait;
+        if (!inv?.isActive()) return false;
+        return inv.isForceShielded?.() === true ? this.rules.phobosPenetratesForceShield === true :
+            inv.isIronCurtained?.() === true && this.rules.phobosPenetratesIronCurtain === true;
+    }
+
+    computeDamage(baseDamage: number, target: GameObject, gameWorld: GameWorld, isWeatherStorm = false, ignoreLightningRod = false, armorOverride?: ArmorType): number {
         if (isLaserFenceDamageInvariant(target)) return 0;
         let damage = baseDamage;
         // Ares `RelativeDamage`: the warhead's damage is a percentage of the
@@ -436,7 +550,8 @@ export class Warhead {
         if (relative > 0) {
             damage = relative;
         }
-        if (damage > 0 && target.isTechno() && (target as TechnoObject).invulnerableTrait.isActive()) {
+        if (damage > 0 && target.isTechno() && (target as TechnoObject).invulnerableTrait.isActive() &&
+            !this.penetratesPhobosProtection(target)) {
             return 0;
         }
         if (target.isAircraft()) {
@@ -448,6 +563,10 @@ export class Warhead {
         if (!gameWorld.gameOpts.destroyableBridges && target.isOverlay() && target.isBridge()) {
             return 0;
         }
+        if(target.isTechno()){
+            const named=(target as TechnoObject).phobosInnateEffectTrait;
+            if(named)damage=named.adjustArmor(damage,this.rules.name);
+        }
         if (target.isInfantry()) {
             const infantry = target as InfantryObject;
             if (!this.rules.radiation && !this.rules.temporal && infantry.stance === StanceType.Prone) {
@@ -458,7 +577,7 @@ export class Warhead {
             }
         }
         if (target.isTechno() || target.isOverlay() || target.isTerrain()) {
-            let armorType = target.isTerrain() ? ArmorType.Wood : target.rules.armor;
+            let armorType = armorOverride ?? (target.isTerrain() ? ArmorType.Wood : target.rules.armor);
             if (target.isOverlay() && target.isBridge()) {
                 const bridgeType = BridgeOverlayTypes.getOverlayBridgeType(target.overlayId!);
                 if (bridgeType === OverlayBridgeType.Wood) {
@@ -524,12 +643,21 @@ export class Warhead {
                 damage = culled;
             }
         }
-        healthTrait.inflictDamage(damage, weaponInfo, gameWorld);
+        // The currently executing warhead owns this policy (including
+        // unattributed area damage and any alternate warhead), not the
+        // source object's current weapon. Leave other damage effects intact.
+        if (this.rules.phobosDecloakDamagedTargets === false)
+            healthTrait.inflictDamage(damage, weaponInfo, gameWorld, {skipDecloak:true});
+        else healthTrait.inflictDamage(damage, weaponInfo, gameWorld);
         gameWorld.traits.filter(NotifyAttack).forEach((trait: any) => {
             trait[NotifyAttack.onAttack](target, weaponInfo?.obj, gameWorld, this.rules);
         });
         target.onAttack(gameWorld as any, weaponInfo);
-        gameWorld.events.dispatch(new ObjectAttackedEvent(target, weaponInfo, isDirectHit));
+        // Phobos v0.4.0.2 Nonprovocative suppresses attacked triggers,
+        // not body damage or the object's own hit processing.
+        if (!this.rules.phobosNonprovocative) {
+            gameWorld.events.dispatch(new ObjectAttackedEvent(target, weaponInfo, isDirectHit));
+        }
         if (target.isTechno() && !this.rules.temporal && !this.rules.preventScatter) {
             this.suppressOrScatterTarget(target as TechnoObject, gameWorld);
         }
@@ -550,7 +678,8 @@ export class Warhead {
             if (target.isUnit() && (target as TechnoObject).crashableTrait && target.zone === ZoneType.Air && !this.rules.temporal) {
                 // Antares `Crashable`: a type may opt out of crashing and
                 // simply die where it is.
-                if (isAresCrashableType((target as any).rules)) {
+                if (!npatchImmediateAirborneDeath(gameWorld.rules.npatchEdition, target) &&
+                    isAresCrashableType((target as any).rules)) {
                     (target as TechnoObject).crashableTrait!.crash(weaponInfo);
                 }
                 else {
@@ -741,6 +870,19 @@ export class Warhead {
         const weapon = weaponInfo?.weapon ?? this.createDummyWeaponInfo() as any;
         const sourceObj = weaponInfo?.obj;
         const sourcePlayer = weaponInfo?.player ?? weaponInfo?.obj?.owner;
+        // The independently attributed area route keeps its supplied owner.
+        // Like the other Phobos impact effects, a bullet uses the surviving
+        // shooter's current house, otherwise its saved launch house.
+        const phobosImpactOwner=weaponInfo?.projectileImpactMoneySettled && sourceObj && !sourceObj.isDestroyed && !sourceObj.isDisposed
+            ? sourceObj.owner??sourcePlayer : sourcePlayer;
+        // Unattributed explosions pay nobody; an explicit area owner takes
+        // precedence over its source object. A bullet must not settle twice.
+        if (!weaponInfo?.projectileImpactMoneySettled) {
+            if (this.rules.phobosImpactSpySat || this.rules.phobosImpactBigGap) {
+                this.applyImpactVision(gameWorld,sourcePlayer);
+            }
+            this.settleCredits(gameWorld,sourcePlayer,sourceObj,centerTile,elevation,centerCoords);
+        }
         const cellSpread = customSpread ? customSpread / Coords.LEPTONS_PER_TILE : this.rules.cellSpread;
         const percentAtMax = this.rules.percentAtMax;
         const processedObjects = new Set<GameObject>();
@@ -759,7 +901,7 @@ export class Warhead {
                     continue;
                 if (sourceObj && obj.isTechno() && obj.rules.typeImmune && obj.owner === sourcePlayer && obj.name === sourceObj.name)
                     continue;
-                if (!this.canDamage(obj, currentTile, zone, elevation))
+                if (!this.canDamage(obj, currentTile, zone, elevation, true))
                     continue;
                 if (obj.isOverlay()) {
                     if ((!collisionType && Math.abs(obj.tileElevation - elevation) > 0.1) ||
@@ -775,7 +917,10 @@ export class Warhead {
                     distance = rangeHelper.distance3(currentTile as any, centerTile as any) / Coords.LEPTONS_PER_TILE;
                 }
                 else {
-                    distance = rangeHelper.distance3(obj as any, centerCoords) / Coords.LEPTONS_PER_TILE;
+                    // #169 scales the vertical part of a unit's explosion
+                    // distance, not weapon range or projectile trajectory.
+                    distance = rangeHelper.distance3(obj as any, centerCoords,
+                        this.rules.npatch3dExplosion && obj.isUnit() ? 3 : 1) / Coords.LEPTONS_PER_TILE;
                 }
                 if (distance < 0.001)
                     distance = 0;
@@ -803,19 +948,107 @@ export class Warhead {
         }
         let hasInvulnerableHit = false;
         let directHitTarget: GameObject | undefined;
+        const npatchLegacyEmp = gameWorld.rules.npatchEdition === "extended-169" && this.rules.emEffect;
         for (const obj of processedObjects) {
             if (obj.isDestroyed || obj.isCrashing)
                 continue;
+            if (npatchLegacyEmp) {
+                // #169 legacy EMEffect uses Damage as time, not body or
+                // shield HP damage. Keep the Ares and Phobos ordinary impact
+                // routes below intact for their own warhead semantics.
+                if (obj.isTechno() && !friendlyInfantry.has(obj) && this.canAffectTarget(obj, sourcePlayer, gameWorld)) {
+                    const techno = obj as TechnoObject;
+                    if (techno.invulnerableTrait?.isActive()) {
+                        hasInvulnerableHit = true;
+                    }
+                    else if (!techno.warpedOutTrait?.isActive()) {
+                        const duration = npatchLegacyEmpDuration(baseDamage,
+                            this.rules.verses.get(obj.rules.armor) ?? 1, cellSpread,
+                            Math.min(...(objectDistances.get(obj) ?? [0])), percentAtMax);
+                        if (techno.empTrait?.applyNpatch?.(duration, sourcePlayer, gameWorld) && obj === target.obj)
+                            directHitTarget = obj;
+                    }
+                }
+                continue;
+            }
+            const carrier=(obj as any).phobosInnateEffectTrait;
+            const namedRule=carrier && (gameWorld.rules as any).phobosInnateEffects?.warhead(this.rules.name);
+            if(namedRule && obj.isTechno() && ((obj as any).healthTrait?.getHitPoints?.()??0)>0 && !((obj as any).warpedOutTrait?.isActive?.()) &&
+                this.canAffectTarget(obj,sourcePlayer,gameWorld) &&
+                (!this.rules.effectsRequireVerses || (this.rules.verses.get(obj.rules.armor)??1)!==0) &&
+                ((this.rules.cellSpread>0 && Math.min(...(objectDistances.get(obj)??[Infinity]))<=this.rules.cellSpread) ||
+                    (obj===target.obj && Math.hypot(
+                        obj.position.worldPosition.x-centerCoords.x,obj.position.worldPosition.y-centerCoords.y,
+                        obj.position.worldPosition.z-centerCoords.z)<Coords.LEPTONS_PER_TILE/4))){
+                const inv=(obj as any).invulnerableTrait;
+                carrier.applyWarhead(namedRule,inv?.isActive()?inv.isForceShielded?.()?"force":"iron":"none",
+                    sourceObj?.isTechno()&&Number.isSafeInteger(sourceObj.id)?sourceObj:null);
+            }
             let damage = this.computeDamage(
                 baseDamage, obj, gameWorld, isWeatherStorm,
                 (weaponInfo as any)?.aresIgnoreLightningRod === true,
             );
-            if (baseDamage > 0 && obj.isTechno() && sourcePlayer &&
+            // Select shield armor independently of body armor. Read current state again
+            // for each impact; another projectile may already have broken the pool.
+            const shieldState=obj.phobosShieldTrait;
+            const mindControl=this.rules.phobosRemoveMindControl && obj.isTechno()?(obj as TechnoObject).mindControllableTrait:undefined;
+            const disguise=this.rules.phobosRemoveDisguise && obj.isTechno()?(obj as TechnoObject).disguiseTrait:undefined;
+            const wantMindRelease=this.rules.phobosRemoveMindControl && !!mindControl?.getController() && !mindControl.isPermanent();
+            const wantDisguiseRelease=this.rules.phobosRemoveDisguise && disguise?.isDisguised() && (obj.isInfantry()||obj.isVehicle());
+            const eligiblePhobosRelease=(wantMindRelease||wantDisguiseRelease) && (obj.healthTrait?.getHitPoints()??0)>0 &&
+                !(obj as TechnoObject).warpedOutTrait?.isActive() &&
+                this.canAffectTarget(obj,phobosImpactOwner,gameWorld) &&
+                (!this.rules.effectsRequireVerses || (this.rules.verses.get(effectiveShieldArmor(
+                    obj.rules.armor,shieldState?.isActive()?shieldState.definition:undefined,this.rules))??1)!==0) &&
+                (cellSpread>0 || (obj===target.obj && Math.hypot(
+                    obj.position.worldPosition.x-centerCoords.x,obj.position.worldPosition.y-centerCoords.y,
+                    obj.position.worldPosition.z-centerCoords.z)<Coords.LEPTONS_PER_TILE/4));
+            if (this.rules.phobosShieldBreak && shieldState?.isActive() && obj.isTechno() &&
+                !(obj as TechnoObject).warpedOutTrait?.isActive() && !friendlyInfantry.has(obj) &&
+                (!sourcePlayer || this.canAffectTarget(obj,sourcePlayer,gameWorld))) {
+                const explicit=this.rules.phobosShieldBreakTypes;
+                const eligible=explicit?.length ? explicit : this.rules.phobosShieldAffectTypes;
+                const armor=effectiveShieldArmor(obj.rules.armor,shieldState.definition,this.rules);
+                if ((!eligible?.length || eligible.includes(shieldState.definition.id)) &&
+                    (!this.rules.effectsRequireVerses || (this.rules.verses.get(armor) ?? 1)!==0)) {
+                    shieldState.breakFromWarhead(gameWorld.currentTick ?? 0);
+                }
+            }
+            // Native ordering: eligible target/armor before changing the
+            // shield, then remove disguise before freeing a mind-controlled
+            // unit. These are independent of ordinary damage.
+            if(eligiblePhobosRelease){
+                if(wantDisguiseRelease)disguise!.removeOnImpact(obj,gameWorld);
+                if(wantMindRelease)mindControl!.restore(gameWorld);
+            }
+            const shield: PhobosShieldTrait | undefined =
+                baseDamage !== 0 && Number.isFinite(baseDamage) && Number.isFinite(damage) &&
+                obj.isTechno() && !this.rules.temporal && shieldState && !penetratesShield(this.rules, shieldState.definition) &&
+                !obj.rules.immune && !(obj as TechnoObject).invulnerableTrait.isActive() &&
+                !(obj as TechnoObject).warpedOutTrait?.isActive() && obj.phobosShieldTrait?.isActive()
+                    ? obj.phobosShieldTrait : undefined;
+            let shieldDamage=shield ? this.computeDamage(baseDamage,obj,gameWorld,isWeatherStorm,
+                (weaponInfo as any)?.aresIgnoreLightningRod === true,
+                shield.definition.inheritArmor ? obj.rules.armor : shield.definition.armor) : 0;
+            if ((baseDamage > 0 || shield) && obj.isTechno() && sourcePlayer &&
                 !this.canAffectTarget(obj, sourcePlayer, gameWorld)) {
                 damage = 0;
+                shieldDamage = 0;
             }
             if (friendlyInfantry.has(obj)) {
                 damage = 0;
+                shieldDamage = 0;
+            }
+            // The pinned Foot receive-damage hook decides the cleanup from
+            // the original signed damage, not armor-adjusted body damage.
+            // Explicit zero-damage effects still require the ordinary
+            // zero-damage delivery path. Do not infer a cleanup from a later
+            // positive->negative Verses conversion.
+            const parasiteMode=this.rules.phobosParasiteRemoval;
+            if((parasiteMode==="always" || (parasiteMode==="negative" && baseDamage<0)) &&
+                (baseDamage!==0 || this.rules.allowZeroDamage) && obj.isUnit() && !friendlyInfantry.has(obj) &&
+                (!sourcePlayer || this.canAffectTarget(obj,sourcePlayer,gameWorld))){
+                (obj as UnitObject).parasiteableTrait?.removeByWarhead(obj,gameWorld,sourceObj);
             }
             const verses = obj.isTechno() ? (this.rules.verses.get(obj.rules.armor) ?? 1) : 1;
             const aresEffectsAllowed = (!this.rules.effectsRequireVerses || verses !== 0) &&
@@ -901,22 +1134,45 @@ export class Warhead {
             // remaining damage/notification path (e.g. so Malicious=no or
             // attack notifications still apply). Without it, zero-damage hits
             // are skipped after effects have been attempted.
-            if (!damage && !empApplied && !attachEffectApplied && !this.rules.allowZeroDamage &&
+            if (!damage && !shieldDamage && !empApplied && !attachEffectApplied && !this.rules.allowZeroDamage &&
                 !this.rules.ironCurtainDuration)
                 continue;
+            let penetratedBodyDamage = false;
             for (const distance of this.selectAresMaxAffectDistances(
                 obj,
-                damage ? objectDistances.get(obj)! : [],
+                damage || shieldDamage ? objectDistances.get(obj)! : [],
             )) {
-                let finalDamage = damage;
-                if (cellSpread > 0 && Number.isFinite(finalDamage)) {
-                    finalDamage = MathUtils.lerp(finalDamage, percentAtMax * finalDamage, distance / cellSpread);
+                const atDistance=(amount:number):number=>{
+                    let result=amount;
+                    if (cellSpread > 0 && Number.isFinite(result)) {
+                        result = MathUtils.lerp(result, percentAtMax * result, distance / cellSpread);
+                    }
+                    if (Math.abs(result) < 1 && (!cellSpread || result / amount >= 0.25)) {
+                        result = Math.sign(result);
+                    }
+                    return result > 0 ? Math.floor(result) : Math.ceil(result);
+                };
+                let finalDamage = atDistance(damage);
+                const activeShield = shield?.isActive() &&
+                    Number.isFinite(shieldDamage) && Number.isFinite(finalDamage);
+                if (activeShield) {
+                    const absorbed=atDistance(shieldDamage);
+                    if (!absorbed && !finalDamage) continue;
+                    const types=this.rules.phobosShieldAffectTypes;
+                    const applies=!types?.length || types.includes(shield!.definition.id);
+                    finalDamage=shield!.absorb(absorbed,finalDamage,
+                        applies ? this.rules.phobosShieldAbsorbPercent : undefined,
+                        applies ? this.rules.phobosShieldPassPercent : undefined, gameWorld.currentTick ?? 0,
+                        this.rules.phobosShieldHitLimits);
+                    // Native TEvent 600 is raised from the receive-damage hook, not
+                    // every time a pool is observed at zero. In particular, a
+                    // pre-damage Shield.Break or isolated self-decay is not this event.
+                    if (!shield!.isActive() && finalDamage>=0) {
+                        gameWorld.events.dispatch(new PhobosShieldBrokenEvent(obj));
+                    }
                 }
-                if (Math.abs(finalDamage) < 1 && (!cellSpread || finalDamage / damage >= 0.25)) {
-                    finalDamage = Math.sign(finalDamage);
-                }
-                finalDamage = finalDamage > 0 ? Math.floor(finalDamage) : Math.ceil(finalDamage);
-                if (!finalDamage)
+                // Healing a shield is not an attack on its owner (no body-damage events).
+                if (!finalDamage && (!activeShield || baseDamage < 0))
                     continue;
                 const healthTrait = obj.healthTrait!;
                 if (finalDamage < 0) {
@@ -925,7 +1181,8 @@ export class Warhead {
                     // HealthTrait/parasite cleanup already accepts an absent
                     // healer, so do not turn a valid area heal into a match
                     // crash merely because there is no source object.
-                    healthTrait.healBy(-finalDamage, sourceObj as any, gameWorld);
+                    healthTrait.healBy(-finalDamage, sourceObj as any, gameWorld,
+                        parasiteMode===undefined?undefined:{skipParasiteRemoval:true});
                     if (healthTrait.health === 100)
                         break;
                 }
@@ -946,6 +1203,11 @@ export class Warhead {
                             }
                         }
                     }
+                    if (finalDamage > 0 && gameWorld.rules.npatchEdition === "extended-169" &&
+                        !this.rules.temporal && obj.isBuilding()) {
+                        this.applyNpatchBunkerPenetration(obj, weaponInfo, gameWorld);
+                    }
+                    if (finalDamage > 0 && this.penetratesPhobosProtection(obj)) penetratedBodyDamage = true;
                     if (this.inflictDamage(finalDamage, obj, weaponInfo, gameWorld, !directHitTarget)) {
                         break;
                     }
@@ -959,8 +1221,9 @@ export class Warhead {
                  }
              }
              this.applyIronCurtain(obj, weaponInfo, gameWorld, baseDamage);
-             if (obj.isTechno() && (obj as TechnoObject).invulnerableTrait.isActive()) {
-
+             // A genuinely damaging penetrating hit is not nullified merely
+             // because the protection timer remains active afterward.
+             if (obj.isTechno() && (obj as TechnoObject).invulnerableTrait.isActive() && !penetratedBodyDamage) {
                 hasInvulnerableHit = true;
             }
         }
@@ -991,9 +1254,32 @@ export class Warhead {
              sourcePlayer,
              sourceObj,
              this.rules.rippleRadius,
+             this.rules.npatchImpactRipple === true && weaponInfo?.ordinaryProjectileImpact === true,
          ));
         this.playAresIonCannonBlast(gameWorld, centerTile, centerCoords);
 
+    }
+
+    private applyNpatchBunkerPenetration(
+        building: GameObject, weaponInfo: WeaponInfo | undefined, world: GameWorld,
+    ): void {
+        if (building.isDestroyed || building.isDisposed) return;
+        const rules = (building as any).rules;
+        const garrison = (building as any).garrisonTrait;
+        if (!garrison?.getOccupantsInEntryOrder) return;
+        const mode = npatchBunkerPenetrationMode(world.rules.npatchEdition,
+            rules.ini?.getNumber("BunkerProtectionLevel", 0) ?? 0,
+            this.rules.npatchBunkerPenetrationLevel ?? 0, rules.occupantsPowerBonus ?? 0);
+        if (mode === "none") return;
+        const occupants = (garrison.getOccupantsInEntryOrder() as GameObject[])
+            .filter(unit => !unit.isDestroyed && !unit.isDisposed);
+        const victims = mode === "all" ? occupants : occupants.slice(-1);
+        for (const unit of victims) {
+            // Existing destruction notifications remove the limbo infantry,
+            // refresh the garrison and account for the actual attacker.
+            // Do not splice the membership or fabricate kills ourselves.
+            if (!unit.isDestroyed && !unit.isDisposed) world.destroyObject(unit, weaponInfo);
+        }
     }
 
     private applyIronCurtain(

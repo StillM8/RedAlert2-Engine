@@ -35,6 +35,59 @@ interface ActiveLightningRadarOutage {
     active: boolean;
 }
 
+export interface RadarOutageState {
+    ownerIndex: number;
+    effectIndex: number;
+    startTick: number;
+    endTick: number;
+    affects: LightningRadarRelation[];
+    active: boolean;
+}
+export interface RadarTraitState {
+    version: 1;
+    nextJammerRefreshTick: number;
+    outages: RadarOutageState[];
+}
+interface RadarCaptureContext {
+    /** Canonical index in the world's active superweapon-effect list. */
+    getEffectIndex?: (effect: any) => number;
+    resolvePlayerByIndex?: (index: number) => any;
+}
+interface RadarRestoreContext {
+    resolvePlayerByIndex?: (index: number) => any;
+    /** For canonical restore, resolve against a prepared global effect plan,
+     * not the still-live list whose state has not yet been committed. */
+    resolveEffect?: (owner: any, effectIndex: number) => any;
+    strict?: boolean;
+}
+export interface PreparedRadarStateRestore { apply(): void; }
+const canonicalIndex=(value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+export function validateRadarTraitState(state: unknown): RadarTraitState {
+    if (!state || typeof state !== "object" || Array.isArray(state) || (state as any).version !== 1 ||
+        !canonicalIndex((state as any).nextJammerRefreshTick) || !Array.isArray((state as any).outages)) {
+        throw new Error("Invalid radar trait state");
+    }
+    const seen=new Set<string>();
+    const outages=(state as any).outages.map((entry: any):RadarOutageState=>{
+        if (!entry || typeof entry !== "object" || !canonicalIndex(entry.ownerIndex) ||
+            !canonicalIndex(entry.effectIndex) || !canonicalIndex(entry.startTick) ||
+            !canonicalIndex(entry.endTick) || entry.endTick <= entry.startTick ||
+            !Array.isArray(entry.affects) || !entry.affects.length ||
+            entry.affects.some((relation: unknown)=>relation!=="owner"&&relation!=="allies"&&relation!=="enemies") ||
+            new Set(entry.affects).size !== entry.affects.length || typeof entry.active !== "boolean") {
+            throw new Error("Invalid radar outage state");
+        }
+        const key=`${entry.ownerIndex}:${entry.effectIndex}`;
+        if(seen.has(key))throw new Error("Duplicate radar outage state");
+        seen.add(key);
+        return {ownerIndex:entry.ownerIndex,effectIndex:entry.effectIndex,startTick:entry.startTick,endTick:entry.endTick,
+            affects:[...entry.affects].sort(),active:entry.active};
+    });
+    return {version:1,nextJammerRefreshTick:(state as any).nextJammerRefreshTick,
+        outages:outages.sort((a:RadarOutageState,b:RadarOutageState)=>a.ownerIndex-b.ownerIndex||a.effectIndex-b.effectIndex)};
+}
+
 function normalizeLightningFrames(value: number | undefined): number {
     return Number.isFinite(value) ? Math.trunc(value!) : 0;
 }
@@ -81,69 +134,55 @@ export class RadarTrait {
         ]);
     }
     /**
-     * Active lightning outages are keyed by the firing effect object, which
-     * the superweapon effect codec already restores positionally in the owner's
-     * effect list. Persisting the (owner, effect index) pair therefore rebinds
-     * the outage to the reconstructed effect without duplicating effect state.
+     * Outages are keyed by the firing effect object. Canonical checkpoint
+     * callers supply the world effect list (the player's inventory is not
+     * the owner of live superweapon effects). Unresolved live pointers cannot
+     * be omitted: their later deactivation would change simulation state.
      */
-    captureState(): Record<string, unknown> {
-        return {
-            version: 1,
-            nextJammerRefreshTick: this.nextJammerRefreshTick,
-            outages: [...this.activeLightningRadarOutages.entries()]
-                .map(([effect, outage]) => ({
-                    ownerIndex: outage.owner?.playerListIndex ?? -1,
-                    effectIndex: outage.owner?.superWeaponsTrait?.getEffectIndex?.(effect) ?? -1,
-                    startTick: outage.startTick,
-                    endTick: outage.endTick,
-                    affects: [...outage.affects].sort(),
-                    active: outage.active,
-                }))
-                .filter(outage => outage.ownerIndex >= 0 && outage.effectIndex >= 0)
-                .sort((a, b) => a.ownerIndex - b.ownerIndex || a.effectIndex - b.effectIndex),
-        };
+    captureState(context: RadarCaptureContext = {}): RadarTraitState {
+        const outages = [...this.activeLightningRadarOutages.entries()].map(([effect, outage]) => {
+            const ownerIndex=outage.owner?.playerListIndex;
+            const effectIndex=context.getEffectIndex
+                ? context.getEffectIndex(effect)
+                : outage.owner?.superWeaponsTrait?.getEffectIndex?.(effect);
+            if(!canonicalIndex(ownerIndex)||!canonicalIndex(effectIndex)||
+                (context.resolvePlayerByIndex&&context.resolvePlayerByIndex(ownerIndex)!==outage.owner)||
+                (context.getEffectIndex&&(effect?.owner!==outage.owner||effect?.type!==SuperWeaponType.LightningStorm))) {
+                throw new Error("Cannot capture radar outage: unresolved effect or owner");
+            }
+            return {ownerIndex,effectIndex,startTick:outage.startTick,endTick:outage.endTick,
+                affects:[...outage.affects].sort(),active:outage.active};
+        });
+        return validateRadarTraitState({version:1,nextJammerRefreshTick:this.nextJammerRefreshTick,outages});
     }
-    restoreState(
-        state: unknown,
-        context: { resolvePlayerByIndex?: (index: number) => any; strict?: boolean } = {},
-    ): void {
-        if (!state || typeof state !== "object" || (state as any).version !== 1 ||
-            !Number.isSafeInteger((state as any).nextJammerRefreshTick) ||
-            (state as any).nextJammerRefreshTick < 0 || !Array.isArray((state as any).outages)) {
-            throw new Error("Invalid radar trait state");
+    /** Validate and bind every reference without changing the live latch/map.
+     * The canonical caller commits after the global SW effect plan. */
+    prepareStateRestore(state: unknown, context: RadarRestoreContext = {}): PreparedRadarStateRestore {
+        const data=validateRadarTraitState(state);
+        const outages=new Map<any, ActiveLightningRadarOutage>();
+        for(const entry of data.outages){
+            const key=`${entry.ownerIndex}:${entry.effectIndex}`;
+            const owner=context.resolvePlayerByIndex?.(entry.ownerIndex);
+            const effect=owner?.playerListIndex===entry.ownerIndex
+                ? (context.resolveEffect?context.resolveEffect(owner,entry.effectIndex):owner.superWeaponsTrait?.getEffectAt?.(entry.effectIndex))
+                : undefined;
+            if(!effect){
+                if(context.strict)throw new Error(`Cannot restore radar outage ${key}: unresolved effect or owner`);
+                continue;
+            }
+            if(outages.has(effect))throw new Error(`Duplicate radar outage effect binding ${key}`);
+            outages.set(effect,{owner,startTick:entry.startTick,endTick:entry.endTick,
+                affects:new Set(entry.affects),active:entry.active});
         }
-        const seen = new Set<string>();
-        const outages = new Map<any, ActiveLightningRadarOutage>();
-        for (const entry of (state as any).outages as any[]) {
-            if (!entry || !Number.isSafeInteger(entry.ownerIndex) || entry.ownerIndex < 0 ||
-                !Number.isSafeInteger(entry.effectIndex) || entry.effectIndex < 0 ||
-                !Number.isSafeInteger(entry.startTick) || entry.startTick < 0 ||
-                !Number.isSafeInteger(entry.endTick) || entry.endTick < entry.startTick ||
-                !Array.isArray(entry.affects) || typeof entry.active !== "boolean") {
-                throw new Error("Invalid radar outage state");
-            }
-            const key = `${entry.ownerIndex}:${entry.effectIndex}`;
-            if (seen.has(key)) {
-                throw new Error("Duplicate radar outage state");
-            }
-            seen.add(key);
-            const owner = context.resolvePlayerByIndex?.(entry.ownerIndex);
-            const effect = owner?.superWeaponsTrait?.getEffectAt?.(entry.effectIndex);
-            if (!effect && context.strict) {
-                throw new Error(`Cannot restore radar outage ${key}: unresolved effect`);
-            }
-            if (!effect) continue;
-            outages.set(effect, {
-                owner,
-                startTick: entry.startTick,
-                endTick: entry.endTick,
-                affects: new Set(entry.affects.filter((relation: string) =>
-                    relation === "owner" || relation === "allies" || relation === "enemies")),
-                active: entry.active,
-            });
-        }
-        this.nextJammerRefreshTick = (state as any).nextJammerRefreshTick;
-        this.activeLightningRadarOutages = outages;
+        return { apply:()=>{
+            this.nextJammerRefreshTick=data.nextJammerRefreshTick;
+            this.activeLightningRadarOutages=new Map([...outages].map(([effect,outage])=>[effect,{
+                ...outage,affects:new Set(outage.affects),
+            }]));
+        }};
+    }
+    restoreState(state: unknown,context: RadarRestoreContext = {}):void {
+        this.prepareStateRestore(state,context).apply();
     }
     [NotifySpawn.onSpawn](entity: any, game: any): void {
         if (entity.isBuilding() && entity.rules.radar) {
@@ -302,6 +341,8 @@ export class RadarTrait {
     [NotifyAttack.onAttack](attacker: any, target: any, game: any, warheadRules?: any): void {
         if (!attacker.isTechno())
             return;
+        // Nonprovocative suppresses attack warnings independently of damage.
+        if (warheadRules?.phobosNonprovocative === true) return;
         // Ares Malicious=no suppresses the harvester EVA attack warning
         // (ore miner attacks from non-malicious warheads stay silent).
         if (warheadRules?.malicious === false && attacker.isVehicle() && attacker.harvesterTrait) {

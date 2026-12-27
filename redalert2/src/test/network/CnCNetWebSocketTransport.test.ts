@@ -137,6 +137,25 @@ describe("the C&C Net relay transport", () => {
         }
     });
 
+    test("an exact six-byte magic payload reaches the game, but a full control frame does not", () => {
+        const { transport, restore } = transportWith(42);
+        try {
+            transport.connect();
+            const socket = FakeSocket.last!;
+            socket.open();
+            const header = Uint8Array.of(9, 0, 0, 0, 42, 0, 0, 0);
+            const magic = Uint8Array.of(0x43, 0x4e, 0x43, 0x4e, 0x45, 0x54);
+            socket.deliver(Uint8Array.of(...header, ...magic));
+            socket.deliver(Uint8Array.of(...header, ...magic, CnCNetCommand.Ping));
+            expect(transport.takeInbound()).toEqual([{ senderId: 9, receiverId: 42,
+                command: CnCNetCommand.GameData, payload: magic }]);
+            expect(transport.takeInbound()).toEqual([]);
+        }
+        finally {
+            restore();
+        }
+    });
+
     test("a closed transport cannot be reopened", () => {
         const { transport, restore } = transportWith(42);
         try {

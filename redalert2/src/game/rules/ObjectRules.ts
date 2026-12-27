@@ -12,8 +12,8 @@ export class ObjectRules {
     public alternateTheaterArt: boolean = false;
     private crushable: boolean = false;
     private crushSound?: string;
-    private dontScore: boolean = false;
-    private insignificant: boolean = false;
+    protected dontScore: boolean = false;
+    protected insignificant: boolean = false;
     private legalTarget: boolean = true;
     private noShadow: boolean = false;
     private uiName: string = "";

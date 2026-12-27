@@ -16,6 +16,9 @@ export class PowerTrait {
     private level: PowerLevel;
     private blackoutFrames: number;
     private powerByObject: Map<any, number>;
+    /** Installed upgrades are not objects on the map. Their fixed drain is
+     * a derived part of the house ledger, tracked to reconcile each tick. */
+    private upgradeDrain=0;
     /** Auxiliary output/drain from active Ares Battery superweapons. */
     private auxiliaryPower: number;
     private activeAresBatteries: number;
@@ -255,12 +258,20 @@ export class PowerTrait {
      * health and ownership events.
      */
     refreshEmpState(world: any): void {
-        const effectivePower = [...this.powerByObject.entries()]
-            .reduce((total, [object, nominal]) => total + this.getEffectivePowerOutput(object, nominal), 0);
-        if (effectivePower === this.power) {
-            return;
+        let upgradeOutput=0, upgradeDrain=0;
+        for (const host of this.player?.buildings ?? []) {
+            if (!host.isSpawned || host.isDestroyed || host.isDisposed || host.warpedOutTrait?.isActive?.()) continue;
+            const extra=host.aresUpgradeTrait?.getPowerTotals();
+            if (!extra) continue;
+            upgradeOutput += this.getEffectivePowerOutput(host,this.computePowerOutput(host,extra.output,0));
+            upgradeDrain += extra.drain;
         }
+        const effectivePower = [...this.powerByObject.entries()]
+            .reduce((total, [object, nominal]) => total + this.getEffectivePowerOutput(object, nominal), 0) + upgradeOutput;
+        if (effectivePower === this.power && upgradeDrain === this.upgradeDrain) return;
         this.power = effectivePower;
+        this.drain += upgradeDrain - this.upgradeDrain;
+        this.upgradeDrain = upgradeDrain;
         this.notifyPowerChanged(world);
     }
     private computePowerOutput(object: any, power: number, occupantBonus: number): number {
@@ -306,6 +317,7 @@ export class PowerTrait {
             level: this.level,
             blackoutFrames: this.blackoutFrames,
             auxiliaryPower: this.auxiliaryPower,
+            ...(this.upgradeDrain ? {upgradeDrain:this.upgradeDrain} : {}),
             activeAresBatteries: this.activeAresBatteries,
             batteryKeepOnline: Object.fromEntries([...this.batteryKeepOnline.entries()].sort(([a], [b]) => a.localeCompare(b))),
             batteryOverpower: Object.fromEntries([...this.batteryOverpower.entries()].sort(([a], [b]) => a.localeCompare(b))),
@@ -321,8 +333,11 @@ export class PowerTrait {
             !Number.isSafeInteger((state as any).activeAresBatteries) || (state as any).activeAresBatteries < 0) {
             throw new Error("Invalid power state");
         }
+        const upgradeDrain=(state as any).upgradeDrain ?? 0;
+        if (!Number.isFinite(upgradeDrain) || upgradeDrain < 0) throw Error("Invalid upgrade power drain state");
         this.power = (state as any).power;
         this.drain = (state as any).drain;
+        this.upgradeDrain=upgradeDrain;
         this.level = (state as any).level;
         this.blackoutFrames = (state as any).blackoutFrames;
         this.auxiliaryPower = Number((state as any).auxiliaryPower ?? 0);
@@ -365,6 +380,7 @@ export class PowerTrait {
             this.auxiliaryPower,
             this.activeAresBatteries,
         ];
+        if (this.upgradeDrain) values.push("upgrade-drain",this.upgradeDrain);
         for (const [name, count] of [...this.batteryKeepOnline.entries()].sort(([a], [b]) => a.localeCompare(b))) {
             values.push("keep", name, count);
         }
@@ -392,6 +408,7 @@ export class PowerTrait {
     dispose() {
         this.player = undefined;
         this.powerByObject.clear();
+        this.upgradeDrain=0;
         this.batteryKeepOnline.clear();
         this.batteryOverpower.clear();
         this.auxiliaryPower = 0;

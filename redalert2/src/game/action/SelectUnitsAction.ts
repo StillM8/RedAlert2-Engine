@@ -1,3 +1,5 @@
+import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
+import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import { Action } from './Action';
 import { ActionType } from './ActionType';
 import { DataStream } from '@/data/DataStream';
@@ -7,7 +9,7 @@ import { GameObject } from '../gameobject/GameObject';
 export class SelectUnitsAction extends Action {
     private _unitIds: number[] = [];
     private orderActionContext: OrderActionContext;
-    constructor(game: any, orderActionContext: OrderActionContext) {
+    constructor(private readonly game: any, orderActionContext: OrderActionContext) {
         super(ActionType.SelectUnits);
         this.orderActionContext = orderActionContext;
     }
@@ -40,7 +42,8 @@ export class SelectUnitsAction extends Action {
         const units: GameObject[] = [];
         for (const id of this.unitIds) {
             const unit = player.getOwnedObjectById(id);
-            if (unit) {
+            if (unit && !isNpatchLinkedAircraft(this.game?.rules?.npatchEdition, unit) &&
+                !isNpatchUndeliveredFactoryVehicle(this.game?.rules?.npatchEdition, unit, this.game)) {
                 units.push(unit);
             }
         }

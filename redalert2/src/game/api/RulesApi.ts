@@ -3,6 +3,9 @@ export class RulesApi {
     constructor(rules: any) {
         this.rules = rules;
     }
+    get npatchBasePlanningCounts(): ReadonlyMap<string,import("@/extensions/npatch/BasePlanningCount").NpatchPlanEntry> | undefined {
+        return this.rules.npatchBasePlanningCounts;
+    }
     get allObjectRules() {
         return this.rules.allObjectRules;
     }

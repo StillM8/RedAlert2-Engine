@@ -139,7 +139,7 @@ export class CenterCameraAtWaypointExecutor extends TriggerExecutor {
 /**
  * Destroy All Buildings (120).
  *
- * Destroys every building owned by a house.
+ * Destroys every building owned by a house (uncredited scripted loss).
  */
 export class DestroyAllBuildingsExecutor extends TriggerExecutor {
     execute(context: any): void {
@@ -149,7 +149,7 @@ export class DestroyAllBuildingsExecutor extends TriggerExecutor {
         }
         for (const object of [...(player.getOwnedObjects?.(true) ?? [])]) {
             if (object.isBuilding?.() && !object.isDestroyed && !object.isDisposed) {
-                context.destroyObject(object, player, true);
+                context.destroyObject(object, undefined, true);
             }
         }
     }
@@ -158,7 +158,7 @@ export class DestroyAllBuildingsExecutor extends TriggerExecutor {
 /**
  * Destroy All Land Units (121).
  *
- * Destroys every land unit owned by a house.
+ * Scripted uncredited loss; retain the existing target predicate.
  */
 export class DestroyAllLandUnitsExecutor extends TriggerExecutor {
     execute(context: any): void {
@@ -171,7 +171,7 @@ export class DestroyAllLandUnitsExecutor extends TriggerExecutor {
                 continue;
             }
             if (!object.isBuilding?.() && !object.isAircraft?.()) {
-                context.destroyObject(object, player, true);
+                context.destroyObject(object, undefined, true);
             }
         }
     }

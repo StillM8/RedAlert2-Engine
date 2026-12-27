@@ -2,6 +2,7 @@ export class IniSection {
     public entries: Map<string, string | string[]>;
     public sections: Map<string, IniSection>;
     public name: string;
+    private inheritanceSection?: (name: string) => IniSection | undefined;
     private entryKeys = new Map<string, string>();
     private sectionKeys = new Map<string, string>();
     constructor(name: string) {
@@ -81,12 +82,48 @@ export class IniSection {
         this.entries.set(entryKey, value);
         this.entryKeys.set(this.canonicalName(entryKey), entryKey);
     }
-    public get(key: string): string | string[] | undefined {
+    /** Inheritance affects reads, not the raw INI index or serialization. */
+    public setInheritanceResolver(resolve?: (name:string)=>IniSection|undefined):void {
+        this.inheritanceSection=resolve;
+    }
+    private ownValue(key: string): string | string[] | undefined {
         const existingKey = this.findEntryKey(key);
         return existingKey === undefined ? undefined : this.entries.get(existingKey);
     }
+    public sourceSectionFor(key:string): IniSection|undefined {
+        const own=this.ownValue(key);
+        if(!this.inheritanceSection || key.toLowerCase()==="$inherits") return own===undefined ? undefined : this;
+        if(own!==undefined && own.length>0) return this;
+        if(!this.ownValue("$Inherits")?.length) return undefined;
+        const seen=new Set<IniSection>([this]);
+        const stack: IniSection[]=[];
+        const pushParents=(section:IniSection)=>{
+            const raw=section.ownValue("$Inherits");
+            if(typeof raw!=="string" || !raw) return;
+            const names=raw.split(",");
+            for(let i=names.length-1;i>=0;i--) {
+                const parent=this.inheritanceSection!(names[i].trim());
+                if(parent && !seen.has(parent)) stack.push(parent);
+            }
+        };
+        pushParents(this);
+        while(stack.length){
+            const section=stack.pop()!;
+            if(seen.has(section)) continue;
+            seen.add(section);
+            const v=section.ownValue(key);
+            if(v!==undefined && v.length>0) return section;
+            pushParents(section);
+        }
+        return undefined;
+    }
+    public get(key: string): string | string[] | undefined {
+        const direct=this.ownValue(key);
+        if(!this.inheritanceSection || (direct!==undefined && direct.length) || key.toLowerCase()==="$inherits") return direct;
+        return this.sourceSectionFor(key)?.ownValue(key);
+    }
     public has(key: string): boolean {
-        return this.findEntryKey(key) !== undefined;
+        return this.inheritanceSection ? this.sourceSectionFor(key)!==undefined : this.findEntryKey(key)!==undefined;
     }
     public delete(key: string): boolean {
         const existingKey = this.findEntryKey(key);

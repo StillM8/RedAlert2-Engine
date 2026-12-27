@@ -3,6 +3,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { fnv32aStrings } from "@/util/math";
 import { resolveAresEmpCounter } from "@/extensions/ares/AresEMP";
+import { canApplyNpatchLegacyEmp } from "@/extensions/npatch/LegacyEMP";
 import { BuildStatus } from "@/game/gameobject/Building";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { AresEmpStateChangeEvent } from "@/game/event/AresEmpStateChangeEvent";
@@ -76,6 +77,21 @@ export class EmpTrait implements NotifyTick {
             return false;
         }
 
+        return this.applyCounter(duration, cap, modifier, sourcePlayer, world);
+    }
+
+    /** Scoped #169 legacy pulse. Use its own class/hardening gate instead
+     * of Ares' class defaults; keep the regular runtime deactivation and
+     * recovery path. A shorter reapplication does not shorten an active
+     * counter (native repeated-pulse semantics remain unqualified). */
+    applyNpatch(duration: number, sourcePlayer?: any, world?: any): boolean {
+        if (!this.gameObject || !Number.isFinite(duration) || duration <= 0 ||
+            !canApplyNpatchLegacyEmp(world?.rules?.npatchEdition, this.gameObject) ||
+            this.hasVeteranEmpImmunity()) return false;
+        return this.applyCounter(duration, -1, 1, sourcePlayer, world);
+    }
+
+    private applyCounter(duration: number, cap: number, modifier: number, sourcePlayer?: any, world?: any): boolean {
         const oldRemaining = this.remainingFrames;
         const nextRemaining = resolveAresEmpCounter(oldRemaining, duration, cap, modifier);
         this.remainingFrames = nextRemaining;

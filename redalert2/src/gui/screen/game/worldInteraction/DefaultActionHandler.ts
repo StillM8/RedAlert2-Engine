@@ -1,3 +1,5 @@
+import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
+import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import { PointerType } from '@/engine/type/PointerType';
 import { Coords } from '@/game/Coords';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
@@ -54,7 +56,8 @@ class SelectAction {
             selected[0].owner === this.currentPlayer) {
             return false;
         }
-        return (target.rules.selectable &&
+        return (target.rules.selectable && !isNpatchLinkedAircraft(this.game.rules?.npatchEdition, target) &&
+            !isNpatchUndeliveredFactoryVehicle(this.game.rules?.npatchEdition, target, this.game) &&
             (this.toggleSelect ||
                 this.force ||
                 (this.allowTypeSelect && selected.length === 1 && selected[0] === target) ||

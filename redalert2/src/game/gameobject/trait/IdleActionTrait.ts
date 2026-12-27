@@ -4,7 +4,15 @@ import { ScatterTask } from '../task/ScatterTask';
 import { GameSpeed } from '@/game/GameSpeed';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
+interface IdleActionState {
+    version: 1;
+    cooldownTicks: number | null;
+    idle: boolean;
+    actionDueThisTick: boolean;
+}
+
 export class IdleActionTrait {
+    readonly deterministicStateKey = "IdleActionTrait";
     private cooldownTicks: number = Number.POSITIVE_INFINITY;
     private _actionDueThisTick: boolean = false;
     private idle: boolean = false;
@@ -39,6 +47,34 @@ export class IdleActionTrait {
             this.cooldownTicks === Number.POSITIVE_INFINITY ? -1 : this.cooldownTicks,
             this.idle ? 1 : 0,
         ]);
+    }
+    /** Infinity means no active countdown. Carry an explicit JSON-safe
+     * sentinel rather than trusting accidental Infinity-to-null conversion. */
+    captureState(): IdleActionState {
+        return {
+            version: 1,
+            idle: this.idle,
+            cooldownTicks: this.cooldownTicks === Number.POSITIVE_INFINITY ? null : this.cooldownTicks,
+            actionDueThisTick: this._actionDueThisTick,
+        };
+    }
+    restoreState(state: unknown): void {
+        if (!state || typeof state !== "object" || Array.isArray(state)) {
+            throw new Error("Invalid infantry idle action state");
+        }
+        const s = state as Partial<IdleActionState>;
+        if (s.version !== 1 || typeof s.idle !== "boolean" ||
+            typeof s.actionDueThisTick !== "boolean" ||
+            (s.idle
+                ? !Number.isSafeInteger(s.cooldownTicks) || (s.cooldownTicks as number) < 0
+                : s.cooldownTicks !== null)) {
+            throw new Error("Invalid infantry idle action phase");
+        }
+        // Validate first. Loading is not an idle transition: don't consume RNG,
+        // reroll, emit the action again, or enqueue a new scatter order here.
+        this.cooldownTicks = s.cooldownTicks ?? Number.POSITIVE_INFINITY;
+        this.idle = s.idle;
+        this._actionDueThisTick = s.actionDueThisTick;
     }
     doIdleAction(gameObject: GameObject, world: World): void {
         if (gameObject.isInfantry()) {

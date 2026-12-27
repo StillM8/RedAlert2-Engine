@@ -1,3 +1,4 @@
+import { usesSecretLabProduction } from "@/extensions/ares/AresSecretLabProduction";
 /**
  * Builds the Ares AI context the built-in bot needs from the running game.
  *
@@ -282,10 +283,9 @@ export function buildAresPoweredByResolver(
 /**
  * The secret-lab bonus the AI expects from capturing a building.
  *
- * Ares rolls ONE boon from `SecretLab.PossibleBoons` at capture time, so the
- * honest AI-side measure is the EXPECTED value of the authored list. Zero
- * means the content authors no usable boon, and the AI then has no reason to
- * detour for the lab.
+ * Only the historical explicitly opted-in engine payout has a cash-value
+ * heuristic. Native production plans retain ordinary capturable-tech priority;
+ * this heuristic never invents a cash or unit grant from a native plan list.
  */
 export function buildAresSecretLabValue(
     game: GameApi,
@@ -293,7 +293,7 @@ export function buildAresSecretLabValue(
 ): number {
     const general: any = game.getGeneralRules?.();
     const secretRules = general?.secretLabRules;
-    if (!secretRules || !buildingRules?.secretLab) {
+    if (!general?.legacySecretLabPayouts || !secretRules || !buildingRules?.secretLab || usesSecretLabProduction(buildingRules.secretLabProduction,general)) {
         return 0;
     }
     const boons: AresSecretLabBoonLike[] = Array.isArray(secretRules.boons)

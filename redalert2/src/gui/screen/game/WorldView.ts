@@ -18,6 +18,8 @@ import { WarheadDetonateFxHandler } from '@/engine/renderable/fx/handler/Warhead
 import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeaponFxHandler';
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
+import { PhobosCreditDisplayHandler } from '@/engine/renderable/fx/handler/PhobosCreditDisplayHandler';
+import { creditCurrency } from '@/extensions/phobos/ImpactCreditDisplay';
 import { AresBountyFxHandler } from '@/engine/renderable/fx/handler/AresBountyFxHandler';
 import { AresPreferredCellFxHandler } from '@/engine/renderable/fx/handler/AresPreferredCellFxHandler';
 import { FirestormWallFxHandler } from '@/engine/renderable/fx/handler/FirestormWallFxHandler';
@@ -197,7 +199,7 @@ export class WorldView {
         const chronoFx = new ChronoFxHandler(this.game, renderableManager as any);
         chronoFx.init();
         this.disposables.add(chronoFx);
-        const warheadFx = new WarheadDetonateFxHandler(this.game, renderableManager as any);
+        const warheadFx = new WarheadDetonateFxHandler(this.game, renderableManager as any, worldScene);
         warheadFx.init();
         this.disposables.add(warheadFx);
         const superWeaponFxHandler = new SuperWeaponFxHandler(this.game, renderableManager as any, lightingDirector as any);
@@ -212,6 +214,12 @@ export class WorldView {
         const bountyFxHandler = new AresBountyFxHandler(this.game, renderableManager as any, worldScene.camera);
         bountyFxHandler.init();
         this.disposables.add(bountyFxHandler);
+        if (this.game.rules.phobosEdition === "0.4.0.2") {
+            const key=Engine.getUiIni().getSection("ToolTips")?.getString("CostLabel");
+            const effect=new PhobosCreditDisplayHandler(this.game,localPlayer,renderableManager,worldScene,creditCurrency(key,this.strings));
+            effect.init();
+            this.disposables.add(effect);
+        }
         const preferredCellFxHandler = new AresPreferredCellFxHandler(this.game, renderableManager as any, worldScene.camera);
         preferredCellFxHandler.init();
         this.disposables.add(preferredCellFxHandler);

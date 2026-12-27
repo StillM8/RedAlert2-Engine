@@ -1,3 +1,5 @@
+import { exceedsMindControlRange } from "@/extensions/phobos/MindControlRange";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { NotifyUnspawn } from './interface/NotifyUnspawn';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
@@ -102,6 +104,22 @@ export class MindControllableTrait {
             this.prevOwner = undefined;
             this.controller = undefined;
         }
+    }
+
+    /** Phobos checks the temporarily held victim during its own early update.
+     * This is not a gate on selecting or firing the capture weapon. Restrict
+     * this qualified slice to spawned ordinary ground units. */
+    checkPhobosRange(world:World):void {
+        if(world?.rules?.phobosEdition!=="0.4.0.2" || this.permanent || !this.controller)return;
+        const capturer=this.controller,victim=this.gameObject;
+        const limit=capturer.rules?.phobosMindControlRangeLimit??0;
+        if(limit<=0 || !capturer.isSpawned || capturer.isDestroyed || capturer.isDisposed ||
+            !victim.isSpawned || victim.isDestroyed || victim.isDisposed ||
+            !(capturer.isVehicle() || capturer.isInfantry()) || !(victim.isVehicle() || victim.isInfantry()) ||
+            capturer.zone!==ZoneType.Ground || victim.zone!==ZoneType.Ground ||
+            capturer.onBridge || victim.onBridge)return;
+        if(exceedsMindControlRange(limit,capturer.position.worldPosition,victim.position.worldPosition))
+            this.restore(world);
     }
 
     makePermanent(markPermanent: boolean = false): void {

@@ -153,7 +153,8 @@ export class Renderer {
             this.renderer.clearDepth();
             const viewportY = this.height - scene.viewport.y - scene.viewport.height;
             this.renderer.setViewport(scene.viewport.x, viewportY, scene.viewport.width, scene.viewport.height);
-            this.renderer.render(scene.scene, scene.camera);
+            if (scene.presentCameraFrame) scene.presentCameraFrame(() => this.renderer.render(scene.scene, scene.camera));
+            else this.renderer.render(scene.scene, scene.camera);
         });
     }
     flush(): void {

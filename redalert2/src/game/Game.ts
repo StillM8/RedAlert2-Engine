@@ -32,7 +32,6 @@ import { NotifyTargetDestroy } from "./trait/interface/NotifyTargetDestroy";
 import { createKillAttribution, resolveKillRecipients } from "./KillExperience";
 import {
     resolveAresAcademyBonus,
-    resolveAresAcademyVeteranLevel,
 } from "@/game/gameobject/trait/AresBuildingTrait";
 import type { AresAcademyRules } from "@/extensions/ares/AresBuildingExtensions";
 import { VeteranLevel } from "./gameobject/unit/VeteranLevel";
@@ -52,6 +51,7 @@ import { OBS_COUNTRY_ID } from "./gameopts/constants";
 import { getZoneType } from "./gameobject/unit/ZoneType";
 import { Prng } from "./Prng";
 import { TriggerManager } from "./trigger/TriggerManager";
+import { multiplayerStartHouseIndex, resolveMultiplayerStartHouse } from "./trigger/HouseReference";
 import { TeamRuntime } from "./trigger/TeamRuntime";
 import { AresSecretLabService } from "@/extensions/ares/AresSecretLabRuntime";
 import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
@@ -248,6 +248,7 @@ export class Game {
 
     private updateAresParticleDamage(): void {
         this.aresParticleDamageRuntime.tick({
+            damageContext: this,
             currentFrame: this.currentTick,
             targetsForParticle: (particle: AresRuntimeParticle, cloud: any) => {
                 const sourcePosition = particle.position;
@@ -304,7 +305,13 @@ export class Game {
         this.aresLaserFenceRuntime.attach(this);
         this.aresMakeInfantryService = new AresMakeInfantryService(this);
         this.events.subscribe(EventType.BuildingCapture, (event: any) => {
-            this.handleAresSecretLabCapture(event?.building);
+            this.handleAresSecretLabCapture(event?.target);
+        });
+        this.events.subscribe(EventType.ObjectDestroy, (event: any) => {
+            const occupant=event?.target;
+            if(occupant?.limboData?.tunnelType!==undefined){
+                occupant.owner?.aresTunnelNetworksTrait?.forgetDestroyedOccupant(occupant);
+            }
         });
         this.unitSelection?.setEventSink?.((unit) => {
             if (this.localPlayer &&
@@ -355,13 +362,13 @@ export class Game {
         this.alliances?.setFixedAlliance(this.fixedAlliance);
     }
     /**
-     * Ares pays a secret lab on capture. The payout rolls from the shared PRNG,
-     * so it is canonical state and must be hashed; a lab whose authoring does
-     * not enable `GenerateOnCapture` is left as an ordinary capturable building.
+     * Preserve the old engine-only global payout only when explicitly opted
+     * into. A documented Secret Lab uses its building's production plan trait,
+     * never a free cash/unit grant.
      */
     handleAresSecretLabCapture(building: any): void {
         const rules = this.rules?.general?.secretLabRules;
-        if (!rules || !building || building.isDestroyed) {
+        if (!this.rules?.general?.legacySecretLabPayouts || !rules || !building || building.isDestroyed || building.aresSecretLabPlanTrait) {
             return;
         }
         if (building.rules?.secretLab !== true) {
@@ -393,6 +400,15 @@ export class Game {
         if (!normalized) {
             return this.getCivilianPlayer();
         }
+        // Starting-position aliases are reserved in multiplayer. A player
+        // nickname (or country) cannot override the map-authored waypoint.
+        if (!this.campaignMode && multiplayerStartHouseIndex(raw) !== undefined) {
+            return resolveMultiplayerStartHouse(this, raw);
+        }
+        // Explicit passive map houses are map identity, not a lobby nickname.
+        const passiveHouse = this.playerList.getAll().find((player: any) => player.isNeutral && player.mapHouse &&
+            this.normalizeOwnerIdentity(player.houseName) === normalized);
+        if (passiveHouse) return passiveHouse;
         const byHouse = this.getPlayerByHouseName(raw);
         if (byHouse) {
             return byHouse;
@@ -487,6 +503,10 @@ export class Game {
         if (!this.campaignMode) {
             this.createPlayerInitialUnits();
         }
+        // Preplaced labs choose only after the full initial house and factory
+        // graph exists (the authored map's declaration ordering cannot hide
+        // an otherwise buildable option).
+        this.world.getAllObjects().forEach((object:any)=>object.aresSecretLabPlanTrait?.assign(this));
         this.map.terrain.computeAllPassabilityGraphs();
         this.mapShroudTrait.init(this);
         this.crateGeneratorTrait.init(this);
@@ -498,7 +518,8 @@ export class Game {
                 player.credits = this.gameOpts.credits;
             }
         });
-        if (this.rules.mpDialogSettings.alliesAllowed && !this.campaignMode) {
+        if (this.gameOpts.cncNetInitialAlliances === undefined &&
+            this.rules.mpDialogSettings.alliesAllowed && !this.campaignMode) {
             this.createInitialTeams();
         }
     }
@@ -510,7 +531,8 @@ export class Game {
         this.triggers.init(this);
         this.triggersInitialized = true;
         for (const [id, value] of Object.entries(this.campaignSession?.globalVariables ?? {})) {
-            this.triggers.toggleGlobalVariable(id, Boolean(value));
+            if (this.triggers.phobosVariables) this.triggers.phobosVariables.write(true,id,Number(value));
+            else this.triggers.toggleGlobalVariable(id, Boolean(value));
         }
         if (this.campaignSession?.alternateNextScenario !== undefined) {
             this.triggers.toggleGlobalVariable("1", Boolean(this.campaignSession.alternateNextScenario));
@@ -762,15 +784,32 @@ export class Game {
             unit.techLevel <= this.rules.mpDialogSettings.techLevel &&
             !this.rules.general.baseUnit.includes(unit.name) &&
             countries.some((country: any) => unit.isAvailableTo(country) && unit.hasOwner(country)));
-        // Antares `StartInMultiplayer.Types`: a country that names its own
-        // starting units starts with those and nothing else.
-        const countriesWithOwnStartTypes = countries.filter((country: any) =>
-            (country?.aresStartInMultiplayer?.types?.length ?? 0) > 0);
-        const availableUnits = countriesWithOwnStartTypes.length > 0
-            ? allStartableUnits.filter((unit: any) => countriesWithOwnStartTypes.some((country: any) =>
-                country.aresStartInMultiplayer.types.some((name: string) =>
-                    name.trim().toLocaleLowerCase("en-US") === unit.name.trim().toLocaleLowerCase("en-US"))))
-            : allStartableUnits;
+        // One cost budget across participating houses, a separate roster
+        // for each house. Empty explicit rosters must not use stock defaults.
+        const explicitRosters = new Map<any, any[]>();
+        let averageCost = this.rules.general.startInMultiplayerUnitCost;
+        if (countries.some((country:any) => country.aresStartInMultiplayer?.types !== undefined)) {
+            const declared = new Map<string, any>();
+            for (const rule of [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()]) {
+                declared.set(rule.name.toUpperCase(), rule);
+            }
+            const budgetTypes = new Set<any>();
+            for (const country of countries) {
+                const names = country.aresStartInMultiplayer?.types;
+                if (names !== undefined) {
+                    const roster = names.map((name:string) => declared.get(name.trim().toUpperCase())).filter(Boolean);
+                    explicitRosters.set(country, roster);
+                    for (const unit of roster) budgetTypes.add(unit);
+                } else {
+                    for (const unit of allStartableUnits) {
+                        if (unit.isAvailableTo(country) && unit.hasOwner(country)) budgetTypes.add(unit);
+                    }
+                }
+            }
+            const baseTypes = new Set<string>(this.rules.general.baseUnit.map((s:string) => s.toUpperCase()));
+            const priced = [...budgetTypes].filter(unit => !baseTypes.has(unit.name.toUpperCase()));
+            averageCost ??= Math.round(priced.reduce((a, unit) => a + unit.cost, 0) / (priced.length || 1));
+        }
         for (const player of this.playerList.getCombatants()) {
             const startLoc = this.map.getStartingLocation?.(player.startLocation) ?? player.startLocationPoint;
             if (!startLoc) {
@@ -778,30 +817,43 @@ export class Game {
             }
             const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
             // Antares `StartInMultiplayer.WithConst`: the country starts with
-            // the first buildable `[General] BuildConst` type instead of a
+            // the first buildable `[AI] BuildConst` type instead of a
             // base unit.
-            const buildConstName = player.country?.aresStartInMultiplayer?.withConst
-                ? this.rules.general.buildConst.find((unitName: string) => {
-                    const unit = this.rules.getObject(unitName, ObjectType.Building);
+            let baseName: string;
+            if (player.country.aresStartInMultiplayer?.withConst) {
+                const candidates = this.rules.ai.buildConst ?? this.rules.general.buildConst;
+                const yardName = candidates.find((name:string) => {
+                    const rule = this.rules.getObject(name, ObjectType.Building);
+                    return rule.isAvailableTo(player.country) && rule.hasOwner(player.country)
+                        && (this.gameOpts.superWeapons || !rule.superWeapon ||
+                            this.rules.ai.buildTech.includes(rule.name) ||
+                            !this.rules.getSuperWeapon(rule.superWeapon)?.disableableFromShell);
+                });
+                if (!yardName) throw new Error("No eligible BuildConst for " + player.country.name);
+                baseName = yardName;
+                const foundation = this.art.getObject(baseName, ObjectType.Building).foundation;
+                const tile = foundation.width > 2 || foundation.height > 2
+                    ? this.map.tiles.getByMapCoords(startTile.rx - 1, startTile.ry - 1) : startTile;
+                const worker = this.getConstructionWorker(player);
+                if (!tile || !worker.canPlaceAt(baseName, tile, {normalizedTile:true,ignoreAdjacent:true})) {
+                    throw new Error("Cannot place starting BuildConst " + baseName + " for " + player.country.name);
+                }
+                worker.placeAt(baseName,tile,true);
+            } else {
+                const mcvName = this.rules.baseUnitCandidates.find((name:string) => {
+                    const unit = this.rules.getObject(name, ObjectType.Vehicle);
                     return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
-                })
-                : undefined;
-            const mcvName = buildConstName ?? this.rules.baseUnitCandidates.find((unitName: string) => {
-                const unit = this.rules.getObject(unitName, ObjectType.Vehicle);
-                return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
-            });
-            if (!mcvName) {
-                throw new Error("No suitable MCV found for player country " + player.country?.name);
+                });
+                if (!mcvName) throw new Error("No suitable MCV found for player country " + player.country?.name);
+                baseName = mcvName;
+                const mcv = this.createUnitForPlayer(this.rules.getObject(mcvName, ObjectType.Vehicle), player);
+                this.spawnObject(mcv, startTile);
             }
-            // The base unit is a construction vehicle, so it is looked up
-            // among the vehicles rather than the buildings.
-            const mcvRules = this.rules.getObject(mcvName, ObjectType.Vehicle);
-            const mcv = this.createUnitForPlayer(mcvRules, player);
-            this.spawnObject(mcv, startTile);
-            const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()], availableUnits, player.country);
+            const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()],
+                allStartableUnits, player.country, { roster: explicitRosters.get(player.country), averageCost });
             if (this.gameModeType === GameModeType.Unholy) {
                 startingUnits.push(...this.rules.baseUnitCandidates
-                    .filter((unitName: string) => unitName !== mcvName)
+                    .filter((unitName: string) => unitName !== baseName)
                     .map((unitName: string) => ({
                     name: unitName,
                     type: ObjectType.Vehicle,
@@ -873,10 +925,10 @@ export class Game {
     applyInitialVeteran(unit: any, player: any) {
         if (unit.veteranTrait) {
             if (this.rules.general.veteran.initialVeteran) {
-                unit.veteranTrait.setVeteranLevel(VeteranLevel.Elite);
+                unit.veteranTrait.ensureStartingVeterancy(VeteranLevel.Elite);
             }
             else if (player.country.hasVeteranUnit(unit.type, unit.name)) {
-                unit.veteranTrait.setVeteranLevel(VeteranLevel.Veteran);
+                unit.veteranTrait.ensureStartingVeterancy(VeteranLevel.Veteran);
             }
         }
     }
@@ -931,9 +983,11 @@ export class Game {
         if (!academies.length) {
             return;
         }
-        const considerAs = object.isAircraft?.()
+        // The aircraft class wins for a VehicleType that sets both flags.
+        const vehicle = rules.type === ObjectType.Vehicle;
+        const considerAs = object.isAircraft?.() || (vehicle && rules.consideredAircraft)
             ? "aircraft"
-            : object.isInfantry?.()
+            : object.isInfantry?.() || (vehicle && rules.organic)
                 ? "infantry"
                 : object.isBuilding?.()
                     ? "building"
@@ -948,10 +1002,7 @@ export class Game {
             return;
         }
         const veteranCap = this.rules?.general?.veteran?.getVeteranCap?.() ?? 2;
-        const level = resolveAresAcademyVeteranLevel(resolution.bonus, veteranCap);
-        if (level !== VeteranLevel.None) {
-            object.veteranTrait?.setVeteranLevel(level);
-        }
+        object.veteranTrait?.ensureStartingVeterancy(Math.min(resolution.bonus, veteranCap));
     }
     /**
      * The academies a house currently owns.
@@ -1163,10 +1214,14 @@ export class Game {
     ): { warhead: Warhead; weaponInfo: any } | undefined {
         try {
             let warheadName = animation.warhead;
+            const npatchArtWarhead = this.rules.npatchEdition === "extended-169" && !animation.weapon;
             let weaponInfo: any = {
                 player: sourcePlayer,
                 obj: undefined,
                 weapon: undefined,
+                // Preserve source house for effect targeting; do not award a
+                // scored kill when the later animation (not the shot) is lethal.
+                ...(npatchArtWarhead ? {npatchUnscoredAnimation: true} : {}),
             };
 
             if (animation.weapon) {
@@ -1188,7 +1243,9 @@ export class Game {
                 weaponInfo = { player: undefined, obj: undefined, weapon: animationWeapon };
             }
             else if (!warheadName) {
-                warheadName = animation.name.toLocaleLowerCase("en-US") === "inviso"
+                warheadName = npatchArtWarhead
+                    ? this.rules.combatDamage.flameDamage2
+                    : animation.name.toLocaleLowerCase("en-US") === "inviso"
                     ? this.rules.combatDamage.c4Warhead
                     : this.rules.combatDamage.flameDamage2 ?? this.rules.combatDamage.c4Warhead;
             }
@@ -1326,6 +1383,7 @@ export class Game {
         this.traits.filter(NotifySpawn).forEach((trait: NotifySpawn) => {
             trait[NotifySpawn.onSpawn](obj, this);
         });
+        if(this.status===GameStatus.Started) obj.aresSecretLabPlanTrait?.assign(this);
         this.events.dispatch(new ObjectSpawnEvent(obj));
     }
     private doUnspawnObject(obj: any) {
@@ -1364,7 +1422,7 @@ export class Game {
         }
         if (obj.isTechno()) {
             const originalOwner = obj.mindControllableTrait?.getOriginalOwner() ?? obj.owner;
-            const killerPlayer = killer?.player;
+            const killerPlayer = killer?.npatchUnscoredAnimation ? undefined : killer?.player;
             if (killerPlayer && (obj.isBuilding() || originalOwner?.isCombatant?.())) {
                 killerPlayer.addUnitsKilled?.(obj.type, 1);
                 if (originalOwner && killerPlayer !== originalOwner && !this.alliances.areAllied(killerPlayer, originalOwner)) {
@@ -1458,6 +1516,14 @@ export class Game {
     }
     changeObjectOwner(obj: any, newOwner: any) {
         const oldOwner = obj.owner;
+        // Native tunnels do not specify arbitrary scripted ownership transfer
+        // of a held passenger or the last occupied entrance. Refuse that
+        // unsupported transition rather than corrupting the old house roster.
+        if(oldOwner&&oldOwner!==newOwner&&(oldOwner.aresTunnelNetworksTrait?.isRegisteredOccupant(obj)||
+            obj.tunnelTrait?.wouldOrphanOnOwnerChange?.())){
+            console.warn("Cannot change ownership of occupied Ares tunnel or held occupant; eject first.");
+            return;
+        }
         if (oldOwner) {
             oldOwner.removeOwnedObject(obj);
         }
@@ -1757,8 +1823,12 @@ export class Game {
             else {
                 let hasAssets: boolean;
                 if (shortGame) {
-                    const hasSignificantBuilding = [...player.getOwnedObjectsByType(ObjectType.Building, true)].some((obj: any) => !obj.rules.insignificant);
-                    hasAssets = hasSignificantBuilding || player.getOwnedObjects(true).some((obj: any) => this.rules.general.baseUnit.includes(obj.name));
+                    // Ares KeepAlive and the separate, unconditional BaseUnit
+                    // exception. The latter does *not* count for events 87/88.
+                    hasAssets = player.getOwnedObjects(true).some((obj: any) =>
+                        !obj.isDestroyed && !obj.isDisposed &&
+                        (obj.rules.keepAlive ||
+                            (obj.type === ObjectType.Vehicle && this.rules.general.baseUnit.includes(obj.name))));
                 }
                 else {
                     hasAssets = player.getOwnedObjects(true).some((obj: any) => !obj.rules.insignificant && !obj.limboData?.inTransport);
@@ -1784,19 +1854,42 @@ export class Game {
             }
         });
     }
+    /** Ares Returnable: only a structure whose original house is the actual
+     * passive map house can survive a multiplayer defeat/resignation. */
+    private returnAresStructure(obj: any, departingOwner: any): boolean {
+        if (this.campaignMode || !obj.isBuilding() || !obj.rules.returnable) return false;
+        const initial = obj.initialReturnOwnerIndex;
+        const original = Number.isSafeInteger(initial) && initial >= 0
+            ? this.playerList.getAll()[initial] : undefined;
+        // An unresolved old save or defeated/invalid original house is not
+        // evidence to assign the structure to a different civilian house.
+        if (!original || original.playerListIndex !== initial || original === departingOwner ||
+            original.country?.isMultiplayerPassive !== true || original.defeated || original.resigned) return false;
+
+        // Killing existing occupants can itself restore temporary ownership.
+        // Respect that normal lifecycle and never change ownership twice.
+        for (const occupant of obj.garrisonTrait?.getOccupantsInEntryOrder() ?? []) {
+            if (!occupant.isDestroyed) this.destroyObject(occupant, undefined, true);
+        }
+        if (obj.isDestroyed) return true;
+        if (obj.owner !== departingOwner) return true;
+        this.changeObjectOwner(obj, original);
+        obj.garrisonTrait?.setTrueOwner?.(original);
+        obj.unitOrderTrait?.clearOrders?.();
+        obj.unitOrderTrait?.cancelAllTasks?.();
+        obj.resetGuardModeToIdle?.();
+        return obj.owner !== departingOwner;
+    }
     removeAllPlayerAssets(player: any) {
         player.getOwnedObjects().forEach((obj: any) => {
-            if (!obj.isDestroyed) {
-                if (obj.isBuilding() && obj.rules.returnable && obj.rules.needsEngineer && !obj.garrisonTrait) {
-                    this.changeObjectOwner(obj, this.getCivilianPlayer());
-                }
-                else if (!(obj.isBuilding() && obj.wallTrait)) {
+            if (!obj.isDestroyed && obj.owner === player) {
+                if (!this.returnAresStructure(obj, player) && !(obj.isBuilding() && obj.wallTrait)) {
                     this.destroyObject(obj, undefined, true);
                 }
             }
         });
         player.getOwnedObjects(true).forEach((obj: any) => {
-            if (!obj.isDestroyed) {
+            if (!obj.isDestroyed && obj.owner === player) {
                 if (obj.limboData?.inTransport || (obj.isBuilding() && obj.wallTrait)) {
                     this.changeObjectOwner(obj, this.getCivilianPlayer());
                 }

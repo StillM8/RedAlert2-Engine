@@ -293,13 +293,14 @@ export class MapSelScreen extends MainMenuScreen {
         let mapFile: MapFile;
         let manifest: MapManifest;
         try {
-            mapFile = new MapFile(virtualFile);
+            const input = await Engine.prepareSelectedProfileMap(virtualFile);
+            mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
             const supportError = MapSupport.check(mapFile, this.strings);
             if (supportError) {
                 await this.messageBoxApi.alert(supportError, this.strings.get("GUI:Ok"));
                 return;
             }
-            manifest = new MapManifest().fromMapFile(virtualFile, this.gameModes.getAll() as any);
+            manifest = new MapManifest().fromMapFile(input, this.gameModes.getAll() as any);
         }
         catch (error) {
             console.error(error);
@@ -375,7 +376,7 @@ export class MapSelScreen extends MainMenuScreen {
         cancellationToken.throwIfCancelled();
         if (this.changedMapFile) {
             try {
-                const mapFile = new MapFile(this.changedMapFile);
+                const mapFile = MapFile.fromProfileFile(await Engine.prepareSelectedProfileMap(this.changedMapFile), Engine.getPhobosEdition(), Engine.getPhobosInheritance());
                 const supportError = MapSupport.check(mapFile, this.strings);
                 if (supportError) {
                     await this.messageBoxApi.alert(supportError, this.strings.get("GUI:Ok"));
@@ -456,7 +457,9 @@ export class MapSelScreen extends MainMenuScreen {
                 throw error;
             }
             if (updatePreview && !cancellationToken.isCancelled()) {
-                const preview = new MapPreviewRenderer(this.strings).render(new MapFile(mapFile), this.lobbyType as any, this.controller.getSidebarPreviewSize());
+                const input = await Engine.prepareSelectedProfileMap(mapFile);
+                if(cancellationToken.isCancelled()) return;
+                const preview = new MapPreviewRenderer(this.strings).render(MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance()), this.lobbyType as any, this.controller.getSidebarPreviewSize());
                 this.controller.setSidebarPreview(preview);
             }
             this.mapFileUpdateTask = undefined;

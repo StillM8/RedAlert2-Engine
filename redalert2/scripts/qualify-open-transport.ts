@@ -28,17 +28,18 @@ try{
         (await load("/@react-refresh")).injectIntoGlobalHook(window);
         Object.assign(window,{$RefreshReg$:()=>{},$RefreshSig$:()=>((x:unknown)=>x)});
         await load("/src/setupThreeGlobal.ts");
-        const {startOpenTransportScenario}=await load("/src/test/helpers/OpenTransportScenario.ts");
+        const {startOpenTransportScenario,startExtendedTransportScenario}=await load("/src/test/helpers/OpenTransportScenario.ts");
         const w=window as any, wrapper=document.querySelector("main")!, output=document.querySelector("output")!;
         let game:any;
-        w.mount=(name:OpenTransportCase)=>{
-            game?.dispose();game=startOpenTransportScenario(name);
+        w.mount=(name:OpenTransportCase,edition?:"none"|"extended-169")=>{
+            game?.dispose();game=edition===undefined?startOpenTransportScenario(name):startExtendedTransportScenario(edition);
             wrapper.replaceChildren();
-            const draw=()=>{const state=game.read();output.textContent=JSON.stringify(state);return state;};
+            const draw=()=>{const state={...game.read(),experience:game.readExperience()};output.textContent=JSON.stringify(state);return state;};
             const button=(title:string,action:()=>void)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>{action();draw();};wrapper.append(b);};
             button("Board carrier",()=>{game.board();game.step(100);});
             button("Attack target",()=>{const before=game.read().hp;game.attack();for(let i=0;i<100&&game.read().hp===before;i++)game.step(1);});
             button("Unload carrier",()=>{game.evacuate();game.step(100);});
+            if (edition!==undefined) button("Wait for next hit",()=>{const before=game.read().hitPoints;for(let i=0;i<110&&game.read().hitPoints===before;i++)game.step(1);});
             w.read=()=>JSON.parse(output.textContent!);
             return draw();
         };
@@ -59,6 +60,18 @@ try{
         assert.equal(errors+external,0,firstProblem);
         console.log("PASS",name,JSON.stringify({weapon,damage,targetHealth:hit.hp}));
     }
+    for (const edition of ["none","extended-169"] as const) {
+        await page.evaluate(e=>(window as any).mount("secondary-bonus",e),edition);
+        await page.getByRole("button",{name:"Board carrier"}).click();
+        const loaded=await read();assert.equal(loaded.passengers,1);assert.equal(loaded.range,8);assert.equal(loaded.hitPoints,200);
+        await page.getByRole("button",{name:"Attack target"}).click();
+        assert.equal((await read()).hitPoints,100);
+        await page.getByRole("button",{name:"Wait for next hit"}).click();
+        const destroyed=await read();assert.equal(destroyed.hitPoints,0);
+        assert.deepEqual(destroyed.experience,edition==="none"?{rider:0,van:11}:{rider:11,van:0});
+        assert.equal(errors+external,0,firstProblem);
+        console.log("PASS mixed transport",edition,JSON.stringify({range:loaded.range,hits:[200,100,0],experience:destroyed.experience}));
+    }
     await page.evaluate(()=>(window as any).shutdown());assert.equal(errors+external,0,firstProblem);
-    console.log("PASS Chromium",browser.version(),"9 authored transport battles, actual damage, no page errors or external requests");
+    console.log("PASS Chromium",browser.version(),"11 authored transport battles, actual damage and mixed-rule kill XP, no page errors or external requests");
 }finally{await browser.close();}

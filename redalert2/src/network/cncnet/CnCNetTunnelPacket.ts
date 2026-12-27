@@ -101,9 +101,10 @@ export function writeCnCNetTunnelPacket(packet: CnCNetTunnelPacket): Uint8Array 
 /**
  * Read a tunnel packet.
  *
- * A packet that is too short to hold the header is refused, and so is one
- * whose command byte is missing, because there is no sensible way to act on
- * either.
+ * A packet that is too short to hold the header is refused. The V3 client
+ * (`V3TunnelCommunicator.ParsePacket`, e0a70632) recognizes control framing
+ * only when the complete magic and a command byte are present. A payload
+ * equal to the magic alone is therefore still opaque game traffic.
  *
  * A packet that carries the game's own traffic is reported with the
  * `GameData` command, because the tunnel relays it unchanged and the two
@@ -118,7 +119,7 @@ export function readCnCNetTunnelPacket(bytes: Uint8Array): CnCNetTunnelPacket {
     const receiverId = view.getUint32(4, true);
 
     const body = bytes.subarray(CNC_NET_TUNNEL_HEADER_SIZE);
-    const hasMagic = body.byteLength >= CNC_NET_COMMAND_MAGIC.byteLength &&
+    const hasMagic = body.byteLength >= CNC_NET_COMMAND_MAGIC.byteLength + 1 &&
         matchesMagic(body, CNC_NET_COMMAND_MAGIC);
     if (hasMagic) {
         const command = body[CNC_NET_COMMAND_MAGIC.byteLength] as CnCNetCommand;

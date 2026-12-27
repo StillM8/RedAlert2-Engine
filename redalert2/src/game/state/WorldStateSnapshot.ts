@@ -1,4 +1,9 @@
+import { selectGarrisonOccupyWeapon,isOrdinaryGarrisonWeaponHost } from "@/game/gameobject/trait/GarrisonOccupyWeapon";
+import type { PreparedOccupiedGarrisonWeapon } from "@/game/gameobject/trait/ArmedTrait";
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { resolveAresTunnelType } from "@/extensions/ares/AresTunnelTypes";
+import { Vector2 } from "@/game/math/Vector2";
 import { PrngState } from "@/game/Prng";
 import { getObjectTraitFactory, getRuntimeAttachKey } from "@/game/state/ObjectTraitFactoryRegistry";
 
@@ -29,11 +34,16 @@ export interface WorldObjectState {
         selected: boolean;
         controlGroup?: number;
         inTransport: boolean;
+        /** Only Ares house/type tunnel limbo; ordinary transports omit this. */
+        tunnelType?: string;
     };
     position?: {
         rx: number;
         ry: number;
         subCell: number;
+        /** Exact offset before the object's own foundation center. Absent from older v1 snapshots. */
+        tileOffset?: [number, number];
+        desiredSubCell?: number;
         tileElevation: number;
         worldY: number;
     };
@@ -198,6 +208,9 @@ function captureObjectCore(object: any): Record<string, unknown> {
     }
     if (object?.type === ObjectType.Building) {
         core.initialFactoryOwnerId = object.initialFactoryOwnerId ?? null;
+        if (object.rules?.returnable || object.initialReturnOwnerIndex !== undefined) {
+            core.initialReturnOwnerIndex = object.initialReturnOwnerIndex ?? null;
+        }
     }
     if (object?.isInfantry?.()) {
         core.stance = object.stance;
@@ -259,10 +272,16 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
         if (!tile || !Number.isSafeInteger(tile.rx) || !Number.isSafeInteger(tile.ry)) {
             throw new Error(`Invalid world state object ${id} position`);
         }
+        const offset = object.position.getTileOffset?.();
+        if (offset !== undefined && (!isFiniteNumber(offset?.x) || !isFiniteNumber(offset?.y))) {
+            throw new Error(`Invalid world state object ${id} position offset`);
+        }
         record.position = {
             rx: tile.rx,
             ry: tile.ry,
             subCell: Number.isSafeInteger(object.position.subCell) ? object.position.subCell : 0,
+            ...(Number.isSafeInteger(object.position.desiredSubCell) ? { desiredSubCell: object.position.desiredSubCell } : {}),
+            ...(offset !== undefined ? { tileOffset: [offset.x, offset.y] as [number, number] } : {}),
             tileElevation: isFiniteNumber(object.position.tileElevation) ? object.position.tileElevation : 0,
             worldY: isFiniteNumber(object.position.worldPosition?.y) ? object.position.worldPosition.y : 0,
         };
@@ -274,6 +293,7 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
                 ? { controlGroup: object.limboData.controlGroup }
                 : {}),
             inTransport: object.limboData.inTransport === true,
+            ...(object.limboData.tunnelType!==undefined?{tunnelType:object.limboData.tunnelType}:{}),
         };
     }
     return record;
@@ -339,10 +359,12 @@ function captureSelection(selection: any, resolveId: (object: any) => number): W
     return { selected, groups };
 }
 
-function captureTraitOwnerState(owner: any): WorldTraitOwnerState[] {
-    return (owner?.traits?.getAll?.() ?? [])
-        .map(captureTraitState)
-        .filter((entry: WorldTraitState | undefined): entry is WorldTraitState => !!entry);
+// Several world systems are restored separately via ExtensionStateSnapshot.
+// Opt in tested codecs by identity; enumerating all world traits here would
+// also enable unrelated, potentially overlapping serializers.
+function captureWorldTraits(game: any): WorldTraitOwnerState[] {
+    const shroud = captureTraitState(game?.mapShroudTrait);
+    return shroud ? [shroud] : [];
 }
 
 function parseObjectState(value: unknown, label: string): WorldObjectState {
@@ -364,17 +386,31 @@ function parseObjectState(value: unknown, label: string): WorldObjectState {
         (originalCountry !== null && (typeof originalCountry !== "string" || !originalCountry.length)))) {
         throw new Error(`Invalid world state ${label} initial building country`);
     }
+    const originalHouse = candidate.core.initialReturnOwnerIndex;
+    if (originalHouse !== undefined && (candidate.type !== ObjectType.Building ||
+        (originalHouse !== null && (!Number.isSafeInteger(originalHouse) || (originalHouse as number) < 0)))) {
+        throw new Error(`Invalid world state ${label} initial return house`);
+    }
     if (candidate.position) {
         const position = candidate.position;
         if (!Number.isSafeInteger(position.rx) || !Number.isSafeInteger(position.ry) ||
             !Number.isSafeInteger(position.subCell) || !isFiniteNumber(position.tileElevation) ||
-            !isFiniteNumber(position.worldY)) {
+            !isFiniteNumber(position.worldY) ||
+            (position.desiredSubCell !== undefined && (!Number.isInteger(position.desiredSubCell) || position.desiredSubCell < 0 || position.desiredSubCell > 4)) ||
+            (position.tileOffset !== undefined && (!Array.isArray(position.tileOffset) || position.tileOffset.length !== 2 ||
+                !isFiniteNumber(position.tileOffset[0]) || !isFiniteNumber(position.tileOffset[1])))) {
             throw new Error(`Invalid world state ${label} position`);
         }
     }
     if (candidate.limbo && (typeof candidate.limbo.selected !== "boolean" ||
         typeof candidate.limbo.inTransport !== "boolean")) {
         throw new Error(`Invalid world state ${label} limbo data`);
+    }
+    if(candidate.limbo?.tunnelType!==undefined&&(candidate.spawned||!candidate.limbo.inTransport||
+        typeof candidate.limbo.tunnelType!=="string"||!candidate.limbo.tunnelType.trim()||
+        candidate.limbo.tunnelType!==candidate.limbo.tunnelType.trim().toLocaleLowerCase("en-US")||
+        candidate.limbo.tunnelType==="none"||candidate.limbo.tunnelType==="<none>")){
+        throw new Error(`Invalid world state ${label} tunnel limbo marker`);
     }
     if (candidate.attachedTraits !== undefined) {
         if (!Array.isArray(candidate.attachedTraits)) {
@@ -393,6 +429,18 @@ function parseObjectState(value: unknown, label: string): WorldObjectState {
         }
     }
     return candidate;
+}
+
+/** Existing explicit ordinary holders of in-transport limbo objects.
+ * A queued boarding request is a conflicting reference to a tunnel occupant,
+ * but is not evidence of actual containment. */
+function otherContainerReferences(trait:WorldTraitState,includeLoadQueue=false):number[]{
+    const state=trait.state as {heldUnitIds?:number[];loadQueueUnitIds?:number[];occupantObjectIds?:number[];cargoId?:number|null};
+    const refs=trait.key==="TransportTrait"?
+        [state?.heldUnitIds,...(includeLoadQueue?[state?.loadQueueUnitIds]:[])]:
+        trait.key==="GarrisonTrait"?[state?.occupantObjectIds]:
+        trait.key==="ares-carryall-hold"&&Number.isSafeInteger(state?.cargoId)?[[state.cargoId as number]]:[];
+    return refs.flatMap(list=>Array.isArray(list)?list:[]);
 }
 
 function parseWorldState(value: unknown): WorldStateSnapshot {
@@ -432,6 +480,46 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
             throw new Error(`Invalid world state: duplicate player slot ${player.index}`);
         }
         seenPlayerIndexes.add(player.index);
+    }
+    // Tunnel occupants are owned limbo objects; their only containment roster
+    // is the corresponding house/type queue. Validate the two representations
+    // before any restore mutations, without affecting ordinary transport state.
+    if(candidate.objects.some(o=>o.limbo?.tunnelType!==undefined))throw Error("Invalid world state: tunnel occupant outside limbo collection");
+    const tunnelObjects=new Map(candidate.limboObjects.filter(o=>o.limbo?.tunnelType!==undefined).map(o=>[o.id,o]));
+    const tunnelIds=new Set<number>();
+    for(const player of candidate.players){
+        const entries=player.traits.filter(t=>t?.key==="ares-tunnel-networks");
+        if(entries.length>1)throw Error("Invalid world state: duplicate tunnel roster");
+        if(!entries.length)continue;
+        const roster=entries[0].state as {version?:number;networks?:{name:string;passengers:number[]}[]};
+        if(roster?.version!==1||!Array.isArray(roster.networks))throw Error("Invalid world state: tunnel roster");
+        const names=new Set<string>();
+        for(const network of roster.networks){
+            if(!network||typeof network.name!=="string"||names.has(network.name)||!Array.isArray(network.passengers)||!network.passengers.length)
+                throw Error("Invalid world state: tunnel network roster");
+            names.add(network.name);
+            for(const id of network.passengers){
+                const occupant=tunnelObjects.get(id);
+                if(!occupant||occupant.ownerIndex!==player.index||occupant.limbo?.tunnelType!==network.name||tunnelIds.has(id))
+                    throw Error("Invalid world state: tunnel occupant roster mismatch");
+                tunnelIds.add(id);
+            }
+        }
+    }
+    if(tunnelIds.size!==tunnelObjects.size)throw Error("Invalid world state: missing tunnel occupant roster");
+    if(tunnelIds.size){
+        for(const obj of [...candidate.objects,...candidate.limboObjects]){
+            for(const trait of obj.traits){
+                if(otherContainerReferences(trait,true).some(id=>tunnelIds.has(id)))
+                    throw Error("Invalid world state: tunnel occupant also held by another container");
+            }
+        }
+    }
+    for (const object of [...candidate.objects, ...candidate.limboObjects]) {
+        const originalHouse = object.core.initialReturnOwnerIndex;
+        if (typeof originalHouse === "number" && !seenPlayerIndexes.has(originalHouse)) {
+            throw new Error("Invalid world state: initial return house is unresolved");
+        }
     }
     if (candidate.teamState !== undefined) {
         const teamState = candidate.teamState as { version?: unknown; teams?: unknown };
@@ -565,7 +653,12 @@ function restoreObjectCore(object: any, state: WorldObjectState): void {
 
 function restoreObjectTraits(object: any, states: WorldTraitState[], strict: boolean, context?: unknown): void {
     const used = new Set<any>();
-    for (const entry of states) {
+    // Queued attacks bind to actual equipped weapon instances. Armed/Gattling
+    // restore may replace them; resolve the task queue after its dependencies.
+    const orderKey=object.unitOrderTrait ? objectKey(object.unitOrderTrait) : undefined;
+    const ordered=orderKey && states.some(entry=>entry.key===orderKey && (entry.state as any)?.tasks?.length)
+        ? [...states.filter(entry=>entry.key!==orderKey),...states.filter(entry=>entry.key===orderKey)] : states;
+    for (const entry of ordered) {
         const trait = findTrait(object, entry.key, used);
         if (!trait) {
             if (strict) {
@@ -605,8 +698,20 @@ function setObjectPosition(object: any, state: WorldObjectState, tile: any): voi
     // world Y is derived from them (including ramp interpolation), so
     // restoring an absolute elevation instead would discard the ramp and
     // bridge contribution and silently move the object.
+    const sameCell = position.tile === tile && position.subCell === state.position.subCell;
     position.tile = tile;
-    position.subCell = state.position.subCell;
+    if (state.position.tileOffset !== undefined) {
+        // SubCell 0 is ambiguous: a building can have (0,0) plus its
+        // foundation center, a vehicle can have (128,128), and a moving unit
+        // may be between nominal subcells. Do not add the center twice.
+        if (typeof position.setTileOffset !== "function") throw new Error("Cannot restore exact world position offset");
+        position.setTileOffset(new Vector2(...state.position.tileOffset));
+    } else if (!sameCell && !object.isBuilding?.()) {
+        // Old saves lacked a continuous offset. Keep a matching replayed one
+        // or reconstruct the recorded coarse unit cell when necessary.
+        position.subCell = state.position.subCell;
+    }
+    if (state.position.desiredSubCell !== undefined) position.desiredSubCell = state.position.desiredSubCell;
     position.tileElevation = state.position.tileElevation;
 }
 
@@ -687,12 +792,165 @@ export function captureWorldState(game: any): WorldStateSnapshot {
         ...(game?.aresSecretLabService?.captureState
             ? { secretLabState: game.aresSecretLabService.captureState() }
             : {}),
-        traits: captureTraitOwnerState(game?.traits),
+        traits: captureWorldTraits(game),
     };
 }
 
 export function validateWorldState(state: unknown): WorldStateSnapshot {
     return parseWorldState(state);
+}
+
+/** Loaded rules are needed for semantic tunnel roster validation. Do this
+ * before restoring ownership, object cores, or credits: a coherent malformed
+ * name/marker pair must not pass structural parse then fail after mutation. */
+function preflightTunnelRestore(parsed:WorldStateSnapshot,game:any,players:{player:any;entry:WorldPlayerState}[],strict:boolean):void{
+    // A corrupt file may erase both the independent marker and its roster
+    // entry. The replay has already reconstructed the real held unit. Only
+    // check an actually registered live occupant with matching identity and
+    // owner, not every unrelated limbo object. A legitimate displaced
+    // snapshot may have released that unit or put it in an explicit ordinary
+    // hold; a boarding queue alone does not account for in-transport limbo.
+    if(strict){
+        const unmarked=new Map(parsed.limboObjects.filter(o=>!o.spawned&&o.limbo?.inTransport===true&&o.limbo.tunnelType===undefined).map(o=>[o.id,o]));
+        if(unmarked.size){
+            const knownHeld=new Set([...parsed.objects,...parsed.limboObjects].flatMap(o=>o.traits.flatMap(t=>otherContainerReferences(t))));
+            for(const {player,entry} of players){
+                const network=player.aresTunnelNetworksTrait;
+                if(!network)continue;
+                for(const unit of player.getOwnedObjects?.(true)??[]){
+                    const state=unmarked.get(unit.id);
+                    if(state&&state.ownerIndex===entry.index&&state.type===unit.type&&state.name===unit.name&&
+                        network.isRegisteredOccupant(unit)&&!knownHeld.has(unit.id)){
+                        throw Error("Cannot restore Ares tunnel occupant: missing marker and roster "+unit.id);
+                    }
+                }
+            }
+        }
+    }
+    const active=players.flatMap(({player,entry})=>{
+        const state=entry.traits.find(t=>t.key==="ares-tunnel-networks")?.state as {networks?:{name:string;passengers:number[]}[]}|undefined;
+        return state?.networks?.length?[{player,entry,networks:state.networks}]:[];
+    });
+    if(!active.length)return;
+    const limboById=new Map(parsed.limboObjects.map(o=>[o.id,o]));
+    const entranceTypes=new Map<number,Set<string>>();
+    const activeOwners=new Set(active.map(v=>v.entry.index));
+    for(const object of parsed.objects){
+        if(object.type!==ObjectType.Building||!object.spawned||object.core.isDestroyed===true||object.core.isDisposed===true||
+            object.ownerIndex===null||!activeOwners.has(object.ownerIndex))continue;
+        let rules:any;
+        try{rules=game.rules?.getObject?.(object.name,ObjectType.Building);}catch{continue;}
+        const type=resolveAresTunnelType(rules,game.rules);
+        if(!type)continue;
+        const types=entranceTypes.get(object.ownerIndex)??new Set<string>();
+        types.add(type.name);entranceTypes.set(object.ownerIndex,types);
+    }
+    for(const {player,entry,networks} of active){
+        if(!player.aresTunnelNetworksTrait)throw Error("Cannot restore Ares tunnel roster for unresolved player registry");
+        for(const roster of networks){
+            const type=game.rules?.aresTunnelTypes?.get(roster.name);
+            if(!type||roster.passengers.length>type.passengers||!entranceTypes.get(entry.index)?.has(roster.name))
+                throw Error("Cannot restore Ares tunnel roster: undeclared, overfull or missing entrance "+roster.name);
+            for(const id of roster.passengers){
+                const object=limboById.get(id);
+                if(!object||object.spawned||object.ownerIndex!==entry.index||object.limbo?.tunnelType!==roster.name||
+                    object.core.isDestroyed===true||object.core.isDisposed===true||(object.type!==ObjectType.Infantry&&object.type!==ObjectType.Vehicle))
+                    throw Error("Cannot restore invalid Ares tunnel occupant "+id);
+                let rules:any;
+                try{rules=game.rules?.getObject?.(object.name,object.type);}catch{}
+                const size=Number(rules?.size);
+                if(!Number.isFinite(size)||size<=0||size>type.maxSize)
+                    throw Error("Cannot restore oversize or unresolved Ares tunnel occupant "+id);
+            }
+        }
+    }
+}
+
+/** Narrow pre-mutation validation for ordinary, settled, dynamically armed
+ * garrisons. Every supported weapon is derived from independent saved
+ * membership/rank and the actual loaded object rules. No other weapon codec
+ * or active garrison attack/projectile task is introduced here. */
+function prepareOccupiedGarrisonWeapons(parsed:WorldStateSnapshot,resolveObject:(id:number)=>any,strict:boolean):Map<number,PreparedOccupiedGarrisonWeapon>{
+    const prepared=new Map<number,PreparedOccupiedGarrisonWeapon>();
+    if(!strict)return prepared;
+    const limbo=new Map(parsed.limboObjects.map(o=>[o.id,o]));
+    for(const saved of parsed.objects){
+        if(saved.type!==ObjectType.Building)continue;
+        const host=resolveObject(saved.id);
+        if(!isOrdinaryGarrisonWeaponHost(host))continue;
+        // Use the same actual trait identity as captureObject/restoreObjectTraits.
+        // Browser bundlers can rename a class (e.g. AttackTrait2); a literal
+        // constructor spelling is not the persisted key of that build.
+        const matching=(trait:any)=>trait?saved.traits.filter(t=>t.key===objectKey(trait)):[];
+        const garrisons=matching(host.garrisonTrait),
+            armed=matching(host.armedTrait),
+            attacks=matching(host.attackTrait),
+            orders=matching(host.unitOrderTrait);
+        const garrison=garrisons[0]?.state as any;
+        const hinted=!!host.garrisonTrait.getOccupantWeaponSource?.()||armed.some(t=>
+            Array.isArray((t.state as any)?.weapons)&&(t.state as any).weapons.some(Boolean));
+        if(!Array.isArray(garrison?.occupantObjectIds)){
+            if(hinted)throw Error("Invalid occupied garrison checkpoint roster");
+            continue;
+        }
+        const ids=garrison.occupantObjectIds as number[];
+        const descriptors=ids.map(id=>{
+            const unit=resolveObject(id),record=limbo.get(id);
+            return {id,unit,record,rules:unit?.rules,veteranLevel:(record?.core.veteranState as any)?.level??VeteranLevel.None};
+        });
+        // Unrelated unarmed garrisons retain their prior restore route.
+        const expected=selectGarrisonOccupyWeapon(descriptors.filter(d=>!!d.rules));
+        if(!hinted&&!expected)continue;
+        if(garrisons.length!==1||garrison.version!==1||
+            typeof garrison.temporaryOccupation!=="boolean"||
+            (garrison.temporaryOccupation&&!Number.isSafeInteger(garrison.trueOwnerPlayerIndex))||
+            (garrison.trueOwnerPlayerIndex!==undefined&&!parsed.players.some(p=>p.index===garrison.trueOwnerPlayerIndex))||
+            ids.length>host.rules.maxNumberOccupants||new Set(ids).size!==ids.length)
+            throw Error("Invalid occupied garrison checkpoint roster");
+        for(const d of descriptors){
+            const record=d.record,unit=d.unit;
+            const occupantTrait=unit?.aresGarrisonOccupantTrait;
+            const membership=occupantTrait?record?.traits.filter(t=>t.key===objectKey(occupantTrait))??[]:[];
+            const member=membership[0]?.state as any,rank=record?.core.veteranState as any;
+            if(!Number.isSafeInteger(d.id)||!record||!unit||unit.id!==d.id||unit.name!==record.name||
+                unit.type!==ObjectType.Infantry||record.type!==ObjectType.Infantry||record.spawned||
+                record.core.isDestroyed===true||record.core.isDisposed===true||!record.limbo||record.limbo.inTransport||
+                record.ownerIndex===null||playerIndex(unit.owner)!==record.ownerIndex||
+                record.ownerIndex!==descriptors[0].record?.ownerIndex||
+                membership.length!==1||member?.version!==1||member.buildingId!==saved.id||
+                (unit.veteranTrait&&(!Number.isSafeInteger(rank?.level)||rank.level<VeteranLevel.None||rank.level>VeteranLevel.Elite||
+                    !Number.isFinite(rank.xp)||rank.xp<0))||
+                (!unit.veteranTrait&&record.core.veteranState!==undefined))
+                throw Error("Invalid occupied garrison checkpoint member "+d.id);
+        }
+        if(!expected){
+            // A legitimately empty or unarmed ordinary host can have the
+            // retained all-null ArmedTrait from an earlier occupation.
+            if(armed.length!==1||(armed[0].state as any)?.version!==1||
+                (armed[0].state as any).specialWeaponIndex!==0||(armed[0].state as any).guardWeaponRangeOverride!==null||
+                !Array.isArray((armed[0].state as any).weapons)||(armed[0].state as any).weapons.length!==3||
+                (armed[0].state as any).weapons.some((v:any)=>v!==null))
+                throw Error("Invalid occupied garrison checkpoint: missing weapon source");
+            continue;
+        }
+        const attack=attacks[0]?.state as any,order=orders[0]?.state as any;
+        if(host.id!==saved.id||host.name!==saved.name||host.type!==saved.type||playerIndex(host.owner)!==saved.ownerIndex||
+            !saved.spawned||saved.core.isDestroyed===true||saved.core.isDisposed===true||
+            !host.armedTrait||!host.attackTrait||armed.length!==1||attacks.length!==1||orders.length!==1||
+            saved.traits.indexOf(garrisons[0])>=saved.traits.indexOf(armed[0])||
+            saved.traits.indexOf(armed[0])>=saved.traits.indexOf(attacks[0]))
+            throw Error("Invalid occupied garrison checkpoint host or weapon dependency");
+        if(attack?.version!==1||attack.disabled!==false||attack.attackState!==0||attack.currentTargetId!==null||
+            attack.preciseTarget!==undefined||attack.opportunity!==null||attack.retaliateTargetId!==null||
+            !Array.isArray(attack.distributedFireHistory)||attack.distributedFireHistory.length||
+            !Number.isSafeInteger(attack.passiveScanCooldownTicks)||attack.passiveScanCooldownTicks<0||
+            order?.version!==2||!Array.isArray(order.orders)||order.orders.length||!Array.isArray(order.tasks)||order.tasks.length||
+            order.waypointPath!==null||order.currentWaypointIndex!==null||
+            parsed.objects.some(o=>o.type===ObjectType.Projectile&&resolveObject(o.id)?.fromObject===host))
+            throw Error("Unsupported active occupied garrison checkpoint");
+        prepared.set(saved.id,host.armedTrait.prepareOccupiedGarrisonWeapon(armed[0].state,expected));
+    }
+    return prepared;
 }
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
@@ -730,6 +988,8 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return { player, entry };
     });
+    preflightTunnelRestore(parsed,game,players,strict);
+    const occupiedGarrisonWeapons=prepareOccupiedGarrisonWeapons(parsed,resolveObject,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
     );
@@ -794,6 +1054,13 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
                 // present from scenario initialization has a trustworthy pre-capture owner.
                 object.initialFactoryOwnerId = null;
             }
+            if (Object.prototype.hasOwnProperty.call(objectState.core, "initialReturnOwnerIndex")) {
+                object.initialReturnOwnerIndex = objectState.core.initialReturnOwnerIndex;
+            } else if (object.rules?.returnable && (newlyCreated || object.initialReturnOwnerIndex === undefined)) {
+                // Do not infer a missing original house from its current country.
+                // Replay-backed existing objects retain their proven origin.
+                object.initialReturnOwnerIndex = null;
+            }
         }
         if (owner && object.owner !== owner) {
             if (typeof game?.changeObjectOwner === "function") game.changeObjectOwner(object, owner);
@@ -803,10 +1070,18 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         restoreObjectCore(object, objectState);
     }
     const traitContext = {
+        retiredShotTargets: new Map<number, { sig: string; obj: any }>(),
+        checkpointNextObjectId: parsed.nextObjectId,
         game,
         gameObject: undefined as any,
         strict,
         resolveObjectById: resolveObject,
+        // Ares garrison occupants serialize a building reference separately.
+        // Only resolve an actual building; the trait rejects stale/mismatched IDs.
+        resolveBuildingById: (id: number) => {
+            const object = objectMap.get(id);
+            return object?.type === ObjectType.Building ? object : undefined;
+        },
         resolvePlayerByIndex: resolvePlayer,
         resolveTile: (x: number, y: number) => game?.map?.tiles?.getByMapCoords?.(x, y),
         createTarget: (object: any, tile: any) => game?.createTarget?.(object, tile),
@@ -820,7 +1095,10 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     for (const objectState of [...parsed.objects, ...parsed.limboObjects]) {
         const object = objectMap.get(objectState.id);
         if (object) {
-            const objectContext = { ...traitContext, gameObject: object };
+            const recorded = (trait:any) => trait && objectState.traits.find(entry => entry.key === objectKey(trait))?.state;
+            const objectContext = { ...traitContext, gameObject: object,
+                checkpointAttack: recorded(object.attackTrait), checkpointOrders: recorded(object.unitOrderTrait),
+                occupiedGarrisonWeapon:occupiedGarrisonWeapons.get(object.id) };
             restoreObjectTraits(object, objectState.traits, strict, objectContext);
             for (const entry of objectState.attachedTraits ?? []) {
                 const factory = getObjectTraitFactory(entry.key);

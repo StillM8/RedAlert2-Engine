@@ -64,8 +64,9 @@ export function resolveAresAcademyBonus(
  * Converts an Antares academy bonus into a veteran rank.
  *
  * Antares stores veterancy as a float where 0 is rookie, 1 is veteran and 2
- * is elite, and caps the result with `[General]VeteranCap`. This engine's
- * veteran model is discrete, so the float is mapped onto the nearest rank.
+ * is elite, and caps the result with `[General]VeteranCap`. This helper
+ * returns only the visible whole rank; VeteranTrait keeps partial progress
+ * as XP at creation, so callers must not use this to initialize a unit.
  */
 export function resolveAresAcademyVeteranLevel(bonus: number, veteranCap: number): VeteranLevel {
     if (!Number.isFinite(bonus) || bonus <= 0) {

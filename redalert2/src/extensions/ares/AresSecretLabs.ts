@@ -1,10 +1,10 @@
 import { fnv32aStrings } from "@/util/math";
 
 /**
- * Ares `SecretLab` support.
+ * Historical engine-only secret-lab payout (not documented Ares production).
  *
- * A secret lab is a capturable building that grants the capturing house a
- * randomly chosen bonus. Authoring lives in `[General]`:
+ * Opt in using `[General] LegacySecretLab.Payouts=yes`. A capturable building
+ * can then grant a randomly chosen payout, using the historical keys below:
  *
  *   SecretLab.PossibleBoons=<boon>,<boon>,...
  *   SecretLab.GenerateOnCapture=yes|no

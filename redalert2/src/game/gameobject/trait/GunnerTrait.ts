@@ -75,10 +75,16 @@ export class GunnerTrait {
         this.lastPassenger = passenger;
         this.lastIfvMode = ifvMode;
 
-        if (aresIfv) {
-            if (!aresDecision) return;
-            if (aresDecision.turretIndex >= 0 && aresDecision.turretIndex < unit.rules.turretCount) {
-                unit.turretNo = aresDecision.turretIndex;
+        if (aresDecision) {
+            // An empty Gunner host must rearm its ordinary slot, including
+            // the explicit WeaponTurretIndex1 (if supplied). The original
+            // Normal mapping is still the fallback when that tag is absent.
+            // Keep the existing occupied-mode mapping behavior unchanged.
+            const turretIndex = !hasGunner && aresDecision.turretIndex < 0
+                ? unit.rules.turretIndexesByIfvMode.get(ifvMode) ?? 0
+                : aresDecision.turretIndex;
+            if (turretIndex >= 0 && turretIndex < unit.rules.turretCount) {
+                unit.turretNo = turretIndex;
             }
             unit.armedTrait?.selectSpecialWeapon(ifvMode, unit.veteranLevel === VeteranLevel.Elite);
             return;

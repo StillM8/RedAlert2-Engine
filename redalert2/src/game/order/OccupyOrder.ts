@@ -1,7 +1,9 @@
+import { EnterTunnelTask } from "@/game/gameobject/task/EnterTunnelTask";
 import { Order } from "@/game/order/Order";
 import { OrderType } from "@/game/order/OrderType";
 import { PointerType } from "@/engine/type/PointerType";
 import { GarrisonBuildingTask } from "@/game/gameobject/task/GarrisonBuildingTask";
+import { AssaultGarrisonTask } from "@/game/gameobject/task/AssaultGarrisonTask";
 import { EnterBuildingTransportTask } from "@/game/gameobject/task/EnterBuildingTransportTask";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { OrderFeedbackType } from "@/game/order/OrderFeedbackType";
@@ -16,6 +18,7 @@ import {
     getAresPassengerRules,
     isAresBuildingPassengerClassAllowed,
 } from "@/extensions/ares/AresPassengers";
+import { requestsAresSabotage, canAresSabotage } from "@/game/gameobject/trait/AresSaboteurTrait";
 import { resolveAresSpyCursor } from "@/extensions/ares/AresSpyCursor";
 export class OccupyOrder extends Order {
     private game: any;
@@ -26,7 +29,14 @@ export class OccupyOrder extends Order {
         this.terminal = true;
         this.feedbackType = OrderFeedbackType.Capture;
     }
+    private isSabotageAttempt(unit: any, building: any): boolean {
+        return requestsAresSabotage(unit) && !!building?.isBuilding?.() && !this.game.areFriendly(unit, building);
+    }
     getPointerType(mini: boolean): PointerType {
+        if (this.isSabotageAttempt(this.sourceObject,this.target?.obj)) {
+            return this.isAllowed() ? (mini ? PointerType.OccupyMini : PointerType.C4)
+                : (mini ? PointerType.NoActionMini : PointerType.NoOccupy);
+        }
         // Antares `Cursor.Spy`: a building may name the cursor shown when it
         // is spied. The pointer is only used for the spy action, so the
         // ordinary occupy cursor is kept for every other case.
@@ -83,6 +93,7 @@ export class OccupyOrder extends Order {
         if (!this.sourceObject.isUnit()) {
             return false;
         }
+        if(target.tunnelTrait)return target.owner===this.sourceObject.owner&&(this.sourceObject.isInfantry()||this.sourceObject.isVehicle());
         if (this.isUnitRecycle(this.sourceObject, target)) {
             return true;
         }
@@ -95,6 +106,9 @@ export class OccupyOrder extends Order {
         if (!this.sourceObject.isInfantry()) {
             return false;
         }
+        if (this.isSabotageAttempt(this.sourceObject,target)) {
+            return canAresSabotage(this.sourceObject, target, this.game);
+        }
         if (target.hospitalTrait) {
             return this.game.areFriendly(this.sourceObject, target) &&
                 this.sourceObject.isInfantry();
@@ -103,7 +117,8 @@ export class OccupyOrder extends Order {
             // Centralized in GarrisonTrait so cursor validation and the final
             // enter task use identical Ares CanBeOccupiedBy/Bunker.Raidable
             // semantics instead of diverging ownership checks.
-            return target.garrisonTrait.canAcceptOccupant(this.sourceObject, this.game);
+            return target.garrisonTrait.canAcceptOccupant(this.sourceObject, this.game) ||
+                target.garrisonTrait.canAssaultOccupants?.(this.sourceObject, this.game) === true;
         }
         return !!(target.rules.spyable &&
             this.sourceObject.rules.infiltrate &&
@@ -140,6 +155,8 @@ export class OccupyOrder extends Order {
         if (this.isTrenchTraversal(unit, building)) {
             return true;
         }
+        if(building.tunnelTrait)return building.tunnelTrait.canEnter(unit);
+        if (this.isSabotageAttempt(unit,building)) return canAresSabotage(unit, building, this.game);
         if (this.isUnitRecycle(unit, building)) {
             return unit.rules.movementZone !== MovementZone.Fly &&
                 unit.rules.locomotor !== LocomotorType.Chrono &&
@@ -156,13 +173,17 @@ export class OccupyOrder extends Order {
                 unit.rules.movementZone !== MovementZone.Fly;
         }
         if (building.garrisonTrait) {
-            return building.garrisonTrait.canAcceptOccupant(unit, this.game);
+            return building.garrisonTrait.canAcceptOccupant(unit, this.game) ||
+                building.garrisonTrait.canAssaultOccupants?.(unit, this.game) === true;
         }
         return true;
     }
     process(): any[] {
         const building = this.target.obj;
         const unit = this.sourceObject;
+        if(building.tunnelTrait)return [new EnterTunnelTask(this.game,building)];
+        if (this.isSabotageAttempt(unit,building)) return canAresSabotage(unit, building, this.game)
+            ? [new InfiltrateBuildingTask(this.game, building)] : [];
         if (this.isTrenchTraversal(unit, building)) {
             return [new CallbackTask(() => {
                 unit.garrisonTrait.traverseTo(building, this.game);
@@ -181,14 +202,17 @@ export class OccupyOrder extends Order {
             return [new EnterHospitalTask(this.game, building)];
         }
         if (building.garrisonTrait) {
-            return [new GarrisonBuildingTask(this.game, building)];
+            return building.garrisonTrait.canAssaultOccupants?.(unit, this.game)
+                ? [new AssaultGarrisonTask(this.game, building)]
+                : [new GarrisonBuildingTask(this.game, building)];
         }
         return [new InfiltrateBuildingTask(this.game, building)];
     }
     onAdd(tasks: any[], replace: boolean): boolean {
         if (!replace) {
-            const existingTask = tasks.find(task => task instanceof GarrisonBuildingTask ||
+            const existingTask = tasks.find(task => task instanceof GarrisonBuildingTask || task instanceof AssaultGarrisonTask ||
                 task instanceof EnterBuildingTransportTask ||
+                task instanceof EnterTunnelTask ||
                 task instanceof InfiltrateBuildingTask);
             if (this.isValid() &&
                 this.isAllowed() &&

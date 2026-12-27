@@ -1,3 +1,6 @@
+import { MapDigest } from "./MapDigest";
+import { resolvePhobosInclude, resolvePhobosInheritance } from "@/extensions/phobos/IniOptions";
+import { resolvePhobosEdition, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
 import { ThemeAudioFiles } from "./sound/ThemeAudioFiles";
 import { IniFile } from '../data/IniFile';
@@ -18,7 +21,7 @@ import { mixDatabase, sideBarCdFiles, sideBarFiles } from './mixDatabase';
 import { GameResSource } from './gameRes/GameResSource';
 import { Crc32 } from '../data/Crc32';
 import { GameModes } from '../game/ini/GameModes';
-import { IniSourceLoader } from './IniSourceLoader';
+import { IniSourceLoader, PhobosIncludeError } from './IniSourceLoader';
 import * as stringUtils from '../util/string';
 import { MapList } from './MapList';
 import { VirtualFile } from '../data/vfs/VirtualFile';
@@ -262,16 +265,39 @@ export class Engine {
         const modHash = this.getModHash().toString(16);
         return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
     }
+    private static phobosInclude=false;
+    static getPhobosInclude():boolean {
+        return this.getPhobosEdition()!=="none" && this.phobosInclude;
+    }
+    private static phobosInheritance=false;
+    static getPhobosInheritance():boolean {
+        return this.getPhobosEdition()!=="none" && this.phobosInheritance;
+    }
+    private static phobosEdition: PhobosEdition = "none";
+    static getPhobosEdition(): PhobosEdition {
+        return this.getActiveEngine() === EngineType.YurisRevenge ? this.phobosEdition : "none";
+    }
     private static npatchEdition: NpatchEdition = "none";
     static getNpatchEdition(): NpatchEdition {
         return this.getActiveEngine() === EngineType.YurisRevenge ? this.npatchEdition : "none";
     }
     static setActiveMod(modName: string | undefined, extensions: readonly string[] = []): void {
         const edition = modName ? resolveNpatchEdition(extensions) : "none";
-        if (this.activeMod !== modName || this.npatchEdition !== edition) this.invalidateMatchContent();
+        const phobosEdition = modName ? resolvePhobosEdition(extensions) : "none";
+        const inheritance=!!modName && resolvePhobosInheritance(extensions);
+        const include=!!modName && resolvePhobosInclude(extensions);
+        if(this.phobosInheritance!==inheritance || this.phobosInclude!==include) {
+            this.invalidateMatchContent();
+            this.modHash=undefined;
+            this.phobosInheritance=inheritance;
+            this.phobosInclude=include;
+        }
+        if (this.phobosEdition !== phobosEdition) this.modHash = undefined;
+        if (this.activeMod !== modName || this.phobosEdition !== phobosEdition || this.npatchEdition !== edition) this.invalidateMatchContent();
         this.activeMod = modName;
         if (this.npatchEdition !== edition) this.modHash = undefined;
         this.npatchEdition = edition;
+        this.phobosEdition = phobosEdition;
     }
     static initGameResSource(source: GameResSource): void {
         this.gameResSource = source;
@@ -301,7 +327,7 @@ export class Engine {
         this.activeProfile = profile;
         this.vfs = new VirtualFileSystem(rfsInstance, logger);
         this.invalidateMatchContent();
-        this.iniSourceLoader = new IniSourceLoader(this.vfs);
+        this.iniSourceLoader = new IniSourceLoader(this.vfs,()=>this.getPhobosInheritance(),()=>this.getPhobosInclude());
         this.iniFiles.setVfs(this.vfs);
         this.palettes.setVfs(this.vfs);
         this.images.setVfs(this.vfs);
@@ -450,6 +476,17 @@ export class Engine {
         // active content profile's optional alias, never append another "md".
         return this.activeProfile.engine === engineType ? this.getFileNameVariant(base) : base;
     }
+    /** Prefer lightweight rules for the shell. A declared Phobos dependency may
+     * only be available in deferred archives: retry exactly once on that error,
+     * never replace a malformed/incomplete effective source with raw input. */
+    static async prepareShellRules():Promise<void> {
+        try { this.loadRules(); }
+        catch(error) {
+            if(!this.getPhobosInclude() || !(error instanceof PhobosIncludeError) || error.code!=="PHOBOS_INCLUDE_MISSING") throw error;
+            await this.prepareMatchContent();
+        }
+    }
+
     static loadRules(): void {
         const rulesFileName = this.getFileNameVariant("rules.ini");
         const artFileName = this.getFileNameVariant("art.ini");
@@ -547,9 +584,41 @@ export class Engine {
         }
         // This formerly cosmetic UI setting now affects simulation. Hash its effective
         // meaning for modded releases, without changing unchanged vanilla identities.
+        // DockUnload art and map/rules overrides use the shared refinery path, even without a named mod.
+        // The lobby computes this before it can know what a map overrides; do not admit old occupancy semantics.
+        crc.append(stringUtils.binaryStringToUint8Array("|refinery-occupancy-v1"));
+        // Fixed and global Secret Lab plans are available on unnamed profiles and map overrides.
+        crc.append(stringUtils.binaryStringToUint8Array("|secret-lab-plans-v1"));
+        // A map may specify no operator, or require one before an armed building can fire, without a named mod.
+        crc.append(stringUtils.binaryStringToUint8Array("|operator-none-v1:building-fire-v1"));
+        // Nonstandard land-factory footprints also occur in unnamed map overrides.
+        crc.append(stringUtils.binaryStringToUint8Array("|factory-exit-geometry-v1"));
+        // A live stock Scatter order has a canonical parent task descriptor.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-scatter-v1"));
+        // Mobile spotlight range and facing can change map events on unnamed authored maps.
+        crc.append(stringUtils.binaryStringToUint8Array("|mobile-spotlight-v2"));
+        // The explicit player Scatter stationary Drive turn has a v2 parent descriptor.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-scatter-turn-v1"));
+        // Map-authored tunnel networks affect ownership, limbo state and deterministic ordering.
+        crc.append(stringUtils.binaryStringToUint8Array("|house-tunnel-networks-v1"));
+        // The shared map trigger now completes its disposal and remaining actions.
+        crc.append(stringUtils.binaryStringToUint8Array("|scripted-house-loss-v1"));
+        // Map-authored negative assault values no longer block ordinary garrison entry.
+        crc.append(stringUtils.binaryStringToUint8Array("|garrison-negative-assault-v1"));
+        // Map-local assault and gunner fields can independently change orders and combat.
+        crc.append(stringUtils.binaryStringToUint8Array("|garrison-hostile-assault-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|gunner-empty-rearm-v1"));
+        // Strict settled ordinary garrisons restore their actual entrant-derived primary.
+        crc.append(stringUtils.binaryStringToUint8Array("|settled-garrison-primary-checkpoint-v1"));
+        // Money crates change the wallet even with stock rules and no named mod.
+        crc.append(stringUtils.binaryStringToUint8Array("|money-crate-additive-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
-        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-xp-v1:" + this.getNpatchEdition()));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v28:" + this.getNpatchEdition()));
+        if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
+        if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
+        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1"));
+        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
@@ -614,7 +683,7 @@ export class Engine {
             console.warn(`INI file "${fileName}" not found, returning empty INI file`);
             return new IniFile();
         }
-        return iniFile;
+        return this.getPhobosInheritance() ? iniFile.clone().setPhobosInheritance(true) : iniFile;
     }
     static getRequiredIni(fileName: string): IniFile {
         if (!this.vfs?.fileExists(fileName)) {
@@ -625,6 +694,40 @@ export class Engine {
             throw new Error(`Required INI file "${fileName}" is not available in the mounted resource layers.${owners}`);
         }
         return this.getIni(fileName);
+    }
+    /** Preserve an unmodified map and never reuse filename-only cached map data.
+     * A multiplayer transfer currently attests only its root bytes, not arbitrary
+     * sibling INIs, so refuse dependency-bearing maps for network launch. */
+    static materializeProfileMap(file:VirtualFile, allowExternalMapDependencies:boolean):VirtualFile {
+        if(!this.hasProfileMapDependencies(file)) return file;
+        if(!allowExternalMapDependencies) throw new PhobosIncludeError("PHOBOS_INCLUDE_NETWORK","multiplayer map dependencies are not verified");
+        if(!this.iniSourceLoader) throw new PhobosIncludeError("PHOBOS_INCLUDE_MISSING","no mounted INI sources");
+        const effective=this.iniSourceLoader.loadProvidedIni(file).ini;
+        // VirtualFile's INI reader uses a byte string, not a UTF-8 text decoder.
+        return VirtualFile.fromBytes(stringUtils.binaryStringToUint8Array(effective.toString()),file.filename);
+    }
+
+    private static hasProfileMapDependencies(file:VirtualFile):boolean {
+        if(!this.getPhobosInclude()) return false;
+        const raw=file.readAsString();
+        if(!/^\s*\[\s*\$Include\s*\](?:\s*(?:[;#]|\/\/).*)?\s*$/im.test(raw)) return false;
+        const refs=new IniFile(raw).getSection("$Include");
+        return !!refs && [...refs.entries.values()].some(v=>Array.isArray(v) || !!v.trim());
+    }
+
+    /** Only a selected map that declares local dependencies needs deferred archives for preview. */
+    static async prepareSelectedProfileMap(file:VirtualFile):Promise<VirtualFile> {
+        if(!this.hasProfileMapDependencies(file)) return file;
+        await this.prepareMatchContent();
+        return this.materializeProfileMap(file,true);
+    }
+
+    static prepareProfileMapInput(file:VirtualFile, singlePlayer:boolean, expected?:{digest?:unknown;rawDigest?:unknown}):{input:VirtualFile;effectiveDigest?:string} {
+        const input=this.materializeProfileMap(file,singlePlayer);
+        const effectiveDigest=input!==file ? MapDigest.compute(input) : undefined;
+        if(expected && expected.digest!==effectiveDigest) throw new Error("Included map content differs from the saved match");
+        if(expected && effectiveDigest!==undefined && expected.rawDigest!==undefined && expected.rawDigest!==MapDigest.compute(file)) throw new Error("Selected map content differs from the saved match");
+        return {input,effectiveDigest};
     }
     static getIniSourceLoader(): IniSourceLoader | undefined {
         return this.iniSourceLoader;
@@ -693,7 +796,7 @@ export class Engine {
         for (const archiveName of this.vfs.listArchives()) {
             const pktFileName = archiveName.toLowerCase().replace(/\.[^.]+$/, "") + ".pkt";
             if (this.vfs.fileExists(pktFileName)) {
-                combinedMapList.addFromIni(new IniFile(this.vfs.openFile(pktFileName)));
+                combinedMapList.addFromIni(this.getPhobosInclude() ? this.getRequiredIni(pktFileName) : new IniFile(this.vfs.openFile(pktFileName)));
             }
         }
         const localMapList = new MapList(gameModes);
@@ -720,7 +823,7 @@ export class Engine {
                         }
                         const fileData = await this.rfs.openFile(entryName, true);
                         if (fileData) {
-                            localMapList.addFromIni(new IniFile(fileData));
+                            localMapList.addFromIni(this.getPhobosInclude() && this.iniSourceLoader ? this.iniSourceLoader.loadProvidedIni(VirtualFile.fromBytes(fileData.getBytes(),effectiveEntryName)).ini : new IniFile(fileData));
                         }
                     }
                     else if (this.supportedMapTypes.some((type) => lowerEntryName.endsWith("." + type))) {
@@ -730,7 +833,7 @@ export class Engine {
                         }
                         const fileData = await this.rfs.openFile(entryName, true);
                         if (fileData) {
-                            localMapList.addFromMapFile(VirtualFile.fromBytes(fileData.getBytes(), effectiveEntryName));
+                            localMapList.addFromMapFile(this.materializeProfileMap(VirtualFile.fromBytes(fileData.getBytes(), effectiveEntryName),true));
                             parsedLooseMaps++;
                         }
                     }

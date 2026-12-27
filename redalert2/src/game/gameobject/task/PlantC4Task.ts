@@ -1,9 +1,10 @@
+import { hasAresSabotageCharge } from "@/game/gameobject/trait/AresSaboteurTrait";
 import { GameSpeed } from "@/game/GameSpeed";
 import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class PlantC4Task extends EnterBuildingTask {
     isAllowed(e: any): boolean {
-        return (!this.target.isDestroyed &&
+        return (!this.target.isDestroyed && !hasAresSabotageCharge(this.target) &&
             !this.target.invulnerableTrait.isActive());
     }
     onEnter(e: any): boolean {

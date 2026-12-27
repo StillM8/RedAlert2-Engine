@@ -57,6 +57,7 @@ import { AresOperatorTrait } from "@/game/gameobject/trait/AresOperatorTrait";
 import { TransportTrait } from "@/game/gameobject/trait/TransportTrait";
 import { AresDriverTrait } from "@/extensions/ares/AresKillingDrivers";
 import { AresVehicleHijackerTrait } from "@/extensions/ares/AresVehicleThief";
+import { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
 export class ObjectFactory {
     private tiles: any;
     private tileOccupation: any;
@@ -72,6 +73,14 @@ export class ObjectFactory {
         this.playerList = playerList;
     }
     create(objectType: any, name: string, rulesIni: any, artIni: any): any {
+        return this.construct(objectType, name, rulesIni, artIni);
+    }
+    /** Rebuild a detached terminal target without consuming an identity.
+     * This creates no world membership and must never be used for spawning. */
+    createRetiredBuilding(name: string, rulesIni: any, artIni: any, retainedId: number): any {
+        return this.construct(ObjectType.Building, name, rulesIni, artIni, retainedId);
+    }
+    private construct(objectType: any, name: string, rulesIni: any, artIni: any, retainedId?: number): any {
         let rules: any;
         let art: any;
         if (objectType === ObjectType.Debris) {
@@ -131,7 +140,7 @@ export class ObjectFactory {
             default:
                 throw new Error("Not implemented");
         }
-        gameObject.id = this.nextObjectId.value++;
+        gameObject.id = retainedId ?? this.nextObjectId.value++;
         gameObject.position = new ObjectPosition(this.tiles, this.tileOccupation);
         if (gameObject.isUnit()) {
             gameObject.position.subCell = 0;
@@ -140,6 +149,11 @@ export class ObjectFactory {
             gameObject.position.setCenterOffset(gameObject.getFoundationCenterOffset());
         }
         if (gameObject.isTechno()) {
+            const shield=rulesIni.phobosShieldTypes?.get(gameObject.rules.phobosShieldType);
+            if (shield) {
+                gameObject.phobosShieldTrait = new PhobosShieldTrait(shield);
+                gameObject.traits.add(gameObject.phobosShieldTrait);
+            }
             // Ares Abductor checks generic TechnoClass passenger capacity, not
             // only the vehicle transport subclasses exposed by retail UI. Give
             // any Techno with Passengers>0 a shared hold when its native
@@ -162,7 +176,8 @@ export class ObjectFactory {
             }
             if (gameObject.rules.ammo !== -1) {
                 const initialAmmo = gameObject.rules.initialAmmo;
-                gameObject.ammoTrait = new AmmoTrait(gameObject.rules.ammo, initialAmmo !== -1 ? initialAmmo : undefined);
+                gameObject.ammoTrait = new AmmoTrait(gameObject.rules.ammo,
+                    initialAmmo !== -1 ? initialAmmo : undefined, gameObject.rules.groundAmmoReload);
                 gameObject.traits.add(gameObject.ammoTrait);
             }
             gameObject.unitOrderTrait = new UnitOrderTrait(gameObject);
@@ -187,7 +202,7 @@ export class ObjectFactory {
                 gameObject.traits.add(gameObject.aresConvertTrait);
             }
             if ((gameObject.isInfantry() || gameObject.isVehicle()) && gameObject.rules.canDisguise) {
-                gameObject.disguiseTrait = new DisguiseTrait();
+                gameObject.disguiseTrait = new DisguiseTrait(rulesIni.phobosEdition === "0.4.0.2");
                 gameObject.traits.add(gameObject.disguiseTrait);
             }
             if (gameObject.rules.cloakable || gameObject.rules.aresAttachEffect?.cloakable) {
@@ -257,6 +272,8 @@ export class ObjectFactory {
                 gameObject.robotControlTrait = new RobotControlTrait(gameObject);
                 gameObject.traits.add(gameObject.robotControlTrait);
             }
+            const namedEffect=rulesIni.phobosInnateEffects?.create(gameObject.name,gameObject);
+            if(namedEffect){gameObject.phobosInnateEffectTrait=namedEffect;gameObject.traits.add(namedEffect);}
             if (gameObject.rules.aresAttachEffect) {
                 gameObject.aresAttachEffectTrait = new AresAttachEffectTrait({
                     gameObject,
@@ -360,7 +377,15 @@ export class ObjectFactory {
                 hitPoints = 1;
             }
             if (hitPoints || gameObject.isTechno()) {
-                gameObject.healthTrait = new HealthTrait(hitPoints, gameObject, rulesIni.audioVisual.conditionYellow, rulesIni.audioVisual.conditionRed);
+                // Phobos v0.4.0.2 Init hooks change current starting HP,
+                // never the type's maximum Strength. Explicit scenario/map,
+                // morph, or restore health assignment retains its precedence.
+                const authoredInitialStrength=gameObject.isTechno() && rulesIni.phobosEdition === "0.4.0.2"
+                    ? gameObject.rules.phobosInitialStrength : undefined;
+                const initialHitPoints=authoredInitialStrength===undefined ? hitPoints :
+                    Math.max(1,Math.min(hitPoints,authoredInitialStrength));
+                gameObject.healthTrait = new HealthTrait(hitPoints, gameObject, rulesIni.audioVisual.conditionYellow,
+                    rulesIni.audioVisual.conditionRed,initialHitPoints);
                 gameObject.traits.add(gameObject.healthTrait);
             }
             if (gameObject.isOverlay() && isBridgeOverlay) {

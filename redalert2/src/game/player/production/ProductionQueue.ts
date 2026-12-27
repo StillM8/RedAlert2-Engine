@@ -125,8 +125,9 @@ export class ProductionQueue {
         quantity = Math.min(this.maxSize - this.size, quantity);
         const existingQuantity = this.find(rules).reduce((sum, item) => sum + item.quantity, 0);
         quantity = Math.min(this.maxItemQuantity - existingQuantity, quantity);
+        if (quantity <= 0) return;
         const lastItem = this.items[this.items.length - 1];
-        if (lastItem?.rules === rules) {
+        if (lastItem?.rules === rules && lastItem.creditsEach === creditsEach) {
             lastItem.quantity += quantity;
         }
         else {

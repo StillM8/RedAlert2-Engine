@@ -4,13 +4,13 @@
  * Antares decides whether a Techno is operated in `TechnoExt::ExtData::IsOperated`:
  *
  *  - When the TechnoType names specific operators, the Techno is operated when
- *    one of its PASSENGERS is one of those operator InfantryTypes. The check
+ *    one of its PASSENGERS is one of those operator InfantryTypes or VehicleTypes. The check
  *    is by InfantryType identity, not by display name.
  *  - When the TechnoType names the `_ANY_` sentinel, the Techno is operated
  *    when it has ANY passenger at all. Antares does not restrict the sentinel
  *    to infantry: `IsAPromiscuousWhoreAndLetsAnyoneRideIt` only asks whether
  *    the passenger list is non-empty.
- *  - When the TechnoType authors no operator key at all, the Techno is always
+ *  - When the TechnoType authors none, an empty list or no operator key at all, the Techno is always
  *    operated. That is the vanilla path and it must stay untouched.
  *
  * The host of an operator requirement is a transport (a vehicle or aircraft
@@ -42,7 +42,7 @@ export function isAresOperatorAnySentinel(value: unknown): boolean {
 
 /** The parsed operator requirement of one TechnoType. */
 export interface AresOperatorRequirement {
-    /** Specific InfantryType names that may operate the Techno. */
+    /** Specific InfantryType or VehicleType names that may operate the Techno. */
     readonly operators: readonly string[];
     /** True when the TechnoType named the `_ANY_` sentinel. */
     readonly any: boolean;
@@ -53,14 +53,14 @@ export interface AresOperatorRequirement {
  *
  * The sentinel wins over any specific names: Antares clears the operator list
  * when it sees `_ANY_`, so a list that contains both behaves like `_ANY_`.
- * An empty list means the TechnoType authors no operator requirement, which
+ * The documented none sentinel or an empty list means no requirement, which
  * is the vanilla path.
  */
 export function parseAresOperatorRequirement(values: readonly unknown[] | undefined): AresOperatorRequirement {
     const entries = (values ?? [])
         .flatMap(value => String(value ?? "").split(","))
         .map(value => value.trim())
-        .filter(value => value.length > 0);
+        .filter(value => value.length > 0 && normalizeAresOperatorId(value) !== "none");
     if (entries.some(entry => isAresOperatorAnySentinel(entry))) {
         return { operators: [], any: true };
     }
@@ -101,10 +101,10 @@ export function aresOperatorPassengers(host: AresOperatorHost | null | undefined
 }
 
 /**
- * The InfantryType name of a passenger.
+ * The authored TechnoType name of a passenger.
  *
  * Antares compares the passenger's `GetTechnoType()` pointer against the
- * operator InfantryType pointers. The engine resolves the same identity by the
+ * operator TechnoType pointers. The engine resolves the same identity by the
  * authored InfantryType name, so the name is the canonical key here.
  */
 export function aresOperatorPassengerTypeName(passenger: any): string {

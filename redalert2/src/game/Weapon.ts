@@ -1,4 +1,8 @@
+import { authoredWeaponAmmo, weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
+import { getNpatchRofBurstDelay, usesNpatchAlternateBurstFlh } from "@/extensions/npatch/BurstRof";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { Warhead } from "@/game/Warhead";
+import type { PhobosInnateEffects } from "@/extensions/phobos/InnateEffects";
 import { fnv32aStrings } from "@/util/math";
 import { FlhCoords } from "@/game/art/FlhCoords";
 import { WeaponFireEvent } from "@/game/event/WeaponFireEvent";
@@ -18,6 +22,7 @@ interface GameMap {
     isWithinHardBounds(position: any): boolean;
 }
 interface GameEngine {
+    rules?: { npatchEdition?: NpatchEdition };
     map: GameMap;
     events: {
         dispatch(event: WeaponFireEvent): void;
@@ -57,6 +62,7 @@ interface GameObject {
     direction: number;
     art: {
         turretOffset: number;
+        getNpatchAlternateBurstFlh?(shotIndex: number): FlhCoords;
     };
     tile: any;
     tileElevation: number;
@@ -92,6 +98,7 @@ interface GameObject {
     veteranTrait?: {
         getVeteranRofMultiplier(): number;
     };
+    phobosInnateEffectTrait?:{getFirepower():number};
     aresAttachEffectTrait?: {
         getAggregateMultipliers(): AresAttachEffectAggregateInput;
     };
@@ -124,6 +131,7 @@ interface Target {
 }
 interface WeaponRules {
     name: string;
+    damage?:number;
     warhead: string;
     projectile: string;
     spawner?: boolean;
@@ -131,6 +139,7 @@ interface WeaponRules {
     range: number;
     rof: number;
     burst: number;
+    ammoCost?: number;
     iniSpeed: number;
     limboLaunch?: boolean;
     revealOnFire?: boolean;
@@ -149,6 +158,7 @@ interface WarheadRules {
     parasite?: boolean;
 }
 interface RulesEngine {
+    phobosInnateEffects?:PhobosInnateEffects;
     getWeapon(name: string): WeaponRules;
     getWarhead(name: string): any;
     getProjectile(name: string): ProjectileRules;
@@ -197,7 +207,9 @@ export class Weapon {
         }
         const warhead = new Warhead(rulesEngine.getWarhead(warheadName));
         const projectileRules = rulesEngine.getProjectile(weaponRules.projectile);
-        const targeting = new WeaponTargeting(weaponType, projectileRules as any, weaponRules as any, warhead.rules, gameObject as any, rulesEngine.general as any);
+        const filter=rulesEngine.phobosInnateEffects?.weapon(weaponName);
+        const targeting = new WeaponTargeting(weaponType, projectileRules as any, weaponRules as any, warhead.rules, gameObject as any, rulesEngine.general as any,
+            filter?target=>filter(target,gameObject as any,warheadName):undefined);
         return new this(weaponType, gameObject, weaponRules, warhead, projectileRules, flh || new FlhCoords(), targeting);
     }
     static findSpecialWarheadName(weaponRules: WeaponRules, gameObject: GameObject, rulesEngine: RulesEngine): string {
@@ -359,7 +371,8 @@ export class Weapon {
         this.burstsLeft = 0;
         this.burstIndex = 0;
         this.resetCooldown();
-        if (this.gameObject.ammoTrait && this.gameObject.ammoTrait.ammo > 0) {
+        if (authoredWeaponAmmo(this.gameObject, this) === undefined &&
+            this.gameObject.ammoTrait && this.gameObject.ammoTrait.ammo > 0) {
             this.gameObject.ammoTrait.ammo--;
         }
     }
@@ -379,6 +392,8 @@ export class Weapon {
         options: WeaponFireOptions = {},
     ): void {
         const gameObject = this.gameObject;
+        const authoredCost = authoredWeaponAmmo(gameObject, this);
+        if (authoredCost !== undefined && !weaponHasAmmo(gameObject, this)) return;
         const firepowerMultiplier = resolveAresAttachEffectCombat(
             { firepower: 1 },
             gameObject.aresAttachEffectTrait?.getAggregateMultipliers(),
@@ -389,6 +404,14 @@ export class Weapon {
             ? (gameObject.rules?.openToppedDamageMultiplier ?? this.rules.combatDamage?.openToppedDamageMultiplier ?? 1)
             : 1;
         const effectiveDamageMultiplier = damageMultiplier * firepowerMultiplier * transportDamageMultiplier;
+        // Phobos 0.4.0.2 TechnoClass_FirepowerMultiplier truncates the
+        // integer shot damage at firing, before the impact's armor/verses.
+        // Use the existing per-projectile bonus so a later expiry cannot
+        // change an already-fired projectile and stock projectiles are identical.
+        const namedFirepower=gameObject.phobosInnateEffectTrait?.getFirepower() ?? 1;
+        const authoredDamage=this.rules.damage ?? 0;
+        const shotBonus=namedFirepower===1 ? damageBonus :
+            Math.trunc((authoredDamage + damageBonus) * namedFirepower) - authoredDamage;
         let spawnedProjectile: GameObject | null = null;
         let availableSpawns = 0;
         if (gameObject.airSpawnTrait && this.rules.spawner) {
@@ -398,6 +421,7 @@ export class Weapon {
                 return;
             }
         }
+        const npatchRofDelay = getNpatchRofBurstDelay(engine.rules?.npatchEdition, gameObject, this.rules);
         if (this.burstsLeft > 0) {
             this.burstsLeft--;
             this.burstIndex++;
@@ -408,6 +432,13 @@ export class Weapon {
             this.burstIndex = 0;
             if (spawnedProjectile) {
                 this.burstsLeft = availableSpawns;
+            }
+            else if (npatchRofDelay !== undefined) {
+                // #169's flag requires an authored multi-shot Burst. Use
+                // that count even for an aircraft which otherwise follows
+                // the engine's legacy aircraft-special count.
+                this.burstsLeft = this.rules.burst - 1;
+                this.useBurstDelay = true;
             }
             else if (gameObject.isAircraft()) {
                 this.burstsLeft =
@@ -423,9 +454,15 @@ export class Weapon {
             }
             this.lateralMuzzleMult = 1;
         }
+        // The final emitted shot still belongs to its current barrel even
+        // though resetBursts immediately resets the canonical state index.
+        const emittedBurstIndex = this.burstIndex;
         if (this.burstsLeft > 0) {
             if (spawnedProjectile && availableSpawns > 0) {
                 this.cooldownTicks = this.rules.iniSpeed;
+            }
+            else if (npatchRofDelay !== undefined) {
+                this.cooldownTicks = npatchRofDelay;
             }
             else if (gameObject.isAircraft()) {
                 // Keep the existing aircraft burst/veterancy behavior while
@@ -460,7 +497,7 @@ export class Weapon {
         }
         const projectile = spawnedProjectile ??
             engine.createProjectile(this.projectileRules.name, gameObject, this, target, false);
-        projectile.baseDamageBonus = damageBonus;
+        projectile.baseDamageBonus = shotBonus;
         projectile.prismBeamThicknessOffset = options.beamThicknessOffset ?? 0;
         if (!projectile.isAircraft()) {
             projectile.baseDamageMultiplier =
@@ -468,7 +505,16 @@ export class Weapon {
                     (gameObject.isUnit() ? gameObject.crateBonuses.firepower : 1);
         }
         const firingFlh = this.flh.clone();
-        firingFlh.lateral *= this.lateralMuzzleMult;
+        if (usesNpatchAlternateBurstFlh(engine.rules?.npatchEdition, gameObject, this.rules)) {
+            const offset = gameObject.art.getNpatchAlternateBurstFlh?.(emittedBurstIndex) ?? new FlhCoords();
+            firingFlh.forward += offset.forward;
+            firingFlh.lateral += offset.lateral;
+            firingFlh.vertical += offset.vertical;
+            // The authored table contains signed lateral offsets already.
+        }
+        else {
+            firingFlh.lateral *= this.lateralMuzzleMult;
+        }
         const gameObjectPosition = gameObject.position.getMapPosition();
         if (!engine.map.isWithinHardBounds(gameObjectPosition)) {
             if (spawnedProjectile) {
@@ -504,6 +550,11 @@ export class Weapon {
         if (projectile.tileElevation < 0) {
             projectile.position.tileElevation = 0;
         }
+        // Charge only on an emitted shot, not aim, preparation, a rejected
+        // target or a cancelled burst. An authored free shot leaves the
+        // magazine setter (and therefore its reload countdown) untouched.
+        if (authoredCost !== undefined && authoredCost > 0 && gameObject.ammoTrait &&
+            gameObject.ammoTrait.ammo >= authoredCost) gameObject.ammoTrait.ammo -= authoredCost;
         if (projectile.isAircraft()) {
             engine.unlimboObject(projectile, projectile.position.tile);
         }

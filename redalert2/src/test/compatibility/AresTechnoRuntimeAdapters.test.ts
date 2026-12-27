@@ -35,10 +35,21 @@ WeaponUIName5=Name_CustomIFVWeapon
         });
     });
 
-    test("uses deterministic IFV fallbacks without inventing a passenger decision", () => {
+    test("uses the ordinary zero-based empty IFV slot and authored active-weapon label", () => {
         const rules = technoRules("[Techno]\nWeaponTurretIndex1=-1\n");
+        const mapped = technoRules("[Techno]\nWeaponTurretIndex1=2\nWeaponUIName1=AuthoredEmpty\n");
 
-        expect(resolveAresIfvDecision(rules.ifv)).toBeUndefined();
+        expect(resolveAresIfvDecision(rules.ifv)).toEqual({
+            mode: 0,
+            weaponNumber: 1,
+            turretIndex: -1,
+        });
+        expect(resolveAresIfvDecision(mapped.ifv)).toEqual({
+            mode: 0,
+            weaponNumber: 1,
+            turretIndex: 2,
+            uiName: "AuthoredEmpty",
+        });
         expect(resolveAresIfvDecision(rules.ifv, [{}])).toEqual({
             mode: 0,
             weaponNumber: 1,

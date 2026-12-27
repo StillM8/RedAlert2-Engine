@@ -1,5 +1,6 @@
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { WeaponType } from "@/game/WeaponType";
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { Coords } from "@/game/Coords";
 import { FlhCoords } from "@/game/art/FlhCoords";
@@ -325,6 +326,14 @@ export class PrismSupportTrait implements NotifyTick, DeterministicStateOwner<Pr
             (weapon?.type === WeaponType.Primary || weapon?.type === WeaponType.Secondary);
     }
 
+    // NPatch 169 feature 7a refers to the native global support beam.
+    // An explicitly authored Ares support weapon keeps its own ROF.
+    private usesNpatchPrismSupport(tower: any, rulesEngine: any): boolean {
+        return rulesEngine?.npatchEdition === "extended-169" &&
+            !tower?.rules?.prismForwarding?.supportWeapon &&
+            !tower?.rules?.prismForwarding?.eliteSupportWeapon;
+    }
+
     getSupportProfile(tower: any = this.host, game: any = this.rulesEngine): PrismSupportWeaponProfile {
         const rules = tower?.rules?.prismForwarding;
         const elite = tower?.veteranTrait?.isElite?.() === true;
@@ -354,9 +363,18 @@ export class PrismSupportTrait implements NotifyTick, DeterministicStateOwner<Pr
             }
         }
         const prism = ruleSet?.general?.prism;
+        let supportDelay = prism?.supportDelay ?? 0;
+        if (this.usesNpatchPrismSupport(tower, ruleSet)) {
+            if (tower.veteranLevel === VeteranLevel.Veteran) {
+                supportDelay = prism?.npatchSupportDelayVeteran ?? 45;
+            }
+            else if (tower.veteranLevel === VeteranLevel.Elite) {
+                supportDelay = prism?.npatchSupportDelayElite ?? 45;
+            }
+        }
         return createPrismSupportWeaponProfile(weapon, {
             primaryRange,
-            supportDelay: prism?.supportDelay ?? 0,
+            supportDelay,
             supportDuration: prism?.supportDuration ?? 0,
         });
     }
@@ -422,6 +440,11 @@ export class PrismSupportTrait implements NotifyTick, DeterministicStateOwner<Pr
         this.lastGame = game;
         if (!canPrismAttack(this.host?.rules?.prismForwarding)) {
             return { ...emptyComposition(), ready: true, blocked: false, handlesFireUp: false };
+        }
+        // Sending a support beam takes this tower offline until its
+        // support cooldown expires, independent of its normal weapon ROF.
+        if (this.supportCooldownTicks > 0 && this.usesNpatchPrismSupport(this.host, game?.rules ?? this.rulesEngine)) {
+            return { ...emptyComposition(), ready: false, blocked: true, handlesFireUp: false };
         }
         if (this.supportMasterId !== null) {
             if (!this.host.rules.prismForwarding.breakSupport) {

@@ -1,5 +1,5 @@
 import { ObjectType } from "@/engine/type/ObjectType";
-import { normalizeAresSuperWeaponProviders } from "@/extensions/ares/AresSuperWeaponProviders";
+import { getAresBuildingSuperWeaponProviderNames, type AresSuperWeaponProviderBuilding } from "@/extensions/ares/AresSuperWeaponProviders";
 
 /**
  * Pure availability rules for Ares superweapons.
@@ -15,6 +15,7 @@ export type AresAvailabilityList = string | readonly string[] | Iterable<string>
 export interface AresSuperWeaponAvailabilityRules {
     requiredHouses?: AresAvailabilityList;
     forbiddenHouses?: AresAvailabilityList;
+    legacyAuxBuilding?: string;
     auxBuildings?: AresAvailabilityList;
     negBuildings?: AresAvailabilityList;
     allowPlayer?: boolean | string;
@@ -26,6 +27,13 @@ export interface AresSuperWeaponAvailabilityRules {
 
     /** Raw parsed Ares entries, as retained by AresSuperWeaponDefinition. */
     extensionEntries?: ReadonlyMap<string, string | string[]>;
+}
+
+/** Shell restrictions disable ordinary provider grants, but campaign does not
+ * use multiplayer's superweapons switch. Existing gift grants remain separate. */
+export function isAresSuperWeaponDisabledFromShell(rules: any, world: any): boolean {
+    return rules?.disableableFromShell === true && world?.gameOpts?.superWeapons === false &&
+        world?.campaignMode !== true;
 }
 
 export interface AresSuperWeaponAvailabilityContext {
@@ -43,14 +51,8 @@ export interface AresSuperWeaponOwnerLike {
     country?: { id?: string; name?: string };
     isAi?: boolean;
     defeated?: boolean;
-    buildings?: Iterable<{
-        name?: string;
-        rules?: { name?: string; superWeapon?: string; superWeapon2?: string; superWeapons?: string[] };
-    }>;
-    getOwnedObjectsByType?: (type: ObjectType) => Iterable<{
-        name?: string;
-        rules?: { name?: string; superWeapon?: string; superWeapon2?: string; superWeapons?: string[] };
-    }>;
+    buildings?: Iterable<AresSuperWeaponProviderBuilding>;
+    getOwnedObjectsByType?: (type: ObjectType) => Iterable<AresSuperWeaponProviderBuilding>;
 }
 
 /**
@@ -94,6 +96,7 @@ export function hasAresSuperWeaponAvailabilityConfiguration(
 ): boolean {
     if (rules.requiredHouses !== undefined ||
         rules.forbiddenHouses !== undefined ||
+        rules.legacyAuxBuilding !== undefined ||
         rules.auxBuildings !== undefined ||
         rules.negBuildings !== undefined ||
         rules.allowPlayer !== undefined ||
@@ -125,10 +128,7 @@ function buildingName(building: { name?: string; rules?: { name?: string } }): s
     return building.name ?? building.rules?.name;
 }
 
-function ownerBuildings(owner: AresSuperWeaponOwnerLike): Iterable<{
-    name?: string;
-    rules?: { name?: string; superWeapon?: string; superWeapon2?: string; superWeapons?: string[] };
-}> {
+function ownerBuildings(owner: AresSuperWeaponOwnerLike): Iterable<AresSuperWeaponProviderBuilding> {
     // Keep the live-owner adapter's existing limbo semantics: Player's
     // filtered query excludes buildings that are owned but not currently
     // deployed. The world cache still keys off Player.buildings below.
@@ -221,6 +221,7 @@ export function evaluateAresSuperWeaponAvailability(
     const requiredHouses = new Set(listField(rules, rules.requiredHouses, "SW.RequiredHouses", "RequiredHouses"));
     const forbiddenHouses = new Set(listField(rules, rules.forbiddenHouses, "SW.ForbiddenHouses", "ForbiddenHouses"));
     const auxBuildings = listField(rules, rules.auxBuildings, "SW.AuxBuildings", "AuxBuildings");
+    const legacyAux = normalize(rules.legacyAuxBuilding ?? "");
     const negBuildings = listField(rules, rules.negBuildings, "SW.NegBuildings", "NegBuildings");
     const ownedBuildings = names(context.ownedBuildingTypes);
     const ownedProviders = names(context.ownedProviderBuildingTypes);
@@ -249,7 +250,8 @@ export function evaluateAresSuperWeaponAvailability(
     if (!context.isAi && !boolField(rules, rules.allowPlayer, true, "SW.AllowPlayer", "AllowPlayer")) {
         failures.push("player-not-allowed");
     }
-    if (auxBuildings.length && !hasAny(ownedBuildings, auxBuildings)) {
+    if ((legacyAux && legacyAux !== "none" && legacyAux !== "<none>" && !ownedBuildings.has(legacyAux)) ||
+        (auxBuildings.length && !hasAny(ownedBuildings, auxBuildings))) {
         failures.push("missing-aux-building");
     }
     if (hasAny(ownedBuildings, negBuildings)) failures.push("has-negative-building");
@@ -283,8 +285,8 @@ export function createAresSuperWeaponAvailabilityOwnerSnapshot(
     for (const building of buildings) {
         const name = buildingName(building);
         if (!name) continue;
-        for (const provider of normalizeAresSuperWeaponProviders(building.rules ?? {})) {
-            const key = normalize(provider.name);
+        for (const provider of getAresBuildingSuperWeaponProviderNames(building)) {
+            const key = normalize(provider);
             if (!key) continue;
             const providerBuildings = providerBuildingTypesBySuperWeapon.get(key) ?? [];
             providerBuildings.push(name);

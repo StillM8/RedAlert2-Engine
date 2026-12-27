@@ -1,3 +1,5 @@
+import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
+import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import * as THREE from 'three';
 import { equals } from '@/util/array';
 import { rectContainsPoint } from '@/util/geometry';
@@ -5,6 +7,12 @@ import { clamp } from '@/util/math';
 import { EventDispatcher } from '@/util/event';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
 import { resolveAresSelectionGroupId } from '@/extensions/ares/AresTechnoUnitRules';
+import { FactoryType } from '@/game/rules/TechnoRules';
+import type { NpatchEdition } from '@/extensions/npatch/Edition';
+
+// Symbols keep implicit categories distinct from any authored GroupAs ID.
+const groundFactoryGroup = Symbol("NPatch169GroundFactory");
+const infantryFactoryGroup = Symbol("NPatch169InfantryFactory");
 enum QueryType {
     None = 0,
     OnScreen = 1,
@@ -32,7 +40,7 @@ export class UnitSelectionHandler {
         y: number;
     };
     private selectBox?: THREE.Line;
-    constructor(private readonly worldScene: any, private readonly uiScene: any, public readonly player: any, private readonly unitSelection: any, private readonly entityIntersectHelper: any, private readonly veteranCap: number) {
+    constructor(private readonly worldScene: any, private readonly uiScene: any, public readonly player: any, private readonly unitSelection: any, private readonly entityIntersectHelper: any, private readonly veteranCap: number, private readonly npatchEdition: NpatchEdition = "none", private readonly game?: any) {
         this._onUserSelectionChange.subscribe(() => {
             this.shouldSelectByTypeOnMap = false;
             this.shouldSelectCombatantsOnMap = false;
@@ -48,8 +56,12 @@ export class UnitSelectionHandler {
     get onUserSelectionUpdate() {
         return this._onUserSelectionUpdate.asEvent();
     }
+    private isSelectable(unit: any): boolean {
+        return !!unit?.rules?.selectable && !isNpatchLinkedAircraft(this.npatchEdition, unit) &&
+            !isNpatchUndeliveredFactoryVehicle(this.npatchEdition, unit, this.game);
+    }
     addToSelection(unit: any): void {
-        if (!unit?.rules?.selectable) {
+        if (!this.isSelectable(unit)) {
             return;
         }
         const selected = this.unitSelection.getSelectedUnits();
@@ -65,7 +77,7 @@ export class UnitSelectionHandler {
         this.unitSelection.addToSelection(unit);
     }
     selectSingleUnit(unit: any): void {
-        if (!unit?.rules?.selectable) {
+        if (!this.isSelectable(unit)) {
             return;
         }
         const previousSelection = this.unitSelection.getSelectedUnits();
@@ -81,7 +93,7 @@ export class UnitSelectionHandler {
         this._onUserSelectionUpdate.dispatch(this, event);
     }
     toggleSelection(unit: any): void {
-        if (!unit?.rules?.selectable) {
+        if (!this.isSelectable(unit)) {
             return;
         }
         if (this.unitSelection.isSelected(unit)) {
@@ -175,14 +187,20 @@ export class UnitSelectionHandler {
         const units = this.entityIntersectHelper
             .getEntitiesAtScreenBox(box)
             ?.map((renderable: any) => renderable.gameObject)
-            .filter((gameObject: any) => gameObject.isTechno?.() && gameObject.rules.selectable && gameObject.owner === this.player);
+            .filter((gameObject: any) => gameObject.isTechno?.() && this.isSelectable(gameObject) && gameObject.owner === this.player);
         if (!units?.length) {
             return false;
         }
-        const selection = units.length === 1 ? [units[0]] : units.filter((unit: any) =>
-            // Antares `MassSelectable`: a building normally cannot join a
-            // multi-selection, but an explicit yes lets it.
-            !unit.isBuilding?.() || unit.rules?.aresBuilding?.massSelectable === true);
+        const selection = units.filter((unit: any) => {
+            if (!unit.isBuilding?.()) return true;
+            // MassSelectable overrides the deployed-vehicle default, even
+            // when the rectangle intersects only one building. Individual
+            // click selection and explicit type selection are independent.
+            const authored = unit.rules?.aresBuilding?.massSelectable;
+            if (authored !== undefined) return authored;
+            const foundation = unit.getFoundation?.();
+            return !!unit.rules?.undeploysInto && foundation?.width === 1 && foundation?.height === 1;
+        });
         if (!selection.length) {
             return false;
         }
@@ -223,6 +241,19 @@ export class UnitSelectionHandler {
         }
         this._onUserSelectionUpdate.dispatch(this, event);
     }
+    private getTypeSelectionGroup(unit: any): string | symbol {
+        // Extended #169 bug 78 groups land war factories across type IDs and
+        // treats cloning vats as barracks. Do not infer other factory groups.
+        // Explicit authored selection groups remain authoritative.
+        if (this.npatchEdition === "extended-169" && unit.isBuilding?.() &&
+            !unit.rules?.aresUnit?.other?.groupAs) {
+            switch (unit.factoryTrait?.type) {
+                case FactoryType.UnitType: return groundFactoryGroup;
+                case FactoryType.InfantryType: return infantryFactoryGroup;
+            }
+        }
+        return resolveAresSelectionGroupId(unit);
+    }
     selectByType(): void {
         const owner = this.player ?? this.unitSelection.getSelectedUnits()[0]?.owner;
         if (!owner) {
@@ -230,19 +261,19 @@ export class UnitSelectionHandler {
         }
         // Antares `GroupAs`: the selection group a type belongs to. Types
         // without an authored group use their own ID, exactly like retail.
-        const selectedNames = this.getSelectedUnits().reduce((set, unit) => set.add(resolveAresSelectionGroupId(unit)), new Set<string>());
+        const selectedNames = this.getSelectedUnits().reduce((set, unit) => set.add(this.getTypeSelectionGroup(unit)), new Set<string | symbol>());
         let candidates: any[] = [];
         let matching: any[] = [];
         if (!this.shouldSelectByTypeOnMap) {
             candidates = this.getOwnedObjectsOnScreen(owner);
-            matching = candidates.filter((unit) => selectedNames.has(resolveAresSelectionGroupId(unit)));
+            matching = candidates.filter((unit) => selectedNames.has(this.getTypeSelectionGroup(unit)));
             if (matching.every((unit) => this.unitSelection.isSelected(unit))) {
                 this.shouldSelectByTypeOnMap = true;
             }
         }
         if (this.shouldSelectByTypeOnMap) {
             candidates = owner.getOwnedObjects();
-            matching = candidates.filter((unit: any) => selectedNames.has(resolveAresSelectionGroupId(unit)));
+            matching = candidates.filter((unit: any) => selectedNames.has(this.getTypeSelectionGroup(unit)));
         }
         const queryType = this.shouldSelectByTypeOnMap ? QueryType.OnMap : QueryType.OnScreen;
         if (matching.length) {
@@ -260,7 +291,7 @@ export class UnitSelectionHandler {
         }
         const candidates = this.shouldSelectCombatantsOnMap ? owner.getOwnedObjects() : this.getOwnedObjectsOnScreen(owner);
         const matching = candidates.filter((unit: any) => unit.isUnit?.() &&
-            unit.rules.selectable &&
+            this.isSelectable(unit) &&
             unit.rules.isSelectableCombatant &&
             unit.attackTrait &&
             !unit.rules.harvester);
@@ -296,7 +327,7 @@ export class UnitSelectionHandler {
             const totalLevels = this.veteranCap + 1;
             veteranLevel = (this.selectVeteranState - 1 + totalLevels) % totalLevels;
         }
-        const candidates = this.vetNavSelectionSet.filter((unit) => unit.rules.selectable && !unit.isDestroyed && !unit.isCrashing && !unit.limboData && unit.owner === owner);
+        const candidates = this.vetNavSelectionSet.filter((unit) => this.isSelectable(unit) && !unit.isDestroyed && !unit.isCrashing && !unit.limboData && unit.owner === owner);
         const matching = candidates.filter((unit) => unit.veteranLevel === veteranLevel);
         this.selectMultipleUnits(matching, {
             queryType: QueryType.Veteran,
@@ -321,7 +352,7 @@ export class UnitSelectionHandler {
         else {
             healthLevel = (this.selectHealthState - 1 + totalLevels) % totalLevels;
         }
-        const candidates = this.healthNavSelectionSet.filter((unit) => unit.rules.selectable && !unit.isDestroyed && !unit.isCrashing && !unit.limboData && unit.owner === owner);
+        const candidates = this.healthNavSelectionSet.filter((unit) => this.isSelectable(unit) && !unit.isDestroyed && !unit.isCrashing && !unit.limboData && unit.owner === owner);
         const matching = candidates.filter((unit) => unit.healthTrait.level === healthLevel);
         this.selectMultipleUnits(matching, {
             queryType: QueryType.Health,

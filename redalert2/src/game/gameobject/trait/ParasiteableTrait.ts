@@ -156,22 +156,26 @@ export class ParasiteableTrait implements NotifyTick, NotifyHeal, NotifyDamage, 
             : audioVisual.conditionRed;
         return target.healthTrait.health <= 100 * threshold;
     }
-    [NotifyHeal.onHeal](target: any, gameState: any, amount: number, healer: any): void {
-        if (!this.parasite ||
+    [NotifyHeal.onHeal](target: any, gameState: any, amount: number, healer: any, options?:{skipParasiteRemoval?:boolean}): void {
+        if (options?.skipParasiteRemoval || !this.parasite ||
             this.parasite.isDestroyed ||
             healer === target ||
             (target.isAircraft() && healer?.rules.unitReload)) {
             return;
         }
+        this.removeByWarhead(target,gameState,healer);
+    }
+    /** Reuse existing infestation cleanup, independently of any HP repair.
+     * This is also the ordinary heal behavior when no Phobos override exists. */
+    removeByWarhead(target:any,gameState:any,healer?:any):void{
+        if(!this.parasite || this.parasite.isDestroyed)return;
         if (this.parasite.rules.organic) {
             const parasite = this.parasite;
             this.evictOrDestroyParasite(target, gameState);
             this.stunParasite(parasite, gameState);
         }
         else {
-            this.parasite.deathType = DeathType.None;
-            gameState.destroyObject(this.parasite, healer ? { player: healer.owner, obj: healer } : undefined);
-            this.uninfest();
+            this.destroyParasite(healer ? { player: healer.owner, obj: healer } : undefined,gameState);
         }
     }
     [NotifyDamage.onDamage](target: any, gameState: any, damage: number, attacker: any): void {

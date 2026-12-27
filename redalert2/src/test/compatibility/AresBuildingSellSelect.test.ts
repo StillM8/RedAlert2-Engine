@@ -10,8 +10,8 @@ import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
 /**
  * Antares `UnitSell` and `MassSelectable`.
  *
- * `UnitSell` decides whether a unit docked inside a building is sold
- * together with it; it defaults to the building's `UnitRepair` flag.
+ * `UnitSell` decides whether a unit docked inside a building can be sold independently
+ * of the structure; it defaults to the building's `UnitRepair` flag.
  * `MassSelectable` decides whether a building joins a multi-selection.
  */
 
@@ -26,6 +26,7 @@ function buildingRules(entries: Record<string, string>): TechnoRules {
 function makeDockedUnit(dock: any) {
     const dockable = new DockableTrait();
     dockable.dock = dock;
+    dock.dockTrait = { occupiesDockTile: () => true };
     return {
         isTechno: () => true,
         isBuilding: () => false,

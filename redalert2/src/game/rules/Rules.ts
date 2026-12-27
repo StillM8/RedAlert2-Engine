@@ -1,3 +1,6 @@
+import { parseAresTunnelTypes, type AresTunnelType } from "@/extensions/ares/AresTunnelTypes";
+import { readNpatchBasePlanningCounts } from "@/extensions/npatch/BasePlanningCount";
+import { readNpatchSpecialWeights } from "@/extensions/npatch/AiSpecialTargetValue";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { Color } from "@/util/Color";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -26,6 +29,8 @@ import { PowerupsRules } from "@/game/rules/PowerupsRules";
 import { mpAllowedColors } from "@/game/rules/mpAllowedColors";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
 import { Weapon } from "@/game/Weapon";
+import { readPhobosAITargetTypes } from "@/extensions/phobos/AITargetTypes";
+import { readPhobosShields, type ShieldDefinition } from "@/extensions/phobos/ShieldRules";
 import { ArmorRegistry } from "@/extensions/ares/AresArmor";
 import { AresCountryRegistry, AresSideRegistry } from "@/extensions/ares/AresSides";
 import {
@@ -42,6 +47,7 @@ interface IniFile {
     getOrCreateSection(name: string): IniSection;
 }
 interface IniSection {
+    getString(key: string): string;
     entries: Map<string, any>;
     has(key: string): boolean;
     set(key: string, value: string | string[]): void;
@@ -149,6 +155,7 @@ export function normalizeObjectTechLevelOverrideState(state: unknown): ObjectTec
 }
 
 export class Rules {
+    phobosInnateEffects?:import("@/extensions/phobos/InnateEffects").PhobosInnateEffects;
     private ini: IniFile;
     private logger?: Logger;
     private buildingTypes = new Map<number, string>();
@@ -191,8 +198,13 @@ export class Rules {
     public combatDamage = new CombatDamageRules();
     public radiation = new RadiationRules();
     public readonly armorRegistry: ArmorRegistry;
+    public readonly npatchBasePlanningCounts: ReturnType<typeof readNpatchBasePlanningCounts>;
+    public readonly npatchSpecialWeights: ReturnType<typeof readNpatchSpecialWeights>;
+    public readonly phobosAITargetTypes: readonly (readonly string[])[];
+    public readonly phobosShieldTypes: ReadonlyMap<string,ShieldDefinition>;
     public readonly sideRegistry: AresSideRegistry;
     public readonly countryRegistry: AresCountryRegistry;
+    public readonly aresTunnelTypes: ReadonlyMap<string,AresTunnelType>;
     private landRules = new Map<LandType, LandRules>();
     private tiberiumRules = new Map<string, TiberiumRules>();
     private superWeaponRules = new Map<string, SuperWeaponRules>();
@@ -207,15 +219,23 @@ export class Rules {
     public readonly baseUnitDiagnostics: readonly {
         code: "UNDEFINED_BASE_UNIT" | "UNREGISTERED_BASE_UNIT" | "MISSING_BASE_UNIT_SECTION"; section: "General"; key: "BaseUnit"; id: string;
     }[];
-    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none") {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none") {
         this.ini = ini;
         this.logger = logger;
         this.armorRegistry = ArmorRegistry.fromIni(ini);
+        this.phobosShieldTypes = readPhobosShields(ini,this.armorRegistry);
         this.sideRegistry = AresSideRegistry.fromIni(ini);
+        this.aresTunnelTypes = parseAresTunnelTypes(ini);
         this.countryRegistry = AresCountryRegistry.fromIni(ini, this.sideRegistry);
         this.aresParticleTypeRules = parseAresParticleTypeRules(ini);
         this.aresParticleSystemRules = parseAresParticleSystemRules(ini, this.aresParticleTypeRules);
         this.init();
+        this.npatchBasePlanningCounts = readNpatchBasePlanningCounts(npatchEdition,ini,this.buildingTypes.values(),this.sideRegistry);
+        this.npatchSpecialWeights = readNpatchSpecialWeights(npatchEdition, ini, this.buildingTypes.values());
+        this.phobosAITargetTypes = readPhobosAITargetTypes(ini.getSection("AITargetTypes")?.entries.values(), [
+            ...this.infantryTypes.values(), ...this.vehicleTypes.values(),
+            ...this.aircraftTypes.values(), ...this.buildingTypes.values(),
+        ]);
         const diagnostics: Array<(typeof this.baseUnitDiagnostics)[number]> = [];
         const registered = new Set(this.vehicleTypes.values());
         this.baseUnitCandidates = this.general.baseUnit.filter((id) => {
@@ -456,7 +476,7 @@ export class Rules {
         if (!rules) {
             const section = this.ini.getSection(name);
             if (section) {
-                rules = new WarheadRules(section, this.armorRegistry);
+                rules = new WarheadRules(section, this.armorRegistry, this.npatchEdition, this.phobosEdition);
                 this.warheadRules.set(name.toLowerCase(), rules);
             }
         }
@@ -684,7 +704,7 @@ export class Rules {
         if (!section) {
             throw new Error("Missing [AudioVisual] section");
         }
-        this.audioVisual.readIni(section, this.ini.getSection("General"));
+        this.audioVisual.readIni(section, this.ini.getSection("General"), this.npatchEdition);
     }
     private readCombatDamage(): void {
         const section = this.ini.getSection("CombatDamage");
@@ -882,7 +902,7 @@ export class Rules {
         this.warheadTypes.forEach(name => {
             const section = this.ini.getSection(name);
             if (section) {
-                const rules = new WarheadRules(section, this.armorRegistry);
+                const rules = new WarheadRules(section, this.armorRegistry, this.npatchEdition, this.phobosEdition);
                 this.warheadRules.set(name.toLowerCase(), rules);
             }
             else {

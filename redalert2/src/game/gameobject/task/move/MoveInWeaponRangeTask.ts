@@ -1,3 +1,5 @@
+import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
+import {cellRef,readCell,readObject,readWeapon,weaponRef,requireBool} from "../AttackTaskRefs";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { GameObject } from "@/game/gameobject/GameObject";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
@@ -14,6 +16,34 @@ import { FacingUtil } from "@/game/gameobject/unit/FacingUtil";
 import { Vector2 } from "@/game/math/Vector2";
 export const STRAFE_CLOSE_ENOUGH = 2;
 export class MoveInWeaponRangeTask extends MoveTask {
+    getDeterministicState(): Record<string,unknown> {
+        const base=super.getDeterministicState(),weapon=weaponRef(this.weapon),binding=this.capturePathBinding(this.weapon?.gameObject);
+        // Off-map placeholder cells/queued speculative paths need their own
+        // contract; a strict restore will refuse an unresolved map node.
+        if(!weapon || this.weapon.gameObject?.rules?.movementZone===MovementZone.Fly || binding.hasPreviewPlan || this.constructor!==MoveInWeaponRangeTask)
+            return {...base,type:"unclassified-move-in-weapon-range"};
+        const target=this.target instanceof GameObject ? {object:this.target.id} : {cell:cellRef(this.target)};
+        return {...base,type:"move-in-weapon-range",version:1,binding,rangeTarget:target,weapon,
+            recalcMinRange:this.recalcMinRange,cancelRequested:this.cancelRequested,bomberInitialLock:this.bomberInitialLock,
+            bomberManeuver:cellRef(this.bomberManeuverTile),bomberQueued:cellRef(this.bomberQueuedTargetTile)};
+    }
+    static fromState(p:any,ctx:TaskStateContext):MoveInWeaponRangeTask {
+        if(p?.version!==1 || !p.rangeTarget || typeof p.rangeTarget!=="object" || ("object" in p.rangeTarget)===("cell" in p.rangeTarget) || typeof p.toBridge!=="boolean")
+            throw new Error("Invalid range movement task state");
+        const weapon=readWeapon(p.weapon,ctx);
+        if(weapon.gameObject?.rules?.movementZone===MovementZone.Fly) throw new Error("Unclassified flying range movement");
+        const target="object" in p.rangeTarget?readObject(p.rangeTarget.object,ctx,"range target"):readCell(p.rangeTarget.cell,ctx,"range target");
+        if(!target) throw new Error("Cannot restore range movement target");
+        const task=new MoveInWeaponRangeTask(ctx.game,target,p.toBridge,weapon);
+        task.restoreDeterministicState({...p,type:"move"},ctx);
+        task.restorePathBinding(p.binding,ctx.gameObject,ctx);
+        task.recalcMinRange=requireBool(p.recalcMinRange,"minimum range");
+        task.cancelRequested=requireBool(p.cancelRequested,"range movement cancellation");
+        task.bomberInitialLock=requireBool(p.bomberInitialLock,"initial lock");
+        task.bomberManeuverTile=p.bomberManeuver===null?undefined:readCell(p.bomberManeuver,ctx,"maneuver tile");
+        task.bomberQueuedTargetTile=p.bomberQueued===null?undefined:readCell(p.bomberQueued,ctx,"queued target tile");
+        return task;
+    }
     public target: any;
     private weapon: any;
     private recalcMinRange: boolean = true;
@@ -284,3 +314,5 @@ export class MoveInWeaponRangeTask extends MoveTask {
         }
     }
 }
+
+registerTaskStateFactory("move-in-weapon-range",MoveInWeaponRangeTask.fromState);

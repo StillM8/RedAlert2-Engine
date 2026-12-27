@@ -1,3 +1,4 @@
+import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { NotifyWarpChange } from "@/game/trait/interface/NotifyWarpChange";
 import { fnv32aStrings } from "@/util/math";
 import { scalarStateHash } from "@/util/stateHash";
@@ -28,6 +29,7 @@ import { NotifySuperWeaponDeactivate } from "@/game/trait/interface/NotifySuperW
 import { AresSuperWeaponEffectEvent } from "@/game/event/AresSuperWeaponEffectEvent";
 import { AresSuperWeaponMessageEvent } from "@/game/event/AresSuperWeaponMessageEvent";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
 import {
     planAresSuperWeaponTargetFromWorld,
@@ -43,11 +45,13 @@ import {
     evaluateAresSuperWeaponAvailabilityForOwnerSnapshot,
     evaluateAresSuperWeaponAvailabilityForOwner,
     hasAresSuperWeaponAvailabilityConfiguration,
+    isAresSuperWeaponDisabledFromShell,
     type AresSuperWeaponAvailabilityOwnerSnapshot,
 } from "@/extensions/ares/AresSuperWeaponAvailability";
 import {
     getAvailableBuildingSuperWeapon,
     getBuildingSuperWeaponTraits,
+    getInstalledUpgradeSuperWeaponTraits,
     hasOperationalAresFirestormProvider,
 } from "@/game/gameobject/trait/SuperWeaponTrait";
 import {
@@ -109,10 +113,10 @@ export class SuperWeaponsTrait {
      * same creation order, so the index is a canonical reference.
      */
     getEffectIndex(effect: any): number {
-        return (this.effects ?? []).indexOf(effect);
+        return (this.effects ?? []).filter(e=>e&&e.status!==EffectStatus.Finished).indexOf(effect);
     }
     getEffectAt(index: number): SuperWeaponEffect | undefined {
-        return index >= 0 ? this.effects?.[index] : undefined;
+        return index >= 0 ? (this.effects??[]).filter(e=>e&&e.status!==EffectStatus.Finished)[index] : undefined;
     }
     captureAresState(): AresSuperWeaponEffectsState {
         const sources = typeof this.chronoSphereSources?.entries === "function"
@@ -230,8 +234,8 @@ export class SuperWeaponsTrait {
                 setAresFirestormTriggerActive(e, false);
             }
             for (const i of e.superWeaponsTrait.getAll()) {
-                if (i.rules.isPowered) {
-                    this.updateTimer(i, !i.owner.powerTrait?.isLowPower?.(), t.currentTick, t);
+                if (i.rules.isPowered || this.hasInstalledUpgradeProvider(i)) {
+                    this.updateTimer(i, !i.rules.isPowered || !i.owner.powerTrait?.isLowPower?.(), t.currentTick, t);
                 }
                 i.update(t);
             }
@@ -319,6 +323,7 @@ export class SuperWeaponsTrait {
                     rules.superWeapon ?? "",
                     rules.superWeapon2 ?? "",
                     Array.isArray(rules.superWeapons) ? rules.superWeapons.join(",") : rules.superWeapons ?? "",
+                    ...(building.aresUpgradeTrait?.getInstalledNames() ?? []),
                 ].join("\u0001") + "\u0002";
             }
         }
@@ -370,7 +375,7 @@ export class SuperWeaponsTrait {
             if (!cached || cached.snapshot !== snapshot || cached.shotsFired !== shotsFired) {
                 playerResults.set(superWeaponRules, { snapshot, shotsFired, result });
             }
-            if (result.available) {
+            if (result.available && !isAresSuperWeaponDisabledFromShell(superWeaponRules, world)) {
                 if (!current) {
                     const superWeapon = world.createSuperWeapon(superWeaponRules.name, player);
                     player.superWeaponsTrait.add(superWeapon);
@@ -428,10 +433,21 @@ export class SuperWeaponsTrait {
             e.pauseTimer(currentTick, world);
         }
     }
+    private hasInstalledUpgradeProvider(weapon: any): boolean {
+        return [...(weapon.owner?.buildings ?? [])].some((building: any) =>
+            getInstalledUpgradeSuperWeaponTraits(building).some(trait => trait.getSuperWeapon(building) === weapon));
+    }
     private superWeaponHasValidBuilding(t: any) {
-        return [...t.owner.buildings].find((e: any) =>
-            getBuildingSuperWeaponTraits(e).some(trait => trait.getSuperWeapon(e) === t) &&
-            (!t.rules.isPowered || isAresEmpOperational(e)));
+        return [...t.owner.buildings].find((e: any) => {
+            const installed = getInstalledUpgradeSuperWeaponTraits(e);
+            if (installed.some(trait => trait.getSuperWeapon(e) === t)) {
+                return e.isSpawned !== false && !e.limboData && !e.isDestroyed && !e.isDisposed &&
+                    e.buildStatus === BuildStatus.Ready && !e.warpedOutTrait?.isActive?.() &&
+                    isAresEmpOperational(e) && e.poweredTrait?.isPoweredOn?.() !== false;
+            }
+            return getBuildingSuperWeaponTraits(e).some(trait => trait.getSuperWeapon(e) === t) &&
+                (!t.rules.isPowered || isAresEmpOperational(e));
+        });
     }
     private addEffect(e: SuperWeaponEffect, rules?: any, noSfxWarning: boolean = false) {
         this.effects.push(e);
@@ -712,11 +728,11 @@ export class SuperWeaponsTrait {
             switch (o) {
                 case SuperWeaponType.AmerParaDrop:
                     for (const [l, c] of r.rules.general.paradrop.amerParaDrop.entries()) {
-                        if (r.rules.hasObject(c.inf, ObjectType.Infantry)) {
+                        if (paradropPassengerType(r.rules, c.inf) !== undefined) {
                             t.push(new ParadropEffect(o, i, s, c, l));
                         }
                         else {
-                            console.warn(`Can't paradrop unknown infantry type "${c.inf}"`);
+                            console.warn(`Can't paradrop unregistered or unsupported passenger type "${c.inf}"`);
                         }
                     }
                     break;
@@ -726,11 +742,11 @@ export class SuperWeaponsTrait {
                         i.country.sideId ?? i.country.side,
                     );
                     for (const [h, u] of e.entries()) {
-                        if (r.rules.hasObject(u.inf, ObjectType.Infantry)) {
+                        if (paradropPassengerType(r.rules, u.inf) !== undefined) {
                             t.push(new ParadropEffect(o, i, s, u, h));
                         }
                         else {
-                            console.warn(`Can't paradrop unknown infantry type "${u.inf}"`);
+                            console.warn(`Can't paradrop unregistered or unsupported passenger type "${u.inf}"`);
                         }
                     }
                     break;

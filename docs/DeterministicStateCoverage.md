@@ -18,7 +18,7 @@ snapshot when that subsystem has a restore codec.
 | AttachEffect | instances, scheduler, residual timing/attribution, authored origins | yes | yes | strict and legacy modes | 100-tick continuation | subsystem qualified |
 | Standalone animation damage | runtime ID/next ID, frame clock, accumulators, exact position, tile/elevation/zone, player identity | yes | yes | transactional strict mode | 100-tick continuation | subsystem qualified |
 | Superweapons | owned charge/status/shot state, Ares ratios/pause timestamp/battery, active effect phase/timers and pending ChronoSphere sources | yes | yes | transactional for the supported effect slice | hash, charge, scheduler, and active-effect restore tests | supported effect slice closed |
-| Lightning radar outage | per-effect owner, start/end ticks, relation set, active latch, and jammer refresh tick | yes | yes | transactional strict | round-trip, effect-rebind, and deactivation tests | closed |
+| World radar cadence and Lightning outage | canonical global effect index + owner, start/end ticks, relation set, active latch, next jammer refresh tick | yes | yes (optional v1 canonical extension slice) | prevalidated, committed after effects | actual jammer moves and overlapping storms, displaced checkpoints, malformed reference tests | qualified radar slice, not all world movement rollback |
 | Object-tech overrides | object kind, TechnoType identity, and effective tech-level override | yes | yes | transactional strict | round-trip, identity-rejection, and continuation tests | qualified rules slice; full-world save integration closed |
 | Map shroud/radiation/lighting | per-player shroud bitmaps and temporary reveals, visible/discovered sets, rad sites and timers, ambient clock | yes | yes | transactional strict | codec/hash tests | closed |
 | Selection/control groups | selected object IDs and per-group membership | yes | yes | transactional strict | selection round-trip and group restore | closed |
@@ -26,8 +26,8 @@ snapshot when that subsystem has a restore codec.
 | Map teams | CreateTeam/DestroyTeam membership by stable object ID | yes | yes | transactional strict | recruit/destroy/state/hash tests | recruitment runtime closed; AI consumption of membership open |
 | Secret labs | per-grant serial, building, owner index, boon id, and delivery outcome | yes | yes | transactional strict | bonus parse/eligibility/delivery/restore tests | payout roll closed; presentation and the wider boon vocabulary open |
 | Crates | spawned crate object IDs, powerup identity, and lifetime | yes | yes | transactional strict | codec/hash tests | closed |
-| Tasks/orders | order type + constructor flags + stable target, queued flags, shared waypoint path, and registered task contracts | yes | yes | transactional strict | order codec, task registry, and MoveTask round-trip tests | orders and movement tasks closed; unregistered task types still refused |
-| Locomotors | private phase, path cursor, velocity/turn/transition state, explicit chrono-aftereffect lock, reserved path cells, active waypoint | yes | yes | transactional strict | codec/hash tests and in-flight reservation restore tests | closed |
+| Tasks/orders | order type + constructor flags + stable target, queued flags, shared waypoint path, and registered task contracts | yes | yes | transactional task queue validation | ordinary ground move, walking attack and attack-move actual cold order tests | qualified registered slices, unclassified/subclass tasks refused |
+| Locomotors | private phase, path cursor, velocity/turn/transition state, explicit chrono-aftereffect lock, exact reservation/waypoint node identity and terrain-speed fallback | yes | yes | transactional trait validation | real displaced Drive/Walk/Mech ground movement and malformed reference tests | qualified straight ground slice; curve/airborne/teleport/other locomotor parity not established |
 | Triggers | completion/disabled/destruction marks, remaining targets/attachments, variables, persistent event marks, pending destruction, AllowWin holds, in-flight event queue | yes | partial | transactional strict | hash/codec/lifecycle tests | stable trigger slice closed; in-flight payloads and dynamic attachments open |
 | Built-in AI | mission/history/production decision state not derivable from world | no complete coverage | no | no | no | open |
 
@@ -54,10 +54,16 @@ discard the ramp contribution and silently shift the object.
 phase/timer state, and pending ChronoSphere sources through a versioned codec.
 `ExtensionStateSnapshot` dispatches that slice with strict player, tile, object,
 and authored-rule identity checks; `SuperWeaponEffectState.test.ts` covers
-round-trip and transactional rejection paths. `RadarTrait`'s active lightning
-outage map is now hashed and restored: outages are persisted as an
-(owner PlayerList index, effect index) pair and rebound to the effect the codec
-reconstructs, so no effect state is duplicated.
+round-trip and transactional rejection paths. The canonical extension now
+also captures the world `RadarTrait` refresh tick and active/pending lightning
+outage map. Outages use the owner PlayerList index and the **global active
+effect list index**, not a player's inventory index. The restore prevalidates
+each binding against the prepared effect plan and commits the radar map after
+the effects, without recomputing the saved per-player radar state. Earlier
+extension v1 snapshots with no radar field preserve replayed cadence rather
+than inventing it. `RadarCheckpoint.test.ts` qualifies this slice, including
+a displaced stationary jammer checkpoint followed by real movement and
+multiple actual storms; see [bounded radar checkpoint coverage](RADAR_CHECKPOINT.md).
 
 Traits that the object factory does not build cannot be re-found by a
 constructor-name scan, so they are handled separately. A trait opts in by
@@ -188,3 +194,10 @@ only the automatic TechnoType-owned effect; independently applied Warhead
 effects continue. This is runtime behavior, not a claim of complete
 transport/temporal replay, AI breadth, target-content parity, or live
 multiplayer.
+
+The [infantry idle checkpoint](INFANTRY_IDLE_CHECKPOINT.md) restores the countdown,
+idle transition and one-tick presentation cue; it does not reroll on load.
+
+The [explicit player ground Scatter checkpoint](PLAYER_GROUND_SCATTER_CHECKPOINT.md)
+binds a running straight ground Scatter parent to its already-classified
+ordinary movement child and target without a new random draw. The [stationary Drive turn follow-on](PLAYER_GROUND_SCATTER_TURN_CHECKPOINT.md) uses the existing registered nested TurnTask in the bounded initial turn phase. Autonomous Scatter, arbitrary nested tasks and cancellation remain unclassified.

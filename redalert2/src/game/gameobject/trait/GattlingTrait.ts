@@ -1,5 +1,7 @@
 import { NotifyTick } from './interface/NotifyTick';
 import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
+import { readNpatchCyclicGattling, type NpatchCyclicGattling } from '@/extensions/npatch/CyclicGattling';
+import type { NpatchEdition } from '@/extensions/npatch/Edition';
 
 // Sim ticks of sustained fire per stage. With retail RateUp=1 this reaches
 // the top stage of a 3-stage gattling after ~7 seconds of continuous fire,
@@ -21,8 +23,9 @@ export class GattlingTrait {
     private value: number = 0;
     private stage: number = 0;
     private cycle?: boolean;
+    private npatchCycle?: NpatchCyclicGattling | null;
 
-    [NotifyTick.onTick](gameObject: any): void {
+    [NotifyTick.onTick](gameObject: any, game?: {rules?: {npatchEdition?: NpatchEdition}}): void {
         const attackTrait = gameObject.attackTrait;
         const armedTrait = gameObject.armedTrait;
         if (!attackTrait || !armedTrait) {
@@ -30,7 +33,12 @@ export class GattlingTrait {
         }
         const rules = gameObject.rules;
         const stageCount = Math.max(1, rules.weaponStages);
-        const maxValue = stageCount * STAGE_TICKS;
+        if (this.npatchCycle === undefined) {
+            this.npatchCycle = readNpatchCyclicGattling(game?.rules?.npatchEdition, rules) ?? null;
+        }
+        const elite = gameObject.veteranLevel === VeteranLevel.Elite;
+        const bounds = (elite ? this.npatchCycle?.elite : undefined) ?? this.npatchCycle?.regular;
+        const maxValue = bounds?.at(-1) ?? stageCount * STAGE_TICKS;
         const cycle = this.resolveCycle(rules);
         // The barrels keep spinning for as long as the gun is ENGAGED on a
         // target. The reliable engagement signal is an active Attack task
@@ -44,7 +52,13 @@ export class GattlingTrait {
             !!attackTrait.opportunityFireTask) &&
             !attackTrait.isDisabled();
         if (engaged) {
-            if (cycle) {
+            if (this.npatchCycle) {
+                // Returning to stage one is a reset, not a transfer of
+                // overshooting counter values into a later stage.
+                const advanced = Math.max(0, this.value + Math.max(0, rules.rateUp));
+                this.value = advanced >= maxValue ? 0 : advanced;
+            }
+            else if (cycle) {
                 // Preserve overshoot so RateUp values greater than one do not
                 // introduce a cadence error at the wrap boundary.
                 this.value = (this.value + rules.rateUp) % maxValue;
@@ -56,10 +70,13 @@ export class GattlingTrait {
         else {
             this.value = Math.max(0, this.value - rules.rateDown);
         }
-        const newStage = Math.min(stageCount - 1, Math.floor(this.value / STAGE_TICKS));
+        const selected = bounds?.findIndex(end => this.value < end);
+        const newStage = selected !== undefined
+            ? (selected < 0 ? stageCount - 1 : selected)
+            : Math.min(stageCount - 1, Math.floor(this.value / STAGE_TICKS));
         if (newStage !== this.stage) {
             this.stage = newStage;
-            armedTrait.selectGattlingStage(newStage, gameObject.veteranLevel === VeteranLevel.Elite);
+            armedTrait.selectGattlingStage(newStage, elite);
         }
     }
 

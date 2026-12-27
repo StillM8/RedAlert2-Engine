@@ -1,6 +1,6 @@
 import { IniFile } from "@/data/IniFile";
 import type { VirtualFileSystem } from "@/data/vfs/VirtualFileSystem";
-import { IniSourceLoader } from "@/engine/IniSourceLoader";
+import { IniSourceLoader, PhobosIncludeError } from "@/engine/IniSourceLoader";
 import { gamePathLeaf, tryNormalizeGamePath } from "@/engine/GamePath";
 import { getGameProfile } from "@/engine/GameProfile";
 import type { GameProfileDescriptor, GameProfileId } from "@/engine/GameProfile";
@@ -127,7 +127,8 @@ export class CampaignCatalogService {
                 }
                 return { fileName, ini: new IniFile(this.vfs!.openFile(fileName)) };
             }
-            catch {
+            catch (error) {
+                if (error instanceof PhobosIncludeError) throw error;
                 try {
                     return { fileName, ini: new IniFile(this.vfs!.openFile(fileName)) };
                 }

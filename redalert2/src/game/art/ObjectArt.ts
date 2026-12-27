@@ -15,6 +15,7 @@ import { SequenceType } from "@/game/art/SequenceType";
 import { Foundation, parseFoundation } from "@/game/art/Foundation";
 import { MakeInfantryOwner, parseMakeInfantryAnimation } from "@/extensions/ares/AresMakeInfantry";
 import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresCameoPalette } from "@/extensions/ares/AresPcxCameos";
+import { ARES_DEFAULT_DOCK_UNLOAD_CELL, parseDockUnloadCell, parseDockUnloadFacing, type AresDockUnloadCell } from "@/extensions/ares/AresBuildingExtensions";
 interface ArtSection {
     getString(key: string, defaultValue?: string): string | undefined;
     getBool(key: string, defaultValue?: boolean): boolean;
@@ -58,6 +59,8 @@ export class ObjectArt {
     private static readonly MISSING_CAMEO = "xxicon";
     public sequences: Map<SequenceType, any> = new Map();
     public dockingOffsets: Vector3[] = [];
+    public dockUnloadCell?: AresDockUnloadCell;
+    public dockUnloadFacing?: number;
     public type: ObjectType;
     public rules: RulesBase;
     public art: ArtSection;
@@ -244,6 +247,16 @@ export class ObjectArt {
         this.readRemapability();
         this.readFlatness();
         this.readDockingOffsets();
+        // Ares 3.0 defines the harvester unload keys on the BuildingImage,
+        // independently of the ordinary DockingOffsetN service locations.
+        if (this.type === ObjectType.Building) {
+            if (this.art.has("DockUnloadCell")) {
+                this.dockUnloadCell = parseDockUnloadCell(this.art.getString("DockUnloadCell")) ?? { ...ARES_DEFAULT_DOCK_UNLOAD_CELL };
+            }
+            if (this.art.has("DockUnloadFacing")) {
+                this.dockUnloadFacing = parseDockUnloadFacing(this.art.getString("DockUnloadFacing"));
+            }
+        }
         const queueingCellArray = this.art.getNumberArray("QueueingCell");
         this.queueingCell = queueingCellArray.length
             ? new Vector2(queueingCellArray[0], queueingCellArray[1])
@@ -550,6 +563,13 @@ export class ObjectArt {
     }
     get eliteAlternateFireFlh(): FlhCoords {
         return new FlhCoords(this.art.getNumberArray("AlternateFLH1"));
+    }
+    /** Extended #169's burst-specific five-slot table; leave the existing
+     * prism single/elite alternate accessors unchanged. Missing slots are
+     * the usual zero FLH, so the active weapon's base origin remains. */
+    getNpatchAlternateBurstFlh(shotIndex: number): FlhCoords {
+        const coords = this.art.getNumberArray(`AlternateFLH${shotIndex % 5}`);
+        return new FlhCoords(coords.length === 3 && coords.every(Number.isFinite) ? coords : undefined);
     }
     get primaryFirePixelOffset(): number[] {
         return this.art.getNumberArray("PrimaryFirePixelOffset");

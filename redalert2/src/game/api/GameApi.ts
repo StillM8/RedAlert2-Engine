@@ -1,3 +1,4 @@
+import { npatchSpecialWeight } from "@/extensions/npatch/AiSpecialTargetValue";
 import { PowerLevel } from "@/game/player/trait/PowerTrait";
 import { getAresPreferredTargetingCell } from "@/extensions/ares/AresSuperWeaponTargetingCell";
 import { setAresPlannedTarget } from "@/extensions/ares/AresSuperWeaponPlannedTarget";
@@ -411,6 +412,9 @@ export class GameApi {
         return this.game
             .getCombatants()
             .some((player: any) => player.superWeaponsTrait?.hasActiveEffect?.(type) === true);
+    }
+    getNpatchSpecialBuildingWeight(building: string, difficulty: string): number | undefined {
+        return npatchSpecialWeight(this.game.rules.npatchSpecialWeights?.get(building), difficulty);
     }
     getGeneralRules(): any {
         return this.game.rules.general;

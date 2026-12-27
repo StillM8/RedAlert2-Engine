@@ -1,6 +1,9 @@
+import { parseAresSecretLabProductionRules, type AresSecretLabProductionRules } from "@/extensions/ares/AresSecretLabProduction";
 import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
 import { parseAresTypeEditingRules, type AresTypeEditingRules } from "@/extensions/ares/AresAntaresTypeRules";
+import { readMindControlRangeLimit } from "@/extensions/phobos/MindControlRange";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { parseAresOperatorRequirement } from "@/extensions/ares/AresOperator";
 import { SideType } from "@/game/SideType";
 import { SpeedType } from "@/game/type/SpeedType";
 import { PipColor } from "@/game/type/PipColor";
@@ -124,7 +127,7 @@ export class TechnoRules extends ObjectRules {
     declare powered: boolean;
     declare poweredUnit: boolean;
     declare powersUnit?: string;
-    /** Ares Operator= accepts specific InfantryTypes or the _ANY_ sentinel. */
+    /** Ares Operator= accepts specific InfantryTypes/VehicleTypes, _ANY_, or none. */
     declare operator?: string[];
     declare operatorAny: boolean;
     /** Ares Killing Drivers: this vehicle/aircraft cannot lose its driver. */
@@ -194,8 +197,9 @@ export class TechnoRules extends ObjectRules {
     declare factoryOwnersHasAllPlans: boolean;
     /** BuildingType: captured plans remain available after the building is lost. */
     declare factoryOwnersPermanent: boolean;
-    /** Ares secret lab: pays a bonus when captured. */
+    /** Ares Secret Lab production provider. */
     declare secretLab: boolean;
+    declare secretLabProduction: AresSecretLabProductionRules;
     /** Ares BuildingType: enables reverse-engineering in a Grinding facility. */
     declare reverseEngineersVictims: boolean;
     /** Ares InfantryType/VehicleType: permits this unit to be reversed. */
@@ -220,7 +224,22 @@ export class TechnoRules extends ObjectRules {
     declare soylent: number;
     declare crateGoodie: boolean;
     declare buildCat: BuildCat;
+    /** Stock building upgrade slots and authored attachment target/level. */
+    declare upgradeSlots: number;
+    declare powersUpBuilding: string;
+    declare powersUpToLevel: number;
+    /** FactoryPlant is a stock building flag; Ares alters its category cost bonuses per produced type. */
+    declare factoryPlantBonuses?: { Infantry: number; Units: number; Aircraft: number; Buildings: number; Defenses: number };
+    declare phobosShieldType?: string;
+    declare phobosMindControlRangeLimit:number;
+    /** Phobos finite multi-capture full-roster replacement opt-in. */
+    declare phobosMultiMindControlReleaseVictim:boolean;
     declare adjacent: number;
+    declare adjacentAllowed: string[];
+    declare adjacentDisallowed: string[];
+    declare noBuildAreaOnBuildup: boolean;
+    /** Phobos building factory contribution to MultipleFactory rate only. */
+    declare phobosExcludeFromMultipleFactoryBonus: boolean;
     declare baseNormal: boolean;
     declare buildLimit: number;
     declare airRangeBonus: number;
@@ -432,6 +451,8 @@ export class TechnoRules extends ObjectRules {
     declare crashable: boolean;
     declare landable: boolean;
     declare airportBound: boolean;
+    declare carryall: boolean;
+    declare nonVehicle: boolean;
     declare balloonHover: boolean;
     declare hoverAttack: boolean;
     declare omniFire: boolean;
@@ -465,6 +486,7 @@ export class TechnoRules extends ObjectRules {
     declare deathAnims: string[];
     declare organic: boolean;
     declare occupier: boolean;
+    declare assaulter: boolean;
     declare engineer: boolean;
     declare ivan: boolean;
     declare civilian: boolean;
@@ -493,6 +515,16 @@ export class TechnoRules extends ObjectRules {
     declare canDisguise: boolean;
     declare disguiseWhenStill: boolean;
     declare permaDisguise: boolean;
+    /** Phobos manual move-command opt-out; does not change locomotor speed. */
+    declare phobosNoManualMove: boolean;
+    /** Authored Phobos infantry-only creation-time disguise reference. */
+    declare phobosDefaultDisguise: string;
+    /** Phobos logical disguise-dependent movement speed. */
+    declare phobosUseDisguiseMovementSpeed: boolean;
+    /** Phobos ordinary weapon slot override for a logically disguised target. */
+    declare phobosForceWeaponDisguised?: 0 | 1;
+    /** Phobos ordinary TechnoType starting HP; distinct from maximum Strength. */
+    declare phobosInitialStrength?: number;
     declare detectDisguise: boolean;
     declare detectDisguiseRange: number;
     declare cloakable: boolean;
@@ -527,6 +559,8 @@ export class TechnoRules extends ObjectRules {
     declare openTransportWeapon: number;
     declare ammo: number;
     declare initialAmmo: number;
+    /** Authored frame-based automatic reload, distinct from aircraft dock ReloadRate (minutes). */
+    declare groundAmmoReload?: { frames: number; emptyFrames: number; amount: number; emptyAmount: number };
     declare manualReload: boolean;
     declare storage: number;
     declare spawned: boolean;
@@ -681,9 +715,9 @@ export class TechnoRules extends ObjectRules {
         // Retail YR: [ROBO] PoweredUnit=yes, [GAROBO] PowersUnit=ROBO.
         this.poweredUnit = this.ini.getBool("PoweredUnit");
         this.powersUnit = this.ini.getString("PowersUnit") || undefined;
-        const operatorTypes = this.ini.getArray("Operator");
-        this.operatorAny = operatorTypes.some((value) => value.trim().toLocaleLowerCase("en-US") === "_any_");
-        this.operator = operatorTypes.filter((value) => value.trim() && value.trim().toLocaleLowerCase("en-US") !== "_any_");
+        const operatorRequirement = parseAresOperatorRequirement(this.ini.getArray("Operator"));
+        this.operatorAny = operatorRequirement.any;
+        this.operator = [...operatorRequirement.operators];
         this.protectedDriver = this.ini.getBool("ProtectedDriver");
         this.protectedDriverMinHealth = this.ini.has("ProtectedDriver.MinHealth")
             ? this.ini.getNumber("ProtectedDriver.MinHealth")
@@ -726,14 +760,18 @@ export class TechnoRules extends ObjectRules {
         this.factoryOwners = prerequisiteRules.factoryOwners;
         this.factoryOwnersForbidden = prerequisiteRules.factoryOwnersForbidden;
         this.factoryOwnersHasAllPlans = this.ini.getBool("FactoryOwners.HasAllPlans");
-        this.factoryOwnersPermanent = this.ini.getBool("FactoryOwners.Permanent");
+        this.factoryOwnersPermanent = this.ini.getBool("FactoryOwners.Permanent", this.ini.getBool("FactoryOwners.HaveAllPlans"));
         this.secretLab = this.ini.getBool("SecretLab", false);
+        this.secretLabProduction = parseAresSecretLabProductionRules(this.ini);
         this.reverseEngineersVictims = this.type === ObjectType.Building &&
             this.ini.getBool("ReverseEngineersVictims");
         this.canBeReversed = [ObjectType.Infantry, ObjectType.Vehicle].includes(this.type)
             ? this.ini.getBool("CanBeReversed", true)
             : false;
-        this.keepAlive = this.ini.getBool("KeepAlive");
+        // Ares 3.0 default is type/score-dependent. Both the short-game
+        // defeat check and events 87/88 consume this resolved value.
+        this.keepAlive = this.ini.getBool("KeepAlive",
+            this.type === ObjectType.Building && !this.insignificant && !this.dontScore);
         const reversedAs = this.ini.getString("ReversedAs").trim();
         this.reversedAs = reversedAs && reversedAs.toLocaleLowerCase("en-US") !== "none"
             ? reversedAs
@@ -756,7 +794,27 @@ export class TechnoRules extends ObjectRules {
         this.soylent = this.ini.getNumber("Soylent");
         this.crateGoodie = this.ini.getBool("CrateGoodie");
         this.buildCat = this.ini.getEnum("BuildCat", BuildCat, BuildCat.Combat);
+        this.upgradeSlots = this.type === ObjectType.Building ? this.ini.getNumber("Upgrades", 0) : 0;
+        const parent = this.type === ObjectType.Building ? this.ini.getString("PowersUpBuilding").trim() : "";
+        this.powersUpBuilding = ["<none>","none"].includes(parent.toLowerCase()) ? "" : parent;
+        this.powersUpToLevel = this.ini.getNumber("PowersUpToLevel", -1);
+        this.factoryPlantBonuses = undefined;
+        if (this.type === ObjectType.Building && this.ini.getBool("FactoryPlant")) {
+            const bonus = (key: string) => {
+                const value = this.ini.getNumber(key + "CostBonus", 1);
+                return Number.isFinite(value) ? Math.max(0, value) : 1;
+            };
+            this.factoryPlantBonuses = {
+                Infantry: bonus("Infantry"), Units: bonus("Units"), Aircraft: bonus("Aircraft"),
+                Buildings: bonus("Buildings"), Defenses: bonus("Defenses"),
+            };
+        }
         this.adjacent = this.ini.getNumber("Adjacent", 1);
+        // Phobos uses these names on the building being placed, not the source.
+        this.adjacentAllowed = this.ini.getArray("Adjacent.Allowed").map(name => name.trim().toLowerCase()).filter(Boolean);
+        this.adjacentDisallowed = this.ini.getArray("Adjacent.Disallowed").map(name => name.trim().toLowerCase()).filter(Boolean);
+        this.noBuildAreaOnBuildup = this.ini.getBool("NoBuildAreaOnBuildup");
+        this.phobosExcludeFromMultipleFactoryBonus = this.type === ObjectType.Building && this.ini.getBool("ExcludeFromMultipleFactoryBonus");
         this.baseNormal = this.ini.getBool("BaseNormal", true);
         this.buildLimit = this.ini.getNumber("BuildLimit", Number.POSITIVE_INFINITY);
         this.airRangeBonus = this.ini.getNumber("AirRangeBonus");
@@ -769,7 +827,7 @@ export class TechnoRules extends ObjectRules {
         this.refinery = this.ini.getBool("Refinery");
         this.unitRepair = this.ini.getBool("UnitRepair");
         this.unitReload = this.ini.getBool("UnitReload");
-        this.unitSell = this.ini.getBool("UnitSell");
+        this.unitSell = this.ini.getBool("UnitSell", this.unitRepair);
         this.isBaseDefense = this.ini.getBool("IsBaseDefense");
         this.superWeapon = this.parseWeaponName(this.ini.getString("SuperWeapon"));
         this.superWeapon2 = this.parseWeaponName(this.ini.getString("SuperWeapon2"));
@@ -995,7 +1053,17 @@ export class TechnoRules extends ObjectRules {
         this.lightningRodModifier = this.ini.getFixed("LightningRod.Modifier", 1);
         this.gate = this.ini.getBool("Gate");
         this.armor = this.armorRegistry.resolve(this.ini.getString("Armor"), ArmorType.None);
+        this.phobosMindControlRangeLimit=readMindControlRangeLimit(this.ini.getString("MindControlRangeLimit"));
+        this.phobosMultiMindControlReleaseVictim=this.ini.getBool("MultiMindControl.ReleaseVictim");
+        this.phobosShieldType = this.ini.getString("ShieldType").trim().toLowerCase() || undefined;
         this.strength = Math.floor(this.ini.getNumber("Strength"));
+        const initialStrengthRaw=this.ini.getString("InitialStrength").trim();
+        const initialStrength=Number(initialStrengthRaw);
+        // Nullable signed native integer. Missing and malformed values retain
+        // normal creation health; clamp against the actual maximum at creation.
+        this.phobosInitialStrength=/^[+-]?\d+$/.test(initialStrengthRaw) &&
+            Number.isInteger(initialStrength) && initialStrength>=-2147483648 && initialStrength<=2147483647
+            ? initialStrength : undefined;
         this.immune = this.ini.getBool("Immune");
         this.immuneToRadiation = this.ini.getBool("ImmuneToRadiation");
         this.immuneToPsionics = this.ini.getBool("ImmuneToPsionics");
@@ -1012,6 +1080,8 @@ export class TechnoRules extends ObjectRules {
         const landable = this.ini.getBool("Landable");
         this.landable = landable;
         this.airportBound = this.ini.getBool("AirportBound");
+        this.carryall = this.type === ObjectType.Aircraft && this.ini.getBool("Carryall");
+        this.nonVehicle = this.ini.getBool("NonVehicle");
         this.balloonHover = this.ini.getBool("BalloonHover");
         this.hoverAttack = this.ini.getBool("HoverAttack");
         this.omniFire = this.ini.getBool("OmniFire");
@@ -1083,6 +1153,7 @@ export class TechnoRules extends ObjectRules {
         this.deathAnims = this.ini.getArray("DeathAnims");
         this.organic = this.type === ObjectType.Infantry || this.ini.getBool("Organic");
         this.occupier = this.ini.getBool("Occupier");
+        this.assaulter = this.type === ObjectType.Infantry && this.ini.getBool("Assaulter");
         this.engineer = this.ini.getBool("Engineer");
         this.ivan = this.ini.getBool("Ivan");
         this.civilian = this.ini.getBool("Civilian");
@@ -1111,6 +1182,12 @@ export class TechnoRules extends ObjectRules {
         this.canDisguise = this.ini.getBool("CanDisguise");
         this.disguiseWhenStill = this.ini.getBool("DisguiseWhenStill");
         this.permaDisguise = this.ini.getBool("PermaDisguise");
+        this.phobosNoManualMove = this.ini.getBool("NoManualMove");
+        this.phobosDefaultDisguise = this.type === ObjectType.Infantry ? this.ini.getString("DefaultDisguise").trim() : "";
+        this.phobosUseDisguiseMovementSpeed = this.ini.getBool("UseDisguiseMovementSpeed");
+        const forceDisguisedRaw=this.ini.getString("ForceWeapon.Disguised").trim();
+        const forceDisguised=/^[+-]?\d+$/.test(forceDisguisedRaw)?Number(forceDisguisedRaw):NaN;
+        this.phobosForceWeaponDisguised=forceDisguised===0||forceDisguised===1?forceDisguised:undefined;
         this.detectDisguise = this.ini.getBool("DetectDisguise");
         this.detectDisguiseRange = this.ini.getNumber("DetectDisguiseRange");
         this.cloakable = this.ini.getBool("Cloakable");
@@ -1136,6 +1213,22 @@ export class TechnoRules extends ObjectRules {
         this.ammo = this.ini.getNumber("Ammo", -1);
         this.initialAmmo = this.ini.getNumber("InitialAmmo", -1);
         this.manualReload = this.ini.getBool("ManualReload", this.type === ObjectType.Aircraft);
+        // Fixed Ares ground self-reload is distinct from manual/aircraft pad service.
+        // Hospitals and Armories consume a finite stock; they must not replenish here.
+        const reload = Math.trunc(this.ini.getNumber("Reload", 0));
+        const emptyReload = Math.trunc(this.ini.getNumber("EmptyReload", -1));
+        if (this.ammo > 0 && !this.manualReload && this.type !== ObjectType.Aircraft &&
+            !(this.type === ObjectType.Building && (this.hospital || this.ini.getBool("Armory"))) &&
+            (reload > 0 || emptyReload > 0)) {
+            const amounts = this.aresUnit?.reload;
+            const amount = Math.trunc(amounts?.reloadAmount ?? 1);
+            this.groundAmmoReload = {
+                frames: reload,
+                emptyFrames: emptyReload === -1 ? reload : emptyReload,
+                amount,
+                emptyAmount: Math.trunc(amounts?.emptyReloadAmount ?? amount),
+            };
+        }
         this.storage = this.ini.getNumber("Storage");
         this.spawned = this.ini.getBool("Spawned");
         this.spawns = this.ini.getString("Spawns");

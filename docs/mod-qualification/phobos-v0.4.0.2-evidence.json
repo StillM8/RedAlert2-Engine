@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "candidateRevision": "eda56f791bf97a397897ac1550576628e5c89877",
+  "reference": "ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c",
+  "statusMeaning": "Each record is a bounded authored-runtime contract; not a whole documented feature, native comparison or release readiness.",
+  "evidence": [
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 262,
+      "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+      "document": "docs/PHOBOS_RUNTIME_CHECKPOINT.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosShield.test.ts",
+        "redalert2/src/test/compatibility/PhobosShieldBreak.test.ts",
+        "redalert2/src/test/compatibility/PhobosShieldRecovery.test.ts",
+        "redalert2/src/test/compatibility/PhobosShieldTargeting.test.ts",
+        "redalert2/src/test/compatibility/PhobosShieldLimits.test.ts",
+        "redalert2/src/test/compatibility/PhobosShieldMission.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/ShieldRules.ts",
+        "redalert2/src/game/gameobject/trait/PhobosShieldTrait.ts",
+        "redalert2/src/game/Warhead.ts",
+        "redalert2/src/game/WeaponTargeting.ts"
+      ],
+      "observable": "Conventional hits consume actual shield HP; armor/repair selection, eligible hit limits, break warhead and event600, self-heal/respawn and restored deadlines.",
+      "limits": "Powered, attach/replace/remove, warhead temporary modifiers, break weapons/anim/pips, transfer on morph, temporal/EMP and native paths unqualified.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 7,
+      "revision": "a75c1b0a10a012f609af5d81a6ed39da5c1249d1",
+      "document": "docs/PHOBOS_INNATE_EFFECTS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosInnateEffects.test.ts",
+        "redalert2/src/test/compatibility/PhobosInnateArmor.test.ts",
+        "redalert2/src/test/compatibility/PhobosExternalEffect.test.ts",
+        "redalert2/src/test/compatibility/PhobosCumulativeEffects.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/InnateEffects.ts",
+        "redalert2/src/game/Warhead.ts",
+        "redalert2/src/game/Weapon.ts"
+      ],
+      "observable": "Firepower/armor with warhead lists, timers, refresh/remove, external cumulative per-source stack count/order and expiration; damage observed on ordinary attacks.",
+      "limits": "Cumulative innate mixed self/external types fail closed; powered/discard/expiry weapon/animations/other stats and native/net paths remain unqualified. Group removal and ordinary weapon eligibility are separately bounded below.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 1077,
+      "revision": "315344056fbfc557ed7decdf0af05a3048744a4e",
+      "document": "docs/PHOBOS_RUNTIME_CHECKPOINT.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosTransportOverrides.test.ts",
+        "redalert2/src/test/compatibility/ExtendedTransportCoexistence.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/game/gameobject/trait/AttackTrait.ts",
+        "redalert2/src/game/Weapon.ts"
+      ],
+      "observable": "Per-carrier passenger range and damage; actual HP changes and NPatch kill-XP coexistence.",
+      "limits": "Selected strongest proxy, not individual simultaneous passengers; shared target, transport deactivation and independent rangefinding unqualified.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "Miscellanous.md",
+      "line": 184,
+      "revision": "c716faff99ec4e9417048f4eee1364cb0d0a2a03",
+      "document": "docs/PHOBOS_INI_OPTIONS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosIniInheritance.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/engine/IniSourceLoader.ts",
+        "redalert2/src/extensions/phobos/IniOptions.ts"
+      ],
+      "observable": "Explicit YR profile opt-in; authored precedence, actual simulated input.",
+      "limits": "Not every third-party/native INI consumer; authored edge guards intentionally fail closed.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "Miscellanous.md",
+      "line": 157,
+      "revision": "96731253fae7e51c37cfc69a2e8083a0ea931a2d",
+      "document": "docs/PHOBOS_INI_OPTIONS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosIniInclude.test.ts",
+        "redalert2/src/test/compatibility/PhobosIntegerMission.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/engine/IniSourceLoader.ts",
+        "redalert2/src/extensions/phobos/IniOptions.ts"
+      ],
+      "observable": "Depth-first source precedence and effective dependency identity; cold browser match refuses changed included file.",
+      "limits": "Maps requiring included siblings rejected on network. Native loader bugs and arbitrary paths not emulated.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "AI-Scripting-and-Mapping.md",
+      "line": 505,
+      "revision": "c716faff99ec4e9417048f4eee1364cb0d0a2a03",
+      "document": "docs/PHOBOS_MISSION_INTEGERS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosIntegerMission.test.ts",
+        "redalert2/src/test/compatibility/PhobosRandomMission.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/MissionVariables.ts",
+        "redalert2/src/game/trigger/executor/PhobosIntegerExecutor.ts",
+        "redalert2/src/game/trigger/condition/PhobosIntegerCondition.ts"
+      ],
+      "observable": "Actions 501\u2013504 and comparison events 500\u2013535 use declared integer variables; signed RNG and rendered variable values with cold restore.",
+      "limits": "AI script variable families 18000+; intermission transfer, variables file, other actions including 505/506, native arithmetic/RNG.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 7,
+      "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+      "document": "docs/PHOBOS_INNATE_EFFECTS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosGroupRemoval.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/InnateEffects.ts",
+        "redalert2/src/game/Warhead.ts"
+      ],
+      "observable": "Ordinary registered warhead removes two of three external stacks using case-sensitive intersecting groups, min2/max1 per traversal, newest retained, actual 16 HP damage and 22 cold restored records. A 480-case data-only function-body comparison matched the pinned reference; not a native game.",
+      "limits": "Cumulative innate combinations, powered/discard, expiry weapon and animation remain outside this slice.",
+      "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 7,
+      "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+      "document": "docs/PHOBOS_INNATE_EFFECTS.md",
+      "tests": [
+        "redalert2/src/test/compatibility/PhobosWeaponFilter.test.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/InnateEffects.ts",
+        "redalert2/src/game/Weapon.ts",
+        "redalert2/src/game/WeaponTargeting.ts",
+        "redalert2/src/game/gameobject/task/AttackTask.ts"
+      ],
+      "observable": "Attach-effect required/disallowed type and group predicate on ordinary direct techno targets; unchanged attack does 3/20/3 damage and blocks expired-primary wind-up. 21+19 cold records matched; independent data-only 768-case predicate comparison.",
+      "limits": "Not generic CanTarget/CanTargetHouses filters. Cell force-fire, naval/air, proxy/spawned tasks, native pointer-order differing group bounds, noncumulative source exclusion and unsupported configurations remain unqualified or fail closed.",
+      "status": "verified-partial"
+    }
+  ],
+  "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
+}

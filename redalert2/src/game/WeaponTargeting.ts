@@ -1,3 +1,6 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import { penetratesShield, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
+import type { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { LandTargeting } from "@/game/type/LandTargeting";
@@ -5,7 +8,9 @@ import { LandType } from "@/game/type/LandType";
 import { NavalTargeting } from "@/game/type/NavalTargeting";
 import { SpeedType } from "@/game/type/SpeedType";
 import { WeaponType } from "@/game/WeaponType";
+import type { InnateEffectTrait } from "@/extensions/phobos/InnateEffects";
 interface GameObject {
+    phobosInnateEffectTrait?: InnateEffectTrait;
     name: string;
     owner: any;
     rules: {
@@ -23,6 +28,7 @@ interface GameObject {
     zone?: ZoneType;
     stance?: StanceType;
     tileElevation?: number;
+    phobosShieldTrait?: PhobosShieldTrait;
     healthTrait?: {
         health: number;
     };
@@ -37,7 +43,10 @@ interface GameObject {
     parasiteableTrait?: {
         isInfested(): boolean;
     };
+    gunnerTrait?: unknown;
+    transportTrait?: { units: readonly unknown[] };
     mindControllableTrait?: any;
+    mindControllerTrait?: { canCapturePhobos?(target: any, edition: string | undefined): boolean };
     warpedOutTrait?: {
         isInvulnerable(): boolean;
     };
@@ -59,11 +68,13 @@ interface WeaponRules {
     damage: number;
     limboLaunch?: boolean;
 }
-interface WarheadRules {
+interface WarheadRules extends ShieldWarheadFilter {
+    npatchDisallowsEnemyTarget?: boolean;
     electricAssault?: boolean;
     bombDisarm?: boolean;
     ivanBomb?: boolean;
     mindControl?: boolean;
+    mindControlPermanent?: boolean;
     parasite?: boolean;
     temporal?: boolean;
 }
@@ -76,6 +87,7 @@ interface GameContext {
     landType: LandType;
 }
 interface AllianceSystem {
+    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition };
     areFriendly(unit1: GameObject, unit2: GameObject): boolean;
     alliances: {
         haveSharedIntel(owner1: any, owner2: any): boolean;
@@ -84,10 +96,18 @@ interface AllianceSystem {
 type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean) => boolean;
 export class WeaponTargeting {
     private targetChecks: TargetCheckFunction[] = [];
-    constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, _generalRules: GeneralRules) {
+    constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, _generalRules: GeneralRules,
+        private readonly phobosEffectFilter?: (target:GameObject)=>boolean) {
         this.initConditions();
     }
     private initConditions(): void {
+        if (this.warheadRules.npatchDisallowsEnemyTarget) {
+            // Do not reserve this weapon for a hostile unit. Other weapon
+            // slots may still qualify, and an explicit ground shot has no
+            // object to reject; its area effects use the warhead house mask.
+            this.targetChecks.push((target, _tile, game) =>
+                !target?.isTechno() || game?.areFriendly(target, this.gameObject) === true);
+        }
         if (!this.projectileRules.isAntiGround) {
             this.targetChecks.push((target) => !!target);
         }
@@ -95,10 +115,21 @@ export class WeaponTargeting {
             this.targetChecks.push((target, context, alliances, forcefire, shift) => !((!forcefire && !shift) || !target?.isBuilding() || !target.overpoweredTrait || target.owner !== this.gameObject.owner));
         }
         else if (this.weaponRules.damage < 0) {
+            // NPatch Extended #169 B37: a passenger-configured repair IFV
+            // cannot select an organic vehicle. Keep the rule on the real
+            // direct-target path so force orders and active tasks agree, and
+            // do not change ordinary healing weapons or other profiles.
+            this.targetChecks.push((target, _context, game) => !(
+                game?.rules?.npatchEdition === "extended-169" &&
+                this.gameObject.isVehicle() && this.gameObject.gunnerTrait &&
+                this.gameObject.transportTrait?.units.length &&
+                target?.isVehicle() && target.rules.organic
+            ));
             this.targetChecks.push((target, context, alliances) => !!(target !== this.gameObject &&
                 target?.isUnit() &&
                 alliances?.areFriendly(target, this.gameObject) &&
-                target.healthTrait && target.healthTrait.health < 100 &&
+                target.healthTrait && (target.healthTrait.health < 100 || (target.phobosShieldTrait?.needsRepair() &&
+                    !penetratesShield(this.warheadRules, target.phobosShieldTrait.definition))) &&
                 this.gameObject.isAircraft() === target.isAircraft()));
         }
         else {
@@ -134,6 +165,7 @@ export class WeaponTargeting {
             }
             if (this.warheadRules.mindControl) {
                 this.targetChecks.push((target) => !(!target?.isTechno() || !target.mindControllableTrait));
+                this.targetChecks.push((target, _context, game) => this.canApplyPhobosMindControlCapacity(target, game));
             }
             if (!this.warheadRules.temporal) {
                 this.targetChecks.push((target, context, alliances, forcefire, shift) => !(shift && target?.isTechno() && target.warpedOutTrait?.isInvulnerable()));
@@ -143,6 +175,17 @@ export class WeaponTargeting {
             }
         }
         this.targetChecks.push((target, context) => this.canTargetZone(target, context));
+        if(this.phobosEffectFilter)this.targetChecks.push(target=>this.canApplyPhobosEffectFilter(target));
+    }
+    canApplyPhobosMindControlCapacity(target?: GameObject, game?: {rules?: {phobosEdition?: string}}): boolean {
+        return !this.warheadRules.mindControl || !!this.warheadRules.mindControlPermanent ||
+            this.gameObject.mindControllerTrait?.canCapturePhobos?.(target, game?.rules?.phobosEdition) !== false;
+    }
+    get hasPhobosEffectFilter():boolean{return !!this.phobosEffectFilter;}
+    canApplyPhobosEffectFilter(target?:GameObject):boolean{
+        // This slice qualifies direct techno targets, not cell force-fire or
+        // projectile interception, where the native hooks differ.
+        return !this.phobosEffectFilter||!target?.isTechno()||this.phobosEffectFilter(target);
     }
     public canTarget(target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean): boolean {
         return this.targetChecks.every(check => check(target, context, alliances, forcefire, shift));

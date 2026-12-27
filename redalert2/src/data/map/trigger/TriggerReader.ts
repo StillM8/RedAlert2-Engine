@@ -1,7 +1,9 @@
+import { isPhobosVariableEvent, isPhobosVariableAction } from "@/extensions/phobos/MissionVariables";
 import { TriggerEventType } from './TriggerEventType';
 import { TriggerActionType } from './TriggerActionType';
 import { IniSection } from '@/data/IniSection';
 export class TriggerReader {
+    constructor(private readonly phobosIntegerVariables = false) {}
     read(triggers: IniSection, events: IniSection, actions: IniSection, tags: Array<any>) {
         const triggerList = this.readTriggers(triggers);
         const { events: eventMap, unknownEventTypes, incompleteTriggers } = this.readEvents(events);
@@ -134,7 +136,7 @@ export class TriggerReader {
                         break;
                     }
                     const params = parts.splice(0, requiredParams);
-                    if (TriggerEventType[type] !== undefined) {
+                    if (TriggerEventType[type] !== undefined || (this.phobosIntegerVariables && isPhobosVariableEvent(type))) {
                         const event = {
                             triggerId,
                             eventIndex: i,
@@ -184,7 +186,7 @@ export class TriggerReader {
                             incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
                             console.warn(`Invalid action type for trigger id "${triggerId}". Skipping.`);
                         }
-                        else if (TriggerActionType[type] !== undefined) {
+                        else if (TriggerActionType[type] !== undefined || (this.phobosIntegerVariables && isPhobosVariableAction(type))) {
                             const action = {
                                 triggerId,
                                 index: i,

@@ -1,3 +1,5 @@
+import { NpatchCameraShakeHandler, type CameraFrameHost } from "./NpatchCameraShakeHandler";
+import { NpatchImpactRippleFx } from "../NpatchImpactRippleFx";
 import { EventType } from '@/game/event/EventType';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Coords } from '@/game/Coords';
@@ -16,6 +18,7 @@ interface Game {
     };
 }
 interface RenderableManager {
+    addEffect?: (fx: NpatchImpactRippleFx) => void;
     createTransientAnim: (name: string, callback: (anim: any) => void) => any;
 }
 interface WarheadDetonateEvent {
@@ -28,13 +31,18 @@ interface WarheadDetonateEvent {
     };
     isLightningStrike?: boolean;
     rippleRadius?: number;
+    npatchImpactRipple?: boolean;
 }
 export class WarheadDetonateFxHandler {
     private game: Game;
+    private cameraShake?: NpatchCameraShakeHandler;
     private renderableManager: RenderableManager;
     private disposables: CompositeDisposable;
+    private readonly activeNpatchRipples = new Set<NpatchImpactRippleFx>();
     private handleWarheadDetonation: (event: WarheadDetonateEvent) => void;
-    constructor(game: Game, renderableManager: RenderableManager) {
+    constructor(game: Game, renderableManager: RenderableManager, cameraFrame?: CameraFrameHost, clock?: {now?:()=>number;random?:()=>number;reduceMotion?:()=>boolean}) {
+        if(cameraFrame && (game.rules as any).npatchEdition === "extended-169")
+            this.cameraShake=new NpatchCameraShakeHandler(game,cameraFrame,clock?.now,clock?.random,clock?.reduceMotion);
         this.game = game;
         this.renderableManager = renderableManager;
         this.disposables = new CompositeDisposable();
@@ -56,6 +64,11 @@ export class WarheadDetonateFxHandler {
                     anim.setPosition(event.position.clone());
                 });
             }
+            else if (event.npatchImpactRipple && this.renderableManager.addEffect && this.activeNpatchRipples.size < 32) {
+                const ripple = new NpatchImpactRippleFx(event.position.clone(), () => this.activeNpatchRipples.delete(ripple));
+                this.activeNpatchRipples.add(ripple);
+                this.renderableManager.addEffect(ripple);
+            }
             if (event.isLightningStrike) {
                 const bolts = this.game.rules.audioVisual.weatherConBolts;
                 explodeAnim = bolts[getRandomInt(0, bolts.length - 1)];
@@ -66,9 +79,12 @@ export class WarheadDetonateFxHandler {
         };
     }
     init(): void {
+        this.cameraShake?.init();
         this.disposables.add(this.game.events.subscribe(EventType.WarheadDetonate, this.handleWarheadDetonation));
     }
     dispose(): void {
+        this.cameraShake?.dispose();
         this.disposables.dispose();
+        for (const ripple of this.activeNpatchRipples) ripple.dispose();
     }
 }

@@ -47,7 +47,7 @@ export interface MapShroudState {
     padding: number;
     tiles: number[];
     temporaryReveals: { sx: number; sy: number; duration: number }[];
-    invalidations: { index: number; center: ShroudCoords; elevation: number; radius?: number; rectangles: { width: number; height: number }[] }[];
+    invalidations: { index: number; center: ShroudCoords; elevation: number | "unlimited"; radius?: number; rectangles: { width: number; height: number }[] }[];
     fullInvalidation: boolean;
 }
 
@@ -104,7 +104,7 @@ export class MapShroud {
                 .map(([index, invalidation]) => ({
                     index,
                     center: { ...invalidation.center },
-                    elevation: invalidation.elevation,
+                    elevation: invalidation.elevation === Number.POSITIVE_INFINITY ? "unlimited" as const : invalidation.elevation,
                     ...(invalidation.radius === undefined ? {} : { radius: invalidation.radius }),
                     rectangles: invalidation.rectangles.map(rectangle => ({ ...rectangle })),
                 }))
@@ -131,6 +131,9 @@ export class MapShroud {
     }
     restoreState(state: unknown): void {
         const parsed = this.validateState(state);
+        if (this.size && (this.size.width !== parsed.width || this.size.height !== parsed.height || this.padding !== parsed.padding)) {
+            throw new Error("Shroud checkpoint does not fit this map");
+        }
         this.size = { width: parsed.width, height: parsed.height };
         this.padding = parsed.padding;
         this.tiles = Uint8Array.from(parsed.tiles);
@@ -146,17 +149,33 @@ export class MapShroud {
         for (const entry of parsed.invalidations) {
             if (!Number.isSafeInteger(entry.index) || !entry.center ||
                 !Number.isSafeInteger(entry.center.sx) || !Number.isSafeInteger(entry.center.sy) ||
-                !Number.isFinite(entry.elevation) || !Array.isArray(entry.rectangles)) {
+                (entry.elevation !== "unlimited" && !Number.isFinite(entry.elevation)) ||
+                (entry.radius !== undefined && (!Number.isFinite(entry.radius) || entry.radius < 0)) ||
+                !Array.isArray(entry.rectangles) || entry.rectangles.some(r => !r || !Number.isFinite(r.width) || !Number.isFinite(r.height))) {
                 throw new Error("Invalid shroud invalidation");
             }
             this.invalidations.set(entry.index, {
                 center: { sx: entry.center.sx, sy: entry.center.sy },
-                elevation: entry.elevation,
+                elevation: entry.elevation === "unlimited" ? Number.POSITIVE_INFINITY : entry.elevation,
                 ...(entry.radius === undefined ? {} : { radius: entry.radius }),
                 rectangles: entry.rectangles.map(rectangle => ({ ...rectangle })),
             });
         }
         this.fullInvalidation = parsed.fullInvalidation;
+    }
+    /** Publish an already decoded checkpoint into the existing live view.
+     * Keep its event dispatcher and the renderer subscribed to this object. */
+    adoptCheckpoint(decoded: MapShroud): void {
+        this.tiles = decoded.tiles;
+        this.tileElevation = decoded.tileElevation;
+        this.size = decoded.size;
+        this.padding = decoded.padding;
+        this.invalidations = decoded.invalidations;
+        this.temporaryReveals = decoded.temporaryReveals;
+        this.fullInvalidation = decoded.fullInvalidation;
+    }
+    notifyCheckpointRestored(): void {
+        this._onChange.dispatch(this, { type: "full" });
     }
     getHash(): number {
         return fnv32aStrings(["MapShroud", this.size.width, this.size.height, this.padding, ...this.tiles, this.fullInvalidation ? 1 : 0]);

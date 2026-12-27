@@ -29,3 +29,9 @@ test('unmarked campaigns and explicit campaign sessions still require a valid ca
     }
     expect(MapSupport.check(mapWith('yes'), strings, { isCampaign: true })).toBe('TXT_SCENARIO_TOO_SMALL:0');
 });
+
+test('starting-position slots have dense preview order but only unique native waypoint IDs 0..7',()=>{
+    const map = new MapFile({ Basic:{MultiplayerOnly:'yes'},
+        Waypoints:{'-1':'20020','5':'23029','0':'19019','2':'26026','99':'21021'} });
+    expect(map.readStartingLocations(map.waypoints)).toEqual([{x:19,y:19},{x:26,y:26},{x:29,y:23}]);
+});

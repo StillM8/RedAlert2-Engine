@@ -3,6 +3,7 @@ import { NotifyTick } from './interface/NotifyTick';
 import { NotifySpawn } from './interface/NotifySpawn';
 import { fnv32aStrings } from '@/util/math';
 import { resolveAresTurretRot } from '@/extensions/ares/AresTechnoUnitRules';
+import type { NpatchEdition } from '@/extensions/npatch/Edition';
 import type { DeterministicStateOwner } from './DeterministicStateOwner';
 
 export interface TurretTraitState {
@@ -20,6 +21,11 @@ export class TurretTrait implements DeterministicStateOwner<TurretTraitState> {
     private desiredFacing: number = 0;
     isRotating(): boolean {
         return this.facing !== this.desiredFacing;
+    }
+    /** Actual interpolated turret orientation, not the requested heading.
+     * Ares Spotlight.AttachedTo=turret uses this canonical current value. */
+    getFacing(): number {
+        return this.facing;
     }
     getHash(): number {
         return fnv32aStrings(["TurretTrait", this.facing, this.desiredFacing]);
@@ -44,10 +50,15 @@ export class TurretTrait implements DeterministicStateOwner<TurretTraitState> {
             this.facing = this.desiredFacing = target.direction;
         }
     }
-    [NotifyTick.onTick](gameObject: any): void {
+    [NotifyTick.onTick](gameObject: any, game?: {rules?: {npatchEdition?: NpatchEdition}}): void {
         if (this.desiredFacing !== this.facing) {
             // Antares `TurretROT` overrides the type's ROT for the turret.
-            const rotationSpeed = resolveAresTurretRot(gameObject.rules) ?? gameObject.rules.rot;
+            // NPatch Extended #169 section 2.25: on VehicleType only,
+            // explicit -1 follows the body's ROT, like an omitted tag.
+            const followHull = game?.rules?.npatchEdition === "extended-169" &&
+                gameObject.isVehicle?.() && gameObject.rules.aresUnit?.other.turretRot === -1;
+            const rotationSpeed = followHull ? gameObject.rules.rot :
+                (resolveAresTurretRot(gameObject.rules) ?? gameObject.rules.rot);
             this.facing = FacingUtil.tick(this.facing, this.desiredFacing, rotationSpeed || Number.POSITIVE_INFINITY).facing;
         }
     }

@@ -1,3 +1,4 @@
+import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
 import { GameObject } from './GameObject';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { Weapon } from '@/game/Weapon';
@@ -253,7 +254,15 @@ export class Projectile extends GameObject {
         }
     }
     private adjustAimForBallisticScatter(game: any, aimPoint: Vector3): void {
-        const ballisticScatter = Number(game.rules.combatDamage.ballisticScatter) || 0;
+        // NPatch Extended #169 F11: a positive projectile ScatterRadius
+        // replaces the general BallisticScatter for an authored inaccurate
+        // flak projectile. Use the identical existing scatter/RNG path;
+        // other editions and independently authored Ares min/max keys keep
+        // their existing behavior.
+        const local = this.rules.npatchScatterRadius;
+        const ballisticScatter = game.rules.npatchEdition === "extended-169" &&
+            this.rules.inaccurate && this.rules.flakScatter && Number.isFinite(local) && local > 0
+            ? local : Number(game.rules.combatDamage.ballisticScatter) || 0;
         const targetPoint = aimPoint.clone();
         if (this.rules.inaccurate && !this.rules.arcing) {
             this.applyBallisticScatter(game, aimPoint, targetPoint, 0, ballisticScatter, false);
@@ -1051,6 +1060,16 @@ export class Projectile extends GameObject {
             return;
         }
 
+        // Once per completed bullet, not per object in its damage radius. A live
+        // firer can change sides during flight; an absent one uses launch house.
+        const firer = this.fromObject;
+        const impactHouse = firer && !firer.isDisposed && !firer.isDestroyed ? firer.owner ?? this.fromPlayer : this.fromPlayer;
+        // Untagged stock and Ares warheads do not enter a Phobos vision dispatch.
+        if (warhead.rules.phobosImpactSpySat || warhead.rules.phobosImpactBigGap) {
+            warhead.applyImpactVision(game,impactHouse);
+        }
+        if(warhead.rules.impactMoney) warhead.settleCredits(game,impactHouse,firer,detonationTile,this.tileElevation,this.position.worldPosition);
+
         let parasiteSuccess = false;
         // Flag for a parasite warhead instantly killing infantry (distinct from vehicle parasitism; after an infantry kill the attacking unit must return to the map)
         let parasiteInfantryKill = false;
@@ -1263,9 +1282,11 @@ export class Projectile extends GameObject {
             );
             if (!occupantHit) {
                 warhead.detonate(game, damage, detonationTile, this.tileElevation, this.position.worldPosition, detonationZone, collisionType, this.target, {
+                    ordinaryProjectileImpact: true,
                     player: this.fromPlayer,
                     weapon: weapon,
                     obj: this.fromObject,
+                    projectileImpactMoneySettled: true,
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
                     if (!isAresActiveFirestormWall(object, this.fromPlayer)) return true;
                     const coefficient = game.rules.general.damageToFirestormDamageCoefficient ?? 1;
@@ -1276,6 +1297,12 @@ export class Projectile extends GameObject {
                     );
                     return false;
                 });
+                // #169's ordinary impact delivers its own warhead first;
+                // the independent AirburstWeapon can then emit child shots.
+                // The legacy Airburst=yes/Splits trajectory remains above.
+                if (!warhead.rules.nukeMaker && !this.isShrapnel) {
+                    this.spawnNpatchImpactAirburst(game, detonationTile);
+                }
             }
         }
         if (warhead.rules.nukeMaker) {
@@ -1420,6 +1447,28 @@ export class Projectile extends GameObject {
         game.spawnObject(shrapnel, shrapnel.position.tile);
     }
 
+    private spawnNpatchImpactAirburst(game: any, detonationTile: any): void {
+        const plan = planNpatchImpactAirburst(game.rules.npatchEdition, this.fromWeapon.rules, this.rules, game.rules);
+        if (!plan) return;
+        if ("error" in plan) {
+            console.warn("NPatch #169 impact child refused [" + this.fromWeapon.rules.name + "]: " + plan.error);
+            return;
+        }
+        const cells = npatchImpactAirburstCells(detonationTile, plan.count, (rx, ry) => {
+            const cell = game.map.tiles.getByMapCoords(rx, ry);
+            return cell && game.map.mapBounds.isWithinBounds(cell) ? cell : undefined;
+        }, max => game.generateRandomInt(0, max));
+        for (const tile of cells) {
+            // Retain a live direct target in the actual impact cell, never
+            // retarget a moving object which has left that cell.
+            const obj = this.target.obj;
+            const direct = tile === detonationTile && obj?.isSpawned && !obj.isDestroyed &&
+                !obj.isDisposed && !obj.isCrashing && this.target.tile === detonationTile &&
+                (obj.isBuilding() ? obj.centerTile === tile : obj.tile === tile) ? obj : undefined;
+            this.createAresProjectileChild(game, plan.weaponName, game.createTarget(direct, tile), true);
+        }
+    }
+
     private spawnAresProjectileChildren(game: any, detonationTile: any): void {
         const rules = this.rules;
         const airburstWeaponName = rules.airburstWeapon;
@@ -1523,15 +1572,16 @@ export class Projectile extends GameObject {
         return targets;
     }
 
-    private createAresProjectileChild(game: any, weaponName: string, target: any): void {
+    private createAresProjectileChild(game: any, weaponName: string, target: any, preserveFiringPlayer = false): void {
         let child: any;
-        if (this.fromObject) {
+        if (this.fromObject && (!preserveFiringPlayer || (!this.fromObject.isDestroyed && !this.fromObject.isDisposed))) {
             const weapon = Weapon.factory(weaponName, WeaponType.Primary, this.fromObject, game.rules);
             child = game.createProjectile(weapon.projectileRules.name, this.fromObject, weapon, target, false);
         }
         else {
             child = game.createLooseProjectile(weaponName, this.fromPlayer, target);
         }
+        if (preserveFiringPlayer) child.fromPlayer = this.fromPlayer;
         child.position.moveToLeptons(this.position.getMapPosition());
         child.position.tileElevation = this.position.tileElevation;
         child.direction = game.generateRandomInt(0, 359);

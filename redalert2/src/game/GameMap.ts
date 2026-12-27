@@ -200,6 +200,15 @@ export class GameMap {
     getWaypoint(waypointNumber: number): Waypoint | undefined {
         return this.mapFile.waypoints?.find((waypoint) => waypoint.number === waypointNumber);
     }
+    // The lobby selects a dense preview slot; the real map uses waypoint
+    // identifiers 0..7, which can be sparse. Never use the UI ordinal as
+    // the authored starting-position house identifier.
+    getMultiplayerStartingWaypoint(slot: number): number | undefined {
+        const ids = [...this.startingLocationsByWaypoint.keys()]
+            .filter(id => Number.isSafeInteger(id) && id >= 0 && id < 8)
+            .sort((a,b) => a-b);
+        return ids.length ? ids[slot] : (this.startingLocations?.[slot] ? slot : undefined);
+    }
     getStartingLocation(waypointNumber: number | { x: number; y: number } | undefined): { x: number; y: number } | undefined {
         if (waypointNumber && typeof waypointNumber === "object") {
             return waypointNumber;

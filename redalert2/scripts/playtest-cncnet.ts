@@ -119,6 +119,18 @@ try {
     await expect(page.getByRole('heading', { name: 'West Relay Fixture' })).toBeVisible();
     await other.setInputFiles(fixture('cncnet-guest.ini'));
     await expect(page.getByText('No disagreement in the compared fields.')).toBeVisible();
+    const bridgePeer=await readFile(fixture('cncnet-guest.ini'),'utf8');
+    const peerFile=(text:string)=>({name:'spawn.ini',mimeType:'text/plain',buffer:Buffer.from(text)});
+    await other.setInputFiles(peerFile(bridgePeer.replace('Port=48011','Port=48012')));
+    await expect(page.getByText('Mismatch: local bridge game-facing player IDs.')).toBeVisible();
+    await other.setInputFiles(peerFile(bridgePeer.replace('Port=48011','Port=48010')));
+    await expect(page.getByText(/Not checked: local bridge game-facing player IDs/)).toBeVisible();
+    await other.setInputFiles(fixture('cncnet-guest.ini'));
+    await expect(page.getByText('No disagreement in the compared fields.',{exact:true})).toBeVisible();
+    await other.setInputFiles(peerFile(bridgePeer.replace('Ip=127.0.0.1','Ip=192.0.2.1')));
+    await expect(page.getByText(/Not checked: local bridge game-facing player IDs/)).toBeVisible();
+    await other.setInputFiles(fixture('cncnet-guest.ini'));
+    await expect(page.getByText('No disagreement in the compared fields.',{exact:true})).toBeVisible();
     await map.setInputFiles(fixture('cncnet-west.map'));
     await expect(page.getByText('Original map matches this launch file.')).toBeVisible();
     const generatedPair = page.getByRole('region', { name: 'Effective generated map comparison' });
@@ -256,8 +268,48 @@ try {
     await expect(native.getByText('Generated map differs from the recording.')).toBeVisible();
     await second.setInputFiles(asFile(yrRecording(remote, changed)));
     await expect(native.getByText(/Setup differs: generated map bytes\./)).toBeVisible();
+    const changedRng = yrRecording(remote, generatedMap);
+    changedRng.writeUInt32LE(0xfeedbeef, 32 + 249 * 4);
+    await second.setInputFiles(asFile(changedRng));
+    await expect(native.getByText(/Setup differs: native initial RNG table\./)).toBeVisible();
+    await expect(native.getByText(/Recorded setup agrees:/)).toHaveCount(0);
+    const invalidStart = yrRecording(remote, generatedMap);
+    invalidStart.writeInt32LE(250, 24);
+    await second.setInputFiles(asFile(invalidStart));
+    await expect(native.getByText(/Not checked: native initial simulation state\./)).toBeVisible();
+    await expect(native.getByText(/Recorded setup agrees:/)).toHaveCount(0);
     await second.setInputFiles(asFile(yrRecording(remote.replace('Seed=104', 'Seed=105'), generatedMap)));
     await expect(native.getByText(/Setup differs: seed\./)).toBeVisible();
+    // Actual paired playback files with independently authored little-endian
+    // frame checksums. No stock executable, no network and no project hash.
+    const sampleTape=(ini:string,rows:[number|undefined,number|undefined,number|undefined])=>
+        yrRecording(ini,generatedMap,{frames:2,tail:deflateRawSync(Uint8Array.from([
+            ...rows.flatMap(crc=>crc===undefined?[2,0,0]:[3,crc&255,crc>>>8,0,0]),0,
+        ]))});
+    await recording.setInputFiles(asFile(sampleTape(local,[0,1,65535])));
+    await expect(native.getByText(/Recorded initial simulation fields available/)).toBeVisible();
+    await second.setInputFiles(asFile(sampleTape(remote,[0,2,65535])));
+    await expect(native.getByText(/Recorded setup agrees:/)).toBeVisible();
+    const stateCompare=native.getByRole('button',{name:'Compare recorded state checksums'});
+    await expect(stateCompare).toBeVisible();
+    await expect(native.getByText(/First recorded state-checksum difference/)).toHaveCount(0);
+    await stateCompare.click();
+    await expect(native.getByText(/First recorded state-checksum difference at frame 1: 0x0001 vs 0x0002/)).toBeVisible();
+    if(!retail) {
+        await page.setViewportSize({width:390,height:844});
+        if(await native.evaluate(el=>el.scrollWidth>el.clientWidth+1))
+            throw new Error('Recorded checksum result overflows phone viewport.');
+        await page.setViewportSize({width:1280,height:850});
+    }
+    await second.setInputFiles(asFile(sampleTape(remote,[0,undefined,65535])));
+    await expect(native.getByText(/First recorded state-checksum difference/)).toHaveCount(0);
+    await expect(stateCompare).toBeVisible();await stateCompare.click();
+    await expect(native.getByText(/State-checksum comparison inconclusive/)).toBeVisible();
+    await expect(native.getByText(/First frame without both checksums: 1/)).toBeVisible();
+    await second.setInputFiles(asFile(sampleTape(remote,[0,1,65535])));
+    await expect(stateCompare).toBeVisible();await stateCompare.click();
+    await expect(native.getByText(/Recorded state checksums agree for 3 complete shared samples/)).toBeVisible();
+    await expect(native.getByText(/not proof of simulation parity or authenticity/)).toBeVisible();
     await recording.setInputFiles(
         asFile(
             yrRecording('[Settings]\nIsSinglePlayer=yes\nUIMapName=Training', undefined, { clean: false }),
@@ -310,6 +362,35 @@ try {
         await expect(samples.getByText('Frame 60 · house 3 · credits 10200 · buildings 0 · units 0')).toBeVisible();
         if (await samples.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
             throw new Error('Recorded house samples overflow the phone viewport.');
+        await page.setViewportSize({ width: 1280, height: 850 });
+    }
+    // Identical house observations do not justify the multiplayer phase if the
+    // actual recorded session mode was skirmish rather than LAN/Internet.
+    const otherPhase = yrRecording(local, generatedMap, {
+        frames: 60, tail: deflateRawSync(nativeHouseSampleBytes),
+    });
+    otherPhase.writeUInt32LE(5, 12);
+    await recording.setInputFiles(asFile(otherPhase, 'private-skirmish-header.yrrp'));
+    await inspect.click();
+    await expect(samples.getByText(/Sample phase is not verified for comparison/)).toBeVisible();
+    await expect(native.getByText(/Multiplayer: after logic, before the recorded order queue/)).toHaveCount(0);
+    // Independently authored tag 9: house 3 flagged at pre-logic frame 0,
+    // then house 2 flagged at frame 4, captured at frame 6. No normal events.
+    const dropped = Uint8Array.from([2,0,9,3,1,3,0,0,12,0,9,3,1,2,4,0,0]);
+    await recording.setInputFiles(asFile(yrRecording(local, generatedMap, {
+        frames: 6, tail: deflateRawSync(dropped),
+    }), 'private-dropped-houses.yrrp'));
+    await inspect.click();
+    const drops = native.getByRole('region', { name: 'Recorded dropped houses' });
+    await expect(drops.getByText(/2 recorded lifecycle inputs outside the normal event queue/)).toBeVisible();
+    await expect(drops.getByText('Frame 0 · house 3 · flagged frame 0')).toBeVisible();
+    await expect(drops.getByText('Frame 6 · house 2 · flagged frame 4')).toBeVisible();
+    await expect(orders.getByText('0 decoded orders · 0 total events · 2 recorded frames.')).toBeVisible();
+    if (!retail) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(drops.getByText('Frame 6 · house 2 · flagged frame 4')).toBeVisible();
+        if (await drops.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+            throw new Error('Recorded dropped houses overflow phone viewport.');
         await page.setViewportSize({ width: 1280, height: 850 });
     }
     await recording.setInputFiles(asFile(Buffer.from('5952525009000000ffffffff', 'hex')));

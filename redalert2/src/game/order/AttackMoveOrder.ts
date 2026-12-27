@@ -70,7 +70,7 @@ export class AttackMoveOrder extends AttackOrder {
             return [new AttackMoveTargetTask(this.game, this.target, weapon)];
         }
         return [
-            new AttackMoveTask(this.game, this.target.tile, !!this.target.getBridgeFor(this.sourceObject), { closeEnoughTiles: this.game.rules.general.closeEnough })
+            new AttackMoveTask(this.game, this.target.tile, !!this.target.getBridgeFor(this.sourceObject), { closeEnoughTiles: this.game.rules.general.closeEnough },this.sourceObject)
         ];
     }
     isTargetted(): boolean {

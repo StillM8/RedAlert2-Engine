@@ -109,6 +109,8 @@ interface Cluster {
     count: number;
     infantry: number;
     target?: UnitData;
+    targetValue?: number;
+    targetUsesSpecialWeight?: boolean;
 }
 
 type ClusterScoring = "ion" | "threat";
@@ -1225,7 +1227,10 @@ export class SuperweaponOfficer {
             const isBuilding = (unit.type as any) === ObjectType.Building;
             // Retail category table dominates for structures; mobile blobs
             // still count by cost so an army with no visible base is a target.
-            const categoryWeight = retailCategoryWeight(rules, isBuilding, this.config.difficultyId);
+            const special = isBuilding && scoring === "ion" && !infantryOnly
+                ? game.getNpatchSpecialBuildingWeight?.(unit.name, this.config.difficultyId)
+                : undefined;
+            const categoryWeight = special ?? retailCategoryWeight(rules, isBuilding, this.config.difficultyId);
             const value = scoring === "threat"
                 ? (unit.isCloaked
                     ? game.generateRandomInt(0, 100)
@@ -1242,8 +1247,15 @@ export class SuperweaponOfficer {
             if (isInfantry) {
                 bucket.infantry++;
             }
-            if (!bucket.target || value > this.clusterTargetScore(bucket.target, scoring)) {
+            // A special-weighted candidate must compete with the incumbent's
+            // actual weighted score, not its raw purchase cost. Preserve the
+            // officer's legacy ordering when neither candidate has an override.
+            const incumbent = bucket.target && (special !== undefined || bucket.targetUsesSpecialWeight
+                ? bucket.targetValue! : this.clusterTargetScore(bucket.target, scoring));
+            if (!bucket.target || value > incumbent!) {
                 bucket.target = unit;
+                bucket.targetValue = value;
+                bucket.targetUsesSpecialWeight = special !== undefined;
             }
         }
         let best: Cluster | null = null;

@@ -1,3 +1,4 @@
+import {isAresEngineerRepairable} from "@/extensions/ares/AresBuildingExtensions";
 import { BuildingRepairFullEvent } from "@/game/event/BuildingRepairFullEvent";
 import { BridgeRepairEvent } from "@/game/event/BridgeRepairEvent";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
@@ -10,13 +11,15 @@ export class RepairBuildingTask extends EnterBuildingTask {
             ? this.target.cabHutTrait.canRepairBridge()
             : e.rules.engineer &&
                 !this.target.isDestroyed &&
-                this.target.rules.repairable &&
+                isAresEngineerRepairable(this.target.rules) &&
                 this.target.healthTrait.health < 100 &&
                 ((!this.target.owner.isCombatant() &&
                     !!this.target.garrisonTrait) ||
                     this.game.areFriendly(e, this.target));
     }
-    onEnter(e: any): void {
+    onEnter(e: any): false | void {
+        // Recheck after EnterObjectEvent, before consuming the engineer.
+        if (!this.isAllowed(e)) return false;
         if (this.target.aresAdvancedRubbleTrait?.canRepairWithEngineer?.(this.target)) {
             // Ares explicitly preserves the engineer after restoring advanced
             // rubble; do not unspawn/consume it like ordinary engineer repair.

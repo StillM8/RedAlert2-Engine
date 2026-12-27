@@ -40,8 +40,8 @@ export interface AresCountryFileRules {
 
 export interface AresStartInMultiplayerRules {
     /** `StartInMultiplayer.Types`: the units this country starts with. */
-    types: string[];
-    /** `StartInMultiplayer.WithConst`: the country also starts with the build const. */
+    types?: string[]; // undefined = stock list; [] = explicitly no extra forces
+    /** `StartInMultiplayer.WithConst`: replace the base unit with a construction yard. */
     withConst: boolean;
 }
 
@@ -189,8 +189,8 @@ export function parseAresCountryFileRules(
  * Parse the Antares `[Countries]` starting-unit keys.
  *
  * `StartInMultiplayer.Types` names the units the country starts a
- * multiplayer match with. `StartInMultiplayer.WithConst` additionally grants
- * the country's `[General] BuildConst` unit.
+ * multiplayer match with. `StartInMultiplayer.WithConst` requests the
+ * country's first eligible BuildConst building instead of its BaseUnit.
  */
 export function parseAresStartInMultiplayerRules(
     section: IniSectionLike | undefined,
@@ -202,7 +202,7 @@ export function parseAresStartInMultiplayerRules(
         return undefined;
     }
     return {
-        types: readAresNameList(section, "StartInMultiplayer.Types"),
+        types: hasTypes ? readAresNameList(section, "StartInMultiplayer.Types").filter(v => normalizeKey(v) !== "<none>") : undefined,
         withConst: withConst ?? false,
     };
 }

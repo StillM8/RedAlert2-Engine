@@ -1,3 +1,4 @@
+import { AresCarryallTrait } from "@/game/gameobject/trait/AresCarryallTrait";
 import { ObjectType } from '@/engine/type/ObjectType';
 import { MoveTrait } from '@/game/gameobject/trait/MoveTrait';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
@@ -32,6 +33,7 @@ export class Aircraft extends Techno {
     spawnLinkTrait?: SpawnLinkTrait;
     parasiteableTrait?: ParasiteableTrait;
     aresAirRateTrait?: AresAirRateTrait;
+    carryallTrait?: AresCarryallTrait;
     get direction() {
         return this.yaw;
     }
@@ -78,6 +80,11 @@ export class Aircraft extends Techno {
         }
         aircraft.moveTrait = new MoveTrait(aircraft as any, map);
         aircraft.traits.add(aircraft.moveTrait);
+        // The carryall baseline requires airport-independent flight without docks.
+        if (rules.carryall && !rules.airportBound && !rules.dock.length && !rules.spawned && !rules.missileSpawn) {
+            aircraft.carryallTrait=new AresCarryallTrait(aircraft);
+            aircraft.traits.add(aircraft.carryallTrait);
+        }
         if (rules.dock.length) {
             aircraft.traits.add(new DockableTrait());
         }

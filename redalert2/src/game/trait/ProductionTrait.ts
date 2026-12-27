@@ -128,47 +128,23 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
         const penaltyModifier = (0.3 * generalRules.lowPowerPenaltyModifier * powerRatio) / 0.15;
         return clamp(1 - penaltyModifier, generalRules.minLowPowerProductionSpeed, generalRules.maxLowPowerProductionSpeed);
     }
-    /**
-     * The build speed implied by an Ares `BuildTime.Speed` value.
-     *
-     * Ares expresses that key as the number of minutes it takes to produce
-     * an object costing 1000 credits; the engine's own base speed is the
-     * same quantity derived from `[General]` BuildSpeed.
-     */
-    private buildSpeedForSpeed(minutes: number): number {
-        const buildSpeedTicks = 60 * minutes * GameSpeed.BASE_TICKS_PER_SECOND;
-        return 1 / (buildSpeedTicks / 1000);
-    }
-    /**
-     * Apply Ares' per-type low-power build-time settings.
-     *
-     * The player-wide modifier already carries the global penalty and the
-     * global clamps. A type that overrides them gets the penalty re-scaled
-     * against its own multiplier and re-clamped against its own bounds.
-     */
-    private applyPerTypeLowPower(
-        modifier: number,
-        aresBuildTime: { lowPowerPenalty?: number; minLowPower?: number; maxLowPower?: number },
-    ): number {
-        const generalRules = this.rules.general;
-        const penaltyOverride = aresBuildTime.lowPowerPenalty;
-        const minOverride = aresBuildTime.minLowPower;
-        const maxOverride = aresBuildTime.maxLowPower;
-        if (penaltyOverride === undefined && minOverride === undefined && maxOverride === undefined) {
-            return modifier;
+    /** Ares derives the rate from the actual power ratio, not the already
+     * clamped vanilla modifier. A weaker penalty must increase the rate. */
+    private authoredPowerRate(player: any, options: {
+        lowPowerPenalty?: number; minLowPower?: number; maxLowPower?: number;
+    }): number {
+        const rules = this.rules.general;
+        const power = player.powerTrait?.power;
+        const drain = player.powerTrait?.drain;
+        if (!Number.isFinite(power) || !Number.isFinite(drain)) {
+            return Math.max(0.01, player.production.buildSpeedModifier ?? 1);
         }
-        // A modifier of 1 means the player has full power, so there is no
-        // penalty to re-scale.
-        if (modifier === 1) {
-            return 1;
-        }
-        const globalPenalty = generalRules.lowPowerPenaltyModifier;
-        const penaltyRatio = penaltyOverride === undefined || globalPenalty === 0
-            ? 1
-            : penaltyOverride / globalPenalty;
-        const min = minOverride ?? generalRules.minLowPowerProductionSpeed;
-        const max = maxOverride ?? generalRules.maxLowPowerProductionSpeed;
-        return clamp(modifier * penaltyRatio, min, max);
+        const ratio = drain > 0 ? Math.max(0, Math.min(1, power / drain)) : 1;
+        const penalty = options.lowPowerPenalty ?? rules.lowPowerPenaltyModifier ?? 1;
+        let rate = 1 - penalty * (1 - ratio);
+        rate = Math.max(rate, options.minLowPower ?? rules.minLowPowerProductionSpeed ?? 0.5);
+        if (ratio < 1) rate = Math.min(rate, options.maxLowPower ?? rules.maxLowPowerProductionSpeed ?? 1);
+        return Math.max(0.01, rate);
     }
     private updateAircraftQueueMaxSize(player: any, gameState: any): void {
         if (!player.production)
@@ -194,42 +170,55 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
         let hasProgress = false;
         const currentItem = queue.getFirst();
         const factoryType = player.production.getFactoryTypeForQueueType(queue.type);
-        if (!player.production.hasOperationalFactory(factoryType)) {
+        if (!player.production.hasOperationalFactory(factoryType, currentItem.rules)) {
             return;
         }
-        const factoryCount = player.production.getFactoryCount(factoryType);
+        const actualFactoryCount = player.production.getFactoryCount(factoryType);
+        // The pinned Phobos house hook subtracts excluded factories per
+        // category when calculating the multiple-factory bonus. Do not
+        // change actual counts, ownership, primary selection or routing.
+        let factoryCount = actualFactoryCount;
+        if (this.rules.phobosEdition === "0.4.0.2") {
+            for (const building of player.buildings ?? []) {
+                if (building.rules?.factory === factoryType && building.rules.phobosExcludeFromMultipleFactoryBonus &&
+                    building.isSpawned !== false && !building.isDestroyed && !building.isDisposed)
+                    factoryCount--;
+            }
+            // MultipleFactory is a bonus for extra factories. An exclusively
+            // excluded factory roster still permits the single-factory rate.
+            if (factoryCount !== actualFactoryCount) factoryCount = Math.max(1, factoryCount);
+        }
         const buildSpeedModifier = player.production.buildSpeedModifier;
         const itemRules = currentItem.rules;
         const aresBuildTime = itemRules?.aresAntaresType?.buildTime;
-        // Antares' per-type build-time overrides. Each one falls back to the
-        // [General] value the engine already used, so content that authors
-        // none of them behaves exactly like vanilla.
-        const multipleFactoryFactor = aresBuildTime?.multipleFactory ?? this.rules.general.multipleFactory;
-        const multipleFactoryPenalty = 1 / GameMath.pow(multipleFactoryFactor, factoryCount - 1);
-        const wallSpeedModifier = currentItem.rules.wall
-            ? 1 / this.rules.general.wallBuildSpeedCoefficient
-            : 1;
-        // BuildTime.Speed is the time in minutes to produce an object which
-        // costs 1000 credits. It replaces the global build speed for this
-        // type, and it is a FINAL value: Ares drops the wall speed
-        // coefficient for a type that sets it.
-        const perTypeSpeed = aresBuildTime?.speed;
-        // BuildTime.LowPowerPenalty, BuildTime.MinLowPower and
-        // BuildTime.MaxLowPower re-scale the low-power penalty for this type.
-        // The player-wide modifier already carries the global values, so the
-        // per-type values are applied on top of it.
-        const effectiveBuildSpeedModifier = aresBuildTime
-            ? this.applyPerTypeLowPower(buildSpeedModifier, aresBuildTime)
-            : buildSpeedModifier;
-        const effectiveBuildSpeed = perTypeSpeed !== undefined
-            ? this.buildSpeedForSpeed(perTypeSpeed)
-            : this.baseBuildSpeed * effectiveBuildSpeedModifier * multipleFactoryPenalty * wallSpeedModifier;
+        const authored = aresBuildTime && Object.values(aresBuildTime).some(value => value !== undefined);
         const itemCost = currentItem.creditsEach;
-        // BuildTime.Cost makes the build time as if the item cost this much.
-        const effectiveCost = aresBuildTime?.cost ?? itemCost;
-        const buildTime = effectiveCost && !this.speedCheat.value
-            ? floorTo((effectiveCost / effectiveBuildSpeed) * currentItem.rules.buildTimeMultiplier, 54)
-            : 54;
+        const general = this.rules.general;
+        let buildTime = 54;
+        if (!this.speedCheat.value) {
+            if (authored) {
+                // Compose the settings in the same order as the Ares hook:
+                // speed and nominal cost describe a duration, then apply power
+                // and all additional factories. Speed overrides only the wall
+                // coefficient; it does not override power or factory count.
+                const nominalCost = aresBuildTime.cost ?? itemRules.cost ?? itemCost;
+                const speed = aresBuildTime.speed ?? general.buildSpeed;
+                const duration = speed !== undefined
+                    ? speed * nominalCost * 60 * GameSpeed.BASE_TICKS_PER_SECOND / 1000
+                    : nominalCost / this.baseBuildSpeed;
+                let ticks = duration * itemRules.buildTimeMultiplier / this.authoredPowerRate(player, aresBuildTime);
+                const multiple = aresBuildTime.multipleFactory ?? general.multipleFactory;
+                if (multiple > 0) ticks *= GameMath.pow(multiple, Math.max(0, factoryCount - 1));
+                if (itemRules.wall && aresBuildTime.speed === undefined) ticks *= general.wallBuildSpeedCoefficient;
+                buildTime = floorTo(ticks, 54);
+            } else if (itemCost) {
+                // Preserve the legacy path for rules without authored BuildTime tags.
+                const multipleFactoryPenalty = 1 / GameMath.pow(general.multipleFactory, factoryCount - 1);
+                const wallSpeedModifier = itemRules.wall ? 1 / general.wallBuildSpeedCoefficient : 1;
+                const speed = this.baseBuildSpeed * buildSpeedModifier * multipleFactoryPenalty * wallSpeedModifier;
+                buildTime = floorTo((itemCost / speed) * itemRules.buildTimeMultiplier, 54);
+            }
+        }
         const finalBuildTime = Math.max(54, buildTime);
         const playerCredits = player.credits;
         const remainingCost = currentItem.creditsEach - currentItem.creditsSpent;

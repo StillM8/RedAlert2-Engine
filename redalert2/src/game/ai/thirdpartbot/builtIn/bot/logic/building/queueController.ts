@@ -1,3 +1,5 @@
+import { isNpatchPlanRequestFilled } from "@/extensions/npatch/BasePlanningCount";
+import { aresBuildCountReached } from "@/extensions/ares/AresAiBuildCounts";
 import {
     ActionsApi,
     GameApi,
@@ -92,6 +94,7 @@ export class QueueController {
     private lastRepairCheckAt = 0;
     private placementFailures: Map<string, number> = new Map();
     private config?: EffectiveBotConfig;
+    private authoredBuildingCounts: ReadonlyMap<string, number> = new Map();
     private lastCensusAt = -CENSUS_INTERVAL_TICKS;
     private counterMultipliers: { aa: number; antiArmor: number; antiInfantry: number; ownAir: number } = {
         aa: 1,
@@ -109,8 +112,9 @@ export class QueueController {
 
     constructor() {}
 
-    public setConfig(config: EffectiveBotConfig): void {
+    public setConfig(config: EffectiveBotConfig, counts: ReadonlyMap<string, number> = new Map()): void {
         this.config = config;
+        this.authoredBuildingCounts = counts;
     }
 
     /**
@@ -379,7 +383,9 @@ export class QueueController {
         const queueData = productionApi.getQueueData(queueType);
         if (queueData.status == QueueStatus.Idle) {
             // Start building the decided item.
-            if (decision !== undefined) {
+            if (decision !== undefined && (!isBuildingQueue(queueType) ||
+                (!aresBuildCountReached(this.authoredBuildingCounts, decision.unit.name, game, playerData.name) &&
+                 !isNpatchPlanRequestFilled(unitTypeRequests.get(decision.unit.name)?.planTarget,decision.unit.name,playerData.name,game)))) {
                 logger(`Decision (${queueTypeToName(queueType)}): ${decision.unit.name}`);
                 actionsApi.queueForProduction(queueType, decision.unit.name, decision.unit.type, 1);
             }
@@ -387,7 +393,7 @@ export class QueueController {
             if (isBuildingQueue(queueType)) {
                 const readyUnit = queueData.items[0].rules;
                 const currentRequest = unitTypeRequests.get(readyUnit.name);
-                if (!currentRequest) {
+                if (!currentRequest || isNpatchPlanRequestFilled(currentRequest.planTarget,readyUnit.name,playerData.name,game) || aresBuildCountReached(this.authoredBuildingCounts, readyUnit.name, game, playerData.name)) {
                     // No one is requesting this anymore, cancel
                     logger(`Cancelling ready ${readyUnit.name} because no one is requesting anymore`);
                     actionsApi.unqueueFromProduction(queueType, readyUnit.name, readyUnit.type, 1);

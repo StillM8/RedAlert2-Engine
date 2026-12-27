@@ -1,3 +1,4 @@
+import { isOrdinaryGarrisonWeaponHost } from "./GarrisonOccupyWeapon";
 import { Weapon } from "@/game/Weapon";
 import { fnv32aStrings } from "@/util/math";
 import { WeaponType } from "@/game/WeaponType";
@@ -6,6 +7,9 @@ import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
 import { shouldSuppressAresDeathWeapon } from "@/extensions/ares/AresWarheadExtensions";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import { npatchImmediateAirborneDeath } from "@/extensions/npatch/AircraftDeath";
+import type { ZoneType } from "@/game/gameobject/unit/ZoneType";
 interface GameObject {
     veteranLevel: VeteranLevel;
     rules: GameObjectRules;
@@ -13,14 +17,19 @@ interface GameObject {
     name: string;
     explodes: boolean;
     crashableTrait?: any;
+    garrisonTrait?:{getOccupantWeaponSource():{id:number;name:string}|undefined};
     isCrashing?: boolean;
+    zone?: ZoneType;
     tile: any;
     transportTrait?: {
         units: GameObject[];
     };
     isVehicle(): boolean;
+    isInfantry(): boolean;
+    isAircraft?(): boolean;
 }
 interface GameObjectRules {
+    explodes?: boolean;
     weaponCount?: number;
     isGattling: boolean;
     weaponStages: number;
@@ -67,7 +76,13 @@ interface DestroyContext {
     obj?: GameObject;
 }
 interface Target {
+    readonly rules?: { npatchEdition?: NpatchEdition };
     createTarget(obj: GameObject, tile: any): any;
+}
+export interface PreparedOccupiedGarrisonWeapon {
+    readonly trait:ArmedTrait;
+    readonly source:{id:number;name:string};
+    readonly weapon:Weapon;
 }
 export class ArmedTrait implements NotifyTick, NotifyDestroy {
     private gameObject: GameObject;
@@ -197,7 +212,38 @@ export class ArmedTrait implements NotifyTick, NotifyDestroy {
                 .map(weapon => weapon ? { name: weapon.rules.name, type: weapon.type, state: weapon.captureState?.() } : null),
         };
     }
-    restoreState(state: unknown): void {
+    /** Prepare the actual ordinary GarrisonTrait-created primary, without
+     * changing live armed state. The source comes from validated saved
+     * membership and loaded infantry rules, never the saved weapon name. */
+    prepareOccupiedGarrisonWeapon(state:unknown,source:{id:number;name:string}):PreparedOccupiedGarrisonWeapon {
+        const value=state as any;
+        if(!isOrdinaryGarrisonWeaponHost(this.gameObject)||value?.version!==1||
+            value.specialWeaponIndex!==0||value.guardWeaponRangeOverride!==null||
+            !Array.isArray(value.weapons)||value.weapons.length!==3||value.weapons[1]!==null||value.weapons[2]!==null)
+            throw Error("Invalid occupied garrison primary checkpoint");
+        const primary=value.weapons[0],weapon=Weapon.factory(source.name,WeaponType.Primary,this.gameObject as any,this.rules as any);
+        if(!primary||primary.name!==weapon.rules.name||primary.type!==WeaponType.Primary||
+            primary.state?.burstsLeft!==0||primary.state?.burstIndex!==0)
+            throw Error("Invalid occupied garrison primary identity or unsettled burst");
+        // Existing Weapon v1 validation restores only into this detached,
+        // prepared instance. A malformed cooldown cannot clear the real host.
+        weapon.restoreState(primary.state);
+        return {trait:this,source,weapon};
+    }
+    restoreState(state: unknown,context:{occupiedGarrisonWeapon?:PreparedOccupiedGarrisonWeapon}={}): void {
+        const prepared=context.occupiedGarrisonWeapon;
+        if(prepared){
+            const source=this.gameObject.garrisonTrait?.getOccupantWeaponSource();
+            if(prepared.trait!==this||source?.id!==prepared.source.id||source.name!==prepared.source.name||
+                !isOrdinaryGarrisonWeaponHost(this.gameObject))
+                throw Error("Cannot restore occupied garrison primary: source mismatch");
+            this.specialWeaponIndex=0;
+            this.guardWeaponRangeOverride=undefined;
+            this.primaryWeapon=prepared.weapon;
+            this.secondaryWeapon=undefined;
+            this.deathWeapon=undefined;
+            return;
+        }
         if (!state || typeof state !== "object" || (state as any).version !== 1 ||
             !Number.isSafeInteger((state as any).specialWeaponIndex) || (state as any).specialWeaponIndex < 0 ||
             !Array.isArray((state as any).weapons) || (state as any).weapons.length !== 3) {
@@ -261,11 +307,27 @@ export class ArmedTrait implements NotifyTick, NotifyDestroy {
         this.secondaryWeapon?.tick();
     }
     [NotifyDestroy.onDestroy](gameObject: GameObject, target: Target, context?: DestroyContext): void {
-        if (!this.deathWeapon)
+        const killingWeapon = context?.weapon as any;
+        let deathWeapon = this.deathWeapon;
+        // Extended #169 bug 44: a declared DeathWeapon must also take effect
+        // when the actual selected, self-consuming weapon is non-primary.
+        // Do not arm the object for unrelated enemy destruction (or synthesize
+        // an unnamed effect): only this actor's actual self-trigger qualifies.
+        const namedSelfEffect = !deathWeapon && target.rules?.npatchEdition === "extended-169" &&
+            context?.obj === gameObject && killingWeapon?.rules?.suicide === true &&
+            (killingWeapon === this.primaryWeapon || killingWeapon === this.secondaryWeapon)
+                ? gameObject.rules.deathWeapon
+                : undefined;
+        if (!deathWeapon && !namedSelfEffect)
             return;
-        if (context?.weapon?.warhead.rules.temporal)
+        const killingWarhead = killingWeapon?.warhead ?? killingWeapon;
+        if (killingWarhead?.rules?.temporal)
             return;
-        if (gameObject.crashableTrait && !gameObject.isCrashing)
+        if (target.rules?.npatchEdition === "extended-169" &&
+            killingWarhead?.rules?.suppressesInfantryDeathWeapon && gameObject.isInfantry())
+            return;
+        if (gameObject.crashableTrait && !gameObject.isCrashing &&
+            !npatchImmediateAirborneDeath(target.rules?.npatchEdition, gameObject))
             return;
         if (context?.obj?.isVehicle() &&
             context.weapon?.rules.suicide &&
@@ -275,13 +337,22 @@ export class ArmedTrait implements NotifyTick, NotifyDestroy {
         // victim from firing its own death weapon. The killing weapon is
         // carried either as the weapon object or as the weapon rules,
         // depending on the call path.
-        const killingWeapon = context?.weapon as any;
-        const killingWarhead = killingWeapon?.warhead ?? killingWeapon;
         const suppression = killingWarhead?.rules?.aresExtension?.deathWeaponSuppression;
         if (shouldSuppressAresDeathWeapon(suppression, gameObject as any)) {
             return;
         }
-        this.deathWeapon.fire(target.createTarget(gameObject, gameObject.tile), target as any);
+        if (!deathWeapon && namedSelfEffect) {
+            // An invalid named declaration is not a reason to interrupt the
+            // object's already underway destruction or invent another effect.
+            try {
+                deathWeapon = Weapon.factory(namedSelfEffect, WeaponType.DeathWeapon, gameObject as any, this.rules as any);
+            }
+            catch {
+                console.warn(`[NPatch] Unresolved DeathWeapon "${namedSelfEffect}" for ${gameObject.name}`);
+                return;
+            }
+        }
+        deathWeapon?.fire(target.createTarget(gameObject, gameObject.tile), target as any);
     }
     public dispose(): void {
         this.gameObject = undefined!;

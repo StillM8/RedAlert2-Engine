@@ -1,9 +1,12 @@
+import { PhobosInnateEffects } from "@/extensions/phobos/InnateEffects";
+import { PhobosMissionVariables, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { Rules } from './rules/Rules';
 import { Art } from './art/Art';
 import { IniFile } from '../data/IniFile';
 import { Country } from './Country';
+import { multiplayerStartHouseIndex } from "./trigger/HouseReference";
 import { ObjectFactory } from './gameobject/ObjectFactory';
 import { GameModeType } from './ini/GameModeType';
 import { World } from './World';
@@ -39,7 +42,7 @@ import { Ai } from './ai/Ai';
 import { BotFactory } from './bot/BotFactory';
 import { BotManager } from './BotManager';
 import { getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from './gameopts/GameOpts';
-import type { CampaignSession } from './gameopts/GameOpts';
+import type { CampaignSession, CnCNetInitialAllianceSetup } from './gameopts/GameOpts';
 import { TheaterType } from '@/engine/TheaterType';
 import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/MultiEngineerPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
@@ -82,8 +85,9 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none"): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none"): Game {
         const mapFile = gameOptions as any;
+        mapFile.configurePhobosTriggerEdition?.(phobosEdition);
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
         const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules);
@@ -92,7 +96,8 @@ export class GameFactory {
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
-        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition);
+        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition);
+        if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count
             // players to decide the rules of a live network session with one human.
@@ -122,6 +127,9 @@ export class GameFactory {
         const botFactory: BotFactory = new BotFactory(botConfig);
         const botManager: BotManager = BotManager.factory(actionFactory, botFactory, debugBotIndex, actionLogger);
         const game: Game = new Game(world, gameMap, rules, art, ai, randomSeed1, randomSeed2, gameOpts, gameModeType, playerList, unitSelection, alliances, tickCounter, objectFactory, botManager);
+        if (phobosEdition === "0.4.0.2") {
+            game.triggers.phobosVariables = new PhobosMissionVariables([baseRules, modRules, ...additionalRules], mapFile);
+        }
         game.configureCampaign(mapFile, campaignSession, campaignMode);
         new ActionFactoryReg().register(actionFactory, game, undefined);
         this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);
@@ -155,9 +163,82 @@ export class GameFactory {
             this.createPlayers(game, allPlayers, playerFactory, multiplayerCountries, multiplayerColors, rules, generatedCountries, generatedColors, generatedStartLocations);
         }
         game.addPlayer(playerFactory.createNeutral(rules, "@@NEUTRAL@@"));
+        if (!campaignMode) this.createAuthoredPassiveHouses(game, mapFile, rules, playerFactory);
         alliances.setFixedAlliance(Boolean(mapFile.specialFlags?.fixedAlliance));
-        this.applyCampaignAlliances(game, mapFile);
+        if (gameOpts.cncNetInitialAlliances !== undefined) {
+            if (campaignMode) throw new Error("Native multiplayer alliances cannot be applied to a campaign.");
+            this.applyNativeInitialAlliances(game);
+        }
+        else {
+            this.applyCampaignAlliances(game, mapFile);
+        }
         return game;
+    }
+
+    /** A declared passive house is an ownership identity, not an AI slot.
+     * Keep the default civilian house and aliases, but preserve separately
+     * named, explicitly authored passive houses in map order. */
+    private static createAuthoredPassiveHouses(game: Game, mapFile: any, rules: Rules, playerFactory: PlayerFactory): void {
+        const defaultCountry = game.getCivilianPlayer()?.country;
+        const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase();
+        const defaultAliases = new Set(["neutral", "civilian", "@@neutral@@",
+            normalize(defaultCountry?.id), normalize(defaultCountry?.name)]);
+        const seen = new Set<string>();
+        for (const house of mapFile.houses ?? []) {
+            const rawName = String(house.name ?? "").trim();
+            const name = normalize(rawName);
+            if (!name || seen.has(name) || multiplayerStartHouseIndex(rawName) !== undefined) continue;
+            seen.add(name);
+            // Only declared houses with an actual passive country are added.
+            // A name alone may itself be a registered CountryType.
+            let country;
+            try { country = rules.getCountry(house.country || rawName); }
+            catch { continue; }
+            if (!country.isMultiplayerPassive) continue;
+            if (defaultAliases.has(name) && normalize(country.id) === normalize(defaultCountry?.id)) continue;
+            const stem = "@@PASSIVE_HOUSE_" + house.index + "@@";
+            let playerName = stem;
+            while (game.getAllPlayers().some((player: any) => player.name === playerName)) playerName += "_";
+            const player = playerFactory.createNeutral(rules, playerName, country);
+            player.houseName = rawName;
+            player.houseIndex = house.index;
+            player.mapHouse = house;
+            game.addPlayer(player);
+        }
+    }
+
+    private static applyNativeInitialAlliances(game: Game): void {
+        const setup: CnCNetInitialAllianceSetup = game.gameOpts.cncNetInitialAlliances;
+        if (!setup || setup.version !== 1 || typeof setup.allowChanges !== "boolean" ||
+            !Array.isArray(setup.roster) || !Array.isArray(setup.pairs) || setup.pairs.length > 28) {
+            throw new Error("Invalid native initial alliance setup.");
+        }
+        const players=game.playerList.getAll();
+        const combatants=players.filter((p:any)=>!p.isNeutral && !p.isObserver);
+        if (combatants.length !== setup.roster.length ||
+            new Set(setup.roster.map(h=>h?.name)).size !== setup.roster.length ||
+            combatants.some((p:any,i:number)=>p !== players[i] || !setup.roster[i] ||
+                p.name !== setup.roster[i].name || p.isAi !== setup.roster[i].ai)) {
+            throw new Error("Native initial alliance roster no longer matches the game.");
+        }
+        // Validate the complete setup before changing alliance state.
+        const seen=new Set<string>();
+        for (const pair of setup.pairs) {
+            if (!Array.isArray(pair) || pair.length !== 2 ||
+                [pair[0],pair[1]].some(i=>!Number.isSafeInteger(i) || i < 0 ||
+                    i >= combatants.length || !players[i].isCombatant()) ||
+                pair[0] >= pair[1] || seen.has(pair.join(':'))) {
+                throw new Error("Invalid native initial alliance pair.");
+            }
+            seen.add(pair.join(':'));
+        }
+        // The native spawner applies these before the map is played, even if
+        // changing alliances during play is disabled. Do not use the runtime
+        // request/accept eligibility check or emit mid-match shroud events.
+        game.rules.mpDialogSettings.alliesAllowed=setup.allowChanges;
+        for (const [a,b] of [...setup.pairs].sort((x,y)=>x[0]-y[0] || x[1]-y[1])) {
+            game.alliances.forceAlliance(players[a],players[b]);
+        }
     }
     private static createCampaignPlayers(game: Game, mapFile: any, rules: Rules, playerFactory: PlayerFactory, session?: CampaignSession): void {
         const houses = Array.isArray(mapFile.houses) ? mapFile.houses : [];
@@ -405,7 +486,11 @@ export class GameFactory {
             // before constructing player state.
             const country: Country = Country.factory(countryEntry.id, rules as any);
             const color: string = multiplayerColors[parseInt(resolvedColorId)];
-            const player = playerFactory.createCombatant(playerName, country, resolvedStartPos, color, isAi, aiDifficulty, customBotId);
+            const waypoint = game.map.getMultiplayerStartingWaypoint(resolvedStartPos);
+            if (waypoint === undefined) {
+                throw new Error(`No starting waypoint for lobby slot ${resolvedStartPos}`);
+            }
+            const player = playerFactory.createCombatant(playerName, country, waypoint, color, isAi, aiDifficulty, customBotId);
             game.addPlayer(player);
         });
     }

@@ -4,6 +4,11 @@ import { NotifyTeleport } from "@/game/gameobject/trait/interface/NotifyTeleport
 export class DockableTrait {
     public dock?: any;
     public reservedDock?: any;
+    /** Ordinary player sale of the unit itself, not a sale of its dock. */
+    canSellAtDock(unit: any): boolean {
+        if (!this.dock?.dockTrait?.occupiesDockTile(unit) || unit.rules.unsellable) return false;
+        return this.dock.rules.aresBuilding?.unitSell ?? this.dock.rules.unitSell;
+    }
     [NotifyUnspawn.onUnspawn](target: any): void {
         this.undock(target);
         this.reservedDock?.dockTrait.unreserveDockForUnit(target);

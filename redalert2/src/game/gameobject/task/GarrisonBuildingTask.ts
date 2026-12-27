@@ -1,6 +1,14 @@
 import { BuildingGarrisonEvent } from "@/game/event/BuildingGarrisonEvent";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class GarrisonBuildingTask extends EnterBuildingTask {
+    onTick(unit: any): boolean {
+        const finished = super.onTick(unit);
+        // An accepted garrison entry transfers the infantry into limbo. It
+        // will no longer tick its order queue there, so finish this entry
+        // task now instead of leaving a frozen, non-restorable approach.
+        return finished || (!unit.isSpawned &&
+            this.target.garrisonTrait?.getOccupantsInEntryOrder().includes(unit));
+    }
     isAllowed(e: any): boolean {
         const garrison = this.target.garrisonTrait;
         return (!this.target.isDestroyed &&

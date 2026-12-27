@@ -18,6 +18,41 @@ const HEADER_LIMIT = 64 * 1024;
 const EMBEDDED_LIMIT = 32 * 1024 * 1024;
 const u32 = (v: DataView, at: number) => v.getUint32(at, true);
 
+/** Initial simulation fields described by the pinned YRRP v1 header and
+ * native canonical descriptor. These are recorded values, never a seal
+ * verification, RNG transplant, or proof that the reader can play the game. */
+export interface NativeRecordedStart {
+    gameMode: number;
+    uniqueIdCounter: number;
+    seed: number;
+    randomNext1: number;
+    randomNext2: number;
+    randomizerTable: readonly number[];
+    gameSpeed: number;
+}
+const boundedInt = (n:unknown,min:number,max:number): n is number =>
+    typeof n==='number' && Number.isInteger(n) && n>=min && n<=max;
+function validRecordedStart(s?:NativeRecordedStart):s is NativeRecordedStart {
+    return !!s && [0,3,4,5].includes(s.gameMode) &&
+        boundedInt(s.uniqueIdCounter,0,0x7fffffff) && boundedInt(s.seed,-0x80000000,0x7fffffff) &&
+        boundedInt(s.randomNext1,0,249) && boundedInt(s.randomNext2,0,249) &&
+        boundedInt(s.gameSpeed,0,6) && Array.isArray(s.randomizerTable) &&
+        s.randomizerTable.length===250 && Array.from(s.randomizerTable).every(n=>boundedInt(n,0,0xffffffff));
+}
+function readRecordedStart(v:DataView):NativeRecordedStart|undefined {
+    const s:NativeRecordedStart={
+        gameMode:u32(v,12),
+        uniqueIdCounter:v.getInt32(16,true),
+        seed:v.getInt32(20,true),
+        randomNext1:v.getInt32(24,true),
+        randomNext2:v.getInt32(28,true),
+        randomizerTable:Array.from({length:250},(_,i)=>u32(v,32+4*i)),
+        gameSpeed:u32(v,1040),
+    };
+    // Keep the ordinary metadata inspector useful even for damaged or unknown
+    // startup fields, but never mark those fields as compared successfully.
+    return validRecordedStart(s)?s:undefined;
+}
 export interface NativeSetup {
     kind: 'setup';
     version: 1;
@@ -25,6 +60,7 @@ export interface NativeSetup {
     // Undefined for an incomplete recording, even if the unfinished header has a number.
     frames?: number;
     fps: number;
+    recordedStart?: NativeRecordedStart;
     recordedAt?: string;
     trailingBytes: number;
     packageLabel?: string;
@@ -151,6 +187,7 @@ export async function readNativeRecording(
         closedCleanly,
         frames: closedCleanly ? u32(view, 1052) : undefined,
         fps: [60, 45, 30, 20, 15, 12, 10][speed],
+        recordedStart: readRecordedStart(view),
         recordedAt: readTime(view),
         trailingBytes: file.size - end,
         scenarioKind: 'unknown',
@@ -225,6 +262,21 @@ export function compareNativeSetups(a: NativeSetup, b: NativeSetup) {
     }
     if (a.seed !== undefined && b.seed !== undefined && a.seed !== b.seed && !different.includes('seed'))
         different.push('seed');
+    const startA=a.recordedStart,startB=b.recordedStart;
+    if(!validRecordedStart(startA)||!validRecordedStart(startB))unchecked.push('native initial simulation state');
+    else {
+        if(startA.gameMode!==startB.gameMode)different.push('native game mode');
+        if(startA.uniqueIdCounter!==startB.uniqueIdCounter)different.push('native initial object counter');
+        if(startA.seed!==startB.seed)different.push('native initial engine seed');
+        if(startA.randomNext1!==startB.randomNext1 || startA.randomNext2!==startB.randomNext2)
+            different.push('native initial RNG cursors');
+        if(startA.randomizerTable.some((v,i)=>v!==startB.randomizerTable[i]))
+            different.push('native initial RNG table');
+        if(startA.gameSpeed!==startB.gameSpeed)different.push('native recorded game speed');
+        if((a.launch && ![3,4].includes(startA.gameMode)) ||
+            (b.launch && ![3,4].includes(startB.gameMode)))
+            unchecked.push('native header mode versus multiplayer launch');
+    }
     if (!a.trackedFiles || !b.trackedFiles) unchecked.push('recorded file list');
     else {
         const paths = new Set([...a.trackedFiles.keys(), ...b.trackedFiles.keys()]);

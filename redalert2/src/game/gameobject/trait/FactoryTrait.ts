@@ -25,6 +25,7 @@ import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { TaskGroup } from "@/game/gameobject/task/system/TaskGroup";
 import { getFoundationBounds, getFoundationRallyCell, getNearestFoundationCell } from "@/game/art/Foundation";
 import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
+import { produceAresClones } from "@/extensions/ares/AresCloning";
 export enum FactoryStatus {
     Idle = 0,
     Delivering = 1
@@ -116,16 +117,19 @@ export class FactoryTrait {
             this.deliveryRally = undefined;
             return;
         }
-        if (building.owner.production && isAresEmpOperational(building)) {
-            const primaryFactory = building.owner.production.getPrimaryFactory(this.type);
-            if ((primaryFactory?.warpedOutTrait.isActive() ||
-                primaryFactory === building ||
-                (primaryFactory?.factoryTrait?.deliveringUnit &&
-                    primaryFactory.factoryTrait.type === FactoryType.UnitType)) &&
-                this.type !== FactoryType.BuildingType) {
-                const queue = building.owner.production.getQueueForFactory(this.type);
+        if (!this.isCloningVats && building.owner.production && isAresEmpOperational(building)) {
+            const production = building.owner.production;
+            const primaryFactory = production.getPrimaryFactory(this.type);
+            const queue = this.type !== FactoryType.BuildingType ? production.getQueueForFactory(this.type) : undefined;
+            const item = queue?.status === QueueStatus.Ready ? queue.getFirst() : undefined;
+            const routed = item && production.usesAresFactoryRouting?.(item.rules);
+            const canDeliver = routed ? production.getAresRoutedFactory(item.rules) === building :
+                (primaryFactory?.warpedOutTrait.isActive() ||
+                    primaryFactory === building ||
+                    (primaryFactory?.factoryTrait?.deliveringUnit &&
+                        primaryFactory.factoryTrait.type === FactoryType.UnitType));
+            if (canDeliver && this.type !== FactoryType.BuildingType) {
                 if (queue && queue.status === QueueStatus.Ready) {
-                    const item = queue.getFirst();
                     if (this.type === FactoryType.AircraftType) {
                         let produced = this.produceAircraftAt(building, item, world);
                         if (!produced) {
@@ -141,19 +145,6 @@ export class FactoryTrait {
                     }
                     else {
                         this.produceGroundUnitAt(building, item, world);
-                        if (!this.isCloningVats && this.type === FactoryType.InfantryType) {
-                            const cloningVats = [...building.owner.buildings].filter((b: any) => b.factoryTrait && b.rules.cloning);
-                            for (const vat of cloningVats) {
-                                if (vat.factoryTrait.status === FactoryStatus.Idle) {
-                                    vat.factoryTrait.produceGroundUnitAt(vat, item, world);
-                                }
-                            }
-                        }
-                        // Antares `CloningFacility`: a building that opts into
-                        // cloning produces a second copy of what the factory
-                        // produced. The clone's identity comes from the
-                        // produced type, not from the facility.
-                        this.produceAresClones(building, item, world);
                     }
                     building.owner.addUnitsBuilt(item.rules, 1);
                     item.creditsSpent = 0;
@@ -162,6 +153,9 @@ export class FactoryTrait {
                     if (queue.currentSize) {
                         queue.status = QueueStatus.Active;
                     }
+                    // A failed clone must never leave the already delivered
+                    // paid original queued to be delivered a second time.
+                    if (this.type !== FactoryType.AircraftType) produceAresClones(building, item.rules, world);
                 }
             }
         }
@@ -170,103 +164,15 @@ export class FactoryTrait {
         return world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) &&
             unit.zone !== ZoneType.Air;
     }
-    /**
-     * Antares `CloningFacility`: every building that opts into cloning
-     * produces a copy of the unit the factory just produced.
-     *
-     * Antares resolves the clone from the *produced* type:
-     *
-     * - the produced type must be cloneable (`Cloneable`, default yes);
-     * - `ClonedAt` on the produced type names the facilities that clone it;
-     *   when it is empty, every `CloningFacility` building of the owner
-     *   clones it;
-     * - `ClonedAs` overrides the type of the clone. A category mismatch
-     *   between the produced type and the substitute cancels cloning
-     *   entirely.
-     *
-     * Only infantry and vehicle factories clone; a cloning-vat building
-     * itself does not.
-     */
-    private produceAresClones(building: any, item: any, world: any): void {
-        const producedRules = item?.rules;
-        if (!producedRules || producedRules.cloneable === false) {
-            return;
-        }
-        const factoryType = this.type;
-        if (factoryType !== FactoryType.InfantryType &&
-            factoryType !== FactoryType.UnitType &&
-            factoryType !== FactoryType.NavalUnitType) {
-            return;
-        }
-        // A cloning vat is itself a factory; it does not clone what it makes.
-        if (this.isCloningVats) {
-            return;
-        }
-        const cloneTypeName = producedRules.clonedAs;
-        const cloneRules = cloneTypeName
-            ? world.rules.getObject?.(cloneTypeName, producedRules.type)
-            : producedRules;
-        if (!cloneRules) {
-            return;
-        }
-        // A category mismatch cancels the clone outright.
-        if (cloneRules.type !== producedRules.type) {
-            return;
-        }
-        const clonedAt = (producedRules.clonedAt ?? []).map((name: string) =>
-            name.trim().toLocaleLowerCase("en-US"));
-        const owner = building.owner;
-        const facilities = [...owner.buildings].filter((candidate: any) => {
-            if (!candidate?.rules?.aresBuilding?.cloningFacility) {
-                return false;
-            }
-            if (candidate === building) {
-                return false;
-            }
-            if (clonedAt.length > 0) {
-                return clonedAt.includes(candidate.name.trim().toLocaleLowerCase("en-US"));
-            }
-            // Without an explicit list, only vehicle factories clone from
-            // every matching facility.
-            if (factoryType === FactoryType.UnitType) {
-                return true;
-            }
-            return !!candidate.rules.naval === (factoryType === FactoryType.NavalUnitType);
-        });
-        for (const facility of facilities) {
-            const clone = world.createUnitForPlayer(cloneRules, owner);
-            if (clone.isInfantry()) {
-                clone.position.subCell = Infantry.SUB_CELLS[0];
-            }
-            const rallyPoint = facility.rallyTrait?.getRallyPoint?.();
-            const exitCoords = this.computeExitCoords(facility, facility.factoryTrait?.type ?? factoryType);
-            const spawnTile = world.map.tiles.getByMapCoords(
-                Math.floor(exitCoords.rx),
-                Math.floor(exitCoords.ry),
-            );
-            if (!spawnTile) {
-                continue;
-            }
-            clone.direction = 270;
-            world.spawnObject(clone, spawnTile);
-            if (rallyPoint) {
-                clone.unitOrderTrait.addTaskNext(new ExitFactoryTask(world, facility, rallyPoint, undefined));
-            }
-            else {
-                clone.unitOrderTrait.addTaskNext(new ExitFactoryTask(world, facility, spawnTile, undefined));
-            }
-            facility.factoryTrait.status = FactoryStatus.Delivering;
-            facility.factoryTrait.deliveringUnit = clone;
-        }
-    }
     unitHasClearedFactory(unit: any, building: any, world: any): boolean {
         return !world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) ||
             (unit.rules.consideredAircraft && unit.position.tileElevation >= building.art.height);
     }
     produceGroundUnitAt(building: any, item: any, world: any): void {
         const unit = world.createUnitForPlayer(item.rules, building.owner);
+        if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;
         if (item.rules.trainable && building.owner.canProduceVeteran(unit.rules)) {
-            unit.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
+            unit.veteranTrait?.ensureStartingVeterancy(VeteranLevel.Veteran);
         }
         if (unit.isInfantry()) {
             unit.position.subCell = Infantry.SUB_CELLS[0];
@@ -337,8 +243,9 @@ export class FactoryTrait {
         if (dockNumber === undefined)
             return false;
         const unit = world.createUnitForPlayer(item.rules, building.owner);
+        if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;
         if (item.rules.trainable && building.owner.canProduceVeteran(unit.rules)) {
-            unit.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
+            unit.veteranTrait?.ensureStartingVeterancy(VeteranLevel.Veteran);
         }
         const dockOffset = dockTrait.getDockOffset(dockNumber);
         unit.position.moveToLeptons(building.position.getMapPosition());
@@ -480,10 +387,16 @@ export class FactoryTrait {
             x: foundation.width - 1,
             y: Math.floor(foundation.height / 2),
         });
-        return {
-            rx: building.tile.rx + cell.x,
-            ry: building.tile.ry + cell.y,
-        };
+        const rx = building.tile.rx + cell.x;
+        const ry = building.tile.ry + cell.y;
+        const spawn = this.computeWarFactoryExitCoords(building);
+        // A zero-length ramp leg completes before moving off the footprint
+        // (e.g. a 1x1 factory). Aim the ordinary pathfinding exit task at the
+        // existing outside foundation rally cell; never spawn/teleport outside.
+        if (rx === spawn.rx && ry === spawn.ry) {
+            return this.computeWarFactoryDefaultRallyCoords(building);
+        }
+        return { rx, ry };
     }
     computeWarFactoryDefaultRallyCoords(building: any): {
         rx: number;

@@ -28,11 +28,15 @@ export function yrRecording(
         ci = raw.length ? deflateRawSync(raw) : Buffer.alloc(0),
         cm = map.length ? deflateRawSync(map) : Buffer.alloc(0);
     const extra = opts.extension ?? 0;
+    // These are authored metadata fixtures, not captured engine state. Match
+    // the intended multiplayer sample phase for a generated-map fixture.
+    const start = Buffer.alloc(1020);
+    start.writeUInt32LE(map.length && !/IsSinglePlayer\s*=\s*(?:yes|true|1)/i.test(ini) ? 4 : 0);
     return Buffer.concat([
         Buffer.from('YRRP'),
         u32(1),
         u32(1096 + extra),
-        Buffer.alloc(1020),
+        start,
         u32(ci.length),
         u32(cm.length),
         u32(opts.speed ?? 3),

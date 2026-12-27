@@ -1,3 +1,4 @@
+import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { Coords } from "@/game/Coords";
 import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -54,7 +55,7 @@ export class ParadropEffect extends SuperWeaponEffect {
         this.spawnDelay = s * SPAWN_DELAY_MULTIPLIER;
     }
     onStart(e: any): void {
-        this.passengerRules = e.rules.getObject(this.paradropSquad.inf, ObjectType.Infantry);
+        this.passengerRules = e.rules.getObject(this.paradropSquad.inf, paradropPassengerType(e.rules, this.paradropSquad.inf) ?? ObjectType.Infantry);
         this.passengerCount = this.paradropSquad.num;
     }
     computeFlightPath(e: Vector2, t: Vector2, i: any): {
@@ -97,7 +98,7 @@ export class ParadropEffect extends SuperWeaponEffect {
             ];
             const spawnPoint = spawnPoints[gameState.generateRandomInt(0, 2)];
             const speedType = this.passengerRules.speedType;
-            const tileFinder = new RadialTileFinder(gameState.map.tiles, gameState.map.mapBounds, this.tile, { width: 1, height: 1 }, 0, 50, (tile: any) => gameState.map.terrain.getPassableSpeed(tile, speedType, true, !!tile.onBridgeLandType) > 0);
+            const tileFinder = new RadialTileFinder(gameState.map.tiles, gameState.map.mapBounds, this.tile, { width: 1, height: 1 }, 0, 50, (tile: any) => gameState.map.terrain.getPassableSpeed(tile, speedType, this.passengerRules.type === ObjectType.Infantry, !!tile.onBridgeLandType) > 0);
             const targetTile = (this.targetTile = tileFinder.getNextTile());
             if (!targetTile)
                 return true;
@@ -143,30 +144,38 @@ export class ParadropEffect extends SuperWeaponEffect {
                     this.passengerCount = 0;
                     return false;
                 }
-                if (!gameState.map.terrain.getPassableSpeed(currentTile, this.passengerRules.speedType, true, onBridge)) {
+                if (!gameState.map.terrain.getPassableSpeed(currentTile, this.passengerRules.speedType, this.passengerRules.type === ObjectType.Infantry, onBridge)) {
                     return false;
                 }
+                // A descending full-cell payload has not entered the ground layer
+                // yet. Don't drop another payload through it on the next tick.
+                const droppingVehicle = this.passengerRules.type === ObjectType.Vehicle;
+                const fallingHere = gameState.rules.npatchEdition === "extended-169" && gameState.map.tileOccupation.getObjectsOnTile(currentTile).some((obj: any) =>
+                    (droppingVehicle || obj.isVehicle()) && obj.unitOrderTrait?.getCurrentTask?.() instanceof ParadropTask);
+                if (fallingHere) return false;
                 const groundObjects = gameState.map.getGroundObjectsOnTile(currentTile);
                 if (groundObjects.some((obj: any) => (obj.isVehicle() && obj.onBridge === onBridge) ||
                     (obj.isBuilding() && !obj.isDestroyed) ||
-                    (obj.isInfantry() && obj.stance === StanceType.Paradrop))) {
+                    (obj.isInfantry() && (this.passengerRules.type === ObjectType.Vehicle || obj.stance === StanceType.Paradrop)))) {
                     return false;
                 }
-                const freeSubCell = this.findFreeSubCell(gameState, currentTile);
-                if (!freeSubCell)
+                const isInfantry = this.passengerRules.type === ObjectType.Infantry;
+                const freeSubCell = isInfantry ? this.findFreeSubCell(gameState, currentTile) : 0;
+                if (freeSubCell == null)
                     return false;
                 this.passengerCount--;
-                const infantry = gameState.createUnitForPlayer(this.passengerRules, this.owner);
-                infantry.stance = StanceType.Paradrop;
-                infantry.position.tileElevation = this.pdPlane.tileElevation;
-                infantry.position.subCell = freeSubCell;
-                infantry.onBridge = onBridge;
-                if (infantry.rules.trainable &&
-                    this.owner.canProduceVeteran(infantry.rules)) {
-                    infantry.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
+                const passenger = gameState.createUnitForPlayer(this.passengerRules, this.owner);
+                if (isInfantry) passenger.stance = StanceType.Paradrop;
+                else passenger.zone = ZoneType.Air;
+                passenger.position.tileElevation = this.pdPlane.tileElevation;
+                passenger.position.subCell = freeSubCell;
+                passenger.onBridge = onBridge;
+                if (passenger.rules.trainable &&
+                    this.owner.canProduceVeteran(passenger.rules)) {
+                    passenger.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
                 }
-                gameState.spawnObject(infantry, currentTile);
-                infantry.unitOrderTrait.addTask(new ParadropTask(gameState).setCancellable(false));
+                gameState.spawnObject(passenger, currentTile);
+                passenger.unitOrderTrait.addTask(new ParadropTask(gameState).setCancellable(false));
             }
             else {
                 if (this.passengerCount <= 0) {

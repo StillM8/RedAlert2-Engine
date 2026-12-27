@@ -1,6 +1,11 @@
+import { weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
+import { effectiveShieldArmor, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
 import { ArmorType } from "@/game/type/ArmorType";
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import {readTarget,targetRef} from "@/game/gameobject/task/AttackTaskRefs";
+import {restoreRegisteredTask,type TaskStateContext} from "@/game/gameobject/task/TaskStateRegistry";
 import { AttackTask } from "@/game/gameobject/task/AttackTask";
 import { SideType } from "@/game/SideType";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -78,13 +83,6 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
     }
     selectDefaultWeapon(e: any): any {
         let i;
-        // Antares `NoAmmoWeapon`: a type that runs out of ammo falls back
-        // to another weapon. `NoAmmoAmount` is the ammo level at or below
-        // which the fallback applies; -1 means no fallback.
-        const fallback = this.resolveAresNoAmmoWeapon(e);
-        if (fallback) {
-            return fallback;
-        }
         if ((e.isInfantry() || e.isVehicle()) && (e.rules.deployFire || e.rules.isDesolator)) {
             const t = e.armedTrait?.getDeployFireWeapon();
             i = e.deployerTrait?.isDeployed()
@@ -92,6 +90,9 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                     ? t
                     : undefined
                 : [e.primaryWeapon, e.secondaryWeapon].find((e) => e !== t);
+        }
+        else if (this.hasAresNoAmmoOverride(e)) {
+            i = this.resolveAresNoAmmoWeapon(e);
         }
         else {
             i =
@@ -113,26 +114,13 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
      * slot (0 = primary, 1 = secondary). A negative index means no
      * fallback.
      */
-    private resolveAresNoAmmoWeapon(e: any): any {
+    private hasAresNoAmmoOverride(e: any): boolean {
         const rules = e.rules?.aresUnit?.reload;
-        if (!rules || rules.noAmmoWeapon < 0) {
-            return undefined;
-        }
-        const ammoTrait = e.ammoTrait;
-        if (!ammoTrait) {
-            return undefined;
-        }
-        if (ammoTrait.ammo > rules.noAmmoAmount) {
-            return undefined;
-        }
-        const index = rules.noAmmoWeapon;
-        if (index === 0) {
-            return e.primaryWeapon;
-        }
-        if (index === 1) {
-            return e.secondaryWeapon;
-        }
-        return undefined;
+        return !!rules && (rules.noAmmoWeapon === 0 || rules.noAmmoWeapon === 1) &&
+            !!e.ammoTrait && e.ammoTrait.ammo <= rules.noAmmoAmount;
+    }
+    private resolveAresNoAmmoWeapon(e: any): any {
+        return e.rules.aresUnit.reload.noAmmoWeapon === 0 ? e.primaryWeapon : e.secondaryWeapon;
     }
     selectWeaponVersus(e: any, t: any, i: any, r: boolean = false, s: boolean = false, retaliate: boolean = false): any {
         const a = t.tile;
@@ -156,18 +144,30 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                 r.find((e: any) => e.warhead.rules.airstrike)) {
                 r = r.filter((e: any) => e.warhead.rules.airstrike);
             }
+            // Phobos v0.4.0.2 ForceWeapon.Disguised chooses the ordinary
+            // weapon index from the target's logical disguise, even if the
+            // observer has detected it. Selection does not waive the usual
+            // targeting/armor checks or fall back if that forced weapon fails.
+            const forcedSlot=e.rules.phobosForceWeaponDisguised;
+            if (s.rules?.phobosEdition === "0.4.0.2" && (forcedSlot===0||forcedSlot===1) &&
+                t?.disguiseTrait?.isDisguised() && (t.isInfantry()||t.isVehicle()) && t.zone===ZoneType.Ground &&
+                !t.rules.naval && (e.isInfantry()||e.isVehicle()) && e.zone===ZoneType.Ground &&
+                !e.rules.naval && !e.rules.weaponCount && !e.rules.isGattling && !e.rules.gunner &&
+                !e.rules.deployFire && !e.rules.isDesolator && !e.rules.openTopped && !this.hasAresNoAmmoOverride(e)) {
+                const forced=forcedSlot===0?e.primaryWeapon:e.secondaryWeapon;
+                r=r.filter(w=>w===forced);
+            }
             if (!(n &&
                 t?.isAircraft() &&
                 t.missileSpawnTrait &&
                 t.zone !== ZoneType.Air)) {
-                const l = t?.isTechno() ? t.rules.armor : undefined;
                 for (const c of r) {
                     if (c.targeting.canTarget(t, i, s, a, n) &&
-                        (l === undefined || this.checkArmor(c.warhead.rules, l, {
+                        this.canTargetArmor(c.warhead.rules, t, {
                             forceFire: a,
                             passiveAcquire: n,
                             retaliate,
-                        }))) {
+                        })) {
                         return c;
                     }
                 }
@@ -190,6 +190,9 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                         ? e.primaryWeapon
                         : e.secondaryWeapon,
             ];
+        }
+        else if (this.hasAresNoAmmoOverride(e)) {
+            r = [this.resolveAresNoAmmoWeapon(e)];
         }
         else if (e.isBuilding() && e.garrisonTrait) {
             r = e.garrisonTrait.isOccupied()
@@ -245,6 +248,13 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         }
         return true;
     }
+    private effectiveArmor(warhead: ShieldWarheadFilter, target: any): ArmorType {
+        const shield = target.phobosShieldTrait;
+        return effectiveShieldArmor(target.rules.armor,shield?.isActive() ? shield.definition : undefined,warhead);
+    }
+    canTargetArmor(warhead: any, target: any, mode: { forceFire?: boolean; passiveAcquire?: boolean; retaliate?: boolean }): boolean {
+        return !target?.isTechno() || this.checkArmor(warhead, this.effectiveArmor(warhead, target), mode);
+    }
     checkArmor(e: any, t: ArmorType, mode: { forceFire?: boolean; passiveAcquire?: boolean; retaliate?: boolean } = {}): boolean {
         if (e.ivanBomb || e.bombDisarm || e.nukeMaker) {
             return true;
@@ -265,6 +275,8 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             attackState: this.attackState,
             passiveScanCooldownTicks: this.passiveScanCooldownTicks,
             currentTargetId: this.currentTarget?.obj?.id ?? this.currentTarget?.id ?? null,
+            ...(this.currentTarget?.getBridgeMode ? { preciseTarget:targetRef(this.currentTarget,this.attackState===AttackState.JustFired) } : {}),
+            opportunity:this.opportunityFireTask?.getDeterministicState?.()??null,
             retaliateTargetId: this.retaliateTarget?.id ?? null,
             distributedFireHistory: [...this.distributedFireHistory.entries()]
                 .map(([object, tick]) => [object?.id, tick])
@@ -280,13 +292,23 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             !Array.isArray((state as any).distributedFireHistory)) {
             throw new Error("Invalid attack state");
         }
+        const payload=state as any;
+        const ctx=context as TaskStateContext;
+        const precise=payload.preciseTarget===undefined?undefined:readTarget(payload.preciseTarget,ctx,"attack trait target",payload.attackState===AttackState.JustFired);
+        if(precise && (precise.obj?.id??null)!==payload.currentTargetId) throw new Error("Invalid attack target identity");
+        let opportunity=this.opportunityFireTask; // old snapshots could only rely on replay catch-up for this task
+        if(payload.opportunity!==undefined) {
+            if(payload.opportunity!==null && payload.opportunity.type!=="attack") throw new Error("Unsupported opportunity fire task");
+            opportunity=payload.opportunity===null?undefined:restoreRegisteredTask(payload.opportunity,ctx);
+        }
+        this.opportunityFireTask=opportunity;
         this.disabled = (state as any).disabled;
         this.attackState = (state as any).attackState;
         this.passiveScanCooldownTicks = (state as any).passiveScanCooldownTicks;
         const currentTargetObject = (state as any).currentTargetId === null ? undefined : context.resolveObjectById?.((state as any).currentTargetId);
-        this.currentTarget = currentTargetObject && (context as any).createTarget
+        this.currentTarget = precise ?? (currentTargetObject && (context as any).createTarget
             ? (context as any).createTarget(currentTargetObject, currentTargetObject.tile)
-            : currentTargetObject;
+            : currentTargetObject);
         this.retaliateTarget = (state as any).retaliateTargetId === null ? undefined : context.resolveObjectById?.((state as any).retaliateTargetId);
         if ((state as any).currentTargetId !== null && !this.currentTarget && context.strict) {
             throw new Error("Cannot restore attack target: unresolved");
@@ -306,6 +328,8 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             this.passiveScanCooldownTicks,
             this.currentTarget?.obj?.id ?? this.currentTarget?.id ?? -1,
             this.retaliateTarget?.id ?? -1,
+            ...(this.currentTarget?.getBridgeMode ? [JSON.stringify(targetRef(this.currentTarget,this.attackState===AttackState.JustFired))] : []),
+            ...(this.opportunityFireTask ? [JSON.stringify(this.opportunityFireTask.getDeterministicState())] : []),
             ...[...this.distributedFireHistory.entries()].map(([object, tick]) => [object?.id ?? -1, tick]).sort((a, b) => a[0] - b[0]).flat(),
         ]);
     }
@@ -437,7 +461,8 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         if ((!e.owner.isCombatant() && e.rules.needsEngineer) ||
             !e.rules.canPassiveAquire ||
             !e.primaryWeapon ||
-            (e.ammoTrait && !e.ammoTrait.ammo && e.rules.manualReload)) {
+            (e.ammoTrait && !e.ammoTrait.ammo && e.rules.manualReload &&
+                !this.getAvailableWeapons(e, true, false).some(w => weaponHasAmmo(e, w)))) {
             return false;
         }
         if (e.mindControllerTrait?.isAtCapacity()) {
@@ -463,8 +488,10 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             t.areFriendly(e, r) ||
             !e.rules.canRetaliate ||
             !e.primaryWeapon ||
-            (e.ammoTrait && !e.ammoTrait.ammo && e.rules.manualReload) ||
+            (e.ammoTrait && !e.ammoTrait.ammo && e.rules.manualReload &&
+                !this.getAvailableWeapons(e, true, false).some(w => weaponHasAmmo(e, w))) ||
             s.rules.temporal ||
+            s.rules.phobosNonprovocative ||
             r.rules.missileSpawn ||
             e.unitOrderTrait.hasTasks() ||
             !t.isValidTarget(r) ||
@@ -561,25 +588,22 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         if (!rules) {
             return true;
         }
-        const isHumanControlled = e.owner?.isControlledByHuman?.() === true;
-        const isGuarding = e.guardMode === true;
-        if (!isHumanControlled || !isGuarding) {
-            return true;
-        }
-        if (!rules.guard) {
-            return false;
-        }
-        if (!rules.cloak) {
-            if (e.cloakableTrait?.isCloakable?.() === true) {
-                return false;
-            }
-        }
+        // Player represents remote human commanders as well as the local
+        // one. IsControlledByHuman is a native API, not an engine method.
+        if (!e.isUnit() || e.owner.isAi || !e.owner.isCombatant()) return true;
+        // guardMode=true is *area guard* here. While an explicit task is
+        // running (including opportunity fire on the move) this is not
+        // the ordinary idle Guard mission targeted by the Ares hook.
+        if (e.guardMode || e.unitOrderTrait.hasTasks()) return true;
+        if (!rules.guard) return false;
+        if (!rules.cloak && (e.cloakableTrait?.isCloakable() ||
+            e.veteranTrait?.hasVeteranAbility(VeteranAbility.CLOAK))) return false;
         return true;
     }
     computeThreat(e: any, t: any, i: any, r: number, s: any): number {
         let n = [e.primaryWeapon, e.secondaryWeapon]
             .filter(isNotNullOrUndefined)
-            .map((e) => e.warhead.rules.verses.get(t.rules.armor) ?? 0)
+            .map((e) => e.warhead.rules.verses.get(this.effectiveArmor(e.warhead.rules, t)) ?? 0)
             .reduce((e, t) => Math.max(e, t), 0) *
             s.targetEffectivenessCoefficientDefault;
         if (e.attackTrait?.currentTarget?.obj === t) {
@@ -589,7 +613,7 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             e.rules.specialThreatValue *
                 s.targetSpecialThreatCoefficientDefault;
         n +=
-            (i.warhead.rules.verses.get(e.rules.armor) ?? 0) *
+            (i.warhead.rules.verses.get(this.effectiveArmor(i.warhead.rules, e)) ?? 0) *
                 s.myEffectivenessCoefficientDefault;
         n +=
             (e.healthTrait.health / 100) *

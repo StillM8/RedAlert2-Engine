@@ -194,6 +194,13 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const appMessageLogRef = useRef<any[]>([]);
 
     const supported = typeof RTCPeerConnection !== 'undefined';
+    // Entering a LAN waiting room is not an intent to compose chat. Avoid
+    // triggering a soft keyboard on touch devices (including Android WebViews
+    // which can report an unexpected primary pointer). Mouse/keyboard-only
+    // clients keep their existing initial focus.
+    const initialChatFocus = !(navigator.maxTouchPoints > 0 ||
+        window.matchMedia?.('(pointer: coarse)').matches ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
 
     const appendMessage = (message: UiChatMessage) => {
         chatHistory.addChatMessage(message);
@@ -642,7 +649,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                 <div className="lan-waiting-main">
                     {formProps ? (
                         <div className="lan-room-form-shell lan-room-form-shell-compact">
-                            <LobbyForm {...formProps} beforeChatContent={waitingStatusStrip} />
+                            <LobbyForm {...formProps} initialChatFocus={initialChatFocus} beforeChatContent={waitingStatusStrip} />
                         </div>
                     ) : (
                         <div className="lan-panel lan-room-loading-panel lan-room-loading-panel-compact">

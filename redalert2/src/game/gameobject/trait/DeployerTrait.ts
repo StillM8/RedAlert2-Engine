@@ -1,3 +1,4 @@
+import { weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { StanceType } from "../infantry/StanceType";
 import { NotifyTick } from "./interface/NotifyTick";
 enum DeployFireState {
@@ -161,7 +162,7 @@ export class DeployerTrait implements NotifyTick {
                     this.deployFireDelay--;
                     return;
                 }
-                if (gameObject.ammo === 0) {
+                if (!weaponHasAmmo(gameObject, this.deployWeapon)) {
                     return;
                 }
                 if (this.computeDeployFireCooldown(this.deployWeapon, context) > 0) {
@@ -183,6 +184,10 @@ export class DeployerTrait implements NotifyTick {
             }
             if (this.deployFireState === DeployFireState.Firing) {
                 gameObject.isFiring = false;
+                if (!weaponHasAmmo(gameObject, this.deployWeapon)) {
+                    this.deployFireState = DeployFireState.PreparingToFire;
+                    return;
+                }
                 const bridge = gameObject.onBridge
                     ? context.map.tileOccupation.getBridgeOnTile(gameObject.tile)
                     : undefined;

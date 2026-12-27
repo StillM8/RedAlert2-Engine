@@ -6,7 +6,7 @@
 
 1. Under **Match files**, open the `spawn.ini` that your CnCNet launcher generated for a multiplayer match. Name, map, seed, game protocol and roster are shown locally. No file or player name is uploaded. The parser does not open any address or path named by a file.
 2. Optionally open the **original map file** to compare its bytes with `[Settings]MapSHA1`. The official XNA launcher fingerprints the selected original map, *before* generating `spawnmap.ini`; do not select the latter. If the digest is absent or unusable the check is unavailable, not a pass. This check does not vouch for anyone's identity or for the rest of the installation.
-3. Optionally load another player’s `spawn.ini` from the same match. We compare match ID, seed, game protocol and timing, roster (including spectators), AI count, house assignments and alliances, scenario, declared game options, and map fingerprint when supplied. The two players’ local names/host flags and endpoint settings differ by design. Unknown Settings options are compared conservatively and named; unverified fields are not silently declared compatible. Locale/display labels and options outside the supported sections can require manual review. Each match may have 2–8 human slots, including observers; humans and AI together cannot exceed eight. Files are limited to 256 KiB (INI) and 64 MiB (map).
+3. Optionally load another player’s `spawn.ini` from the same match. We compare match ID, seed, game protocol and timing, roster (including spectators), AI count, house assignments and alliances, scenario, declared game options, and map fingerprint when supplied. The two players’ local names/host flags and endpoint settings differ by design; for two explicit IPv4 loopback bridge launch files, game-facing player IDs must agree by roster identity, while each local bridge socket port may differ. Unknown Settings options are compared conservatively and named; unverified fields are not silently declared compatible. Locale/display labels and options outside the supported sections can require manual review. Each match may have 2–8 human slots, including observers; humans and AI together cannot exceed eight. Files are limited to 256 KiB (INI) and 64 MiB (map).
 4. **Server directory** → **Load public tunnel list** is optional and requests only the public directory and aggregate status; selecting a relay does **not** open a game connection. The launch-file check needs neither a server nor an account.
 
 **Native recording** opens a YRRP v1 replay and checks the launch setup that was actually recorded. Unlike the original-map fingerprint, it can compare the **generated map bytes** that the game received. An optional recorded-order inspector reads supported native commands, with the recorded frame, scheduled frame and numeric targets; it does not execute them. Open `/?tool=cncnet` to use these same tools before installing any retail assets. [Inspect recordings offline](CnCNetNativeRecordings.md).
@@ -83,7 +83,7 @@ establish UI → global forced options → mode → official map sections →
 optional numeric map Credits/UnitCount precedence. The native launcher
 also handles extra map INIs, mode/global/checkbox code, object remaps,
 starting-location changes and its own serialization. The checked-in
-simple projection rejects unsupported inheritance/remap directives; it
+simple projection rejects unsupported inheritance and unresolved include directives; it
 does not generate a native launchable session. The version-specific
 `MapCodeININame` selection is not interchangeable with newer metadata keys.
 
@@ -120,3 +120,118 @@ implied here.
 The public test fixtures contain authored stand-ins, not original archive
 or metadata contents. Installation-specific measurements and manifests
 are intentionally not included in these source docs.
+
+### Pre-placed objects in generated maps (XNA 2.12.10)
+
+The offline checker can compare the five object lists from a locally generated map with
+the expected result of caller-supplied map-code layers. This checks a different fact
+than whole-file identity: **which objects, in what creation order, with what row data**.
+From `redalert2/`:
+
+```sh
+bun scripts/qualify-cncnet-replay.ts map-code-compare SOURCE.map GENERATED.ini MODE.ini GLOBAL.ini MP-GLOBAL.ini
+bun test src/test/network/CnCNetMapCode.test.ts
+bun scripts/qualify-cncnet-map-code.ts  # compiled, asset-free Chromium match test
+```
+
+Choose only the layers actually used, in launcher order. The
+[pinned XNA map writer](https://github.com/CnCNet/xna-cncnet-client/blob/01c8f48e5842b98cc51dd5ab1d1cf3a11c2a598d/DXMainClient/DXGUI/Multiplayer/GameLobby/GameLobbyBase.cs)
+applies mode code, global code, multiplayer-only global code, selected checkboxes and
+dropdowns. This command does not derive the selections or open files referenced by an INI.
+Supply already-resolved source data and plain overlays. Unsupported directives, unexpanded
+inheritance, noncanonical/ambiguous object sections, duplicate keys, ambiguous case-folds, or a
+pair with no comparable rows are not positive results. The CLI accepts UTF-8, up to 32
+overlays, and at most 64 MiB across all inputs.
+
+At each layer the
+[pinned MapCodeHelper](https://github.com/CnCNet/xna-cncnet-client/blob/01c8f48e5842b98cc51dd5ab1d1cf3a11c2a598d/DXMainClient/DXGUI/Multiplayer/GameLobby/MapCodeHelper.cs)
+processes Aircraft, Infantry, Units, Structures and Terrain. The helper matches a row by
+case-sensitive object ID (entire value for terrain, second field otherwise).
+A replacement substitutes that literal throughout the matched row, not just the type field.
+A removal keeps the numbered key with an empty value. Each later rule sees previous changes;
+ordinary entries in the same overlay are merged **after** the replacements. The map reader
+now skips removed aircraft and terrain rather than trying to instantiate them.
+
+Exit 0 means the ordered pre-placed entries agreed; 1 identifies the first differing
+object section and ordinal; 2 is an invalid or inconclusive check. Matching rows do not
+check waypoints, supplemental files, encoding/serialization, rules, money, RNG or native
+network behavior. The compiler/browser test starts two actual engine simulations using
+the generic skirmish loader and an authored flat terrain descriptor: one map projected from
+two overlays and another independently authored generated map selected in a browser file
+input. In both, the remapped owned scout receives a normal move order. No stock launcher,
+commercial content or online CnCNet game is involved.
+
+
+## Local bridge game-facing identity gate
+
+The pinned XNA launcher
+[e0a7063 V3 host assignment](https://github.com/CnCNet/xna-cncnet-client/blob/e0a70632eb48ef3b21a1f2ad9853e6f9b5527761/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelNegotiationManager.cs#L795-L817)
+and [peer application](https://github.com/CnCNet/xna-cncnet-client/blob/e0a70632eb48ef3b21a1f2ad9853e6f9b5527761/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelNegotiationManager.cs#L761-L791)
+derive the same game identity for each player from the host's agreed order.
+Its [match session](https://github.com/CnCNet/xna-cncnet-client/blob/e0a70632eb48ef3b21a1f2ad9853e6f9b5527761/DXMainClient/DXGUI/Multiplayer/GameLobby/CnCNetGameLobby.cs#L2365-L2387)
+passes a local bridge UDP socket and the player's game ID separately. The
+[pinned spawner's envelope](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/NetHack.cpp#L98-L155)
+carries sender and intended recipient independently of the socket; the
+native reader requires the destination ID to match.
+
+Two explicit local-bridge launch files therefore cannot be considered
+consistent if the same named player is assigned different game-facing IDs.
+The comparator now checks this map independently of each machine's
+`[Tunnel]Port`, the order of `OtherN` sections, and which player is local.
+It uses only complete, uniquely identified literal IPv4 loopback bridge
+declarations; legacy/non-loopback, missing or ambiguous IDs are explicitly
+unchecked. It neither forces every old launcher to use the pinned
+48000-minus-position allocation nor infers this route for native
+recording comparisons. File-supplied addresses are never contacted.
+
+The authored test constructs two actual local UDP sockets and uses the
+existing game-envelope writer and reader with inert bytes, matching and
+mismatched declared IDs. Both directions deliver the matching fixtures;
+the project's reader rejects wrong recipient or unknown source on the
+mismatched pair, even though the rest of the launch setup agrees. This is
+a local envelope diagnostic, not execution of native game code or traffic
+to a CnCNet service.
+
+## Remaining evidence before claiming stock-client multiplayer
+
+The offline tools above are intentionally narrower than the release goal.
+When authorized owned installations and a private test environment become
+available, establish the following in this order:
+
+1. Pin an unchanged stock installation, exact RA2/YR executable and spawner
+   build, launcher version, and chosen base/mod package identity. Use the
+   version-appropriate launch/spawn-map observations and supplied assets;
+   do not equate newer YRRP files with older installed launch/recording
+   formats. Resolve all map, rules, options, roster, start-cell, alliance
+   and scenario prerequisites. Keep any unknown/unsupported fields visible.
+2. Obtain owner-controlled stock baselines locally, not by collecting
+   strangers' network traffic. Use two consenting reference installations
+   in an isolated environment under the applicable permitted interfaces.
+   Preserve exact launch files (redact private addresses before sharing),
+   generated map bytes, supported ordinary order observations, versioned
+   replay/diagnostic data, and the native phase/frame evidence. If the
+   installed build cannot emit the documented recording format, that
+   specific observation remains blocked; do not substitute authored files.
+3. Rehearse both engines independently from the same declared initial
+   setup. Bind native houses/objects by independently observed identities,
+   not numerical coincidences. Establish real tick and order-processing
+   alignment, RNG/draw progression, pathfinding, economy, combat, deploy,
+   AI and ownership/lifecycle behavior. Add missing event semantics
+   only when captured evidence supports them. Compare independent state
+   observations at the corresponding phase; a matching truncated checksum,
+   authored fixture, or shared map digest alone is not enough.
+4. Qualify actual permitted transport/service integration separately from
+   simulation. Retain original identity, integrity and version checks.
+   Demonstrate correct framing, timing, reliability, failure/reconnect and
+   player-drop behavior with the project's own identity, without pretending
+   to be a stock launcher or bypassing authentication. A local UDP fixture
+   or replay reader does not establish the native network protocol.
+5. Only after those gates, arrange an explicitly authorized, consenting
+   private mixed-engine match in an isolated supported environment.
+   Compare both sides' independent state and order evidence through
+   ordinary and error paths. Public/ranked service participation is not
+   an implied next step and remains outside qualification.
+
+Until this evidence exists, report individually verified offline format,
+launch, replay, envelope and authored-engine behavior, not a percentage
+of live compatibility or a claim that a stock client can already play.

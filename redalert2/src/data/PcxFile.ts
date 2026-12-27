@@ -25,6 +25,13 @@ export class PcxFile {
             throw new Error("PcxFile constructor: Unsupported source type.");
         }
         const pcxData = new Uint8Array(dataViewProvider.buffer, dataViewProvider.byteOffset, dataViewProvider.byteLength);
+        // The decoder starts header parsing from its constructor. A bad
+        // signature rejects an internal Promise even when decode() then
+        // throws synchronously, bypassing optional-art callers' catch blocks.
+        // Check the fixed PCX header boundary before invoking the decoder.
+        if (pcxData.length < 128 || pcxData[0] !== 10) {
+            throw new Error("Invalid or truncated PCX header.");
+        }
         const pcxParser = new PcxJs(pcxData);
         const decoded = pcxParser.decode();
         if (!decoded || !decoded.pixelArray) {

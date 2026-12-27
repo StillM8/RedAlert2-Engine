@@ -1,4 +1,6 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 export class AudioVisualRules {
+    public npatchShakeThreshold=0;
     private ini: any;
     private ambientChangeRate: number = 0;
     private ambientChangeStep: number = 0;
@@ -51,6 +53,7 @@ export class AudioVisualRules {
     private nukeTakeOff: string = '';
     private deadBodies: string[] = [];
     private wake: string = '';
+    public bombParachute?: string;
     private parachute: string = '';
     private moveFlash: string = '';
     private warpOut: string = '';
@@ -79,7 +82,7 @@ export class AudioVisualRules {
     public cloakingStages: number = 9;
     /** Ares `[AudioVisual] DecloakSound`; overrides CloakSound when authored. */
     public decloakSound: string = '';
-    readIni(ini: any, generalIni?: any): AudioVisualRules {
+    readIni(ini: any, generalIni?: any, npatchEdition: NpatchEdition = "none"): AudioVisualRules {
         this.ini = ini;
         // YR's rulesmd.ini omits many [AudioVisual] keys that RA2's rules.ini
         // defines — the original YR binary hardcodes their defaults. Every
@@ -90,6 +93,7 @@ export class AudioVisualRules {
             const value = ini.getArray(key);
             return value && value.length ? value : fallback;
         };
+        this.npatchShakeThreshold = npatchEdition==="extended-169" ? ini.getNumber("ShakeScreen",0) : 0;
         this.ambientChangeRate = ini.getNumber("AmbientChangeRate");
         this.ambientChangeStep = ini.getNumber("AmbientChangeStep");
         this.behind = str("Behind", "BEHIND");
@@ -131,7 +135,8 @@ export class AudioVisualRules {
         this.nukeTakeOff = str("NukeTakeOff", "NUKETO");
         this.deadBodies = arr("DeadBodies", ["DEATH_A", "DEATH_B", "DEATH_C", "DEATH_D", "DEATH_E", "DEATH_F"]);
         this.wake = str("Wake", "WAKE1");
-        this.parachute = str("Parachute", "PARACH");
+        this.parachute = npatchEdition === "extended-169" ? generalIni?.getString("Parachute")?.trim() || "PARACH" : str("Parachute", "PARACH");
+        this.bombParachute = npatchEdition === "extended-169" ? generalIni?.getString("BombParachute")?.trim() || undefined : undefined;
         this.moveFlash = str("MoveFlash", "RING");
         this.warpOut = str("WarpOut", "WARPOUT");
         this.warpAway = str("WarpAway", "WARPAWAY");
@@ -150,7 +155,10 @@ export class AudioVisualRules {
         this.firestormAirAnim = str("FirestormAirAnim", "FSAIR");
         this.cloakSound = str("CloakSound", "NavalUnitEmerge");
         this.cloakingStages = ini.getNumber("CloakingStages", 9);
-        this.decloakSound = str("DecloakSound");
+        // #169 F14 specifies an AudioVisual-only uncloak override; if absent,
+        // presentation falls back to CloakSound. A same-spelled General key
+        // must not mask that fallback. Leave the existing other profiles alone.
+        this.decloakSound = npatchEdition === "extended-169" ? ini.getString("DecloakSound") : str("DecloakSound");
         return this;
     }
 }

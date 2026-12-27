@@ -1,3 +1,4 @@
+import { isPhobosVariableEvent } from "@/extensions/phobos/MissionVariables";
 import { TriggerEventType } from "@/data/map/trigger/TriggerEventType";
 import { houseReferenceMatches, resolveTriggerHousePlayer } from "@/game/trigger/HouseReference";
 
@@ -28,6 +29,8 @@ const standingEventTypes = new Set<number>([
     TriggerEventType.TechTypeExists,
     TriggerEventType.TechTypeDoesNotExist,
     TriggerEventType.ReverseEngineered,
+    TriggerEventType.PhobosHouseOwnsTechno,
+    TriggerEventType.PhobosHouseLacksTechno,
     TriggerEventType.HouseOwnsTechnoType,
     TriggerEventType.HouseDoesNotOwnTechnoType,
     TriggerEventType.TechnoTypeDoesNotExistMoreThan,
@@ -76,7 +79,7 @@ export function isTemporalTriggerEvent(event: any): boolean {
     if (type === 3 || type === 18) {
         return false;
     }
-    return Number.isSafeInteger(type) && !standingEventTypes.has(type);
+    return Number.isSafeInteger(type) && !standingEventTypes.has(type) && !isPhobosVariableEvent(type);
 }
 
 export function canRememberTriggerEvent(event: any): boolean {

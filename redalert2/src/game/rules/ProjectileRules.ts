@@ -27,6 +27,8 @@ export class ProjectileRules extends ObjectRules {
     public firersPalette!: boolean;
     public ballisticScatterMin?: number;
     public ballisticScatterMax?: number;
+    /** NPatch #169 ScatterRadius; consumed only on its explicit edition. */
+    public npatchScatterRadius?: number;
     public flakScatter!: boolean;
     public inaccurate!: boolean;
     public inviso!: boolean;
@@ -94,6 +96,9 @@ export class ProjectileRules extends ObjectRules {
         this.ballisticScatterMax = this.ini.has("BallisticScatter.Max")
             ? this.ini.getNumber("BallisticScatter.Max")
             : undefined;
+        const npatchScatterRadius = this.ini.getNumber("ScatterRadius");
+        this.npatchScatterRadius = Number.isFinite(npatchScatterRadius) && npatchScatterRadius > 0
+            ? npatchScatterRadius : undefined;
         this.flakScatter = this.ini.getBool("FlakScatter");
         this.inaccurate = this.ini.getBool("Inaccurate");
         this.inviso = this.ini.getBool("Inviso");

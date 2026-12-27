@@ -495,45 +495,6 @@ export function hasAresTechnoUnitField(section: AresUnitSectionLike, key: string
 export { hasEntry as hasAresTechnoUnitEntry };
 
 /**
- * Antares `FactoryPlant.Multiplier` scales how strongly the house's
- * production bonus applies to a type.
- *
- * Antares computes the effective cost multiplier as
- *
- *     bonus  = 1.0 - <the house's cost multiplier for this category>
- *     mult   = 1.0 - bonus * FactoryPlant_Multiplier
- *
- * so a multiplier of 1 keeps the house's bonus at full strength and a
- * multiplier of 0 removes it entirely. The engine has no per-house cost
- * multipliers, so the bonus is 0 and the authored multiplier only ever
- * scales the type's own cost. Content that authors the key therefore gets a
- * proportionally cheaper (or, with a negative value, more expensive) type,
- * and content that does not author it keeps the retail cost.
- */
-export function resolveAresFactoryPlantCost(type: { cost?: number; aresUnit?: AresTechnoUnitRules } | undefined, house?: any): number {
-    const baseCost = Number(type?.cost ?? 0);
-    if (!Number.isFinite(baseCost)) {
-        return 0;
-    }
-    const multiplier = type?.aresUnit?.other.factoryPlantMultiplier;
-    if (multiplier === undefined || multiplier === ARES_DEFAULT_FACTORY_PLANT_MULTIPLIER) {
-        return baseCost;
-    }
-    const bonus = 1.0 - resolveAresHouseCostMultiplier(type, house);
-    const effective = 1.0 - bonus * multiplier;
-    return Math.max(0, Math.floor(baseCost * effective));
-}
-
-/**
- * The house's cost multiplier for the category of the given type. The
- * engine has no per-house cost modifiers, so this is always 1.
- */
-function resolveAresHouseCostMultiplier(type: any, house: any): number {
-    const mult = house?.country?.rules?.aresFactoryPlantCostMult;
-    return typeof mult === "number" && Number.isFinite(mult) ? mult : 1;
-}
-
-/**
  * Antares `TurretROT`: the turret rotation rate of a type, overriding its
  * ROT. Antares stores the value in the same 0..255 rotation units the
  * retail ROT uses, so it is converted to degrees per tick the same way.

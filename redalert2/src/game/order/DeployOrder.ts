@@ -4,6 +4,8 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { PointerType } from "@/engine/type/PointerType";
 import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { DeployIntoTask } from "@/game/gameobject/task/morph/DeployIntoTask";
+import { NpatchTrueConversionTask } from "@/game/gameobject/task/morph/NpatchTrueConversionTask";
+import { wantsNpatchTrueConversion, unresolvedNpatchConversionTarget, resolveNpatchGroundConversion } from "@/extensions/npatch/TrueConversion";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { UnitDeployUndeployEvent } from "@/game/event/UnitDeployUndeployEvent";
@@ -48,7 +50,7 @@ export class DeployOrder extends Order {
             return false;
         }
         const sourceObject = this.sourceObject;
-        return !!((sourceObject.isInfantry() &&
+        return !!((sourceObject.isBuilding()&&sourceObject.tunnelTrait) || (sourceObject.isInfantry() &&
             sourceObject.deployerTrait &&
             ![StanceType.Cheer].includes(sourceObject.stance)) ||
             (sourceObject.isVehicle() && sourceObject.deployerTrait) ||
@@ -62,15 +64,21 @@ export class DeployOrder extends Order {
     }
     /** A transport unload is not a morph. Never resolve a missing building
      * merely because an INI section or a different-type object shares its name. */
+    isNpatchTrueConversion(): boolean {
+        return wantsNpatchTrueConversion(this.game, this.sourceObject);
+    }
     unresolvedMorphTarget(): string | undefined {
         const source = this.sourceObject;
+        if (this.isNpatchTrueConversion()) return unresolvedNpatchConversionTarget(this.game, source);
         const target = source?.rules?.deploysInto;
         if (!target || !source.isVehicle() || source.transportTrait) return undefined;
         return this.game.rules.hasObject(target, ObjectType.Building) ? undefined : target;
     }
     isAllowed(): boolean {
         const sourceObject = this.sourceObject;
+        if(sourceObject.isBuilding()&&sourceObject.tunnelTrait)return sourceObject.tunnelTrait.canEject();
         if (this.unresolvedMorphTarget() !== undefined) return false;
+        if (this.isNpatchTrueConversion()) return !!resolveNpatchGroundConversion(this.game, sourceObject);
         if (sourceObject.isVehicle() && sourceObject.transportTrait) {
             return !!(sourceObject.transportTrait.allowsManualUnload?.() !== false &&
                 sourceObject.transportTrait.units.length &&
@@ -108,6 +116,10 @@ export class DeployOrder extends Order {
     }
     process(): Task[] | undefined {
         const sourceObject = this.sourceObject;
+        if(sourceObject.isBuilding()&&sourceObject.tunnelTrait)return [new CallbackTask(()=>sourceObject.tunnelTrait.ejectAll(this.game))];
+        if (this.isNpatchTrueConversion()) {
+            return this.isAllowed() ? [new NpatchTrueConversionTask(this.game)] : undefined;
+        }
         if (sourceObject.isVehicle() && sourceObject.transportTrait) {
             return sourceObject.transportTrait.allowsManualUnload?.() === false
                 ? undefined

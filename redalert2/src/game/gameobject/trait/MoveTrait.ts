@@ -1,5 +1,8 @@
 import { fnv32aStrings } from "@/util/math";
 import { scalarStateHash, STATE_HASH_HOST_KEYS } from "@/util/stateHash";
+import { captureMovePathLayer, resolveMovePathNode, sameMovePathNode, type MovePathLayer } from "./MovePathIdentity";
+import { Vector2 } from "@/game/math/Vector2";
+import {captureGroundLocomotorKind,rebuildGroundLocomotor,type GroundLocomotorKind} from "@/game/gameobject/locomotor/GroundLocomotorCheckpoint";
 
 /** A path cell, serialized by map coordinates rather than by tile identity. */
 export interface MoveTraitPathCellState {
@@ -22,6 +25,9 @@ export interface MoveTraitState {
     lastTargetOffset?: unknown;
     /** Private locomotor phase/cursor/velocity-turn state; patched onto the live locomotor. */
     locomotorState?: unknown;
+    /** Exact typed ground codec or explicit absence; omitted in older or
+     * unsupported locomotor descriptors. */
+    locomotorKind?: GroundLocomotorKind | null;
     /**
      * Legacy presence markers. Version-1 snapshots written before in-flight
      * path restore existed carry only these two counts; strict restore still
@@ -36,6 +42,15 @@ export interface MoveTraitState {
      */
     reservedPathNodes?: MoveTraitPathCellState[];
     currentWaypoint?: MoveTraitPathCellState | null;
+    /** Optional exact node shapes and shared waypoint/reservation reference.
+     * Older v1 snapshots keep their original approximate descriptor. */
+    pathIdentity?: {
+        reservationLayers: MovePathLayer[];
+        waypointLayer: MovePathLayer | null;
+        waypointReservationIndex: number;
+    };
+    /** Last passable terrain multiplier used after entering a blocked tile. */
+    lastTileSpeed?: number | null;
 }
 
 function capturePathCell(cell: any): MoveTraitPathCellState | null {
@@ -143,6 +158,7 @@ import { applyAresCrushDamage } from "@/extensions/ares/AresCrush";
 interface GameObject {
     rules: any;
     veteranTrait?: any;
+    disguiseTrait?: { getMovementSpeedOverride?(rules: any): number | undefined };
     aresAttachEffectTrait?: {
         getAggregateMultipliers(): AresAttachEffectAggregateInput;
     };
@@ -201,6 +217,8 @@ interface PathNode {
     onBridge?: any;
 }
 interface Waypoint {
+    tile:any;
+    onBridge?:any;
 }
 export enum MoveState {
     Idle = 0,
@@ -243,8 +261,10 @@ export class MoveTrait {
     private lastVelocity?: Vector3;
     private lastMoveResult?: MoveResult;
     private lastTeleportTick?: number;
+    public lastTileSpeed?: number;
     get baseSpeed(): number {
-        const baseSpeed = this.gameObject.rules.speed *
+        const disguiseSpeed = this.gameObject.disguiseTrait?.getMovementSpeedOverride?.(this.gameObject.rules);
+        const baseSpeed = (disguiseSpeed ?? this.gameObject.rules.speed) *
             (this.gameObject.veteranTrait?.getVeteranSpeedMultiplier() ?? 1) *
             this.gameObject.crateBonuses.speed *
             (this.gameObject.isVehicle() &&
@@ -279,6 +299,7 @@ export class MoveTrait {
             this.collisionState,
             this.lastTeleportTick ?? -1,
             this.lastMoveResult ?? -1,
+            this.lastTileSpeed ?? -1,
             scalarStateHash("velocity", this.velocity),
             scalarStateHash("lastVelocity", this.lastVelocity),
             scalarStateHash("waypoint", this.currentWaypoint),
@@ -289,10 +310,10 @@ export class MoveTrait {
     }
 
     /**
-     * Versioned movement slice (the Locomotors row of
-     * docs/DeterministicStateCoverage.md). Path reservations and waypoints are
-     * live pathfinding references: they are counted, never fabricated, and
-     * strict restore refuses snapshots holding them (restore only at rest).
+     * Versioned movement slice: canonical path nodes preserve not only their
+     * tile/layer but property shape and the shared waypoint/reservation identity.
+     * A matching old-format snapshot remains readable, without claiming that
+     * its absent reference information can reconstruct arbitrary active tasks.
      */
     captureState(): MoveTraitState {
         return {
@@ -306,25 +327,32 @@ export class MoveTrait {
             lastVelocity: serializeScalarTree(this.lastVelocity),
             lastTeleportTick: this.lastTeleportTick,
             lastMoveResult: this.lastMoveResult,
+            lastTileSpeed: this.lastTileSpeed??null,
             lastTargetOffset: serializeScalarTree(this.lastTargetOffset),
             locomotorState: this.locomotor ? serializeScalarTree(this.locomotor) : undefined,
+            locomotorKind: captureGroundLocomotorKind(this.gameObject,this.locomotor),
             reservedPathNodes: this.reservedPathNodes
                 .map(capturePathCell)
                 .filter((cell): cell is MoveTraitPathCellState => cell !== null),
             currentWaypoint: capturePathCell(this.currentWaypoint),
+            pathIdentity: {
+                reservationLayers: this.reservedPathNodes.map(captureMovePathLayer),
+                waypointLayer: this.currentWaypoint ? captureMovePathLayer(this.currentWaypoint) : null,
+                waypointReservationIndex: this.currentWaypoint ? this.reservedPathNodes.indexOf(this.currentWaypoint) : -1,
+            },
         };
     }
 
     /**
-     * Transactional restore: identity markers and locomotor presence resolve
-     * before any mutation. Strict mode additionally refuses in-flight path
-     * state on either side of the restore.
+     * Transactional trait restore: identity markers, node bindings and typed
+     * locomotor reconstruction validate before modifying the live trait.
+     * Counts-only in-flight legacy payloads cannot reconstruct a route.
      */
-    validateState(state: unknown, options: { strict?: boolean } = {}): MoveTraitState {
+    validateState(state: unknown, options: { strict?: boolean; game?:any } = {}): MoveTraitState {
         if (!state || typeof state !== "object") {
             throw new Error("Invalid move state: expected an object");
         }
-        const parsed = state as MoveTraitState;
+        const parsed = { ...(state as MoveTraitState) };
         if (parsed.version !== 1) {
             throw new Error(`Unsupported move state version: ${String((state as any).version)}`);
         }
@@ -350,6 +378,8 @@ export class MoveTrait {
                 throw new Error("Invalid move state: optional tick");
             }
         }
+        if (parsed.lastTileSpeed !== undefined && parsed.lastTileSpeed !== null && (!Number.isFinite(parsed.lastTileSpeed) || parsed.lastTileSpeed < 0))
+            throw Error("Invalid move state: lastTileSpeed");
         const strict = options.strict === true;
         // A legacy snapshot carries only counts, which cannot reconstruct the
         // reserved cells, so an in-flight legacy checkpoint is still refused.
@@ -369,23 +399,27 @@ export class MoveTrait {
                 this.resolvePathCell(parsed.currentWaypoint, "currentWaypoint");
             }
         }
-        if (parsed.locomotorState !== undefined && !this.locomotor && strict) {
+        if (parsed.pathIdentity !== undefined) this.resolvePathIdentity(parsed);
+        if(parsed.locomotorKind!==undefined) rebuildGroundLocomotor(this.gameObject,this.locomotor,options.game,parsed.locomotorKind,parsed.locomotorState);
+        if (parsed.locomotorKind===undefined && parsed.locomotorState !== undefined && !this.locomotor && strict) {
             throw new Error("Cannot restore move state: locomotor is unresolved");
         }
         if (strict) {
             validateScalarTree(this.velocity, parsed.velocity, "velocity");
             validateScalarTree(this.lastVelocity, parsed.lastVelocity, "lastVelocity");
             validateScalarTree(this.lastTargetOffset, parsed.lastTargetOffset, "lastTargetOffset");
-            if (parsed.locomotorState !== undefined && this.locomotor) {
+            if (parsed.locomotorKind===undefined && parsed.locomotorState !== undefined && this.locomotor) {
                 validateScalarTree(this.locomotor, parsed.locomotorState, "locomotor");
             }
         }
         return parsed;
     }
 
-    restoreState(state: unknown, options: { strict?: boolean } = {}): void {
+    restoreState(state: unknown, options: { strict?: boolean; game?:any } = {}): void {
         const parsed = this.validateState(state, options);
         const strict = options.strict === true;
+        const exact = parsed.pathIdentity !== undefined ? this.resolvePathIdentity(parsed) : undefined;
+        const ground=parsed.locomotorKind!==undefined?rebuildGroundLocomotor(this.gameObject,this.locomotor,options.game,parsed.locomotorKind,parsed.locomotorState):undefined;
         this.disabled = parsed.disabled;
         this.chronoAftereffectLocked = parsed.chronoAftereffectLocked ?? false;
         this.speedPenalty = parsed.speedPenalty;
@@ -393,28 +427,50 @@ export class MoveTrait {
         this.collisionState = parsed.collisionState;
         this.lastTeleportTick = parsed.lastTeleportTick;
         this.lastMoveResult = parsed.lastMoveResult;
+        if(parsed.lastTileSpeed!==undefined) this.lastTileSpeed = parsed.lastTileSpeed??undefined;
         restoreScalarTree(this.velocity, parsed.velocity);
         if (parsed.lastVelocity === undefined) {
             this.lastVelocity = undefined;
         }
         else {
-            this.lastVelocity = restoreScalarTree(this.lastVelocity, parsed.lastVelocity);
+            const v=parsed.lastVelocity as any;
+            this.lastVelocity = v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)
+                ? new Vector3(v.x,v.y,v.z) : restoreScalarTree(this.lastVelocity, v);
         }
-        this.lastTargetOffset = parsed.lastTargetOffset === undefined
-            ? undefined
-            : restoreScalarTree(this.lastTargetOffset, parsed.lastTargetOffset);
-        if (parsed.locomotorState !== undefined && this.locomotor) {
+        const offset=parsed.lastTargetOffset as any;
+        this.lastTargetOffset = offset === undefined ? undefined : offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)
+            ? new Vector2(offset.x,offset.y) : restoreScalarTree(this.lastTargetOffset, offset);
+        if(parsed.locomotorKind!==undefined) this.locomotor=ground;
+        else if (parsed.locomotorState !== undefined && this.locomotor) {
             restoreScalarTree(this.locomotor, parsed.locomotorState);
+        }
+        if (exact) {
+            // Repeated world + extension restore must keep node identity and
+            // must not publish spurious occupation changes for an unchanged set.
+            const oldNodes=this.reservedPathNodes.slice();
+            const nodes=exact.reservations.map((node,i)=>sameMovePathNode(oldNodes[i],node)?oldNodes[i]:node);
+            const oldTiles=new Set(oldNodes.map(node=>node.tile)),newTiles=new Set(nodes.map(node=>node.tile));
+            for(const tile of oldTiles) if(tile!==this.gameObject.tile&&!newTiles.has(tile)) this.tileOccupation.unoccupySingleTile(tile,this.gameObject);
+            for(const tile of newTiles) if(tile!==this.gameObject.tile&&(!oldTiles.has(tile)||
+                ((this.tileOccupation as any).isTileOccupiedBy && !(this.tileOccupation as any).isTileOccupiedBy(tile,this.gameObject))))
+                this.tileOccupation.occupySingleTile(tile,this.gameObject);
+            this.reservedPathNodes=nodes;
+            this.currentWaypoint=exact.waypointReservationIndex>=0 ? nodes[exact.waypointReservationIndex]
+                : sameMovePathNode(this.currentWaypoint,exact.waypoint)&&!nodes.includes(this.currentWaypoint!) ? this.currentWaypoint : exact.waypoint;
+            return;
         }
         if (parsed.reservedPathNodes !== undefined) {
             // The live reservations belong to the pre-restore world and must be
             // released before new ones are registered, or the tile occupation
             // grid would keep both sets.
+            const previousNodes=this.reservedPathNodes.slice();
             this.unreservePathNodes();
-            for (const cell of parsed.reservedPathNodes) {
+            for (const [i,cell] of parsed.reservedPathNodes.entries()) {
                 const tile = this.resolvePathCell(cell, "reservedPathNode");
                 if (!tile) continue;
-                const node: PathNode = { tile, ...(cell.onBridge ? { onBridge: true } : {}) };
+                const old=previousNodes[i];
+                const node:PathNode = old?.tile===tile && !!old.onBridge===cell.onBridge ? old :
+                    {tile,onBridge:cell.onBridge ? this.tileOccupation.getBridgeOnTile?.(tile)??true : undefined};
                 this.reservedPathNodes.push(node);
                 this.tileOccupation.occupySingleTile(tile, this.gameObject);
             }
@@ -427,13 +483,30 @@ export class MoveTrait {
         }
         else {
             const tile = this.resolvePathCell(parsed.currentWaypoint, "currentWaypoint");
-            this.currentWaypoint = tile === undefined
-                ? undefined
-                : {
-                    tile,
-                    ...(parsed.currentWaypoint.onBridge ? { onBridge: true } : {}),
-                };
+            // A world checkpoint then its extension block can apply this
+            // same movement descriptor twice. Keep the already-bound route node
+            // if it still represents this exact tile/layer; MoveTask compares
+            // waypoint object identity when consuming its path.
+            if (tile === undefined) this.currentWaypoint=undefined;
+            else if (this.currentWaypoint?.tile!==tile || !!this.currentWaypoint?.onBridge!==parsed.currentWaypoint.onBridge) {
+                this.currentWaypoint={tile,...(parsed.currentWaypoint.onBridge?{onBridge:true}:{})};
+            }
         }
+    }
+
+    private resolvePathIdentity(state: MoveTraitState): {reservations:PathNode[];waypoint?:Waypoint;waypointReservationIndex:number} {
+        const identity=state.pathIdentity;
+        const cells=state.reservedPathNodes;
+        if(!identity || !Array.isArray(cells) || !Array.isArray(identity.reservationLayers) ||
+            identity.reservationLayers.length!==cells.length || !Number.isSafeInteger(identity.waypointReservationIndex) ||
+            identity.waypointReservationIndex < -1 || identity.waypointReservationIndex>=cells.length ||
+            (state.currentWaypoint==null)!==(identity.waypointLayer===null)) throw Error("Invalid movement path identity");
+        const reservations=cells.map((cell,i)=>resolveMovePathNode(this.resolvePathCell(cell,`reservedPathNodes[${i}]`),identity.reservationLayers[i],cell.onBridge,this.tileOccupation));
+        if(new Set(reservations.map(node=>node.tile)).size!==reservations.length) throw Error("Duplicate movement reservation cell");
+        const waypoint=state.currentWaypoint ? resolveMovePathNode(this.resolvePathCell(state.currentWaypoint,"currentWaypoint"),identity.waypointLayer,state.currentWaypoint.onBridge,this.tileOccupation) : undefined;
+        const index=identity.waypointReservationIndex;
+        if(index!==-1 && !sameMovePathNode(waypoint,reservations[index])) throw Error("Cannot restore movement waypoint reservation identity");
+        return {reservations,waypoint,waypointReservationIndex:index};
     }
 
     private resolvePathCell(cell: MoveTraitPathCellState, label: string): any {

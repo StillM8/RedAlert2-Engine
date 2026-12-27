@@ -1,3 +1,4 @@
+import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { ObjectType } from "@/engine/type/ObjectType";
 import {
     normalizeObjectTechLevelOverrideState,
@@ -47,6 +48,11 @@ import {
     type PreparedAresSuperWeaponEffectStateRestore,
 } from "@/extensions/ares/AresSuperWeaponEffectState";
 import { SuperWeaponsTrait as WorldSuperWeaponsTrait } from "@/game/trait/SuperWeaponsTrait";
+import { RadarTrait as WorldRadarTrait, validateRadarTraitState,
+    type RadarTraitState,type PreparedRadarStateRestore } from "@/game/trait/RadarTrait";
+import { LightningStormEffect } from "@/game/superweapon/LightningStormEffect";
+import { EffectStatus } from "@/game/superweapon/SuperWeaponEffect";
+import { SuperWeaponType } from "@/game/type/SuperWeaponType";
 import { validateAresParticleRuntimeSnapshot, validateAresParticleDamageCloudSnapshot } from "@/extensions/ares/AresParticleRuntime";
 
 /**
@@ -95,6 +101,8 @@ export interface ExtensionStateSnapshot {
     animationDamageState?: unknown;
     makeInfantryState?: unknown;
     superWeaponEffectsState?: unknown;
+    /** World radar tick cadence and active lightning-outage bindings. */
+    radarState?: RadarTraitState;
     triggerState?: unknown;
     objectTechLevelState?: ObjectTechLevelOverrideState;
     countdownTimerState?: CountdownTimerState;
@@ -164,6 +172,10 @@ function findWorldSuperWeaponsTrait(game: any): any {
             typeof trait?.captureState === "function") &&
             typeof trait?.prepareAresStateRestore === "function"),
     );
+}
+
+function findWorldRadarTrait(game: any): WorldRadarTrait | undefined {
+    return (game?.traits?.getAll?.() ?? []).find((trait:any)=>trait instanceof WorldRadarTrait);
 }
 
 function findAttachEffectTrait(object: any): AresAttachEffectTrait | undefined {
@@ -418,6 +430,7 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
     if (candidate.countdownTimerState !== undefined) {
         new CountdownTimer().restoreState(candidate.countdownTimerState);
     }
+    if (candidate.radarState !== undefined) validateRadarTraitState(candidate.radarState);
     return candidate;
 }
 
@@ -428,6 +441,10 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         worldSuperWeapons?.captureAresState?.() ??
         worldSuperWeapons?.serializeAresState?.() ??
         worldSuperWeapons?.captureState?.();
+    const radarState=findWorldRadarTrait(game)?.captureState({
+        getEffectIndex:effect=>worldSuperWeapons?.getEffectIndex?.(effect)??-1,
+        resolvePlayerByIndex:index=>resolvePlayerByIndex(game,index),
+    });
     const objectTechLevelState = game?.rules?.captureObjectTechLevelOverrideState?.();
     const playerList = game?.playerList?.getAll?.() ?? [];
     const players: ExtensionStatePlayerEntry[] = playerList.map((player: any, index: number): ExtensionStatePlayerEntry => {
@@ -459,6 +476,7 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         animationDamageState: game?.aresAnimationDamageRuntime?.captureState?.(),
         ...(makeInfantryState !== undefined ? { makeInfantryState } : {}),
         ...(superWeaponEffectsState !== undefined ? { superWeaponEffectsState } : {}),
+        ...(radarState !== undefined ? { radarState } : {}),
         triggerState: game?.triggers?.captureState?.(),
         ...(objectTechLevelState !== undefined ? { objectTechLevelState } : {}),
         ...(countdownTimerState !== undefined ? { countdownTimerState } : {}),
@@ -562,7 +580,10 @@ export function restoreExtensionState(
         resolvePlayerByIndex: index => resolvePlayerByIndex(effectWorld, index),
         resolveInfantryRules: name => {
             try {
-                return effectWorld?.rules?.getObject?.(name, ObjectType.Infantry);
+                const rules = effectWorld?.rules;
+                const type = rules?.npatchEdition === "extended-169" && rules.hasObject
+                    ? paradropPassengerType(rules, name) : ObjectType.Infantry;
+                return type === undefined ? undefined : rules?.getObject?.(name, type);
             }
             catch {
                 return undefined;
@@ -659,6 +680,30 @@ export function restoreExtensionState(
             catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 unresolved(`superweapon effect state: ${message}`);
+            }
+        }
+    }
+    // Prepare against the same global effect plan that will be committed
+    // below. The saved owner/type/status, not stale live state or a player's
+    // superweapon inventory, qualifies the canonical effect reference.
+    let radarRestore:PreparedRadarStateRestore|undefined;
+    if(parsed.radarState!==undefined){
+        const radar=findWorldRadarTrait(game);
+        if(!radar)unresolved("world radar trait is unresolved");
+        else {
+            const plan=superWeaponEffectRestores[0]?.plan;
+            try {
+                radarRestore=radar.prepareStateRestore(parsed.radarState,{
+                    strict,resolvePlayerByIndex:index=>resolvePlayerByIndex(game,index),
+                    resolveEffect:(owner,index)=>{
+                        const binding=plan?.effectBindings.get(index);
+                        return binding&&binding.owner===owner&&binding.kind==="lightning-storm"&&
+                            binding.type===SuperWeaponType.LightningStorm&&binding.status!==EffectStatus.Finished&&
+                            binding.effect instanceof LightningStormEffect?binding.effect:undefined;
+                    },
+                });
+            } catch(error) {
+                unresolved(`world radar state: ${error instanceof Error?error.message:String(error)}`);
             }
         }
     }
@@ -1031,4 +1076,7 @@ export function restoreExtensionState(
     for (const { trait, plan } of superWeaponEffectRestores) {
         trait.commitAresStateRestore(plan);
     }
+    // Rebind outage map last without recomputing player radar flags/events.
+    // A missing field in an older v1 snapshot leaves replayed state intact.
+    radarRestore?.apply();
 }

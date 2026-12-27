@@ -26,7 +26,8 @@ const int = (v: unknown, lo: number, hi: number) =>
 /** A valid multiplayer launch is needed because stock singleplayer samples are
  * AFTER its event queue instead of BEFORE. No automatic phase conversion. */
 export function nativeSamplePhase(s: NativeSetup) {
-    return s.launch && s.scenarioKind !== 'campaign' ? MP_PHASE : 'unverified';
+    return s.launch && s.scenarioKind !== 'campaign' &&
+        (s.recordedStart?.gameMode===3 || s.recordedStart?.gameMode===4) ? MP_PHASE : 'unverified';
 }
 
 export function compareNativeHouseObservations(setup: NativeSetup, timeline: NativeTimeline, c: HouseCandidate) {

@@ -384,7 +384,12 @@ export class CrateGeneratorTrait implements NotifyTick {
         if (!powerup.data) {
             throw new Error("Money powerup missing data field");
         }
-        const amount = Math.floor(Number(powerup.data) * (0.55 + 2 * gameState.generateRandom() * 0.45));
+        // Ares RandomCrateMoney replaces retail's fixed 900-credit
+        // additive range, not the base authored Money powerup. The engine
+        // RNG keeps its existing single draw even for the degenerate 0..0
+        // range, so subsequent engine draws do not shift with this setting.
+        const amount = Math.floor(Number(powerup.data) +
+            gameState.generateRandomInt(0, gameState.rules.crateRules.randomCrateMoney));
         player.credits = Math.max(0, player.credits + amount);
         return true;
     }

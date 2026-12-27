@@ -4,35 +4,48 @@
  * Caller supplies every text; never resolve a path or execute an INI directive. */
 const MAX_TEXT = 64 * 1024 * 1024;
 type Ini = Map<string, Map<string, string>>;
-export function readSimpleEffectiveIni(text: string): Ini {
+// Consumers of launch settings use folded keys; map code needs the original
+// spellings for the client's ordinal comparisons and for rule/trigger IDs.
+function parseIni(text: string, exact: boolean): Ini {
     if (typeof text !== 'string' || text.length > MAX_TEXT || /\0/.test(text))
         throw new Error('Invalid or oversized INI.');
     const result: Ini = new Map();
-    let entries: Map<string, string> | undefined;
+    const sectionNames = new Set<string>();
+    let entries: Map<string, string> | undefined, keyNames = new Set<string>();
     for (const raw of text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
         const line = raw.split(';', 1)[0].trim();
         if (!line) continue;
         if (line.startsWith('#')) throw new Error('Unsupported simple INI line.');
         const header = /^\[([^\]]+)\]$/.exec(line);
         if (header) {
-            const name = header[1].trim().toLowerCase();
-            if (!name || result.has(name)) throw new Error('Ambiguous INI section: ' + name + '.');
-            entries = new Map();
+            const spelling = header[1].trim(), folded = spelling.toLowerCase();
+            if (exact && (spelling !== header[1] || !raw.startsWith('['))) throw new Error('Noncanonical map section header.');
+            if (exact && XNA_OBJECT_GROUPS.some(g => g.toLowerCase() === folded && g !== spelling))
+                throw new Error('Noncanonical map object section: ' + spelling + '.');
+            const name = exact ? spelling : folded;
+            if (!name || sectionNames.has(folded)) throw new Error('Ambiguous INI section: ' + name + '.');
+            sectionNames.add(folded);
+            entries = new Map(); keyNames = new Set();
             result.set(name, entries);
         } else {
             const at = line.indexOf('=');
             if (!entries || at < 1) throw new Error('Unsupported simple INI syntax.');
-            const key = line.slice(0, at).trim().toLowerCase();
-            if (!key || entries.has(key)) throw new Error('Ambiguous INI key: ' + key + '.');
+            const spelling = line.slice(0, at).trim(), folded = spelling.toLowerCase();
+            const key = exact ? spelling : folded;
+            if (!key || keyNames.has(folded)) throw new Error('Ambiguous INI key: ' + key + '.');
             const value = line.slice(at + 1).trim();
             if (value === '$$$TextBlockBegin$$$') throw new Error('Text blocks are not supported by simple projection.');
+            keyNames.add(folded);
             entries.set(key, value);
         }
     }
-    if (result.get('inisystem')?.get('basedon'))
+    if ([...result].some(([section, entries]) => section.toLowerCase() === 'inisystem' &&
+        [...entries].some(([k, v]) => k.toLowerCase() === 'basedon' && v)))
         throw new Error('Inherited INIs must be independently consolidated; no file path will be opened.');
     return result;
 }
+export const readSimpleEffectiveIni = (text: string): Ini => parseIni(text, false);
+
 type Layer = 'ui' | 'global' | 'mode' | 'map' | 'map-number';
 export interface EffectiveSetting { value: string; layer: Layer }
 export function projectForcedSpawnSettings(input: {
@@ -74,22 +87,115 @@ export function projectForcedSpawnSettings(input: {
     return { settings, modeCodeName: mode.get('mapcodeininame') ?? input.mode + '.ini' };
 }
 
-/** Narrow simple map-code consolidation only; refuse remaps, includes or
- * unsupported launcher-specific transforms rather than silently dropping them.
- * Results are semantic projections, NOT exact launcher serialization. */
-export function projectSimpleMapCode(source: string, overlays: readonly string[]) {
-    const original = readSimpleEffectiveIni(source);
+export const XNA_OBJECT_GROUPS = ['Aircraft', 'Infantry', 'Units', 'Structures', 'Terrain'] as const;
+
+/** XNA 2.12.10 MapCodeHelper.ApplyMapCode(IniFile, IniFile). Explicit texts only;
+ * never read a path in a file. This is the semantic map-code stage, NOT WriteMap. */
+export function projectXnaMapCode(source: string, overlays: readonly string[]) {
+    if (overlays.length > 32 || overlays.reduce((n, s) => n + s.length, source.length) > MAX_TEXT)
+        throw new Error('Map code exceeds the total input limit.');
+    const map = parseIni(source, true);
+    const sectionSpellings = new Map([...map.keys()].map(s => [s.toLowerCase(), s]));
+    const keySpellings = new Map<string, Map<string, string>>();
+    let work = 0, replaced = 0, removed = 0;
+    function spend(chars: number) {
+        if ((work += chars) > MAX_TEXT * 2) throw new Error('Map remap exceeds its processing limit.');
+    }
     for (const text of overlays) {
-        const code = readSimpleEffectiveIni(text);
-        for (const [section, changes] of code) {
-            if (/^(replacemap|gamemodeincludes|include|\$include|baseini)/i.test(section))
+        const code = parseIni(text, true);
+        for (const section of code.keys()) {
+            if (/^(replacemap|gamemodeincludes|#include|include|\$include|baseini)/i.test(section)
+                && !XNA_OBJECT_GROUPS.some(group => section === 'ReplaceMap' + group))
                 throw new Error('Map-code transformation not supported by simple projection: ' + section + '.');
-            let target = original.get(section);
-            if (!target) original.set(section, target = new Map());
-            for (const [key, value] of changes) target.set(key, value);
+        }
+        for (const group of XNA_OBJECT_GROUPS) {
+            const directive = 'ReplaceMap' + group, remaps = code.get(directive);
+            if (!remaps) continue;
+            code.delete(directive); // consumed, not a gameplay rules section
+            const rows = map.get(group);
+            if (!rows || !remaps.size) continue;
+            const idOf = (row: string) => {
+                if (group === 'Terrain') return row;
+                const a = row.indexOf(',');
+                if (a < 0) return 'N/A'; // original client's sentinel for incomplete records
+                const b = row.indexOf(',', a + 1);
+                return row.slice(a + 1, b < 0 ? undefined : b);
+            };
+            const byId = new Map<string, string[]>();
+            function index(key: string, row: string) {
+                const id = idOf(row);
+                if (!byId.has(id)) byId.set(id, []);
+                byId.get(id)!.push(key);
+            }
+            for (const [key, row] of rows) { spend(row.length + 1); index(key, row); }
+            // The native list is live between rules, but each individual rule
+            // snapshots its matches. Thus A=B followed by B=C is a cascade.
+            for (const [id, target] of remaps) {
+                const keys = byId.get(id); if (!keys) continue;
+                byId.delete(id);
+                for (const key of keys) {
+                    const old = rows.get(key)!;
+                    spend(old.length + 1);
+                    let value = '';
+                    if (target) {
+                        // Replace every *literal* occurrence in the original
+                        // matching row, including tags/owner; JS $ substitutions
+                        // must not reinterpret the authored replacement.
+                        let n = 0, at = 0;
+                        while ((at = old.indexOf(id, at)) >= 0) { n++; at += id.length; }
+                        const size = old.length + n * (target.length - id.length);
+                        if (size > 1024*1024) throw new Error('Expanded map object row is too large.');
+                        spend(size);
+                        value = old.split(id).join(target);
+                        replaced++;
+                    } else removed++;
+                    rows.set(key, value); // original retains the numbered key with empty value
+                    index(key, value);
+                }
+            }
+        }
+        // The pinned library's consolidation adds/replaces keys, not empty sections.
+        for (const [section, changes] of code) {
+            if (!changes.size) continue;
+            let target = map.get(section);
+            if (!target) {
+                if (sectionSpellings.has(section.toLowerCase())) throw new Error('Conflicting map section spelling.');
+                map.set(section, target = new Map()); sectionSpellings.set(section.toLowerCase(),section);
+            }
+            let spellings = keySpellings.get(section);
+            if (!spellings) keySpellings.set(section,spellings = new Map([...target.keys()].map(k=>[k.toLowerCase(),k])));
+            for (const [key, value] of changes) {
+                if (!target.has(key) && spellings.has(key.toLowerCase())) throw new Error('Conflicting map key spelling.');
+                target.set(key, value); spellings.set(key.toLowerCase(),key);
+            }
         }
     }
-    return original;
+    return { map, replaced, removed };
+}
+
+/** Preserve historical folded-lookup API for setup diagnostics only. The
+ * exact-spelling projection above is required for actual map serialization. */
+export function projectSimpleMapCode(source: string, overlays: readonly string[]): Ini {
+    const { map } = projectXnaMapCode(source, overlays);
+    return new Map([...map].map(([name, rows]) =>
+        [name.toLowerCase(), new Map([...rows].map(([key,v]) => [key.toLowerCase(),v]))]));
+}
+
+/** Compare ordered pre-placed rows ONLY. Row order is material to creation
+ * order. No labels/paths, endpoint data or arbitrary row text is emitted. */
+export function compareXnaMapObjects(projected: Ini, generatedText: string) {
+    const observed = parseIni(generatedText, true);
+    let compared = 0;
+    for (const group of XNA_OBJECT_GROUPS) {
+        const a = [...(projected.get(group) ?? [])], b = [...(observed.get(group) ?? [])];
+        for (let i=0; i < Math.max(a.length,b.length); i++) {
+            if (!a[i] || !b[i] || a[i][0] !== b[i][0] || a[i][1] !== b[i][1])
+                return { compared, firstDifference: { group, row: i } };
+            compared++;
+        }
+    }
+    if (!compared) throw new Error('Neither map has a pre-placed object row to compare.');
+    return { compared, firstDifference: null };
 }
 /** Serialization is deterministic only for our authored projections. It
  * intentionally does not try to emulate the original .NET writer's bytes. */

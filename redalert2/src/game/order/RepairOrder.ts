@@ -1,3 +1,4 @@
+import {isAresEngineerRepairable} from "@/extensions/ares/AresBuildingExtensions";
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
@@ -51,11 +52,7 @@ export class RepairOrder extends Order {
         // Antares `EngineerRepairable` overrides the building's `Repairable`
         // flag for engineers: an explicit no keeps an engineer away even from
         // a building that would otherwise be repairable.
-        const engineerRepairable = target.rules.aresBuilding?.engineerRepairable;
-        const repairable = engineerRepairable !== undefined
-            ? engineerRepairable
-            : target.rules.repairable;
-        return !!(repairable && target.healthTrait.health < 100);
+        return isAresEngineerRepairable(target.rules) && target.healthTrait.health < 100;
     }
     process() {
         const target = this.target.obj;

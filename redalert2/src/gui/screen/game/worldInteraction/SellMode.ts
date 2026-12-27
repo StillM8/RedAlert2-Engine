@@ -48,20 +48,13 @@ export class SellMode {
         }
     }
     isRefundableObject(gameObject: any): boolean {
-        const dock = gameObject.traits?.find?.(DockableTrait)?.dock;
-        // Antares `UnitSell` overrides the vanilla `UnitRepair` default for a
-        // unit docked inside a building.
-        const authoredUnitSell = dock?.rules?.aresBuilding?.unitSell;
-        const canSellUnit = dock
-            ? (authoredUnitSell !== undefined ? authoredUnitSell : !!dock.rules.unitSell)
-            : false;
         return !!(gameObject.isTechno?.() &&
             gameObject.owner === this.player &&
             !gameObject.rules.unsellable &&
             this.game.sellTrait.computeRefundValue(gameObject) > 0 &&
             (gameObject.isBuilding?.()
                 ? gameObject.buildStatus === BuildStatus.Ready && !gameObject.warpedOutTrait.isActive()
-                : canSellUnit));
+                : gameObject.traits?.find?.(DockableTrait)?.canSellAtDock(gameObject)));
     }
     execute(hover: any, minimap: boolean): boolean {
         if (minimap) {

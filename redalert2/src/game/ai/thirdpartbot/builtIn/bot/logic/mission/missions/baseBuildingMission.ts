@@ -1,3 +1,4 @@
+import { aresPlanDifficultyIndex } from "@/extensions/ares/AresAiBuildCounts";
 import { GameApi, PlayerData, QueueStatus, QueueType, TechnoRules } from "../../../../game-api";
 import { MissionContext } from "../../common/context";
 import { DebugLogger, maxBy } from "../../common/utils";
@@ -58,6 +59,7 @@ export class BaseBuildingMission extends Mission {
         private queueType: QueueType,
         logger: DebugLogger,
         private config?: EffectiveBotConfig,
+        private authoredBuildingCounts: ReadonlyMap<string, number> = new Map(),
     ) {
         super(`building-mission-${queueTypeToName(queueType)}`, logger);
     }
@@ -111,7 +113,7 @@ export class BaseBuildingMission extends Mission {
                 }
             }
             if (location) {
-                const priority = this.getPriorityForBuildingOption(
+                const {priority,planTarget} = this.assessBuilding(
                     current,
                     context.game,
                     playerData,
@@ -129,7 +131,7 @@ export class BaseBuildingMission extends Mission {
                     this.cachedPlacement = null;
                     return noop();
                 }
-                return buildStructureAtLocation(current.name, Math.max(priority, 1), location.rx, location.ry);
+                return buildStructureAtLocation(current.name, Math.max(priority, 1), location.rx, location.ry, planTarget);
             }
             return noop();
         }
@@ -144,7 +146,7 @@ export class BaseBuildingMission extends Mission {
         const optionWithPriority = options.map((option) => {
             return {
                 option,
-                priority: this.getPriorityForBuildingOption(option, game, playerData, threatCache),
+                ...this.assessBuilding(option, game, playerData, threatCache),
             };
         });
 
@@ -160,7 +162,7 @@ export class BaseBuildingMission extends Mission {
             return noop();
         }
 
-        return buildStructureAtLocation(bestOption.option.name, bestOption.priority, bestLocation.rx, bestLocation.ry);
+        return buildStructureAtLocation(bestOption.option.name, bestOption.priority, bestLocation.rx, bestLocation.ry, bestOption.planTarget);
     }
 
     getGlobalDebugText(): string | undefined {
@@ -171,42 +173,6 @@ export class BaseBuildingMission extends Mission {
         return 0;
     }
 
-    /**
-     * The Antares `AIBuildCounts` / `AIExtraCounts` cap for a building type.
-     *
-     * Antares indexes both lists by the house's AI difficulty index. The
-     * engine's `AiDifficulty` enum uses the same ordering (Brutal = 0,
-     * Medium = 1, Easy = 2, MediumSea = 3, Normal = 4), so the bot's
-     * difficulty id is mapped onto it.
-     *
-     * Undefined means the building type does not author the keys and the
-     * bot's own counting applies.
-     */
-    private getAresAuthoredBuildingCount(
-        option: TechnoRules,
-        playerStatus: PlayerData,
-    ): number | undefined {
-        const ares = (option as any).aresBuilding;
-        if (!ares) {
-            return undefined;
-        }
-        const difficultyIndex = this.getAresDifficultyIndex(playerStatus);
-        if (difficultyIndex === undefined) {
-            return undefined;
-        }
-        const buildCounts = ares.aiBuildCounts ?? [];
-        if (difficultyIndex >= buildCounts.length) {
-            return undefined;
-        }
-        // Antares treats the fixed count as a minimum of one and adds a
-        // random number of extra copies from `AIExtraCounts`.
-        let count = Math.max(buildCounts[difficultyIndex], 1);
-        const extraCounts = ares.aiExtraCounts ?? [];
-        if (difficultyIndex < extraCounts.length) {
-            count += Math.max(extraCounts[difficultyIndex], 0);
-        }
-        return count;
-    }
     /**
      * Antares `AI.BaseDefenseCounts`.
      *
@@ -219,7 +185,7 @@ export class BaseBuildingMission extends Mission {
         if (!counts?.length) {
             return undefined;
         }
-        const difficultyIndex = this.getAresDifficultyIndex(playerStatus);
+        const difficultyIndex = aresPlanDifficultyIndex(this.config?.difficultyId);
         if (difficultyIndex === undefined) {
             return undefined;
         }
@@ -228,20 +194,20 @@ export class BaseBuildingMission extends Mission {
         }
         return counts[difficultyIndex];
     }
-    /**
-     * Map the bot's difficulty id onto Antares' AI difficulty index.
-     */
-    private getAresDifficultyIndex(playerStatus: PlayerData): number | undefined {        const difficultyId = this.config?.difficultyId;
-        switch (difficultyId) {
-            case "brutal":
-                return 0;
-            case "normal":
-                return 4;
-            case "easy":
-                return 2;
-            default:
-                return undefined;
+    private assessBuilding(option: TechnoRules, game: GameApi, player: PlayerData, threat: GlobalThreat | null):
+        {priority:number; planTarget?:number} {
+        const priority = this.getPriorityForBuildingOption(option,game,player,threat);
+        // These are extra base-plan entries, not a hard cap. Preserve independent
+        // economy/defense requests and Ares' explicitly authored count vectors.
+        if(priority>=1 || this.authoredBuildingCounts.has(option.name) || option.constructionYard)
+            return {priority};
+        const entry=game.rulesApi?.npatchBasePlanningCounts?.get(option.name);
+        if(entry && entry.sideId.toLowerCase()===player.country?.sideId?.toLowerCase() &&
+            (entry.count>1 || !BUILDING_NAME_TO_RULES.has(option.name))) {
+            const owned=game.getVisibleUnits(player.name,"self",r=>r.name===option.name).length;
+            if(owned<entry.count)return {priority:1,planTarget:entry.count};
         }
+        return {priority};
     }
     private getPriorityForBuildingOption(
         option: TechnoRules,
@@ -253,14 +219,10 @@ export class BaseBuildingMission extends Mission {
         // many of a building type the AI wants. The count is indexed by the
         // AI difficulty, and the extra counts add a random number of copies
         // on top of the fixed count.
-        const authoredCount = this.getAresAuthoredBuildingCount(option, playerStatus);
+        const authoredCount = this.authoredBuildingCounts.get(option.name);
         if (authoredCount !== undefined) {
             const owned = game.getVisibleUnits(playerStatus.name, "self", (r) => r.name === option.name).length;
             if (owned >= authoredCount) {
-                return -1;
-            }
-            if (owned > 0) {
-                // The AI already has the authored copies; do not ask for more.
                 return -1;
             }
             return 1;

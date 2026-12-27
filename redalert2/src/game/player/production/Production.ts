@@ -1,3 +1,4 @@
+import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import {
     QueueType,
     ProductionQueue,
@@ -6,6 +7,8 @@ import {
     type QueueRestorePlan,
 } from './ProductionQueue';
 import { BuildCat, FactoryType } from '../../rules/TechnoRules';
+import { BuildStatus } from "@/game/gameobject/Building";
+import { FactoryStatus } from "@/game/gameobject/trait/FactoryTrait";
 import { ObjectType } from '@/engine/type/ObjectType';
 import { EventDispatcher } from '@/util/event';
 import { SideType } from '@/game/SideType';
@@ -260,9 +263,17 @@ export class Production {
         return count >= Math.abs(limit);
     }
     isAvailableForProduction(object: any): boolean {
+        if (isBuildingUpgrade(object) && ![...(this.player.buildings ?? [])].some(host=>
+            host.owner === this.player && host.aresUpgradeTrait?.canInstall(object))) return false;
         if (!this.productionEnabled) {
             return false;
         }
+        // Antares RequirementsMet checks a real factory before testing
+        // FactoryOwners. Gathered or live plans satisfy the country gate,
+        // not the separate category/owner/explicit-factory requirement.
+        if (object.type !== ObjectType.Building &&
+            ((object.factoryOwners?.length ?? 0) || (object.factoryOwnersForbidden?.length ?? 0)) &&
+            !this.hasActualFactoryForPlans(object)) return false;
         const reverseEngineered = this.hasReverseEngineeredPlan(object);
         const prerequisiteOverride = !reverseEngineered && this.hasPrerequisiteOverride(object);
         const bypassOrdinaryRequirements = reverseEngineered || prerequisiteOverride;
@@ -271,7 +282,7 @@ export class Production {
         const techLevelAvailable = override === -1
             ? false
             : bypassOrdinaryRequirements || (effectiveTechLevel !== -1 && effectiveTechLevel <= this.maxTechLevel);
-        return ((bypassOrdinaryRequirements || object.isAvailableTo(this.player.country)) &&
+        const ordinary = ((bypassOrdinaryRequirements || object.isAvailableTo(this.player.country)) &&
             techLevelAvailable &&
             !this.hasReachedBuildLimit(object) &&
             !(object.superWeapon &&
@@ -283,31 +294,99 @@ export class Production {
             (!prerequisiteOverride || object.type === ObjectType.Building || this.hasOverrideCategoryFactory(object)) &&
             (reverseEngineered ? this.meetsReverseEngineeredPrerequisites(object) : this.meetsPrerequisites(object, prerequisiteOverride)) &&
             (bypassOrdinaryRequirements || this.meetsStolenTech(object)));
+        if (ordinary) return true;
+        // A live lab is a production-plan override, not a second production
+        // queue. Keep physical category/owner/BuiltAt factories, negative and
+        // theater requirements, numbered stolen tech, build limit and explicit
+        // map/shell vetoes. A lab never invents a factory or produces for free.
+        return this.hasSecretLabPlan(object) && !!object.owner?.length && override!==-1 &&
+            !this.hasReachedBuildLimit(object) &&
+            !(object.superWeapon && this.rules.getSuperWeapon(object.superWeapon).disableableFromShell && !this.gameOpts.superWeapons) &&
+            this.hasActualFactoryForPlans(object) && this.meetsSecretLabPrerequisites(object);
+    }
+    hasSecretLabPlan(object:any):boolean {
+        return [...(this.player.buildings??[])].some((lab:any)=>lab.owner===this.player&&lab.isSpawned&&!lab.isDestroyed&&!lab.isDisposed&&
+            lab.buildStatus!==BuildStatus.BuildDown&&lab.aresSecretLabPlanTrait?.provides(object));
+    }
+    private meetsSecretLabPrerequisites(object:any):boolean {
+        return evaluateAresPrerequisiteRules({alternativeLists:[[]],negative:object.negativePrerequisite??[],requiredTheaters:object.requiredTheaters??[],
+            stolenTechs:object.stolenTechs??[],factoryOwners:[],factoryOwnersForbidden:[]},this.getPrerequisiteContext());
+    }
+    /** Eligibility uses the modeled RequirementsMet gates, not the transient
+     * queue's build limit/payment or missing positive prerequisite list. */
+    isSecretLabPlanCandidate(object:any):boolean {
+        if(!object?.owner?.length)return false;
+        if(object.type!==ObjectType.Building&&!this.hasActualFactoryForPlans(object))return true;
+        if(!this.meetsReverseEngineeredPrerequisites(object))return true;
+        if(this.hasReverseEngineeredPlan(object))return false;
+        if(!this.meetsSecretLabPrerequisites(object))return true;
+        if(this.hasPrerequisiteOverride(object)||this.hasSecretLabPlan(object))return false;
+        const techLevel=this.rules?.getObjectTechLevelOverride?.(object)??object.techLevel;
+        return (!this.player.isAi&&techLevel===-1)||!this.meetsStolenTech(object)||!object.isAvailableTo(this.player.country)||!this.hasFactoryFor(object)||
+            !!(object.superWeapon&&this.rules.getSuperWeapon(object.superWeapon).disableableFromShell&&!this.gameOpts.superWeapons)||techLevel>this.maxTechLevel;
     }
     getAvailableObjects(): any[] {
         return this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
     }
-    /**
-     * Antares `Factory.ExplicitOnly`: a factory that opts in only produces the
-     * types that name it in their `BuiltAt` list.
-     *
-     * Antares' `TechnoTypeExt::CanBeBuiltAt` allows a type when either the
-     * type lists the factory in `BuiltAt`, or the factory does not opt into
-     * explicit-only mode and the type does not name any factory at all.
-     */
+    private builtAtNames(object: any): string[] {
+        return (object?.builtAt ?? []).map((name: string) => name.trim().toLocaleLowerCase("en-US"))
+            .filter((name: string) => name && name !== "<none>");
+    }
+    /** An authored list is exclusive, even at ordinary factories.
+     * An empty list allows ordinary factories but never explicit-only ones. */
     private isAresExplicitOnlyFactoryAllowed(building: any, builtAt: string[]): boolean {
-        const explicitOnly = building?.rules?.aresBuilding?.factoryExplicitOnly;
-        if (!explicitOnly) {
-            return true;
-        }
-        if (builtAt.length === 0) {
-            // The type names no factory at all, so an explicit-only factory
-            // never builds it.
-            return false;
-        }
-        return builtAt.includes(building.name.trim().toLocaleLowerCase("en-US"));
+        return builtAt.length
+            ? builtAt.includes(building.name.trim().toLocaleLowerCase("en-US"))
+            : !building?.rules?.aresBuilding?.factoryExplicitOnly;
+    }
+    private factoryMatchesCategory(building: any, object: any): boolean {
+        const type = this.getFactoryTypeFor(object);
+        return (!building.factoryTrait?.isCloningVats || building.rules?.factory === type) &&
+            (building.factoryTrait?.type === type || building.rules?.factory === type) &&
+            (type !== FactoryType.UnitType || !!building.rules?.naval === !!object.naval);
+    }
+    usesAresFactoryRouting(object: any): boolean {
+        return [ObjectType.Infantry, ObjectType.Vehicle].includes(object?.type) &&
+            (this.builtAtNames(object).length > 0 || [...(this.player.buildings ?? [])].some(building =>
+                this.factoryMatchesCategory(building, object) && building.rules?.aresBuilding?.factoryExplicitOnly));
+    }
+    private eligibleRoutedFactories(object: any): any[] {
+        const owners = (object.owner ?? []).map((name: string) => name.trim().toLowerCase());
+        const builtAt = this.builtAtNames(object);
+        return [...(this.player.buildings ?? [])].filter((building: any) =>
+            !building.isDestroyed && !building.isDisposed && building.isSpawned !== false &&
+            building.buildStatus !== BuildStatus.BuildDown &&
+            this.factoryMatchesCategory(building, object) &&
+            (!owners.length || (building.rules.owner ?? []).some((name: string) => owners.includes(name.trim().toLowerCase()))) &&
+            this.isAresExplicitOnlyFactoryAllowed(building, builtAt));
+    }
+    private operationalRoutedFactories(object: any): any[] {
+        return this.eligibleRoutedFactories(object).filter(building =>
+            building.buildStatus === BuildStatus.Ready &&
+            !building.warpedOutTrait?.isActive?.() && building.poweredTrait?.isPoweredOn?.() !== false &&
+            isAresEmpOperational(building));
+    }
+    /** Choose only a ready, idle permitted facility. Never change the user's
+     * selected primary when an individual ticket needs an alternate exit. */
+    getAresRoutedFactory(object: any): any | undefined {
+        const eligible = this.operationalRoutedFactories(object).filter(building =>
+            building.factoryTrait?.status === FactoryStatus.Idle);
+        const primary = this.getPrimaryFactory(this.getFactoryTypeFor(object));
+        return eligible.includes(primary) ? primary : eligible.sort((a,b) => a.id - b.id)[0];
+    }
+    private hasActualFactoryForPlans(object: any): boolean {
+        const owners = (object.owner ?? []).map((name: string) => name.trim().toLowerCase());
+        const builtAt = this.builtAtNames(object);
+        return [...(this.player.buildings ?? [])].some((building: any) =>
+            !building.isDestroyed && !building.isDisposed && building.isSpawned !== false &&
+            building.buildStatus !== BuildStatus.BuildDown && this.factoryMatchesCategory(building, object) &&
+            (!owners.length || (building.rules?.owner ?? []).some((name: string) => owners.includes(name.trim().toLowerCase()))) &&
+            this.isAresExplicitOnlyFactoryAllowed(building,builtAt));
     }
     hasFactoryFor(object: any): boolean {
+        // Plans may satisfy ownership requirements but cannot invent an
+        // actual facility named by BuiltAt or accept an explicit-only one.
+        if (this.usesAresFactoryRouting(object) && !this.eligibleRoutedFactories(object).length) return false;
         const objectOwners = object.owner ?? [];
         const factoryOwners = object.factoryOwners ?? [];
         const factoryOwnersForbidden = object.factoryOwnersForbidden ?? [];
@@ -315,8 +394,7 @@ export class Production {
         // the types that name it in their `BuiltAt` list. Every other factory
         // of the same category still builds the type, so the check only
         // rejects a candidate factory, never the whole category.
-        const builtAt = (object.builtAt ?? []).map((name: string) =>
-            name.trim().toLocaleLowerCase("en-US"));
+        const builtAt = this.builtAtNames(object);
         if (objectOwners.length || factoryOwners.length || factoryOwnersForbidden.length) {
             const factoryType = this.getFactoryTypeFor(object);
             const ownedBuildings = Array.from(this.player.buildings);
@@ -330,7 +408,8 @@ export class Production {
                     building.initialFactoryOwnerId ?? building.owner?.country?.id ?? building.owner?.country?.name;
             const hasFactory = ownedBuildings.some((building: any) => {
                 const ownerId = factoryOwnerId(building);
-                return building.factoryTrait?.type === factoryType &&
+                return (!building.factoryTrait?.isCloningVats || building.rules?.factory === factoryType) &&
+                    building.factoryTrait?.type === factoryType &&
                     (factoryType !== FactoryType.UnitType || building.rules.naval === object.naval) &&
                     (objectOwners.length === 0 ||
                         !!(building.rules.owner ?? []).find((owner: string) =>
@@ -359,6 +438,7 @@ export class Production {
         const factoryType = this.getFactoryTypeFor(object);
         const ownedBuildings = Array.from(this.player.buildings ?? []);
         const hasCategoryFactory = ownedBuildings.some((building: any) =>
+            (!building.factoryTrait?.isCloningVats || building.rules?.factory === factoryType) &&
             (building.factoryTrait?.type === factoryType || building.rules?.factory === factoryType) &&
             (factoryType !== FactoryType.UnitType || building.rules.naval === object.naval) &&
             this.isAresExplicitOnlyFactoryAllowed(building, builtAt));
@@ -394,7 +474,9 @@ export class Production {
             ? this.player.getOwnedObjects()
             : Array.from(this.player.buildings);
         return {
-            ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
+            ownedObjectNames: ownedObjects.flatMap((owned: any) => [owned.name,
+                ...(!owned.isDestroyed && !owned.isDisposed && owned.isSpawned !== false
+                    ? (owned.aresUpgradeTrait?.getInstalledNames() ?? []) : [])]),
             genericGroups: this.rules.general.genericPrerequisites,
             genericAlternates: this.rules.general.genericPrerequisiteAlternates,
             stolenTechs: this.stolenTech,
@@ -403,8 +485,9 @@ export class Production {
     }
     private hasOverrideCategoryFactory(object: any): boolean {
         const factoryType = this.getFactoryTypeFor(object);
-        const builtAt = (object.builtAt ?? []).map((name: string) => name.trim().toLocaleLowerCase("en-US"));
+        const builtAt = this.builtAtNames(object);
         return Array.from(this.player.buildings ?? []).some((building: any) =>
+            (!building.factoryTrait?.isCloningVats || building.rules?.factory === factoryType) &&
             (building.factoryTrait?.type === factoryType || building.rules?.factory === factoryType) &&
             (factoryType !== FactoryType.UnitType || building.rules?.naval === object.naval) &&
             this.isAresExplicitOnlyFactoryAllowed(building, builtAt));
@@ -455,7 +538,9 @@ export class Production {
             factoryOwners: [],
             factoryOwnersForbidden: [],
         }, {
-            ownedObjectNames: ownedObjects.map((owned: any) => owned.name),
+            ownedObjectNames: ownedObjects.flatMap((owned: any) => [owned.name,
+                ...(!owned.isDestroyed && !owned.isDisposed && owned.isSpawned !== false
+                    ? (owned.aresUpgradeTrait?.getInstalledNames() ?? []) : [])]),
             genericGroups: this.rules.general.genericPrerequisites,
             genericAlternates: this.rules.general.genericPrerequisiteAlternates,
             stolenTechs: this.stolenTech,
@@ -518,9 +603,12 @@ export class Production {
      * EMP-disabled. The count-only fallback preserves headless tests that
      * register factories without materializing Building objects.
      */
-    hasOperationalFactory(type: FactoryType): boolean {
+    hasOperationalFactory(type: FactoryType, object?: any): boolean {
+        if (object && this.usesAresFactoryRouting(object)) return this.operationalRoutedFactories(object).length > 0;
         const buildings = [...(this.player.buildings ?? [])]
-            .filter((building: any) => building.factoryTrait?.type === type || building.rules?.factory === type);
+            .filter((building: any) =>
+                (!building.factoryTrait?.isCloningVats || building.rules?.factory === type) &&
+                (building.factoryTrait?.type === type || building.rules?.factory === type));
         if (!buildings.length) {
             return this.getFactoryCount(type) > 0;
         }

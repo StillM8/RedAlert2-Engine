@@ -14,13 +14,13 @@ import type { IniSection } from "@/data/IniSection";
 
 export type AresIniValue = string | string[] | undefined;
 
-/** The eight-way facing values Antares accepts for `DockUnloadFacing`. */
+/** The 32-step facing values Antares accepts for `DockUnloadFacing`. */
 export const ARES_MAX_DOCK_UNLOAD_FACING = 31;
 
 /** Antares' default `DockUnloadCell` (foundation cell 3,1). */
 export const ARES_DEFAULT_DOCK_UNLOAD_CELL = { x: 3, y: 1 } as const;
 
-/** Antares' default `DockUnloadFacing` (north). */
+/** Antares' default `DockUnloadFacing` (east). */
 export const ARES_DEFAULT_DOCK_UNLOAD_FACING = 8;
 
 /** Antares' default `SolidLevel`: one level of line-of-sight blocking. */
@@ -30,7 +30,7 @@ export const ARES_DEFAULT_SOLID_LEVEL = 1;
 export const ARES_DEFAULT_CURSOR_SPY = "enter";
 
 export interface AresDockUnloadCell {
-    /** Foundation-local cell the aircraft is placed in when it leaves a dock. */
+    /** Foundation-local cell where a harvester unloads at a refinery. */
     x: number;
     y: number;
 }
@@ -61,12 +61,12 @@ export interface AresDegradeRules {
 
 export interface AresBuildingExtensions {
     /**
-     * Foundation cell an aircraft is placed in when it leaves a dock.
+     * Foundation cell where a harvester unloads at a refinery.
      * Undefined when the content does not author `DockUnloadCell`, so the
      * vanilla docking cell stays in effect.
      */
     dockUnloadCell?: AresDockUnloadCell;
-    /** Facing (below 32) an aircraft gets when it leaves a dock. */
+    /** Facing (below 32) for unloading at a refinery. */
     dockUnloadFacing: number;
     /** Line-of-sight levels this building blocks. */
     solidLevel: number;
@@ -215,13 +215,13 @@ function parseIntegerList(value: AresIniValue): number[] {
  * `DockUnloadCell` is a foundation-local `x,y` pair. Antares rejects an
  * unparsable pair and keeps its default.
  */
-function parseDockUnloadCell(value: AresIniValue): AresDockUnloadCell | undefined {
+export function parseDockUnloadCell(value: AresIniValue): AresDockUnloadCell | undefined {
     const text = firstValue(value)?.trim();
     if (!text) {
         return undefined;
     }
     const parts = text.split(",");
-    if (parts.length < 2) {
+    if (parts.length < 2 || !parts[0].trim() || !parts[1].trim()) {
         return { ...ARES_DEFAULT_DOCK_UNLOAD_CELL };
     }
     const x = Number(parts[0].trim());
@@ -236,7 +236,7 @@ function parseDockUnloadCell(value: AresIniValue): AresDockUnloadCell | undefine
  * `DockUnloadFacing` is only accepted below 32; anything else keeps the
  * Antares default, exactly like the Antares parse error path.
  */
-function parseDockUnloadFacing(value: AresIniValue): number {
+export function parseDockUnloadFacing(value: AresIniValue): number {
     const parsed = parseInteger(value, ARES_DEFAULT_DOCK_UNLOAD_FACING);
     if (parsed < 0 || parsed >= 32) {
         return ARES_DEFAULT_DOCK_UNLOAD_FACING;
@@ -413,4 +413,10 @@ export function resolveAresBuildingSellTime(
         return resolveAresBuildingBuildupTime(rules, generalBuildupTime);
     }
     return authored;
+}
+
+/** Shared engineer-specific gate. ClickRepairable remains a separate wrench
+ * permission; rubble/bridge entry is handled by those own mechanics. */
+export function isAresEngineerRepairable(rules:any):boolean {
+    return !!(rules?.aresBuilding?.engineerRepairable ?? rules?.repairable);
 }

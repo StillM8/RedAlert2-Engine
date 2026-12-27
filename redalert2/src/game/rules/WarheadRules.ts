@@ -1,3 +1,6 @@
+import { readNpatchWarheadShake, type NpatchWarheadShake } from "@/extensions/npatch/CameraShake";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import { parseShieldDamageLimit, type ShieldHitLimits } from "@/extensions/phobos/ShieldRules";
 import { InfDeathType } from '../gameobject/infantry/InfDeathType';
 import { ArmorRegistry, parseAresWarheadVerses, type ArmorVersusBehavior } from '@/extensions/ares/AresArmor';
 import { parseAresAttachEffectDefinition, type AresAttachEffectDefinition } from '@/extensions/ares/AresAttachEffect';
@@ -5,7 +8,22 @@ import {
     parseAresWarheadExtensionRules,
     type AresWarheadExtensionRules,
 } from '@/extensions/ares/AresWarheadExtensions';
+import {readCreditDisplay,type ImpactCreditDisplay} from "@/extensions/phobos/ImpactCreditDisplay";
+import {readImpactMoney} from "@/extensions/phobos/ImpactMoney";
+import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
 export class WarheadRules {
+    /** Undefined is the legacy, non-Phobos healing path. */
+    public readonly phobosParasiteRemoval?:"always"|"never"|"negative";
+    public readonly phobosRemoveDisguise:boolean;
+    public readonly phobosRemoveMindControl:boolean;
+    public readonly phobosNonprovocative:boolean;
+    public readonly phobosDecloakDamagedTargets:boolean;
+    public readonly phobosPenetratesIronCurtain:boolean;
+    public readonly phobosPenetratesForceShield:boolean;
+    public readonly phobosImpactSpySat:boolean;
+    public readonly phobosImpactBigGap:boolean;
+    public readonly impactCreditDisplay?:ImpactCreditDisplay;
+    public readonly impactMoney: number;
     private rules: any;
     private verses: Map<number, number>;
     public armorVersusBehavior: Map<number, ArmorVersusBehavior>;
@@ -13,6 +31,13 @@ export class WarheadRules {
     public aresAttachEffect?: AresAttachEffectDefinition;
     public affectsAllies!: boolean;
     public affectsEnemies!: boolean;
+    /** Distinct from Ares AffectsEnemies: #169 disallows enemy acquisition too. */
+    public npatchDisallowsEnemyTarget: boolean;
+    /** Extended #169 ordinary explosion geometry, not projectile targeting. */
+    public readonly npatch3dExplosion: boolean;
+    public readonly npatchFlatExplosion: boolean;
+    public readonly npatchCameraShake?: NpatchWarheadShake;
+    public readonly npatchImpactRipple: boolean;
     /** Ares AffectsOwner defaults to AffectsAllies; explicit true overrides. */
     public affectsOwner!: boolean;
     /** Ares AllowZeroDamage lets zero-damage hits reach affected objects. */
@@ -50,6 +75,10 @@ export class WarheadRules {
     public makesDisguise!: boolean;
     public mindControl!: boolean;
     public mindControlPermanent!: boolean;
+    /** NPatch Extended #169 F15; honored only by the selected edition. */
+    public suppressesInfantryDeathWeapon!: boolean;
+    /** NPatch Extended #169 F23 signed garrison penetration. */
+    public npatchBunkerPenetrationLevel!: number;
     public temporalWarpAway?: string;
     public rippleRadius!: number;
     public deployedDamage!: number;
@@ -64,6 +93,14 @@ export class WarheadRules {
     public rocker!: boolean;
     public sonic!: boolean;
     public temporal!: boolean;
+    public phobosShieldPenetrate!: boolean;
+    public phobosShieldBreak!: boolean;
+    public phobosShieldBreakTypes!: string[];
+    public phobosShieldAffectTypes!: string[];
+    public phobosShieldPenetrateTypes!: string[];
+    public phobosShieldAbsorbPercent?: number;
+    public phobosShieldPassPercent?: number;
+    public phobosShieldHitLimits?: ShieldHitLimits;
     /** Ares KillDriver: replace vehicle damage with driver removal/neutralization. */
     public killDriver!: boolean;
     /**
@@ -123,8 +160,30 @@ export class WarheadRules {
      * warhead, so vanilla content keeps exactly the behaviour it has today.
      */
     public aresExtension?: AresWarheadExtensionRules;
-    constructor(rules: any, armorRegistry: ArmorRegistry = new ArmorRegistry()) {
+    constructor(rules: any, armorRegistry: ArmorRegistry = new ArmorRegistry(), npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none") {
         this.rules = rules;
+        if(phobosEdition==="0.4.0.2"){
+            const raw=rules.getString("RemoveParasite").trim().toLowerCase();
+            this.phobosParasiteRemoval=["yes","true","1","on"].includes(raw)?"always":
+                ["no","false","0","off"].includes(raw)?"never":"negative";
+        }
+        this.phobosRemoveDisguise=phobosEdition==="0.4.0.2" && rules.getBool("RemoveDisguise");
+        this.phobosRemoveMindControl=phobosEdition==="0.4.0.2" && rules.getBool("RemoveMindControl");
+        this.phobosDecloakDamagedTargets=phobosEdition!=="0.4.0.2" || rules.getBool("DecloakDamagedTargets",true);
+        this.phobosNonprovocative=phobosEdition==="0.4.0.2" && rules.getBool("Nonprovocative");
+        this.phobosPenetratesIronCurtain=phobosEdition==="0.4.0.2" && rules.getBool("PenetratesIronCurtain");
+        this.phobosPenetratesForceShield=phobosEdition==="0.4.0.2" &&
+            rules.getBool("PenetratesForceShield",this.phobosPenetratesIronCurtain);
+        this.phobosImpactSpySat=phobosEdition==="0.4.0.2" && rules.getBool("SpySat");
+        this.phobosImpactBigGap=phobosEdition==="0.4.0.2" && rules.getBool("BigGap");
+        this.impactCreditDisplay = phobosEdition === "0.4.0.2" ? readCreditDisplay(rules) : undefined;
+        this.impactMoney = phobosEdition === "0.4.0.2" ? readImpactMoney(rules.getString("TransactMoney")) : 0;
+        this.npatchCameraShake = readNpatchWarheadShake(rules,npatchEdition);
+        this.npatch3dExplosion = npatchEdition === "extended-169";
+        this.npatchFlatExplosion = this.npatch3dExplosion && rules.getBool("IsFlatExplosion", false);
+        this.npatchImpactRipple = npatchEdition === "extended-169" && rules.getBool("UseRippleEffect", false);
+        this.npatchDisallowsEnemyTarget = npatchEdition === "extended-169" &&
+            rules.getBool("DoesntAffectEnemies", false);
         this.verses = new Map();
         this.armorVersusBehavior = new Map();
         this.parse();
@@ -143,7 +202,7 @@ export class WarheadRules {
     }
     private parse(): void {
         this.affectsAllies = this.rules.getBool("AffectsAllies", true);
-        this.affectsEnemies = this.rules.getBool("AffectsEnemies", true);
+        this.affectsEnemies = !this.npatchDisallowsEnemyTarget && this.rules.getBool("AffectsEnemies", true);
         this.affectsOwner = this.rules.getBool("AffectsOwner", this.affectsAllies);
         this.allowZeroDamage = this.rules.getBool("AllowZeroDamage", false);
         this.malicious = this.rules.getBool("Malicious", true);
@@ -176,6 +235,8 @@ export class WarheadRules {
         this.ivanBomb = this.rules.getBool("IvanBomb");
         this.makesDisguise = this.rules.getBool("MakesDisguise");
         this.mindControl = this.rules.getBool("MindControl");
+        this.suppressesInfantryDeathWeapon = this.rules.getBool("SuppressesInfantryDeathWeapon", false);
+        this.npatchBunkerPenetrationLevel = this.rules.getNumber("BunkerPenetrationLevel", 0);
         this.mindControlPermanent = this.mindControl && this.rules.getBool("MindControl.Permanent");
         const temporalWarpAway = (this.rules.getString("Temporal.WarpAway") ?? "").trim();
         this.temporalWarpAway = temporalWarpAway && !/^(?:none|<none>)$/i.test(temporalWarpAway)
@@ -201,6 +262,29 @@ export class WarheadRules {
         this.rocker = this.rules.getBool("Rocker");
         this.sonic = this.rules.getBool("Sonic");
         this.temporal = this.rules.getBool("Temporal");
+        this.phobosShieldPenetrate = this.rules.getBool("Shield.Penetrate");
+        const shieldTypes=(key:string):string[] => this.rules.getArray(key).map((id:string)=>id.trim().toLowerCase()).filter(Boolean);
+        this.phobosShieldAffectTypes = shieldTypes("Shield.AffectTypes");
+        this.phobosShieldBreak = this.rules.getBool("Shield.Break");
+        this.phobosShieldBreakTypes = shieldTypes("Shield.Break.Types");
+        this.phobosShieldPenetrateTypes = shieldTypes("Shield.Penetrate.Types");
+        const fraction=(key:string):number|undefined=>{
+            const n=this.rules.getNumber(key,NaN);
+            return Number.isFinite(n) && n>=0 && n<=1 ? n : undefined;
+        };
+        this.phobosShieldAbsorbPercent=fraction("Shield.AbsorbPercent");
+        this.phobosShieldPassPercent=fraction("Shield.PassPercent");
+        const multiplier = (key: string) => {
+            const n = this.rules.getNumber(key, NaN);
+            return Number.isFinite(n) ? n : undefined;
+        };
+        const limits: ShieldHitLimits = {
+            min: parseShieldDamageLimit(this.rules.getNumber("Shield.ReceivedDamage.Minimum", NaN)),
+            max: parseShieldDamageLimit(this.rules.getNumber("Shield.ReceivedDamage.Maximum", NaN)),
+            minMultiplier: multiplier("Shield.ReceivedDamage.MinMultiplier"),
+            maxMultiplier: multiplier("Shield.ReceivedDamage.MaxMultiplier"),
+        };
+        if (Object.values(limits).some(value => value !== undefined)) this.phobosShieldHitLimits = limits;
         this.killDriver = this.rules.getBool("KillDriver");
         this.relativeDamage = this.rules.getNumber("RelativeDamage", 0);
         this.flashDuration = this.rules.getNumber("Flash.Duration", 0);

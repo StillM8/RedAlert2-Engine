@@ -33,7 +33,7 @@ test('generated map overrides differ despite same source SHA and matching launch
     const a = new Blob([serializeMapProjection(pre)]), b = new Blob([serializeMapProjection(mod)]);
     expect(await compareLocalGeneratedMaps(a,a)).toBe(true);
     expect(await compareLocalGeneratedMaps(a,b)).toBe(false);
-    expect(() => projectSimpleMapCode(plain, ['[ReplaceMapUnits]\nA=B'])).toThrow('transformation not supported');
+    expect(() => projectSimpleMapCode(plain, ['[ReplaceMapSmudges]\nA=B'])).toThrow('transformation not supported');
     expect(() => projectSimpleMapCode(plain, ['[FixtureUnit]\nBuildable=no\nbuildable=yes'])).toThrow('Ambiguous');
     expect(() => projectSimpleMapCode(plain, ['[INISystem]\nBasedOn=unknown.ini'])).toThrow('Inherited INIs');
 });

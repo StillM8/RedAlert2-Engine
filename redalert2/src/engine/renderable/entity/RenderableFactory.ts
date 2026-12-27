@@ -1,3 +1,4 @@
+import { NpatchVehicleCanopyPlugin } from "@/engine/renderable/entity/plugin/NpatchVehicleCanopyPlugin";
 import { Building } from "@/engine/renderable/entity/Building";
 import { Vehicle } from "@/engine/renderable/entity/Vehicle";
 import { Terrain } from "@/engine/renderable/entity/Terrain";
@@ -248,7 +249,7 @@ export class RenderableFactory {
         if (entity.isTechno()) {
             palette = palette.clone();
             const selectionModel = this.unitSelection.getOrCreateSelectionModel(entity);
-            const pipOverlay = new PipOverlay(this.rules.general.paradrop, this.rules.audioVisual, entity as any, this.localPlayer, this.alliances, selectionModel, this.imageFinder, this.theater.unitPalette, this.camera as any, this.strings as any, this.flyerHelperOpt as any, this.hiddenObjectsOpt as any, this.debugText as any, (name: string) => this.createAnim(name), this.useSpriteBatching, this.useMeshInstancing);
+            const pipOverlay = new PipOverlay(this.rules.general.paradrop, this.rules.audioVisual, entity as any, this.localPlayer, this.alliances, selectionModel, this.imageFinder, this.theater.unitPalette, this.camera as any, this.strings as any, this.flyerHelperOpt as any, this.hiddenObjectsOpt as any, this.debugText as any, (name: string) => this.createAnim(name), this.useSpriteBatching, this.useMeshInstancing, this.rules.general.enemyWrench);
             if (entity.isUnit()) {
                 const moveSound = entity.rules.moveSound;
                 if (moveSound && this.worldSound) {
@@ -287,6 +288,9 @@ export class RenderableFactory {
             }
             else if (entity.isVehicle()) {
                 renderable = new Vehicle(entity, this.rules, this.art, this.imageFinder, this.theater, this.voxels, this.voxelAnims, palette, this.camera, this.lighting, this.debugWireframes, this.gameSpeed, selectionModel, this.vxlBuilderFactory, this.useSpriteBatching, pipOverlay, this.worldSound);
+                if (this.rules.audioVisual.bombParachute) {
+                    plugins.push(new NpatchVehicleCanopyPlugin(entity, renderable as Vehicle, this.rules.audioVisual.bombParachute));
+                }
                 if (entity.rules.locomotor === LocomotorType.Ship ||
                     entity.rules.locomotor === LocomotorType.Hover) {
                     plugins.push(new ShipWakeTrailPlugin(entity, this.rules, this.art, this.theater, this.imageFinder, this.gameSpeed));

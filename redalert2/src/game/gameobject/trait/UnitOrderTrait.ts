@@ -4,19 +4,8 @@ import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { WaitTicksTask } from "@/game/gameobject/task/system/WaitTicksTask";
 import { TurnTask } from "@/game/gameobject/task/TurnTask";
-import { getTaskStateFactory, registerTaskStateFactory } from "@/game/gameobject/task/TaskStateRegistry";
+import { restoreRegisteredTask, registerTaskStateFactory } from "@/game/gameobject/task/TaskStateRegistry";
 import { captureOrder, restoreOrder, validateOrderState } from "@/game/order/OrderState";
-
-/** Task fields every task carries regardless of its concrete type. */
-function applyCommonTaskState(task: any, entry: any): void {
-    task.status = entry.status;
-    task.cancellable = entry.cancellable !== false;
-    task.blocking = entry.blocking !== false;
-    task.waitingForChildrenToFinish = entry.waitingForChildrenToFinish === true;
-    task.preventOpportunityFire = entry.preventOpportunityFire !== false;
-    task.preventLanding = entry.preventLanding !== false;
-    task.isAttackMove = entry.isAttackMove === true;
-}
 
 registerTaskStateFactory("wait-ticks", (payload) => {
     if (!Number.isSafeInteger(payload?.ticks)) {
@@ -170,26 +159,8 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
             restoredOrders.push(order);
             if (queued) queuedOrders.add(order);
         }
-        const restoreTask = (entry: any): any => {
-            const factory = getTaskStateFactory(entry?.type);
-            if (!factory) {
-                if (strict) {
-                    throw new Error(`Cannot restore unit order task ${String(entry?.type)}`);
-                }
-                return undefined;
-            }
-            const task = factory(entry, { ...context, ...traitOptions });
-            if (!task) {
-                if (strict) {
-                    throw new Error(`Cannot restore unit order task ${String(entry?.type)}: factory failed`);
-                }
-                return undefined;
-            }
-            applyCommonTaskState(task, entry);
-            task.children = (entry.children ?? []).map(restoreTask).filter(Boolean);
-            return task;
-        };
-        const tasks = (parsed.tasks as any[]).map(restoreTask).filter(Boolean);
+        const taskContext={...context,...traitOptions,gameObject:this.gameObject};
+        const tasks=(parsed.tasks as any[]).map(entry=>restoreRegisteredTask(entry,taskContext)).filter(Boolean);
         if (strict && tasks.length !== (parsed.tasks as any[]).length) {
             throw new Error("Cannot restore unit order state: unsupported task");
         }

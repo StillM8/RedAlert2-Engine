@@ -10,6 +10,12 @@
  */
 export interface TaskStateContext {
     game: any;
+    gameObject?: any;
+    checkpointNextObjectId?: number;
+    retiredShotTargets?: Map<number,{ sig: string; obj: any }>;
+    checkpointAttack?: any;
+    checkpointOrders?: any;
+    resolvePlayerByIndex?(index:number):any;
     strict?: boolean;
     resolveObjectById?(id: number): any;
     resolveTile?(rx: number, ry: number): any;
@@ -96,4 +102,31 @@ export function restoreTaskCells(
         }
         return tile;
     }).filter((tile: any) => tile !== undefined);
+}
+
+/** Rebuild registered concrete tasks without publishing a partially rebuilt
+ * queue if a descendant is unavailable. Shared by orders and opportunity fire. */
+export function restoreRegisteredTask(entry:any,context:TaskStateContext):any {
+    const factory=getTaskStateFactory(entry?.type);
+    if(!factory) {
+        if(context.strict) throw new Error("Cannot restore unit order task "+String(entry?.type));
+        return undefined;
+    }
+    const task=factory(entry,context);
+    if(!task) {
+        if(context.strict) throw new Error("Cannot restore unit order task "+String(entry?.type)+": factory failed");
+        return undefined;
+    }
+    if(!Number.isInteger(entry.status)||entry.status<0||entry.status>4||!Array.isArray(entry.children)) throw new Error("Invalid unit order task state");
+    for(const key of ["cancellable","blocking","waitingForChildrenToFinish","preventOpportunityFire","preventLanding","isAttackMove"])
+        if(entry[key]!==undefined && typeof entry[key]!=="boolean") throw new Error("Invalid unit order task flag "+key);
+    task.status=entry.status;
+    task.cancellable=entry.cancellable!==false;
+    task.blocking=entry.blocking!==false;
+    task.waitingForChildrenToFinish=entry.waitingForChildrenToFinish===true;
+    task.preventOpportunityFire=entry.preventOpportunityFire!==false;
+    task.preventLanding=entry.preventLanding!==false;
+    task.isAttackMove=entry.isAttackMove===true;
+    task.children=entry.children.map((child:any)=>restoreRegisteredTask(child,context)).filter(Boolean);
+    return task;
 }

@@ -1,3 +1,5 @@
+import { isPhobosVariableAction } from "@/extensions/phobos/MissionVariables";
+import { PhobosIntegerExecutor } from "./executor/PhobosIntegerExecutor";
 import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
 import { AresFirestormExecutor } from "@/game/trigger/executor/AresFirestormExecutor";
 import { AddSuperWeaponExecutor } from "@/game/trigger/executor/AddSuperWeaponExecutor";
@@ -140,6 +142,7 @@ import {
 } from "@/game/trigger/executor/RetailTriggerSuperWeaponExecutors";
 export class TriggerExecutorFactory {
     create(e: any, t: any) {
+        if (isPhobosVariableAction(e.type)) return new PhobosIntegerExecutor(e,t);
         switch (e.type) {
             case TriggerActionType.NoAction:
                 return new NoActionExecutor(e, t);

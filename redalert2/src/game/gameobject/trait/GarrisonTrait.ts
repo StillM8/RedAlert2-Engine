@@ -9,12 +9,13 @@ import { AttackTrait } from '@/game/gameobject/trait/AttackTrait';
 import { Weapon } from '@/game/Weapon';
 import { WeaponType } from '@/game/WeaponType';
 import { NotifyTick } from "./interface/NotifyTick";
-import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import { selectGarrisonOccupyWeapon } from "./GarrisonOccupyWeapon";
 import {
     canAresTrenchTraverse,
     canAresUrbanCombatInfantryOccupy,
 } from '@/extensions/ares/AresUrbanCombatRuntime';
 import { AresGarrisonOccupantTrait } from './AresGarrisonOccupantTrait';
+import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 
 export interface GarrisonTraitOptions {
     /** Resolves a live player to its canonical PlayerList identity. */
@@ -72,6 +73,11 @@ export class GarrisonTrait implements NotifyTick {
     getOccupantCount(): number {
         return this.units.length;
     }
+    /** Stable entrant order without exposing the live membership array to
+     * callers that destroy occupants through the normal object lifecycle. */
+    getOccupantsInEntryOrder(): readonly Unit[] {
+        return this.units.slice();
+    }
     getAvailableOccupantSlots(): number {
         return Math.max(0, this.maxOccupants - this.units.length);
     }
@@ -98,7 +104,7 @@ export class GarrisonTrait implements NotifyTick {
         if (this.units.length && (this.units[0] as any).owner !== unit.owner) {
             return false;
         }
-        // Antares `Assaulter.Level`: the minimum infantry tech level that
+        // Antares `Assaulter.Level`: the minimum authored assaulter level that
         // may assault a garrisoned building. A building with a negative
         // level is not assaultable at all; otherwise the infantry must have
         // the same level or a higher one.
@@ -139,22 +145,59 @@ export class GarrisonTrait implements NotifyTick {
      * infantry is hostile.
      */
     private canAresAssault(unit: any, context: any): boolean {
-        const buildingRules = (this.building as any)?.rules;
-        const buildingLevel = buildingRules?.aresUnit?.assaulterLevel;
+        const buildingLevel = (this.building as any)?.rules?.aresUnit?.assaulterLevel;
         if (buildingLevel === undefined) {
+            return true;
+        }
+        // The extension's assault check is separate from ordinary
+        // occupation, including an empty neutral or raidable building.
+        // areFriendly resolves the live owner/alliance, not [Owner] rules.
+        const isHostile = !context.areFriendly(unit, this.building);
+        const isGarrisoned = this.units.length > 0;
+        if (!isHostile || !isGarrisoned) {
             return true;
         }
         if (buildingLevel < 0) {
             return false;
         }
-        const isHostile = !buildingRules?.owner?.isNeutral &&
-            !context.areFriendly(unit, this.building);
-        const isGarrisoned = this.units.length > 0;
-        if (!isHostile || !isGarrisoned) {
-            return true;
-        }
         const infantryLevel = unit?.rules?.aresUnit?.assaulterLevel ?? 0;
         return buildingLevel <= infantryLevel;
+    }
+    /**
+     * Ares hostile assault is separate from ordinary occupation. Restrict
+     * this route to an explicitly authored nonoccupier ground infantry;
+     * dual-flag and unusual movement combinations are not inferred here.
+     */
+    canAssaultOccupants(unit: any, context: any): boolean {
+        const building: any = this.building;
+        if (unit?.isInfantry?.() !== true || unit.rules?.assaulter !== true ||
+            unit.rules?.occupier || unit.zone !== ZoneType.Ground ||
+            !unit.isSpawned || unit.isDestroyed || unit.isDisposed ||
+            !building.isSpawned || building.isDestroyed || building.isDisposed ||
+            building.warpedOutTrait?.isActive?.() ||
+            !this.units.length || context.areFriendly(unit, building)) {
+            return false;
+        }
+        const targetLevel = building.rules?.aresUnit?.assaulterLevel ?? 0;
+        const assaulterLevel = unit.rules?.aresUnit?.assaulterLevel ?? 0;
+        return targetLevel >= 0 && assaulterLevel >= targetLevel;
+    }
+    /**
+     * The native assault routine receives the actual assaulter and kills
+     * all occupants; Ares corrects the reversed victim/assaulter ledger.
+     * Do not fabricate a weapon hit or put this nonoccupier into limbo.
+     * The existing occupant destruction bridge removes membership and
+     * handles the last-occupant temporary-owner reversion.
+     */
+    assaultOccupants(unit: any, context: any): void {
+        if (!this.canAssaultOccupants(unit, context)) return;
+        const killer = { obj: unit, player: unit.owner };
+        for (const victim of this.units.slice()) {
+            if (this.units.includes(victim) && !(victim as any).isDestroyed &&
+                !(victim as any).isDisposed) {
+                context.destroyObject(victim, killer, true);
+            }
+        }
     }
     /** Exact Ares #666 legality predicate for clicking from this occupied
      * building into an adjacent same-ID trench segment. */
@@ -267,14 +310,12 @@ export class GarrisonTrait implements NotifyTick {
      * (retail behavior — garrisonable civilian structures carry no weapons of
      * their own). The weapon rate already scales with the occupant count.
      */
+    getOccupantWeaponSource():{id:number;name:string}|undefined {
+        return selectGarrisonOccupyWeapon(this.units);
+    }
     private getOccupantWeaponName(): string | undefined {
-        // Preserve the existing deterministic first-armed-occupant model,
-        // but select that occupant's actual rank-specific weapon.
-        const occupant = this.units.find(unit => unit.rules.occupyWeapon);
-        if (occupant) {
-            return (occupant.veteranLevel === VeteranLevel.Elite && occupant.rules.eliteOccupyWeapon)
-                || occupant.rules.occupyWeapon;
-        }
+        // The same first-armed-entrant/rank selection is used by strict restore.
+        return this.getOccupantWeaponSource()?.name;
     }
     [NotifyTick.onTick](building: Building, game: any): void {
         // Rank can change in limbo (script, academy/transport rank transfer,

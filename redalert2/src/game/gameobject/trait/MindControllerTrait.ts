@@ -35,6 +35,24 @@ export class MindControllerTrait {
         return this.targets.length >= this.maxCapacity;
     }
 
+    private usesPhobosFiniteMulti(edition: string | undefined): boolean {
+        return edition === "0.4.0.2" &&
+            Number.isSafeInteger(this.maxCapacity) && this.maxCapacity > 1;
+    }
+
+    /** Phobos CaptureManagerExt::CanCapture: permit one extra prospective
+     * capture only when finite multi-slot release was opted into. No change
+     * to existing engine single-slot or unlimited-manager policies. */
+    canCapturePhobos(target: GameObject | undefined, edition: string | undefined): boolean {
+        if (!this.usesPhobosFiniteMulti(edition)) return true;
+        if (!target || target.isDisposed || target.isDestroyed ||
+            target.owner === this.gameObject.owner ||
+            !target.mindControllableTrait?.canBeMindControlled()) return false;
+        return !this.isAtCapacity() ||
+            (this.targets.length === this.maxCapacity &&
+                this.gameObject.rules?.phobosMultiMindControlReleaseVictim === true);
+    }
+
     getTargets(): GameObject[] {
         return this.targets;
     }
@@ -48,6 +66,18 @@ export class MindControllerTrait {
         }
         if (target.isDisposed || !target.mindControllableTrait.canBeMindControlled()) {
             return false;
+        }
+        const edition = world.rules?.phobosEdition;
+        if (this.usesPhobosFiniteMulti(edition)) {
+            // Recheck capacity at delivery, not only at cursor/weapon time.
+            // Two valid emitted projectiles can arrive after a slot fills.
+            if (!this.canCapturePhobos(target, edition)) return false;
+            if (this.isAtCapacity()) {
+                // Upstream releases node 0 BEFORE acquiring the new target.
+                // The roster is acquisition order, never an object-id sort.
+                const oldestTarget = this.targets.shift()!;
+                oldestTarget.mindControllableTrait.restore(world);
+            }
         }
         target.mindControllableTrait.controlBy(this.gameObject, world);
         this.targets.push(target);

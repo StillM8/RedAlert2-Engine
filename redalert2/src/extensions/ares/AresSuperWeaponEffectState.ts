@@ -135,8 +135,18 @@ export interface AresSuperWeaponEffectRestoreContext {
     resolveRuleByIndex?(index: number): any;
 }
 
+export interface PreparedAresSuperWeaponEffectBinding {
+    readonly effect: SuperWeaponEffect;
+    readonly owner?: any;
+    readonly kind: AresSuperWeaponEffectKind;
+    readonly type: AresSuperWeaponEffectScalar;
+    readonly status: number;
+}
+
 export interface PreparedAresSuperWeaponEffectStateRestore {
     readonly effects: SuperWeaponEffect[];
+    /** Keyed by saved effect index before non-strict plans compact any missing effects. */
+    readonly effectBindings: ReadonlyMap<number, PreparedAresSuperWeaponEffectBinding>;
     readonly pendingChronoSphereSources: Array<[any, any]>;
     apply(): void;
 }
@@ -1075,6 +1085,9 @@ export function prepareAresSuperWeaponEffectStateRestore(
     }
     return {
         effects: restoredEffects,
+        effectBindings: new Map(resolvedEffects.map(({state,effect,owner})=>[state.index,{
+            effect,owner,kind:state.kind,type:state.type,status:state.status,
+        }])),
         pendingChronoSphereSources: pending,
         apply: () => {
             for (const resolved of resolvedEffects) applyResolvedEffect(resolved);

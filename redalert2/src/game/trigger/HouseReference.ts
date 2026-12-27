@@ -7,6 +7,7 @@ type HouseContext = {
     playerList?: { getAll?(): any[] };
     rules?: any;
     map?: any;
+    campaignMode?: boolean;
 };
 
 function normalize(value: unknown): string {
@@ -28,6 +29,31 @@ function numericReference(value: unknown): number | undefined {
 
 function players(context: HouseContext): any[] {
     return context.getAllPlayers?.() ?? context.playerList?.getAll?.() ?? [];
+}
+
+// YR supports exactly eight starting-position houses (4475-4482). The
+// launcher calls the same conceptual houses Spawn1-Spawn8. Neither refers
+// to player display order, colour, country, or the physical cell coordinate.
+export function multiplayerStartHouseIndex(reference: unknown): number | undefined {
+    const numeric = numericReference(reference);
+    if (numeric !== undefined && numeric >= TRIGGER_LOCATION_HOUSE_ID_BEGIN &&
+        numeric < TRIGGER_LOCATION_HOUSE_ID_BEGIN + 8) {
+        return numeric - TRIGGER_LOCATION_HOUSE_ID_BEGIN;
+    }
+    const raw = normalize(reference);
+    const spawn = /^spawn([1-8])$/.exec(raw);
+    if (spawn) return Number(spawn[1]) - 1;
+    const house = /^<\s*player\s*@\s*([a-h])\s*>$/.exec(raw);
+    return house ? house[1].charCodeAt(0) - 97 : undefined;
+}
+
+export function resolveMultiplayerStartHouse(context: HouseContext, reference: unknown): any | undefined {
+    const index = multiplayerStartHouseIndex(reference);
+    if (index === undefined || context.campaignMode) return undefined;
+    const candidates = players(context).filter(player => !player.isObserver && !player.isNeutral &&
+        player.startLocation === index);
+    // An empty or ambiguous slot never transfers ownership to a random player.
+    return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function ruleIni(context: HouseContext): any {
@@ -143,9 +169,14 @@ export function houseReferenceMatches(context: HouseContext, player: any, refere
     if (numeric === -1) {
         return false;
     }
+    const location = multiplayerStartHouseIndex(reference);
+    if (!context.campaignMode && location !== undefined) {
+        return !!player && resolveMultiplayerStartHouse(context, reference) === player;
+    }
     if (numeric !== undefined && numeric >= TRIGGER_LOCATION_HOUSE_ID_BEGIN) {
-        const locationIndex = numeric - TRIGGER_LOCATION_HOUSE_ID_BEGIN;
-        return Number(player?.startLocation) === locationIndex;
+        // Preserve existing campaign waypoint-index behavior. Only the
+        // multiplayer contract above is bounded to stock start houses.
+        return !!context.campaignMode && Number(player?.startLocation) === numeric - TRIGGER_LOCATION_HOUSE_ID_BEGIN;
     }
     const tokens = playerTokens(context, player);
     const normalized = normalize(reference);

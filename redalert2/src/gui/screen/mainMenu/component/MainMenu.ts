@@ -82,8 +82,15 @@ export class MainMenu extends UiObject {
         return this._onSidebarToggle;
     }
     setViewport(viewport: Viewport): void {
+        const geometryChanged = this.viewport.width !== viewport.width || this.viewport.height !== viewport.height;
         this.viewport = viewport;
         this.setPosition(this.viewport.x, this.viewport.y);
+        // A display resize usually only translates/scales the fixed logical
+        // 800×600 menu. Rebuilding the sidebar here destroys keyboard focus,
+        // in-flight pointer input and the original shell's animation state.
+        if (!geometryChanged) {
+            return;
+        }
         const statusBarImage = this.getImage("lwscrnl.shp");
         this.statusBar.setPosition(0, this.viewport.height - statusBarImage.height);
         const sidebarImage = this.getImage("sdtp.shp");

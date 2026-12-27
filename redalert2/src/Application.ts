@@ -149,6 +149,7 @@ export class Application {
     private gpuTier: any;
     private splashScreenUpdateCallback?: SplashScreenUpdateCallback;
     private gui?: Gui;
+    private refreshShellCss?: () => Promise<void>;
     private preferredViewportSize?: {
         width: number;
         height: number;
@@ -414,9 +415,17 @@ export class Application {
             if (isTauriDesktopShell()) {
                 return this.computeDesktopViewportSize(availableSize);
             }
+            // The menu's fixed 800×600 shell and DOM controls share one
+            // logical surface. A small desktop fullscreen display still
+            // needs the whole surface; scale it down rather than clipping
+            // the right-hand sidebar and bottom controls. In-match sizing
+            // retains its existing independent behavior.
+            const minimum = inGameViewportActive.value
+                ? { width: 2, height: 2 }
+                : Application.MIN_DESKTOP_VIEWPORT;
             return {
-                width: this.normalizeViewportDimension(availableSize.width, 2),
-                height: this.normalizeViewportDimension(availableSize.height, 2),
+                width: this.normalizeViewportDimension(availableSize.width, minimum.width),
+                height: this.normalizeViewportDimension(availableSize.height, minimum.height),
             };
         }
         if (mobileLayout) {
@@ -610,6 +619,7 @@ export class Application {
             // resolved below a route or the shell's current document path.
             const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile, contentSelection.packageProfile?.extensions);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
+            this.refreshShellCss = () => gameRes.refreshShellCss();
             try {
                 const vfsAny: any = (Engine as any).vfs;
                 const debugRoot = ((window as any).__ra2debug ??= {});
@@ -658,7 +668,7 @@ export class Application {
                 : undefined;
             ImageContext.vfs = Engine.vfs;
             try {
-                Engine.loadRules();
+                await Engine.prepareShellRules();
             }
             catch (err) {
                 console.error('[Application] Engine.loadRules() failed:', err);
@@ -737,7 +747,7 @@ export class Application {
         this.routing.addRoute("/", async () => {
             console.log('[Application] Initializing main page');
             this.applyRootLayout(this.viewport.value);
-            this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
+            this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen, this.refreshShellCss);
             await this.gui.init();
             currentHandler = this;
             if (rejectedPackage) {

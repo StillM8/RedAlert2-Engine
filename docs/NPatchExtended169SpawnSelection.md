@@ -1,0 +1,13 @@
+# NPatch Extended #169: carrier-controlled aircraft selection (B15)
+
+[LH_Mouse’s #169 manual, bug-fix item 15](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) (dated 2010-12-30) says a spawned aircraft is not selectable even if its type otherwise permits selection. This is a constraint on selecting a particular aircraft, not on autonomous flight, attacking or the eligibility of every aircraft.
+
+Under the explicitly declared Extended #169 rules, the engine excludes an aircraft with an actual spawn-parent link from ordinary player selections. Pointer validation rejects the target, without replacing a previous selection. Box and bulk selection omit it; the ordinary order-selection action also omits it after resolving and checking ownership of the submitted object IDs. Ordinary aircraft and unchanged profiles retain their existing behavior. Because selection drives subsequent orders, the peer rules fingerprint changes. This is not an Ares MassSelectable setting or a unit-name filter.
+
+## Authored evidence
+
+Source parent `9ad90af8c2e1734efee90a3cd238ed95ba28ceeb`, tree `d46080ef218d91e9eb6c10d50ad02f31f616c82a` (frozen Batch 18). The fixture starts with a carrier, an independent pilot and an enemy structure; the flight under test does **not** exist on the initial map. A player attack order causes the real spawn manager to launch the aircraft. While it is airborne and linked, production selection handlers try clicking it, shift-toggle, dragging around it, local and map-wide type selection, control-group creation/recall, combat selection and a round-tripped order selection. The separately spawned map pilot is always selectable. Refusing the carrier’s child produces no selection event and does not prevent it firing the final shot.
+
+The unchanged source failed the positive `Selectable=yes` case for #169; its other three edition/declaration controls passed. Candidate: 26 tests / 262 assertions across the selection, real spawn/XP, Ares mass-select, NPatch type-select and profile gates. Both normal TypeScript builds passed. Four compiled offline Chromium sorties passed: both profiles and both Selectable declarations. The #169 linked child (object 4, carrier 3) generated zero player selection events even with Selectable=yes; its autonomous attack still finished the encounter. No page errors, sockets or external requests.
+
+Authored fixture: `redalert2/src/test/game/NpatchSpawnSelection.test.ts`; compiled offline runner: `redalert2/scripts/qualify-npatch-spawn-selection.ts`. Rectangular test silhouettes exercise the normal UI handler without using retail art. Loose/orphaned carriers, crash/death or cold save mid-sortie, native UI, full game/mod parity and external client games are not established.

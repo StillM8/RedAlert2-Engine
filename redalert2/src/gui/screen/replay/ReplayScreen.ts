@@ -45,6 +45,7 @@ interface Replay {
 interface GameOpts {
     mapName: string;
     mapDigest: string;
+    phobosEffectiveMapDigest?: string;
     mapOfficial: boolean;
     humanPlayers: Array<{
         name: string;
@@ -270,7 +271,9 @@ export class ReplayScreen extends RootScreen {
                 this.handleError("Map digest mismatch", this.strings.get("TS:MapMismatch", mapName));
                 return;
             }
-            const mapFile = new MapFile(mapFileData);
+            if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
+            const {input}=Engine.prepareProfileMapInput(mapFileData,true,{digest:gameOpts.phobosEffectiveMapDigest});
+            const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
             gameData = await this.gameLoader.load(gameId, gameTimestamp, gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
         }
         catch (error: any) {

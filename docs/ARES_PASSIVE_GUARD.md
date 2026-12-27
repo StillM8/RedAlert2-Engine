@@ -1,0 +1,7 @@
+# Ares guard-mode target acquisition
+
+[Documented Ares passive acquisition options](https://ares-developers.github.io/Ares-docs/new/canpassiveaquire.html), manual revision `84147a4f224d106f3b1ab503a4a07bf8fed3d6ab`, cross-checked against `FootClass_SelectAutoTarget_Cloaked` in [Antares](https://github.com/Phobos-developers/Antares/blob/9ae89e3296ac726b48863c634ea331e19eccf405/src/Ext/Techno/Hooks.cpp).
+
+Previously this gate called a nonexistent Player method and confused ordinary Guard with area guard. The primary `CanPassiveAquire` switch remains authoritative. For a human combatant's foot object on ordinary idle Guard, `CanPassiveAquire.Guard=no` prevents self-assigned targets; `CanPassiveAquire.Cloak=no` prevents acquisition if the object can cloak, without waiting for it to become invisible. Buildings, AI, active orders and area guard are not subject to these two restrictions. A direct order to attack still works.
+
+Evidence: `AresPassiveGuardSkirmish.test.ts` reproduces unauthorized firing on the baseline (16 hit points in 100 ticks where no shots should be taken). The corrected engine holds fire until an ordinary player-issued guard-area or attack order. The tests include actual passive combat and building/default-area-guard/base-switch controls, plus isolated checks for AI and veteran cloak. `scripts/qualify-ares-passive-guard.ts` runs five independently authored Chromium skirmishes through the shared simulation with serialized commands. No original art, native run, native frame comparison or full mod campaign is claimed.

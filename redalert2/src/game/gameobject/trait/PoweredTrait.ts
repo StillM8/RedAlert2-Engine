@@ -28,6 +28,10 @@ export class PoweredTrait {
         if (!this.obj || !this.turnedOn || this.obj.empTrait?.isUnderEMP()) {
             return false;
         }
+        // A native engineer-required tech structure has no active engineer
+        // while neutral, including a returned positive-output tech building.
+        // Its passive house's aggregate power must not make it operational.
+        if (this.obj.rules.needsEngineer && this.obj.owner?.isNeutral) return false;
         if (checkCharged && !this.isCharged()) {
             return false;
         }

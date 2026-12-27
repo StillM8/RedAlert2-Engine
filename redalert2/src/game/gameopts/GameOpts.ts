@@ -113,6 +113,14 @@ export interface AiPlayerInfo {
     startPos: number;
     teamId: number;
 }
+/** Explicit offline imported launch diplomacy, in canonical PlayerList order.
+ * It is independent of dynamic alliance permission and ordinary lobby teams. */
+export interface CnCNetInitialAllianceSetup {
+    version: 1;
+    allowChanges: boolean;
+    roster: {name:string;ai:boolean}[];
+    pairs: [number,number][];
+}
 export interface GameOpts {
     gameMode: number;
     gameSpeed: number;
@@ -130,6 +138,8 @@ export interface GameOpts {
     mapName: string;
     mapTitle: string;
     mapDigest: string;
+    /** Effective selected map identity for offline Phobos -Include games. */
+    phobosEffectiveMapDigest?: string;
     mapSizeBytes: number;
     maxSlots: number;
     mapOfficial: boolean;
@@ -144,5 +154,6 @@ export interface GameOpts {
      * `spawn.ini` the C&C Net client writes beside the game.
      */
     cncNetSession?: CnCNetMatchSession;
+    cncNetInitialAlliances?: CnCNetInitialAllianceSetup;
     unknown?: string;
 }

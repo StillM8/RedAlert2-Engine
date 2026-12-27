@@ -13,6 +13,7 @@ export class WarheadDetonateEvent {
         public readonly sourcePlayer?: any,
         public readonly sourceObject?: any,
         public readonly rippleRadius: number = 0,
+        public readonly npatchImpactRipple: boolean = false,
     ) {
         this.type = EventType.WarheadDetonate;
     }

@@ -31,7 +31,19 @@ export class SuperWeapon {
     public rules: any;
     public owner: any;
     public oneTimeOnly: boolean;
-    public status: SuperWeaponStatus;
+    private _status = SuperWeaponStatus.Charging;
+    // Local targeting continuity only. It is neither serialized nor part of
+    // the deterministic game hash. A completed recharge or a fast power
+    // restore must not revive an already selected, stale #169 source.
+    private readyGeneration = 0;
+    get targetingReadinessGeneration(): number { return this.readyGeneration; }
+    get status(): SuperWeaponStatus { return this._status; }
+    set status(value: SuperWeaponStatus) {
+        if (this._status === SuperWeaponStatus.Ready && value !== SuperWeaponStatus.Ready) {
+            this.readyGeneration++;
+        }
+        this._status = value;
+    }
     public isGift: boolean;
     public rechargeTicks: number;
     public chargeTicks: number;

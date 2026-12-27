@@ -136,6 +136,12 @@ export class RealFileSystem {
         throw new FileNotFoundError(`File "${filename}" not found in any registered real file system directories.`);
     }
 
+    // Higher values win in VFS member and alias resolution. OPFS root is 0,
+    // selected local directories positive, and HTTP bases strictly below both.
+    private servedLayerIndex(i: number): number {
+        return i - this.httpDirectories.length;
+    }
+
     /**
      * Open one deterministic owner of a same-name MIX in each mounted layer.
      * Distinct mounted directories are real base/overlay layers. Names such
@@ -151,9 +157,8 @@ export class RealFileSystem {
             const leaf = gamePathLeaf(entryName);
             return gamePathKey(canonicalizeFileProviderCopyPath(leaf)) === canonicalLeaf;
         };
-        // The HTTP directories take part in the layering after the local
-        // ones, so a locally mounted copy of an archive wins over the
-        // served one.
+        // Preserve the enumeration order; precedence is expressed by the
+        // index, not by which directory completes its read first.
         const layers: Array<{
             getEntries(): Iterable<string> | AsyncIterable<string>;
             openFile(name: string): Promise<VirtualFile>;
@@ -180,7 +185,9 @@ export class RealFileSystem {
                 try {
                     result.push({
                         file: await directory.openFile(candidateName),
-                        directoryIndex,
+                        directoryIndex: directoryIndex < this.directories.length
+                            ? directoryIndex
+                            : this.servedLayerIndex(directoryIndex - this.directories.length),
                     });
                     break;
                 }
@@ -264,7 +271,7 @@ export class RealFileSystem {
             for (const entryName of httpDirectory.getEntryPaths()) {
                 yield {
                     entryName,
-                    directoryIndex: this.directories.length + this.httpDirectories.indexOf(httpDirectory),
+                    directoryIndex: this.servedLayerIndex(this.httpDirectories.indexOf(httpDirectory)),
                 };
             }
         }

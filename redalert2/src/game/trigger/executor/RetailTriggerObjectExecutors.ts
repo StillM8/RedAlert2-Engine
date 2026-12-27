@@ -137,7 +137,7 @@ export class ClearAllSmudgesExecutor extends TriggerExecutor {
  * Destroy All Naval Units (122).
  *
  * Destroys every naval unit owned by a house. A naval unit is a unit whose
- * movement zone only allows water.
+ * movement zone only allows water. The selected house is not the attacker.
  */
 export class DestroyAllNavalUnitsExecutor extends TriggerExecutor {
     execute(context: any): void {
@@ -152,7 +152,7 @@ export class DestroyAllNavalUnitsExecutor extends TriggerExecutor {
             if (!isNavalUnit(context, object)) {
                 continue;
             }
-            context.destroyObject(object, player, true);
+            context.destroyObject(object, undefined, true);
         }
     }
 }

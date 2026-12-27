@@ -38,6 +38,7 @@ interface ChatProps {
         };
     };
     channels?: any[];
+    initialInputFocus?: boolean;
     localUsername?: string;
     userColors?: any;
     onSendMessage: (message: any) => void;
@@ -56,13 +57,13 @@ export class Chat extends Component<ChatProps> {
         send: () => void;
     } | null;
     render() {
-        const { messages, tooltips, strings, chatHistory, channels } = this.props;
+        const { messages, tooltips, strings, chatHistory, channels, initialInputFocus } = this.props;
         return (<div className="chat-wrapper">
         <div className="messages" ref={el => { this.messageList = el; }} data-r-tooltip={tooltips?.output}>
           {messages.map((message, index) => this.renderMessage(message, index))}
         </div>
         <div className="new-message-wrapper">
-          <ChatInput ref={el => { this.textBox = el; }} chatHistory={chatHistory} channels={channels} className="new-message" tooltip={tooltips?.input} strings={strings} onSubmit={this.props.onSendMessage} onCancel={this.props.onCancelMessage}/>
+          <ChatInput ref={el => { this.textBox = el; }} chatHistory={chatHistory} channels={channels} initialFocus={initialInputFocus} className="new-message" tooltip={tooltips?.input} strings={strings} onSubmit={this.props.onSendMessage} onCancel={this.props.onCancelMessage}/>
           <button className="icon-button send-message-button" data-r-tooltip={tooltips?.button} onClick={() => this.textBox?.send()}/>
         </div>
       </div>);

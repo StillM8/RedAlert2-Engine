@@ -59,7 +59,8 @@ export class SharedDetectCloakTrait {
     }
     [NotifyPower.onPowerLow](object: any, game: any) { }
     [NotifyPower.onPowerRestore](owner: any, game: any) {
-        const poweredDetectors = [...this.detectors].filter((detector) => detector.owner === owner && detector.isBuilding() && detector.poweredTrait);
+        const poweredDetectors = [...this.detectors].filter((detector) => detector.owner === owner && detector.isBuilding() &&
+            (detector.poweredTrait || this.isNpatchPoweredSensor(detector, game)));
         this.updateAroundDetectors(poweredDetectors, game);
     }
     [NotifyPower.onPowerChange](object: any, game: any) { }
@@ -107,12 +108,27 @@ export class SharedDetectCloakTrait {
         const maxPoint = new Vector2(detector.tile.rx, detector.tile.ry).addScalar(range);
         return game.map.technosByTile.queryRange(new Box2(minPoint, maxPoint));
     }
+    // #169 bug 12 also applies to Powered=yes arrays that do not draw
+    // their own power. Building only attaches PoweredTrait to nonzero-power
+    // types; preserve that general rule for all other systems/profiles.
+    private isNpatchPoweredSensor(detector: any, game: any): boolean {
+        return game.rules?.npatchEdition === "extended-169" &&
+            detector.rules?.sensorArray === true && detector.rules?.powered === true;
+    }
+    private hasDetectorPower(detector: any, game: any): boolean {
+        if (!detector.isBuilding()) return true;
+        if (detector.poweredTrait) return detector.poweredTrait.isPoweredOn();
+        if (this.isNpatchPoweredSensor(detector, game)) {
+            return detector.owner?.powerTrait?.isLowPower?.() === false;
+        }
+        return true;
+    }
     private detect(object: any, game: any) {
         const rangeHelper = new RangeHelper(game.map.tileOccupation);
         for (const detector of this.detectors) {
             if (!game.areFriendly(detector, object)) {
                 const sightRange = detector.rules.sensorsSight;
-                if (!(detector.isBuilding() && detector.poweredTrait && !detector.poweredTrait.isPoweredOn()) &&
+                if (this.hasDetectorPower(detector, game) &&
                     rangeHelper.tileDistance(object, detector.tile) <= sightRange) {
                     const wasCloaked = object.cloakableTrait?.isCloaked();
                     // Antares `SensorArray.Warn`: the sensor array announces

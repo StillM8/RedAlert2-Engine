@@ -1,3 +1,4 @@
+import type { AresTunnelNetworksTrait } from "@/game/player/trait/AresTunnelNetworksTrait";
 import { Color } from '@/util/Color';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { Traits } from '@/game/Traits';
@@ -10,6 +11,7 @@ interface PlayerOwnedObject {
     type: ObjectType;
     owner: Player;
     initialFactoryOwnerId?: string | null;
+    initialReturnOwnerIndex?: number | null;
     buildLimit: number;
     rules?: any;
     limboData?: any;
@@ -77,6 +79,7 @@ export class Player {
     public radarTrait?: any;
     public superWeaponsTrait?: any;
     public sharedDetectDisguiseTrait?: any;
+    public aresTunnelNetworksTrait?: AresTunnelNetworksTrait;
     public production?: Production;
     get credits(): number {
         return this._credits;
@@ -111,6 +114,15 @@ export class Player {
         if (object.type === ObjectType.Building && object.initialFactoryOwnerId === undefined) {
             const firstCountry = object.owner?.country ?? this.country;
             object.initialFactoryOwnerId = firstCountry?.id || firstCountry?.name || null;
+        }
+        // ReturnStructures needs the original *house*, not merely the country
+        // (multiple authored passive houses can have the very same country).
+        // Set once before captures. Null is unresolved legacy provenance.
+        if (object.type === ObjectType.Building && object.rules?.returnable &&
+            object.initialReturnOwnerIndex === undefined) {
+            const original = object.owner ?? this;
+            object.initialReturnOwnerIndex = Number.isSafeInteger(original.playerListIndex) &&
+                original.playerListIndex >= 0 ? original.playerListIndex : null;
         }
         object.owner = this;
         this.objectsById.set(object.id, object);
@@ -181,6 +193,13 @@ export class Player {
             if (family.has(name) && !object?.isDestroyed && !object?.isDisposed) {
                 counted.add(object);
                 count++;
+            }
+        }
+        for (const object of owned) {
+            if (!object.isDestroyed && !object.isDisposed && (object as any).isSpawned !== false) {
+                for (const name of (object as any).aresUpgradeTrait?.getInstalledNames() ?? []) {
+                    if (family.has(name.toLowerCase())) count++;
+                }
             }
         }
         for (const object of owned) {

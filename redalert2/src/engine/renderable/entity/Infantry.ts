@@ -391,7 +391,9 @@ export class Infantry {
             const nextSequence = this.sequenceQueue.shift();
             this.setAnimParams(nextSequence, deltaTime, !transitionSequence);
             if (nextSequence === SequenceType.Paradrop) {
-                const parachuteArt = resolveAresParachuteAnim(
+                const parachuteArt = this.rules.npatchEdition === "extended-169"
+                    ? this.rules.audioVisual.parachute
+                    : resolveAresParachuteAnim(
                     this.gameObject.rules.ares,
                     this.rules.audioVisual.parachute,
                     owner.country?.parachuteAnim,

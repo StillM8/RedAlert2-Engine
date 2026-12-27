@@ -30,7 +30,8 @@ export function aresOperatorRequirementOf(
     if (hasAny) {
         return { operators: [], any: true };
     }
-    return parseAresOperatorRequirement(operators);
+    const parsed = parseAresOperatorRequirement(operators);
+    return parsed.any || parsed.operators.length ? parsed : undefined;
 }
 
 /**
@@ -102,6 +103,10 @@ export class AresOperatorTrait implements NotifyTick {
         if (shouldBeOffline === this.offline) return;
 
         this.offline = shouldBeOffline;
+        // Buildings own their weapon gate in Building.update, which combines
+        // actual operator presence with power and buildup. Do not cancel a
+        // factory/buildup/undeploy task or wake an unpowered building here.
+        if (object.isBuilding?.()) return;
         if (shouldBeOffline) {
             object.unitOrderTrait?.getTasks?.().forEach((task: any) => task.cancel?.());
             object.moveTrait?.setDisabled?.(true);

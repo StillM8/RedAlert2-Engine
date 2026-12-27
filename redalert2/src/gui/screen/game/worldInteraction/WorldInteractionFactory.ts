@@ -26,7 +26,7 @@ export class WorldInteractionFactory {
         const raycastHelper = new RaycastHelper(this.worldScene);
         const worldViewportHelper = new WorldViewportHelper(this.worldScene);
         const entityIntersectHelper = new EntityIntersectHelper(map, this.renderableManager, mapTileIntersectHelper, raycastHelper, this.worldScene, worldViewportHelper);
-        const unitSelectionHandler = new UnitSelectionHandler(this.worldScene, this.uiScene, this.localPlayer, this.unitSelection, entityIntersectHelper, this.game.rules.general.veteran.veteranCap);
+        const unitSelectionHandler = new UnitSelectionHandler(this.worldScene, this.uiScene, this.localPlayer, this.unitSelection, entityIntersectHelper, this.game.rules.general.veteran.veteranCap, this.game.rules.npatchEdition, this.game);
         const defaultActionHandler = DefaultActionHandler.factory(this.renderableManager, this.unitSelection, unitSelectionHandler, this.localPlayer, map, this.game, this.game.rules.audioVisual);
         const shroud = this.localPlayer ? this.game.mapShroudTrait.getPlayerShroud(this.localPlayer) : undefined;
         const keyboardHandler = new KeyboardHandler(this.keyBinds, this.devMode);

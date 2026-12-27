@@ -347,6 +347,8 @@ export interface AresSuperWeaponDefinition {
     /** Shared Ares availability/grant fields. */
     requiredHouses?: string[];
     forbiddenHouses?: string[];
+    /** Original singular AuxBuilding is evaluated independently of the Ares list. */
+    legacyAuxBuilding?: string;
     auxBuildings?: string[];
     negBuildings?: string[];
     allowPlayer?: boolean;
@@ -515,7 +517,7 @@ export function resolveSuperWeaponActivationId(
 function isMeaningful(definition: AresSuperWeaponDefinition): boolean {
     const type = normalize(definition.typeId ?? "");
     return !!definition.extensionType ||
-        definition.extensionEntries.size > 0 ||
+        definition.extensionEntries.size > 0 || !!definition.legacyAuxBuilding ||
         type === "psychicdominator" ||
         type === "forceshield";
 }
@@ -644,6 +646,7 @@ export function parseAresSuperWeaponDefinition(section: IniSectionLike): AresSup
         specialSound: getString(section, "SpecialSound"),
         requiredHouses: getArray(section, "SW.RequiredHouses"),
         forbiddenHouses: getArray(section, "SW.ForbiddenHouses"),
+        legacyAuxBuilding: getString(section, "AuxBuilding"),
         auxBuildings: getArray(section, "SW.AuxBuildings"),
         negBuildings: getArray(section, "SW.NegBuildings"),
         allowPlayer: getBool(section, "SW.AllowPlayer"),

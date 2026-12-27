@@ -80,16 +80,14 @@ function passengerMode(passenger: AresIfvPassengerLike | undefined): number {
 /**
  * Resolves the weapon/turret decision for an IFV and its first passenger.
  * Ares uses the first passenger only; WeaponX is 1-based while IFVMode is
- * 0-based, so IFVMode=4 selects Weapon5.
+ * 0-based, so IFVMode=4 selects Weapon5. With no gunner the host
+ * returns to the same ordinary slot (Weapon1) used by its base armament.
  */
 export function resolveAresIfvDecision(
     hostRules: AresIfvModeRules,
     passengers: readonly AresIfvPassengerLike[] = [],
-): AresIfvDecision | undefined {
-    const passenger = passengers[0];
-    if (!passenger) return undefined;
-
-    const mode = passengerMode(passenger);
+): AresIfvDecision {
+    const mode = passengerMode(passengers[0]);
     const weaponNumber = mode + 1;
     const uiName = hostRules.weaponUiNames.get(weaponNumber);
     return {

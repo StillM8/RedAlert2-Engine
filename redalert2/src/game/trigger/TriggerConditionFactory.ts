@@ -1,3 +1,5 @@
+import { isPhobosVariableEvent } from "@/extensions/phobos/MissionVariables";
+import { PhobosIntegerCondition } from "./condition/PhobosIntegerCondition";
 import { TriggerEventType } from "@/data/map/trigger/TriggerEventType";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { AmbientLightCondition } from "@/game/trigger/condition/AmbientLightCondition";
@@ -49,6 +51,9 @@ import { TechTypeExistsCondition } from "@/game/trigger/condition/TechTypeExists
 import { ReverseEngineeredCondition } from "@/game/trigger/condition/ReverseEngineeredCondition";
 import { ReverseEngineersAnythingCondition } from "@/game/trigger/condition/ReverseEngineersAnythingCondition";
 import { ReverseEngineersTypeCondition } from "@/game/trigger/condition/ReverseEngineersTypeCondition";
+import { PhobosCellEntryCondition } from "@/game/trigger/condition/PhobosCellEntryCondition";
+import { ShieldBrokenCondition } from "@/game/trigger/condition/ShieldBrokenCondition";
+import { SpecifiedHouseOwnsCondition } from "@/game/trigger/condition/SpecifiedHouseOwnsCondition";
 import { HouseOwnsTechnoTypeCondition } from "@/game/trigger/condition/HouseOwnsTechnoTypeCondition";
 import { HouseDoesNotOwnTechnoTypeCondition } from "@/game/trigger/condition/HouseDoesNotOwnTechnoTypeCondition";
 import { TechnoTypeDoesNotExistMoreThanCondition } from "@/game/trigger/condition/TechnoTypeDoesNotExistMoreThanCondition";
@@ -66,6 +71,7 @@ import { AbductionCondition } from "@/game/trigger/condition/AbductionCondition"
 import { EnemyInSpotlightCondition } from "@/game/trigger/condition/EnemyInSpotlightCondition";
 export class TriggerConditionFactory {
     create(e: any, t: any) {
+        if (isPhobosVariableEvent(e.type)) return new PhobosIntegerCondition(e,t);
         switch (e.type) {
             case TriggerEventType.NoEvent:
                 return new NoEventCondition(e, t);
@@ -212,6 +218,14 @@ export class TriggerConditionFactory {
                 return new ReverseEngineersAnythingCondition(e, t);
             case TriggerEventType.ReverseEngineersType:
                 return new ReverseEngineersTypeCondition(e, t);
+            case TriggerEventType.PhobosCellHasTechnoType:
+            case TriggerEventType.PhobosCellHasTechnoFromList:
+                return new PhobosCellEntryCondition(e,t);
+            case TriggerEventType.PhobosShieldBroken:
+                return new ShieldBrokenCondition(e,t);
+            case TriggerEventType.PhobosHouseOwnsTechno:
+            case TriggerEventType.PhobosHouseLacksTechno:
+                return new SpecifiedHouseOwnsCondition(e, t);
             case TriggerEventType.HouseOwnsTechnoType:
                 return new HouseOwnsTechnoTypeCondition(e, t);
             case TriggerEventType.HouseDoesNotOwnTechnoType:

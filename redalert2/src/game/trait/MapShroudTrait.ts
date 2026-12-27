@@ -31,6 +31,7 @@ export interface MapShroudTraitState {
 }
 
 export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAllianceChange, NotifySpawn, NotifyUnspawn, NotifyPower, NotifyElevationChange {
+    readonly deterministicStateKey = "MapShroudTrait";
     private map: any;
     private alliances: any;
     private shroudByPlayer: Map<any, any>;
@@ -124,6 +125,9 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
                     index: resolveIndex(player),
                     shroud: shroud.captureState(),
                     visibleObjectIds: [...(this.visibleObjectsByPlayer.get(player) ?? [])]
+                        // Discovery diffing only compares against currently spawned
+                        // objects. A prior-tick reference may have just been removed.
+                        .filter(obj => game?.world?.hasObjectId?.(obj.id) !== false || (!!obj.limboData && !obj.isDestroyed && !obj.isDisposed))
                         .map(resolveObjectId).filter((id: any) => Number.isSafeInteger(id)).sort((a: any, b: any) => a - b),
                     discoveredHouseIndexes: [...(this.discoveredHousesByPlayer.get(player) ?? [])]
                         .map(resolveIndex).filter((id: any) => Number.isSafeInteger(id)).sort((a: any, b: any) => a - b),
@@ -160,6 +164,7 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
         const resolvePlayer = options.resolvePlayerByIndex ?? ((index: number) => players[index]);
         const resolveObject = options.resolveObjectById ?? ((id: number) => game?.world?.getObjectById?.(id));
         const shrouds = new Map<any, MapShroud>();
+        let terrain: MapShroud | undefined;
         const visible = new Map<any, Set<any>>();
         const discovered = new Map<any, Set<any>>();
         const spySat = new Map<any, boolean>();
@@ -169,7 +174,9 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
                 if (options.strict) throw new Error(`Cannot restore shroud player ${entry.index}: unresolved`);
                 continue;
             }
-            const shroud = new MapShroud();
+            // Elevations are immutable map data; they are deliberately not saved.
+            // Clone the live terrain backing where possible without altering its view.
+            const shroud = (this.shroudByPlayer.get(player) ?? (terrain ??= new MapShroud().fromTiles(this.map.tiles))).clone();
             shroud.restoreState(entry.shroud);
             shrouds.set(player, shroud);
             const visibleSet = new Set<any>();
@@ -200,12 +207,6 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
             if (!object && options.strict) throw new Error(`Cannot restore gap generator ${id}: unresolved`);
             if (object) gaps.add(object);
         }
-        this.shroudByPlayer = shrouds;
-        this.visibleObjectsByPlayer = visible;
-        this.discoveredHousesByPlayer = discovered;
-        this.spySatOnline = spySat;
-        this.revealedToAll = revealed;
-        this.gapGenerators = gaps;
         const persistentRadarReveals = new Map<number, number>();
         for (const entry of parsed.persistentRadarReveals ?? []) {
             if (!Array.isArray(entry) || entry.length !== 2 ||
@@ -214,7 +215,20 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
             }
             persistentRadarReveals.set(entry[0], entry[1]);
         }
+        for (const [player, decoded] of shrouds) {
+            const live = this.shroudByPlayer.get(player);
+            if (!live) continue;
+            live.adoptCheckpoint(decoded);
+            shrouds.set(player, live);
+        }
+        this.shroudByPlayer = shrouds;
+        this.visibleObjectsByPlayer = visible;
+        this.discoveredHousesByPlayer = discovered;
+        this.spySatOnline = spySat;
+        this.revealedToAll = revealed;
+        this.gapGenerators = gaps;
         this.persistentRadarReveals = persistentRadarReveals;
+        for (const shroud of shrouds.values()) shroud.notifyCheckpointRestored();
     }
     [NotifyElevationChange.onElevationChange](object: any, gameState: any, previousElevation: number) {
         if (Math.floor(object.tileElevation) !== Math.floor(previousElevation)) {

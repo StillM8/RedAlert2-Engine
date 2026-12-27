@@ -16,7 +16,8 @@ import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 export type OpenTransportCase = "default"|"primary-bonus"|"secondary-bonus"|"elite-secondary"|
     "missing-secondary"|"closed-transport"|"unsafe-secondary"|"no-multiplier"|"audited-global";
 
-export function startOpenTransportScenario(testCase: OpenTransportCase, options: { overlay?: string | IniFile; npatchEdition?: "none" | "extended-169" } = {}) {
+export function startOpenTransportScenario(testCase: OpenTransportCase, overrides: IniFile | { overlay?: string | IniFile; npatchEdition?: "none" | "extended-169" } = {}) {
+    const options = overrides instanceof IniFile ? { overlay: overrides } : overrides;
     const config=rules.clone(), authoredArt=art.clone();
     config.mergeWith(new IniFile(`[VAN]
 Strength=200
@@ -144,12 +145,36 @@ Theater=SNOW
         weapon:van.primaryWeapon?.name??null,damage:van.primaryWeapon?.rules.damage??0,
         armedRiders:van.openToppedTrait?.getArmedPassengerCount()??0,
         hp:target.healthTrait.health,hitPoints:target.healthTrait.getHitPoints(),tick:game.currentTick,range:van.primaryWeapon?.range,
-        tile:[van.tile.rx,van.tile.ry], direction:van.direction,
+        tile:[van.tile.rx,van.tile.ry], direction:van.direction, turret:van.turretTrait?.captureState(),
         tasks:van.unitOrderTrait.getTasks().map((t:any)=>t.constructor.name),
         cooldown:van.primaryWeapon?.getCooldownTicks(),state:van.attackTrait?.attackState});
     function step(n=1){for(let i=0;i<n;i++)turns.doGameTurn(game.currentTick*turns.getTurnMillis()); return read();}
-    return {read,step,readExperience:()=>({rider:rider.veteranTrait?.captureState()?.xp??0, van:van.veteranTrait?.captureState()?.xp??0}),board(){actions.orderUnits([rider.id],OrderType.EnterTransport,van.id);},
-        attack(){actions.orderUnits([van.id],OrderType.Attack,target.id);},
+    return {game,target,read,step,readExperience:()=>({rider:rider.veteranTrait?.captureState()?.xp??0, van:van.veteranTrait?.captureState()?.xp??0}),board(){actions.orderUnits([rider.id],OrderType.EnterTransport,van.id);},
+        attack(attackerId=van.id,targetId=target.id){actions.orderUnits([attackerId],OrderType.Attack,targetId);},
+        stop(){actions.orderUnits([van.id],OrderType.Stop);},
         evacuate(){actions.orderUnits([van.id],OrderType.DeploySelected);},
         dispose(){turns.dispose();game.dispose();}};
+}
+
+// The two extensions use the same temporary passenger weapon, but answer
+// different questions: how it fires and who receives experience for its kill.
+const extendedTransportOverlay = `[General]
+VeteranRatio=100
+[VAN]
+Cost=100
+Trainable=yes
+TrainPassengers=yes
+OpenTopped.RangeBonus=3
+OpenTopped.DamageMultiplier=2.5
+[RIDER]
+Trainable=yes
+[RiderSecondary]
+ROF=25
+[DEPOT]
+Strength=200
+Cost=11
+`;
+
+export function startExtendedTransportScenario(edition: "none" | "extended-169") {
+    return startOpenTransportScenario("secondary-bonus", { overlay: extendedTransportOverlay, npatchEdition: edition });
 }

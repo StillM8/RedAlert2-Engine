@@ -1,3 +1,4 @@
+import { AresCarryallOrder } from "./AresCarryallOrder";
 import { OrderType } from "./OrderType";
 import { DeployOrder } from "./DeployOrder";
 import { MoveOrder } from "./MoveOrder";
@@ -61,6 +62,8 @@ export class OrderFactory {
                 return new ScatterOrder(this.game);
             case OrderType.EnterTransport:
                 return new EnterTransportOrder(this.game);
+            case OrderType.Carryall:
+                return new AresCarryallOrder(this.game);
             case OrderType.DetonateBomb:
                 return new DetonateBombOrder(this.game);
             default:

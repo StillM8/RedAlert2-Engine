@@ -29,7 +29,7 @@ export class PendingPlacementHandler {
         this.renderer.onFrame.subscribe(this.onFrame);
         this.disposables.add(() => this.renderer.onFrame.unsubscribe(this.onFrame));
         this.disposables.add(this.game.events.subscribe(EventType.BuildingPlace, (event: any) => {
-            this.removePendingPlacement(event.target.tile);
+            this.removePendingPlacement(event.placementTile ?? event.target.tile);
         }), this.game.events.subscribe(EventType.BuildingFailedPlace, (event: any) => {
             this.removePendingPlacement(event.tile);
         }));

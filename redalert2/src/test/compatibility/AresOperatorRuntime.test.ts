@@ -68,6 +68,20 @@ describe("Ares Operator runtime", () => {
         expect(aresOperatorRequirementOf(undefined)).toBeUndefined();
     });
 
+    test("documented none removes the operator requirement in shared parser and effective TechnoRules", () => {
+        for(const value of ["none"," NoNe ","NONE",""]) {
+            expect(parseAresOperatorRequirement([value])).toEqual({operators:[],any:false});
+            expect(aresOperatorRequirementOf({operator:[value],operatorAny:false})).toBeUndefined();
+            const section=new IniSection("PlainVehicle");section.set("Operator",value);
+            const rules=new TechnoRules(ObjectType.Vehicle,section,0,{},new ArmorRegistry());
+            expect(rules.operator).toEqual([]);
+            expect(rules.operatorAny).toBe(false);
+        }
+        expect(parseAresOperatorRequirement(["none","RIDER","rider"])).toEqual({operators:["RIDER"],any:false});
+        expect(parseAresOperatorRequirement(["none","_ANY_"])).toEqual({operators:[],any:true});
+        expect(parseAresOperatorRequirement(["UNKNOWN"])).toEqual({operators:["UNKNOWN"],any:false});
+    });
+
     test("the garrison passenger list satisfies an operator requirement", () => {
         expect(isAresOperatorRequirementMet(
             { operators: ["E1"], any: false },

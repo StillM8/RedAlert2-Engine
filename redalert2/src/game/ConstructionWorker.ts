@@ -1,4 +1,8 @@
+import { grantAresPermanentFactoryPlans } from "@/extensions/ares/AresFactoryPlans";
+import { isBuildingUpgrade, type AresBuildingUpgradeTrait } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import { rectIntersect } from '@/util/geometry';
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import { BuildStatus } from '@/game/gameobject/Building';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { SpeedType } from '@/game/type/SpeedType';
 import { PackBuildingTask } from '@/game/gameobject/task/morph/PackBuildingTask';
@@ -25,6 +29,10 @@ interface Rect {
     width: number;
     height: number;
 }
+interface AdjacentSource {
+    rect: Rect;
+    building: Building;
+}
 interface Tile {
     rx: number;
     ry: number;
@@ -40,9 +48,18 @@ interface Building {
     owner: any;
     unitOrderTrait: any;
     purchaseValue?: number;
+    veteranTrait?: {ensureStartingVeterancy(level: number): void};
+    buildStatus?: BuildStatus;
+    baseNormalOverride?: boolean;
+    aresUpgradeTrait?: AresBuildingUpgradeTrait;
+    oilDerrickTrait?: { payUpgradeStartup(host:any, game:any, amount:number):void };
 }
 interface Player {
+    country?: unknown;
+    production?: unknown;
+    canProduceVeteran?(rule:any): boolean;
     buildings: Building[];
+    powerTrait?: {refreshEmpState(world:any):void};
 }
 interface Game {
     gameOpts: {
@@ -114,7 +131,7 @@ export class ConstructionWorker {
     private art: Art;
     private map: GameMap;
     private game: Game;
-    private adjacencyMaps: Map<number, Rect[]>;
+    private adjacencyMaps: Map<number, AdjacentSource[]>;
     private disposables: CompositeDisposable;
     constructor(player: Player, rules: Rules, art: Art, map: GameMap, game: Game) {
         this.player = player;
@@ -153,8 +170,8 @@ export class ConstructionWorker {
             height: bounds.height + 2 * adjacentRange,
         };
     }
-    private getAdjacencyMap(adjacentRange: number): Rect[] {
-        const adjacentRects: Rect[] = [];
+    private getAdjacencyMap(adjacentRange: number): AdjacentSource[] {
+        const sources: AdjacentSource[] = [];
         const buildings = [
             ...this.player.buildings,
             ...(this.game.gameOpts.buildOffAlly
@@ -165,28 +182,52 @@ export class ConstructionWorker {
                 : []),
         ];
         for (const building of buildings) {
-            if (getEffectiveBaseNormal(building)) {
-                adjacentRects.push(this.getAdjacentRect(building.tile, building.art.foundation, adjacentRange));
-            }
+            if (!building.tile || !getEffectiveBaseNormal(building)) continue;
+            // Keep source identity beside the rectangle. Other buildings with the
+            // same Adjacent value may have entirely different placement rules.
+            sources.push({ rect: this.getAdjacentRect(building.tile, building.art.foundation, adjacentRange), building });
         }
-        return adjacentRects;
+        return sources;
     }
-    private meetsAdjacency(rect: Rect, adjacentRange: number): boolean {
-        let adjacencyMap = this.adjacencyMaps.get(adjacentRange);
+    private meetsAdjacency(rect: Rect, rules: { adjacent: number; adjacentAllowed?: string[]; adjacentDisallowed?: string[] }): boolean {
+        let adjacencyMap = this.adjacencyMaps.get(rules.adjacent);
         if (!adjacencyMap) {
-            adjacencyMap = this.getAdjacencyMap(adjacentRange);
-            this.adjacencyMaps.set(adjacentRange, adjacencyMap);
+            adjacencyMap = this.getAdjacencyMap(rules.adjacent);
+            this.adjacencyMaps.set(rules.adjacent, adjacencyMap);
         }
-        for (const adjacentRect of adjacencyMap) {
-            if (rectIntersect(rect, adjacentRect)) {
-                return true;
-            }
+        for (const { rect: sourceRect, building } of adjacencyMap) {
+            if (!rectIntersect(rect, sourceRect) || !getEffectiveBaseNormal(building)) continue;
+            // Buildup completion changes status, not tile occupation. Consult live
+            // simulation state so neither a stale preview nor a cached order can bypass it.
+            if (building.rules.noBuildAreaOnBuildup && building.buildStatus === BuildStatus.BuildUp) continue;
+            const name = building.name.toLowerCase();
+            if (rules.adjacentDisallowed?.includes(name)) continue;
+            if (rules.adjacentAllowed?.length && !rules.adjacentAllowed.includes(name)) continue;
+            return true;
         }
         return false;
+    }
+    private getUpgradeHost(buildingRules: any, tile: Tile): Building | undefined {
+        return this.map.getGroundObjectsOnTile(tile).find((building: any) =>
+            building.isBuilding?.() && building.owner === this.player &&
+            building.aresUpgradeTrait?.canInstall(buildingRules));
+    }
+    installUpgrade(buildingName: string, tile: Tile, paidPrice: number): Building | undefined {
+        const rules = this.rules.getBuilding(buildingName);
+        const host = this.getUpgradeHost(rules,tile);
+        if (!host?.aresUpgradeTrait?.install(rules,paidPrice)) return undefined;
+        grantAresPermanentFactoryPlans(host,this.player);
+        host.aresUpgradeTrait.grantSuperWeapons(this.game);
+        host.oilDerrickTrait?.payUpgradeStartup(host,this.game,rules.produceCashStartup);
+        this.player.powerTrait?.refreshEmpState(this.game);
+        return host;
     }
     getPlacementPreview(buildingName: string, targetTile: Tile, options: PlacementOptions = {}): PlacementPreviewTile[] {
         const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, } = options;
         const buildingRules = this.rules.getBuilding(buildingName);
+        if (isBuildingUpgrade(buildingRules)) {
+            return [{rx:targetTile.rx,ry:targetTile.ry,buildable:!!this.getUpgradeHost(buildingRules,targetTile)}];
+        }
         if (buildingRules.laserFence) return [];
         const buildingArt = this.art.getObject(buildingName, ObjectType.Building);
         const previewTiles: PlacementPreviewTile[] = [];
@@ -204,7 +245,7 @@ export class ConstructionWorker {
         };
         if (!buildingRules.constructionYard &&
             !ignoreAdjacent &&
-            !this.meetsAdjacency(buildingRect, buildingRules.adjacent)) {
+            !this.meetsAdjacency(buildingRect, buildingRules)) {
             canPlace = false;
         }
         for (const cell of getFoundationCells(foundation)) {
@@ -229,6 +270,7 @@ export class ConstructionWorker {
     canPlaceAt(buildingName: string, targetTile: Tile, options: PlacementOptions = {}): boolean {
         const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, } = options;
         const buildingRules = this.rules.getBuilding(buildingName);
+        if (isBuildingUpgrade(buildingRules)) return !!this.getUpgradeHost(buildingRules,targetTile);
         if (buildingRules.laserFence) return false;
         const buildingArt = this.art.getObject(buildingName, ObjectType.Building);
         const foundation = buildingArt.foundation;
@@ -244,7 +286,7 @@ export class ConstructionWorker {
         };
         if (!buildingRules.constructionYard &&
             !ignoreAdjacent &&
-            !this.meetsAdjacency(buildingRect, buildingRules.adjacent)) {
+            !this.meetsAdjacency(buildingRect, buildingRules)) {
             return false;
         }
         for (const cell of getFoundationCells(foundation)) {
@@ -259,7 +301,7 @@ export class ConstructionWorker {
     placeAt(buildingName: string, targetTile: Tile, isNormalized: boolean = false): Building[] {
         const placedBuildings: Building[] = [];
         const buildingRules = this.rules.getBuilding(buildingName);
-        if (buildingRules.laserFence) return placedBuildings;
+        if (buildingRules.laserFence || isBuildingUpgrade(buildingRules)) return placedBuildings;
         const placementTile = isNormalized
             ? targetTile
             : this.normalizePlacementTile(buildingName, targetTile);
@@ -301,6 +343,7 @@ export class ConstructionWorker {
         } as Tile;
     }
     private normalizePlacementTile(buildingName: string, targetTile: Tile): Tile {
+        if (isBuildingUpgrade(this.rules.getBuilding(buildingName))) return targetTile;
         const buildingArt = this.art.getObject(buildingName, ObjectType.Building);
         const normalizedCoords = this.normalizePlacementTileCoords(buildingArt, targetTile);
         const tile = this.map.tiles.getByMapCoords(normalizedCoords.rx, normalizedCoords.ry);
@@ -321,6 +364,13 @@ export class ConstructionWorker {
         const building = this.game.createObject(ObjectType.Building, buildingRules.name);
         this.game.changeObjectOwner(building, this.player);
         building.purchaseValue = this.game.sellTrait.computePurchaseValue(buildingRules, this.player);
+        // A country or a completed factory-veterancy infiltration sets the
+        // starting floor for buildings just as it does for paid ground units.
+        // Check the product’s actual construction/armory queue, not its host.
+        if (buildingRules.trainable && building.veteranTrait &&
+                this.player.production && this.player.country && this.player.canProduceVeteran?.(buildingRules)) {
+            building.veteranTrait.ensureStartingVeterancy(VeteranLevel.Veteran);
+        }
         // Antares academy: a building created by a house that owns an academy
         // starts at the veteran rank the academy grants for buildings.
         this.game.applyAresAcademyVeterancy(building, this.player);

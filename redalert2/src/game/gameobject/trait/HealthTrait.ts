@@ -1,5 +1,5 @@
 import { clamp } from '@/util/math';
-import { NotifyDamage } from './interface/NotifyDamage';
+import { NotifyDamage, type DamageNotificationPolicy } from './interface/NotifyDamage';
 import { NotifyHealthChange } from './interface/NotifyHealthChange';
 import { InflictDamageEvent } from '@/game/event/InflictDamageEvent';
 import { NotifyHeal } from './interface/NotifyHeal';
@@ -31,12 +31,12 @@ export class HealthTrait {
                 ? HealthLevel.Yellow
                 : HealthLevel.Red;
     }
-    constructor(maxHitPoints: number, gameObject: GameObject, conditionYellow: number, conditionRed: number) {
+    constructor(maxHitPoints: number, gameObject: GameObject, conditionYellow: number, conditionRed: number, initialHitPoints: number = maxHitPoints) {
         this.maxHitPoints = maxHitPoints;
         this.gameObject = gameObject;
         this.conditionYellow = conditionYellow;
         this.conditionRed = conditionRed;
-        this.setHitPoints(maxHitPoints);
+        this.setHitPoints(initialHitPoints);
         this.projectedHitPoints = this.hitPoints;
     }
     setHitPoints(value: number): void {
@@ -59,7 +59,7 @@ export class HealthTrait {
     getProjectedHitPoints(): number {
         return this.projectedHitPoints;
     }
-    inflictDamage(amount: number, source: GameObject, world: World): void {
+    inflictDamage(amount: number, source: GameObject, world: World, policy?:DamageNotificationPolicy): void {
         if (amount > 0 && isLaserFenceDamageInvariant(this.gameObject)) return;
         const oldHitPoints = this.hitPoints;
         const oldHealth = this.health;
@@ -68,12 +68,13 @@ export class HealthTrait {
             this.gameObject.traits
                 .filter(NotifyDamage)
                 .forEach((trait) => {
-                trait[NotifyDamage.onDamage](this.gameObject, world, amount, source);
+                if (policy) trait[NotifyDamage.onDamage](this.gameObject, world, amount, source, policy);
+                    else trait[NotifyDamage.onDamage](this.gameObject, world, amount, source);
             });
             world.events.dispatch(new InflictDamageEvent(this.gameObject, source, amount, this.health, oldHealth));
         }
     }
-    healBy(amount: number, source: GameObject, world: World): void {
+    healBy(amount: number, source: GameObject, world: World, options?:{skipParasiteRemoval?:boolean}): void {
         if (amount < 0) {
             throw new Error("Can't heal by negative value " + amount);
         }
@@ -85,7 +86,7 @@ export class HealthTrait {
             this.gameObject.traits
                 .filter(NotifyHeal)
                 .forEach((trait) => {
-                trait[NotifyHeal.onHeal]?.(this.gameObject, world, healedAmount, source);
+                trait[NotifyHeal.onHeal]?.(this.gameObject, world, healedAmount, source, options);
             });
         }
     }

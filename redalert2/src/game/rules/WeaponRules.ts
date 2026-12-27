@@ -23,6 +23,8 @@ export class WeaponRules {
     public ambientDamage!: number;
     public anim!: string[];
     public areaFire!: boolean;
+    /** Ares per-shot authored cost. Omission retains the existing un-authored weapon path. */
+    public ammoCost?: number;
     public burst!: number;
     public cellRangefinding!: boolean;
     public damage!: number;
@@ -75,6 +77,10 @@ export class WeaponRules {
         this.ambientDamage = this.rules.getNumber("AmbientDamage");
         this.anim = this.rules.getArray("Anim");
         this.areaFire = this.rules.getBool("AreaFire");
+        if (this.rules.has("Ammo")) {
+            const cost = this.rules.getNumber("Ammo", 1);
+            this.ammoCost = Number.isSafeInteger(cost) ? Math.max(0, cost) : 1;
+        }
         this.burst = this.rules.getNumber("Burst", 1);
         this.cellRangefinding = this.rules.getBool("CellRangefinding");
         this.damage = this.rules.getNumber("Damage");

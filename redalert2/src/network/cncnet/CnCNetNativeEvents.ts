@@ -131,6 +131,16 @@ export interface NativeHouseSample {
     house: number;
     values: Record<(typeof HOUSE_SAMPLE_FIELDS)[number], number>;
 }
+// Separate pre-logic lifecycle inputs, not E_REMOVEPLAYER events and not a
+// defeated-state observation. Numeric house IDs are native identities only.
+export interface NativeDroppedHouse {
+    capture: number;
+    house: number;
+    flaggedFrame: number;
+}
+export const DROPPED_HOUSE_PREVIEW = 32;
+export const MAX_FRAME_HASH_SAMPLES = 180_000;
+export interface NativeFrameHashSample { frame:number; crc:number }
 export interface NativeTimeline {
     kind: 'timeline';
     clean: boolean;
@@ -142,10 +152,23 @@ export interface NativeTimeline {
     firstFrame?: number;
     lastFrame?: number;
     stateSamples: number;
+    /** Collected in a separate opt-in projection, never the ordinary preview. */
+    stateHashSamples?: NativeFrameHashSample[];
+    droppedHouseCount: number;
+    droppedHouses: NativeDroppedHouse[];
     houseSampleCount?: number;
+    moveOrderCount?: number;
+    attackOrderCount?: number;
+    stopOrderCount?: number;
     houseSamples?: NativeHouseSample[];
     preview: NativeOrder[];
     histogram: { type: number; name: string; count: number }[];
+}
+/** Ordinary-order rehearsals have no DroppedHouses lifecycle adapter.
+ * Require an explicitly inspected empty set, not an older missing field. */
+export function requireNoDroppedHouseInputs(t:NativeTimeline) {
+    if(t.droppedHouseCount!==0 || !Array.isArray(t.droppedHouses) || t.droppedHouses.length!==0)
+        throw new Error('Missing or unsupported native dropped-house lifecycle input; ordinary order rehearsal cannot reproduce it.');
 }
 const eventName = (type: number) =>
     names[type] ??
@@ -313,7 +336,7 @@ async function inflate(block: Pick<Blob, 'stream'>, signal?: AbortSignal) {
 export async function readNativeEvents(
     file: NativeRecordingSource,
     signal?: AbortSignal,
-    projection: 'preview' | 'target-orders' | 'house-samples' = 'preview',
+    projection: 'preview' | 'target-orders' | 'house-samples' | 'move-orders' | 'attack-orders' | 'stop-orders' | 'state-hashes' = 'preview',
 ) {
     const h = await readNativeHeader(file, signal);
     if (h.kind === 'unknown-version') return h;
@@ -330,13 +353,20 @@ export async function readNativeEvents(
         otherEvents: 0,
         extensionEvents: 0,
         stateSamples: 0,
+        droppedHouseCount: 0,
+        droppedHouses: [],
         preview: [],
         histogram: [],
     };
-    if (projection !== 'target-orders') {
+    if (projection === 'state-hashes') out.stateHashSamples = [];
+    if (projection !== 'target-orders' && projection !== 'move-orders' && projection !== 'attack-orders' &&
+        projection !== 'stop-orders' && projection !== 'state-hashes') {
         out.houseSampleCount = 0;
         out.houseSamples = [];
     }
+    if (projection === 'move-orders') out.moveOrderCount = 0;
+    if (projection === 'attack-orders') out.attackOrderCount = 0;
+    if (projection === 'stop-orders') out.stopOrderCount = 0;
     const histogram = new Uint32Array(256);
     let current = -1,
         blocks = 0,
@@ -361,8 +391,13 @@ export async function readNativeEvents(
         out.lastFrame = current;
         if (++out.records > MAX_RECORDS) throw new Error('Frame inspection limit reached.');
         if (head & 1) {
-            c.take(2);
+            const at = c.take(2);
             out.stateSamples++;
+            if (out.stateHashSamples) {
+                if (out.stateHashSamples.length >= MAX_FRAME_HASH_SAMPLES)
+                    throw new Error('Recorded state-checksum inspection limit reached (180000 samples).');
+                out.stateHashSamples.push({ frame:current, crc:view.getUint16(at,true) });
+            }
         }
         const n = c.uint();
         if (n > 16_384 || n > MAX_EVENTS - out.events)
@@ -376,9 +411,24 @@ export async function readNativeEvents(
             const len = c.uint();
             if (len > MiB) throw new Error('Invalid YRRP frame block size.');
             const start = c.take(len);
-            // Tag 6 is a read-only numeric state sample, not the trailing statistics
-            // archive. All other viewer, chat, additive and trailer data stay opaque.
-            if (tag === 6 && out.houseSamples) {
+            // Tags 6 and 9 carry observations and lifecycle inputs respectively,
+            // not viewer/chat records. Tag 9 must be inspected in *every* projection:
+            // the pinned writer records some Flag_To_Die calls outside the event queue.
+            // Other tags and trailer archives remain opaque.
+            if (tag === 9) {
+                const sub = new Cursor(bytes.subarray(start, start + len));
+                const count = sub.uint();
+                if (count > 32) throw new Error('Invalid YRRP dropped-house count.');
+                for (let j = 0; j < count; j++) {
+                    const house = sub.uint(), flaggedFrame = sub.uint();
+                    if (house > 0x7fffffff || flaggedFrame > 0x7fffffff)
+                        throw new Error('Invalid YRRP dropped-house identity or flagged frame.');
+                    out.droppedHouseCount++;
+                    if (out.droppedHouses.length < DROPPED_HOUSE_PREVIEW)
+                        out.droppedHouses.push({ capture: current, house, flaggedFrame });
+                }
+                if (sub.at !== len) throw new Error('Invalid YRRP dropped-house block length.');
+            } else if (tag === 6 && out.houseSamples) {
                 if (hadHouseBlock) throw new Error('Duplicate YRRP house sample block.');
                 hadHouseBlock = true;
                 const sub = new Cursor(bytes.subarray(start, start + len));
@@ -419,11 +469,21 @@ export async function readNativeEvents(
             if (unknown) out.extensionEvents++;
             if (decodedTypes.has(type)) {
                 out.decodedOrders++;
-                if (
-                    projection !== 'target-orders'
-                        ? out.preview.length < ORDER_PREVIEW
-                        : isNativeBoundTargetType(type) && out.preview.length < 1024
-                )
+                const moveCandidate = projection === 'move-orders' &&
+                    (type === 4 || type === 5) && view.getUint8(p+5) === 2;
+                const attackCandidate = projection === 'attack-orders' &&
+                    (type === 4 || type === 5) && view.getUint8(p+5) === 1;
+                const stopCandidate = projection === 'stop-orders' &&
+                    (type === 4 || type === 5) && view.getUint8(p+5) === 13;
+                if (moveCandidate) out.moveOrderCount!++;
+                if (attackCandidate) out.attackOrderCount!++;
+                if (stopCandidate) out.stopOrderCount!++;
+                if (projection === 'state-hashes' ? false
+                    : projection === 'stop-orders' ? stopCandidate && out.preview.length < 1024
+                    : projection === 'attack-orders' ? attackCandidate && out.preview.length < 1024
+                    : projection === 'move-orders' ? moveCandidate && out.preview.length < 1024
+                    : projection === 'target-orders' ? isNativeBoundTargetType(type) && out.preview.length < 1024
+                    : out.preview.length < ORDER_PREVIEW)
                     out.preview.push({
                         capture: current,
                         execute,

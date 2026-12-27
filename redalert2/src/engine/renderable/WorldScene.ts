@@ -43,6 +43,8 @@ export class WorldScene extends RenderableContainer {
         width: number;
         height: number;
     };
+    /** Optional presentation hook; never used by map picking or game simulation. */
+    public presentCameraFrame?: (draw:()=>void)=>void;
     public cameraPan: CameraPan;
     public cameraZoom: CameraZoom;
     public shadowQuality: BoxedVar<ShadowQuality>;

@@ -1,3 +1,5 @@
+import type { VirtualFile } from "@/data/vfs/VirtualFile";
+import type { PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import * as mapObjects from "@/data/MapObjects";
 import { IniFile } from "@/data/IniFile";
 import { TheaterType } from "@/engine/TheaterType";
@@ -295,10 +297,13 @@ export class MapFile extends IniFile {
             waypoint.number,
             { x: waypoint.rx, y: waypoint.ry },
         ]));
-        for (const waypoint of waypoints
-            .filter((entry) => entry.number < 8)
-            .sort((left, right) => left.number - right.number)) {
-            startingLocations.push({ x: waypoint.rx, y: waypoint.ry });
+        // The lobby list is dense but each slot represents one of eight
+        // unique native waypoint IDs. Keep the dense order consistent with
+        // GameMap.getMultiplayerStartingWaypoint, including sparse maps.
+        for (const id of [...this.startingLocationsByWaypoint.keys()]
+            .filter((id) => id >= 0 && id < 8)
+            .sort((left,right) => left-right)) {
+            startingLocations.push({ ...this.startingLocationsByWaypoint.get(id)! });
         }
         return startingLocations;
     }
@@ -308,13 +313,24 @@ export class MapFile extends IniFile {
             (this.ionLighting = new MapLighting().read(e, "Ion")),
             (this.ionLighting.forceTint = true);
     }
+    private phobosTriggerEdition: PhobosEdition = "none";
+    static fromProfileFile(file: VirtualFile, edition: PhobosEdition, inheritance=false): MapFile {
+        const map = new MapFile().setPhobosInheritance(edition!=="none" && inheritance);
+        map.configurePhobosTriggerEdition(edition);
+        return map.fromVirtualFile(file);
+    }
+    configurePhobosTriggerEdition(edition: PhobosEdition): void {
+        if (edition === this.phobosTriggerEdition) return;
+        this.phobosTriggerEdition = edition;
+        if (this.triggers) this.readTagsAndTriggers();
+    }
     readTagsAndTriggers() {
         const tagsSection = this.getOrCreateSection("Tags");
         this.tags = new TagsReader().read(tagsSection);
         const triggersSection = this.getOrCreateSection("Triggers");
         const eventsSection = this.getOrCreateSection("Events");
         const actionsSection = this.getOrCreateSection("Actions");
-        const { triggers, unknownEventTypes, unknownActionTypes, incompleteEventTriggerIds, incompleteActionTriggerIds } = new TriggerReader().read(triggersSection, eventsSection, actionsSection, this.tags);
+        const { triggers, unknownEventTypes, unknownActionTypes, incompleteEventTriggerIds, incompleteActionTriggerIds } = new TriggerReader(this.phobosTriggerEdition === "0.4.0.2").read(triggersSection, eventsSection, actionsSection, this.tags);
         this.triggers = triggers;
         this.unknownEventTypes = unknownEventTypes;
         this.unknownActionTypes = unknownActionTypes;
@@ -438,7 +454,9 @@ export class MapFile extends IniFile {
             return;
         }
         for (const rawValue of section.entries.values()) {
-            const values = this.normalizeIniEntryValue(rawValue).split(",");
+            const row = this.normalizeIniEntryValue(rawValue);
+            if (!row.trim()) continue; // XNA map-code deletion retains the key with an empty value.
+            const values = row.split(",");
             if (values.length <= 11) {
                 console.warn(`Invalid Vehicle entry: "${this.normalizeIniEntryValue(rawValue)}"`);
                 continue;
@@ -467,7 +485,9 @@ export class MapFile extends IniFile {
             return;
         }
         for (const rawValue of section.entries.values()) {
-            const values = this.normalizeIniEntryValue(rawValue).split(",");
+            const row = this.normalizeIniEntryValue(rawValue);
+            if (!row.trim()) continue; // XNA map-code deletion retains the key with an empty value.
+            const values = row.split(",");
             if (values.length <= 8) {
                 console.warn(`Invalid Infantry entry: "${this.normalizeIniEntryValue(rawValue)}"`);
                 continue;
@@ -497,7 +517,13 @@ export class MapFile extends IniFile {
             return;
         }
         for (const rawValue of section.entries.values()) {
-            const values = this.normalizeIniEntryValue(rawValue).split(",");
+            const row = this.normalizeIniEntryValue(rawValue);
+            if (!row.trim()) continue; // XNA map-code deletion retains the key with an empty value.
+            const values = row.split(",");
+            if (values.length < 8) {
+                console.warn(`Invalid Aircraft entry: "${row}"`);
+                continue;
+            }
             const aircraft = new mapObjects.Aircraft();
             aircraft.rawValues = values;
             aircraft.owner = values[0];
@@ -519,7 +545,7 @@ export class MapFile extends IniFile {
         this.terrains = [];
         for (const [key, rawValue] of e.entries) {
             const tileIndex = Number(key);
-            if (!Number.isNaN(tileIndex)) {
+            if (!Number.isNaN(tileIndex) && this.normalizeIniEntryValue(rawValue).trim()) {
                 const terrain = new mapObjects.Terrain();
                 terrain.name = this.normalizeIniEntryValue(rawValue);
                 terrain.rx = tileIndex % 1000;

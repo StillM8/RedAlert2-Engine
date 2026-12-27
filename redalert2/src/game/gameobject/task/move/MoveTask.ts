@@ -1,6 +1,9 @@
 import { Task } from "@/game/gameobject/task/system/Task";
 import { INFANTRY_SUB_CELLS } from "@/game/gameobject/unit/InfantryConstants";
 import { MovementZone } from "@/game/type/MovementZone";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { captureGroundLocomotorKind } from "@/game/gameobject/locomotor/GroundLocomotorCheckpoint";
+import { captureMovePathLayer, resolveMovePathNode, sameMovePathNode } from "@/game/gameobject/trait/MovePathIdentity";
 import { findIndexReverse, findReverse } from "@/util/array";
 import { SpeedType } from "@/game/type/SpeedType";
 import { MoveState, CollisionState, MoveResult } from "@/game/gameobject/trait/MoveTrait";
@@ -100,6 +103,8 @@ export class MoveTask extends Task {
     private groundPathPlan?: GroundPathPlan;
     private targetOffset?: Vector2;
     private inPlanningForTicks?: number;
+    /** Only exact ordinary MoveTask checkpoints use this actor binding. */
+    private checkpointActor?: Unit;
     constructor(game: Game, targetTile: Tile, toBridge: boolean, options?: MoveOptions) {
         super();
         this.game = game;
@@ -119,7 +124,7 @@ export class MoveTask extends Task {
      * planning latches, and cell targets all change what it does next, so this
      * task participates in the checkpoint rather than staying unclassified.
      */
-    public readonly deterministicType = "move";
+    public readonly deterministicType: string = "move";
 
     /**
      * Path, planning latches, and cell targets are all map-coordinate data, so
@@ -127,7 +132,7 @@ export class MoveTask extends Task {
      * options (ignored blockers, a stop-on blocker) are stored by stable id.
      */
     getDeterministicState(): Record<string, unknown> {
-        return {
+        const base = {
             ...super.getDeterministicState(),
             targetTile: captureTaskCell(this.targetTile),
             toBridge: this.toBridge,
@@ -183,6 +188,94 @@ export class MoveTask extends Task {
                 }
                 : null,
         };
+        // A subclass with additional behavior must opt into its own codec;
+        // the ordinary movement factory cannot correctly replace it.
+        if(this.constructor!==MoveTask) return {...base,type:this.deterministicType==="move"?"unclassified-move-subclass":this.deterministicType};
+        const actor=this.checkpointActor;
+        if(!actor) return base; // unstarted ordinary movement/old descriptor
+        const binding=this.capturePathBinding(actor);
+        if(!this.supportsPlainCheckpoint(actor)||binding.hasPreviewPlan||
+            ((this.isRunning()||this.isCancelling())&&!actor.moveTrait.locomotor)||
+            base.path.length!==(this.path?.length??0)||base.blockedPathNodes.length!==this.blockedPathNodes.length)
+            return {...base,type:"unclassified-plain-move"};
+        binding.layers=(this.path??[]).map(captureMovePathLayer);
+        return {...base,plainMoveState:{version:1,actor:actor.id,binding,
+            lineLayers:this.targetLinesConfig.pathNodes.map(captureMovePathLayer),
+            blockedLayers:this.blockedPathNodes.map(entry=>captureMovePathLayer(entry.node)),
+            useChildTargetLines:this.useChildTargetLines}};
+    }
+
+    private supportsPlainCheckpoint(actor: any): boolean {
+        // The legacy scalar locomotor codec cannot create curved steering
+        // graphs or aerial/teleport task state. Keep those explicitly open.
+        const locomotor=actor?.moveTrait?.locomotor;
+        return !!actor && Number.isSafeInteger(actor.id) && actor.id>=0 && actor.rules?.movementZone!==MovementZone.Fly &&
+            [LocomotorType.Vehicle,LocomotorType.Infantry,LocomotorType.Mech].includes(actor.rules?.locomotor) &&
+            captureGroundLocomotorKind(actor,locomotor)!==undefined;
+    }
+
+    /** The actor's movement trait has already restored exact nodes. Bind
+     * this ordinary route to those references, rather than synthesizing
+     * independent copies with the same coordinates. No published order
+     * queue or trait is mutated until the detached task validates. */
+    restorePlainCheckpoint(payload:any,context:TaskStateContext):void {
+        const plain=payload.plainMoveState,actor=context.gameObject as Unit;
+        if(!plain){
+            if(context.strict!==false && actor?.moveTrait &&
+                (payload.status===TaskStatus.Running||payload.status===TaskStatus.Cancelling||payload.path?.length))
+                throw Error("Cannot restore legacy in-flight ordinary movement without path identity");
+            // A never-started legacy move with no path has no live references.
+            if(!payload.path?.length && actor?.moveTrait) this.path=undefined;
+            return;
+        }
+        if(plain.version!==1 || !Number.isSafeInteger(plain.actor) || plain.actor!==actor?.id ||
+            context.resolveObjectById?.(plain.actor)!==actor || !this.supportsPlainCheckpoint(actor) || typeof plain.useChildTargetLines!=="boolean")
+            throw Error("Cannot restore ordinary movement actor or locomotor");
+        const b=plain.binding,reserved=(actor.moveTrait as any).reservedPathNodes??[],waypoint=(actor.moveTrait as any).currentWaypoint;
+        const integerIndex=(v:any,n:number)=>Number.isSafeInteger(v)&&v>=-1&&v<n;
+        if(!b||typeof b.hasPath!=="boolean"||b.hasPreviewPlan!==false||typeof b.sharedLinePath!=="boolean"||
+            !Array.isArray(b.layers)||b.layers.length!==(this.path?.length??0)||
+            !integerIndex(b.waypointIndex,b.layers.length)||!Array.isArray(b.reservedIndices)||b.reservedIndices.length!==reserved.length||
+            b.reservedIndices.some((v:any)=>!integerIndex(v,b.layers.length))||
+            new Set(b.reservedIndices.filter((v:number)=>v>=0)).size!==b.reservedIndices.filter((v:number)=>v>=0).length||
+            !Array.isArray(plain.lineLayers)||plain.lineLayers.length!==this.targetLinesConfig.pathNodes.length||
+            !Array.isArray(plain.blockedLayers)||plain.blockedLayers.length!==this.blockedPathNodes.length||
+            !Array.isArray(payload.pathOnBridge)||payload.pathOnBridge.length!==b.layers.length||payload.pathOnBridge.some((v:any)=>typeof v!=="boolean")||
+            [...b.layers,...plain.lineLayers,...plain.blockedLayers].some((layer:any)=>layer===true))
+            throw Error("Invalid ordinary movement path binding");
+        const occupation=this.game.map.tileOccupation;
+        const layerFlag=(layer:any)=>layer===true||!!(layer&&typeof layer==="object");
+        const samePathLayer=(a:any,b:any)=>sameMovePathNode(a,b);
+        const nodes=(this.path??[]).map((node,i)=>resolveMovePathNode(node.tile,b.layers[i],payload.pathOnBridge[i],occupation));
+        const lines=this.targetLinesConfig.pathNodes.map((node,i)=>resolveMovePathNode(node.tile,plain.lineLayers[i],layerFlag(plain.lineLayers[i]),occupation));
+        const blocked=this.blockedPathNodes.map((entry,i)=>{
+            if(!entry.obj||!Number.isSafeInteger(entry.obj.id)) throw Error("Cannot restore ordinary movement blocker reference");
+            return {...entry,node:resolveMovePathNode(entry.node.tile,plain.blockedLayers[i],payload.blockedPathNodes[i].onBridge,occupation)};
+        });
+        const active=payload.status===TaskStatus.Running||payload.status===TaskStatus.Cancelling;
+        if(active&&!(actor.moveTrait as any).locomotor) throw Error("Cannot restore active ordinary movement without locomotor");
+        if(!b.hasPath&&(nodes.length||b.waypointIndex!==-1||b.sharedLinePath||b.reservedIndices.some((v:number)=>v!==-1)))
+            throw Error("Invalid absent ordinary movement path");
+        if(active&&waypoint&&b.waypointIndex===-1) throw Error("Cannot restore unbound ordinary movement waypoint");
+        if(active&&reserved.length&&b.reservedIndices.some((v:number)=>v===-1)) throw Error("Cannot restore unbound ordinary movement reservation");
+        if(b.waypointIndex>=0){
+            if(!samePathLayer(nodes[b.waypointIndex],waypoint)) throw Error("Cannot restore ordinary movement waypoint identity");
+            nodes[b.waypointIndex]=waypoint;
+        }
+        b.reservedIndices.forEach((index:number,i:number)=>{
+            if(index<0)return;
+            const node=reserved[i];
+            if(!samePathLayer(nodes[index],node)||(index===b.waypointIndex&&node!==waypoint))
+                throw Error("Cannot restore ordinary movement reservation identity");
+            nodes[index]=node;
+        });
+        if(b.sharedLinePath&&(!b.hasPath||lines.length!==nodes.length||nodes.some((n,i)=>!samePathLayer(n,lines[i]))))
+            throw Error("Cannot restore ordinary movement target-line identity");
+        this.path=b.hasPath?nodes:undefined;
+        this.targetLinesConfig.pathNodes=b.sharedLinePath?nodes:lines;
+        this.blockedPathNodes=blocked;
+        this.checkpointActor=actor;
+        this.useChildTargetLines=plain.useChildTargetLines;
     }
 
     restoreDeterministicState(payload: any, context: TaskStateContext): void {
@@ -199,6 +292,25 @@ export class MoveTask extends Task {
         }
         if (typeof payload.toBridge !== "boolean") {
             throw new Error("Invalid move task state: toBridge");
+        }
+        if(payload.plainMoveState!==undefined){
+            const vector=(v:any)=>v&&Number.isFinite(v.x)&&Number.isFinite(v.y);
+            if(!vector(payload.destinationLeptons)||!vector(payload.currentWaypointLeptons)||
+                (payload.targetOffset!==null&&!vector(payload.targetOffset))||
+                !Array.isArray(payload.blockedPathNodes)||payload.blockedPathNodes.some((x:any)=>!x||typeof x.onBridge!=="boolean"||!Number.isSafeInteger(x.objectId)||x.objectId<0)||
+                !Array.isArray(payload.unreachableTargets)||payload.unreachableTargets.some((x:any)=>!x||typeof x.toBridge!=="boolean")||
+                !payload.targetLinesConfig||typeof payload.targetLinesConfig.isRecalc!=="boolean"||
+                (payload.inPlanningForTicks!==null&&(!Number.isSafeInteger(payload.inPlanningForTicks)||payload.inPlanningForTicks<0))||
+                ["needsPathUpdate","targetChangeRequested","allObstaclesAreBlockers","pushTried","cancelProcessed","cancelRepositionPending"].some(k=>typeof payload[k]!=="boolean"))
+                throw Error("Invalid ordinary movement state");
+            const option=payload.options;
+            if(option!==null&&(!option||typeof option!=="object"||
+                (option.targetOffset!==undefined&&!vector(option.targetOffset))||
+                !Array.isArray(option.ignoredBlockerIds)||!Array.isArray(option.pathFinderIgnoredBlockerIds)||
+                (option.stopOnBlockerId!==null&&(!Number.isSafeInteger(option.stopOnBlockerId)||option.stopOnBlockerId<0))||
+                ["allowOutOfBoundsTarget","forceMove","strictCloseEnough","forceWaitOnPathBlocked"].some(k=>typeof option[k]!=="boolean")||
+                ["closeEnoughTiles","maxExpandedPathNodes"].some(k=>option[k]!==null&&(!Number.isSafeInteger(option[k])||option[k]<0))))
+                throw Error("Invalid ordinary movement options");
         }
         // Every referenced cell and object is resolved before any assignment, so
         // a rejected checkpoint cannot leave a half-restored task behind.
@@ -276,6 +388,66 @@ export class MoveTask extends Task {
             : { pathNodes: [] };
     }
 
+    /** A moving unit's current waypoint is a reference into this path, not
+     * merely another object containing the same tile. Keep identity even if a
+     * route repeats a cell, without mutating the already-restored MoveTrait. */
+    protected capturePathBinding(unit:any) {
+        return { hasPath:this.path!==undefined,waypointIndex:this.path?.indexOf(unit?.moveTrait?.currentWaypoint)??-1,
+            // Generic movement hashes distinguish an own property containing
+            // undefined from no property. Preserve the actual node shape and
+            // object id where the bridge is a real overlay, without hashing
+            // an entire live bridge object into save data.
+            layers:(this.path??[]).map((n:any)=>!Object.prototype.hasOwnProperty.call(n,"onBridge")?"absent":n.onBridge===undefined?"unset":
+                n.onBridge===null?"null":typeof n.onBridge==="boolean"?n.onBridge:{id:n.onBridge.id}),
+            reservedIndices:(unit?.moveTrait?.reservedPathNodes??[]).map((node:any)=>this.path?.indexOf(node)??-1),
+            sharedLinePath:this.targetLinesConfig?.pathNodes===this.path,hasPreviewPlan:!!this.groundPathPlan };
+    }
+    protected restorePathBinding(binding:any,unit:any,context:TaskStateContext):void {
+        if(!binding || typeof binding.hasPath!=="boolean" || binding.hasPreviewPlan!==false ||
+            !Number.isSafeInteger(binding.waypointIndex) || binding.waypointIndex < -1) throw new Error("Invalid movement path binding");
+        if(!Array.isArray(binding.layers)||binding.layers.length!==(this.path?.length??0)) throw new Error("Invalid movement path layers");
+        (this.path??[]).forEach((node:any,i:number)=>{
+            const layer=binding.layers[i];
+            if((layer==="absent"||layer==="unset"||layer==="null"||layer===false) && node.onBridge)
+                throw new Error("Cannot restore conflicting path layer");
+            if(layer==="absent") delete node.onBridge;
+            else if(layer==="unset") node.onBridge=undefined;
+            else if(layer==="null") node.onBridge=null;
+            else if(typeof layer==="boolean") {
+                if(layer && !node.onBridge) throw new Error("Cannot restore missing bridge layer");
+                node.onBridge=layer;
+            } else {
+                const bridge=Number.isSafeInteger(layer?.id)?context.resolveObjectById?.(layer.id):undefined;
+                if(!bridge || bridge!==node.onBridge) throw new Error("Cannot restore path bridge identity");
+            }
+        });
+        if(!binding.hasPath) {
+            if(this.path?.length || binding.waypointIndex!==-1) throw new Error("Invalid absent movement path");
+            this.path=undefined;
+        } else if(binding.waypointIndex!==-1) {
+            const node=this.path?.[binding.waypointIndex],waypoint=unit?.moveTrait?.currentWaypoint;
+            if(!node || !waypoint || node.tile!==waypoint.tile || !!node.onBridge!==!!waypoint.onBridge)
+                throw new Error("Cannot restore movement waypoint identity");
+            this.path![binding.waypointIndex]=waypoint;
+        }
+        const reserved=unit?.moveTrait?.reservedPathNodes??[];
+        if(!Array.isArray(binding.reservedIndices)||binding.reservedIndices.length!==reserved.length ||
+            typeof binding.sharedLinePath!=="boolean") throw new Error("Invalid movement path reservations");
+        binding.reservedIndices.forEach((index:any,i:number)=>{
+            if(index===-1) return;
+            const node=this.path?.[index],reservation=reserved[i];
+            if(!Number.isSafeInteger(index)||!node||node.tile!==reservation.tile||!!node.onBridge!==!!reservation.onBridge ||
+                (index===binding.waypointIndex && reservation!==unit.moveTrait.currentWaypoint))
+                throw new Error("Cannot restore movement reservation identity");
+            this.path![index]=reservation;
+        });
+        if(binding.sharedLinePath) {
+            if(!this.path || this.targetLinesConfig.pathNodes.length!==this.path.length ||
+                this.path.some((node,i)=>node.tile!==this.targetLinesConfig.pathNodes[i]?.tile))
+                throw new Error("Cannot restore movement target-line path identity");
+            this.targetLinesConfig.pathNodes=this.path;
+        }
+    }
     private restoreOptions(payload: any, context: TaskStateContext, strict: boolean): MoveOptions {
         const resolveBlockers = (ids: any, label: string): GameObject[] => (ids ?? []).map((id: number) => {
             if (!Number.isSafeInteger(id)) {
@@ -318,6 +490,7 @@ export class MoveTask extends Task {
         }
     }
     onStart(unit: Unit): void {
+        this.checkpointActor=unit;
         if (unit.moveTrait.currentWaypoint) {
             throw new Error("Nested move tasks are not supported");
         }
@@ -1216,6 +1389,7 @@ export class MoveTask extends Task {
         unit.moveTrait.locomotor.onWaypointUpdate?.(unit, this.currentWaypointLeptons, this.destinationLeptons);
     }
     getTargetLinesConfig(unit: Unit): TargetLinesConfig {
+        if(this.constructor===MoveTask)this.checkpointActor=unit;
         if (!this.path) {
             const locomotor = new LocomotorFactory(this.game).create(unit);
             if ((this.options?.allowOutOfBoundsTarget ||
@@ -1249,6 +1423,9 @@ export class MoveTask extends Task {
 }
 
 registerTaskStateFactory("move", (payload, context) => {
+    // Older saves sometimes tagged AttackMoveTask as ordinary move. Its
+    // encounter latches and references were not saved; do not silently march.
+    if(payload?.isAttackMove===true) throw new Error("Cannot restore legacy attack-move from ordinary movement state");
     const targetCell = validateTaskCell(payload?.targetTile, "move.targetTile");
     const targetTile = context.resolveTile?.(targetCell.rx, targetCell.ry);
     if (!targetTile) {
@@ -1258,5 +1435,6 @@ registerTaskStateFactory("move", (payload, context) => {
     }
     const task = new MoveTask(context.game, targetTile, payload?.toBridge === true);
     task.restoreDeterministicState(payload, context);
+    task.restorePlainCheckpoint(payload,context);
     return task;
 });

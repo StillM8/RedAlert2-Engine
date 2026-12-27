@@ -1,3 +1,4 @@
+import type { PhobosMissionVariables, PhobosVariableSnapshot } from "@/extensions/phobos/MissionVariables";
 import { variableKey } from "@/game/trigger/MissionVariableId";
 import { fnv32aStrings } from "@/util/math";
 import { scalarStateHash } from "@/util/stateHash";
@@ -73,6 +74,7 @@ export interface TriggerManagerAllowWinHoldState {
 
 export interface TriggerManagerState {
     version: typeof TRIGGER_MANAGER_STATE_VERSION;
+    phobosVariables?: PhobosVariableSnapshot;
     instances: TriggerManagerInstanceState[];
     /** Completed one-shot actions may have no replay command (e.g. local unit selection). */
     retired?: { triggers: string[]; tags: string[] };
@@ -84,6 +86,7 @@ export interface TriggerManagerState {
 }
 
 type TriggerManagerRestorePlan = {
+    applyPhobos?: ()=>void;
     retiredTriggers: Set<string>;
     retiredTags: Set<string>;
     restores: Array<{
@@ -343,6 +346,7 @@ export class TriggerManager {
     private conditionFactory: TriggerConditionFactory;
     private executorFactory: TriggerExecutorFactory;
     private pendingGameEvents: any[];
+    phobosVariables?: PhobosMissionVariables;
     private globalVariables: Map<string, Variable>;
     private localVariables: Map<string, Variable>;
     private pendingTagDestructions: Set<string>;
@@ -413,7 +417,7 @@ export class TriggerManager {
         for (const tag of context.map.getTags?.() ?? []) {
             this.ensureTagRuntime(tag, this.targetsByTag.get(tagIdOf(tag)));
         }
-        for (const [id, variable] of context.map.getVariables?.() ?? []) {
+        for (const [id, variable] of (this.phobosVariables ? [] : context.map.getVariables?.() ?? [])) {
             const target = variable.isGlobal ? this.globalVariables : this.localVariables;
             const key = variableKey(id);
             if (key !== undefined) target.set(key, variable.clone());
@@ -711,6 +715,7 @@ export class TriggerManager {
         parts.push(scalarStateHash("pendingGameEvents", this.pendingGameEvents));
         const retired = this.retiredState();
         if (retired) parts.push(scalarStateHash("retired", retired));
+        if (this.phobosVariables) parts.push(scalarStateHash("phobos-variables-v1",this.phobosVariables.snapshot()));
         return fnv32aStrings(parts);
     }
 
@@ -725,6 +730,7 @@ export class TriggerManager {
         return {
             ...(retired ? {retired} : {}),
             version: TRIGGER_MANAGER_STATE_VERSION,
+            ...(this.phobosVariables ? {phobosVariables:this.phobosVariables.snapshot()} : {}),
             instances: [...this.triggerInstances.entries()]
                 .sort(([left], [right]) => compareText(left, right))
                 .map(([id, instance]) => {
@@ -815,6 +821,7 @@ export class TriggerManager {
                 }
             }
         }
+        plan.applyPhobos?.();
         this.globalVariables.clear();
         for (const [id, variable] of plan.globalVariables) this.globalVariables.set(id, variable);
         this.localVariables.clear();
@@ -959,6 +966,11 @@ export class TriggerManager {
             }
             return variables;
         };
+        if (!!this.phobosVariables !== (candidate.phobosVariables !== undefined) ||
+            (this.phobosVariables && (candidate.globalVariables.length || candidate.localVariables.length))) {
+            throw new Error("Incompatible mission variable edition");
+        }
+        const applyPhobos = this.phobosVariables?.prepareRestore(candidate.phobosVariables);
         const globalVariables = normalizeVariables(candidate.globalVariables, "global");
         const localVariables = normalizeVariables(candidate.localVariables, "local");
         const restores: TriggerManagerRestorePlan["restores"] = [];
@@ -1046,7 +1058,7 @@ export class TriggerManager {
         if (strict && [...this.triggerInstances.keys()].some(id => !seenTriggers.has(id) && !retiredTriggers.has(id))) {
             throw new Error("Cannot restore trigger state: trigger snapshot is incomplete");
         }
-        return { retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
+        return { applyPhobos, retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
     }
 
     update(context: GameContext): void {
@@ -1480,11 +1492,13 @@ export class TriggerManager {
     }
 
     getGlobalVariable(id: string | number): boolean {
+        if (this.phobosVariables) return Boolean((this.phobosVariables.read(true,id) ?? 0) & 0xff);
         const key = variableKey(id);
         return key !== undefined && !!this.globalVariables.get(key)?.value;
     }
 
     toggleGlobalVariable(id: string | number, value: boolean): void {
+        if (this.phobosVariables) { this.phobosVariables.write(true,id,Number(value)); return; }
         const key = variableKey(id);
         if (key === undefined) return;
         const variable = this.globalVariables.get(key);
@@ -1497,11 +1511,13 @@ export class TriggerManager {
     }
 
     getLocalVariable(id: string | number): boolean {
+        if (this.phobosVariables) return Boolean((this.phobosVariables.read(false,id) ?? 0) & 0xff);
         const key = variableKey(id);
         return key !== undefined && !!this.localVariables.get(key)?.value;
     }
 
     toggleLocalVariable(id: string | number, value: boolean): void {
+        if (this.phobosVariables) { this.phobosVariables.write(false,id,Number(value)); return; }
         const key = variableKey(id);
         if (key === undefined) return;
         const variable = this.localVariables.get(key);

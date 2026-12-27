@@ -1,3 +1,4 @@
+import { resolveAresFactoryPlantCost } from "@/extensions/ares/AresFactoryPlant";
 import { ObjectSellEvent } from '../event/ObjectSellEvent';
 import { NotifySell } from '../gameobject/trait/interface/NotifySell';
 export class SellTrait {
@@ -55,8 +56,8 @@ export class SellTrait {
         }
         return refundValue;
     }
-    computePurchaseValue(target: any, cost: any): number {
-        return target.cost;
+    computePurchaseValue(target: any, player: any): number {
+        return resolveAresFactoryPlantCost(target, player, this.game?.rules?.npatchEdition);
     }
     dispose(): void {
         this.game = undefined;

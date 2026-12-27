@@ -118,7 +118,8 @@ export class SoundHandler {
             case EventType.UnitDeployUndeploy:
                 const isUndeploy = event.deployType === 'undeploy';
                 const unit = event.unit;
-                const deploySound = isUndeploy ? unit.rules.undeploySound : unit.rules.deploySound;
+                const deploySound = event.soundOverride !== undefined ? event.soundOverride :
+                    (isUndeploy ? unit.rules.undeploySound : unit.rules.deploySound);
                 if (deploySound) {
                     this.worldSound.playEffect(deploySound, unit, unit.owner);
                 }
@@ -139,6 +140,12 @@ export class SoundHandler {
                 this.handleAresSilosNeededMessage(event);
                 break;
             case EventType.TriggerText: {
+                // Phobos action 503 formats an integer, not a CSF label named "0" or "-1".
+                if (typeof event.integerValue === "number" && Number.isInteger(event.integerValue) &&
+                    event.integerValue >= -2147483648 && event.integerValue <= 2147483647) {
+                    this.messageList.addSystemMessage(String(event.integerValue), this.player ?? "grey");
+                    break;
+                }
                 // Scenario action 11 names a CSF entry. Use the active profile's translations.
                 const label = typeof event.label === "string" ? event.label.trim() : "";
                 if (label) this.messageList.addSystemMessage(this.strings.get(label), this.player ?? "grey");

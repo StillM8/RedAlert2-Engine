@@ -6,6 +6,7 @@ import {
 import { Config } from "@/Config";
 import { IniFile } from "@/data/IniFile";
 import { gamePathKey, tryNormalizeGamePath } from "@/engine/GamePath";
+import { parseServedGameFiles } from "./ServedGameManifest";
 import { detectContentProfile, GAME_PROFILES, type GameProfileId } from "@/engine/GameProfile";
 import { baseProfileForRuntime, PackageProfileError, resolveInstalledPackageProfile, type PackageProfileDescriptor, type PackageProfileIssue } from "./PackageProfile";
 
@@ -419,18 +420,7 @@ export class ContentRegistry {
             if (!response.ok) {
                 return undefined;
             }
-            const manifest: unknown = await response.json();
-            const files = manifest && typeof manifest === "object"
-                ? (manifest as { files?: unknown }).files
-                : undefined;
-            if (!Array.isArray(files) || files.length === 0 ||
-                !files.every((name): name is string => typeof name === "string" && !!tryNormalizeGamePath(name))) {
-                // The mount expects well-formed game paths. A corrupt entry
-                // invalidates the manifest instead of falsely reporting a
-                // ready library that cannot mount later in GameRes.init.
-                return undefined;
-            }
-            return files;
+            return parseServedGameFiles(await response.json());
         }
         catch {
             return undefined;

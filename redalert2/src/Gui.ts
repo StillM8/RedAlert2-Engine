@@ -84,7 +84,7 @@ export class Gui {
     private palettes: Map<string, Palette> = new Map();
     private animationId?: number;
     private lastTime: number = 0;
-    constructor(appVersion: string, strings: Strings, config: Config, viewport: BoxedVar<ViewportRect>, rootEl: HTMLElement, cdnResourceLoader?: any, gameResConfig?: GameResConfig, runtimeVars?: any, generalOptions?: GeneralOptions, fullScreen?: FullScreen) {
+    constructor(appVersion: string, strings: Strings, config: Config, viewport: BoxedVar<ViewportRect>, rootEl: HTMLElement, cdnResourceLoader?: any, gameResConfig?: GameResConfig, runtimeVars?: any, generalOptions?: GeneralOptions, fullScreen?: FullScreen, private readonly refreshShellCss?: () => Promise<void>) {
         this.appVersion = appVersion;
         this.strings = strings;
         this.config = config;
@@ -101,14 +101,18 @@ export class Gui {
         console.log('[Gui] Initializing GUI system');
         this.initRenderer();
         this.initUiScene();
-        await this.loadGameResources();
-        await this.initAudioSystem();
-        await this.initOptionsSystem();
-        this.initPointer();
-        this.initJsxRenderer();
         this.initRootController();
+        // These consumers snapshot their inputs. A later SHP/PAL cache refresh
+        // cannot repaint a pointer canvas or replace an already-parsed key map.
+        const contentReady = await this.prepareShellContent();
+        if (contentReady) {
+            await this.initAudioSystem();
+            await this.initOptionsSystem();
+            this.initPointer();
+        }
+        this.initJsxRenderer();
         this.startAnimationLoop();
-        await this.routeToInitialScreen();
+        await this.routeToInitialScreen(contentReady);
     }
     private initRenderer(): void {
         console.log('[Gui] Initializing renderer');
@@ -169,31 +173,6 @@ export class Gui {
         console.log('[Gui] Initializing root controller');
         const serverRegions = { loaded: true } as any;
         this.rootController = new RootController(serverRegions);
-    }
-    private async loadGameResources(): Promise<void> {
-        console.log('[Gui] Loading game resources');
-        if (!Engine.vfs) {
-            console.warn('[Gui] Engine.vfs not available - skipping resource loading');
-            return;
-        }
-        Engine.images.setVfs(Engine.vfs);
-        Engine.palettes.setVfs(Engine.vfs);
-        console.log('[Gui] Engine LazyResourceCollections configured with VFS');
-        const testImages = ['mnscrnl.shp', 'lwscrnl.shp', 'sdtp.shp'];
-        for (const imageName of testImages) {
-            try {
-                const shpFile = Engine.images.get(imageName);
-                if (shpFile) {
-                    console.log(`[Gui] Successfully loaded test image: ${imageName} (${shpFile.width}x${shpFile.height})`);
-                }
-                else {
-                    console.warn(`[Gui] Failed to load test image: ${imageName}`);
-                }
-            }
-            catch (error) {
-                console.warn(`[Gui] Error loading test image ${imageName}:`, error);
-            }
-        }
     }
     private async getMainMenuVideoUrl(): Promise<string | File | undefined> {
         // Mental Omega supplies its own shell artwork inside expandmo##.mix.
@@ -301,7 +280,23 @@ export class Gui {
             return undefined;
         }
     }
-    private async routeToInitialScreen(): Promise<void> {
+    private async prepareShellContent(): Promise<boolean> {
+        // Prepare the same graph used for matches before any GUI consumer
+        // captures assets, configuration or content identity. Retry one
+        // transient mount failure; never start a game on a partial graph.
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                await Engine.prepareMatchContent();
+                await this.refreshShellCss?.();
+                mergeGameStringsFromVfs(Engine.vfs, this.strings, Engine.getActiveProfile(), Engine.getActiveEngine());
+                return true;
+            } catch (error) {
+                console.error(`[Gui] Shell content preparation failed (attempt ${attempt + 1}/2)`, error);
+            }
+        }
+        return false;
+    }
+    private async routeToInitialScreen(contentReady: boolean): Promise<void> {
         console.log('[Gui] Routing to initial screen');
         if (!this.rootController || !this.uiScene || !this.jsxRenderer || !this.renderer || !this.messageBoxApi) {
             throw new Error('GUI components not properly initialized');
@@ -310,39 +305,13 @@ export class Gui {
         this.rootEl.appendChild(this.uiScene.getHtmlContainer().getElement()!);
         console.log('[Gui] Added UiScene HTML container to DOM');
 
-        // Finalize deferred gameplay content before constructing any screen that
-        // captures the content identity (LAN rooms, online game screens, replay
-        // screens, and background-resume validation). Otherwise those consumers
-        // can advertise or compare the lightweight menu hash while the match
-        // graph is still incomplete. The preparation operation is retryable, so
-        // give a transient mount failure one clean retry before leaving the UI
-        // usable for an explicit reload/retry by the host application.
-        let matchContentError: unknown;
-        for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-                await Engine.prepareMatchContent();
-                matchContentError = undefined;
-                break;
-            }
-            catch (error) {
-                matchContentError = error;
-                console.error(`[Gui] Match content preparation failed (attempt ${attempt + 1}/2)`, error);
-            }
-        }
-        if (matchContentError) {
+        if (!contentReady) {
             this.messageBoxApi.show(
                 'The game content could not be prepared. Please reload the game and try again.',
                 'OK',
             );
             return;
         }
-        // prepareMatchContent() mounts the profile's deferred archives, which
-        // is where Mental Omega keeps stringtable00/01.csf. Merge those layers
-        // before any screen captures country or loading-screen labels.
-        mergeGameStringsFromVfs(Engine.vfs, this.strings, Engine.getActiveProfile(), Engine.getActiveEngine());
-        console.log('[Gui] Match content finalized before screen construction', {
-            contentIdentity: Engine.getContentIdentity(),
-        });
         let hasShownDialog = false;
         if (this.audioSystem?.isSuspended() && isNativeShell()) {
             // The native shell allows media playback without a user gesture, but

@@ -161,6 +161,24 @@ describe("C&C Net tunnel packet", () => {
         expect([...packet.payload]).toEqual([9, 8, 7]);
     });
 
+    test("a command prefix without its command byte remains opaque game traffic", () => {
+        // DXMainClient V3TunnelCommunicator.ParsePacket at e0a70632 requires
+        // the complete six-byte magic AND a command byte for control framing.
+        const magic = Uint8Array.of(0x43, 0x4e, 0x43, 0x4e, 0x45, 0x54);
+        const header = Uint8Array.of(3, 0, 0, 0, 4, 0, 0, 0);
+        for (let length = 0; length <= magic.byteLength; length++) {
+            const body = magic.subarray(0, length);
+            const packet = readCnCNetTunnelPacket(Uint8Array.of(...header, ...body));
+            expect(packet).toEqual({ senderId: 3, receiverId: 4,
+                command: CnCNetCommand.GameData, payload: body });
+        }
+        const control = readCnCNetTunnelPacket(Uint8Array.of(...header, ...magic, CnCNetCommand.Ping));
+        expect(control).toEqual({ senderId: 3, receiverId: 4,
+            command: CnCNetCommand.Ping, payload: new Uint8Array(0) });
+        const mismatch = Uint8Array.of(...magic.subarray(0, 5), 0, CnCNetCommand.Ping);
+        expect(readCnCNetTunnelPacket(Uint8Array.of(...header, ...mismatch)).payload).toEqual(mismatch);
+    });
+
     test("the registration packet carries only the header", () => {
         const bytes = writeCnCNetTunnelPacket({
             senderId: 1,

@@ -78,7 +78,9 @@ describe("Ares TechnoRules integration", () => {
         const keepAliveSection = new IniSection("MissionCriticalUnit");
         keepAliveSection.set("KeepAlive", "yes");
         expect(techno(keepAliveSection).keepAlive).toBe(true);
-        expect(techno(new IniSection("OrdinaryBuilding")).keepAlive).toBe(false);
+        expect(techno(new IniSection("OrdinaryBuilding")).keepAlive).toBe(true);
+        const infantry = new TechnoRules(ObjectType.Infantry, new IniSection("OrdinaryInfantry"), 0, {});
+        expect(infantry.keepAlive).toBe(false);
     });
 
     test("defaults Ares designator and inhibitor ranges to Sight", () => {

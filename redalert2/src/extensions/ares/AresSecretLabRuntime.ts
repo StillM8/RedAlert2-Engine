@@ -19,7 +19,7 @@ import {
 } from "@/extensions/ares/AresSecretLabPresentation";
 
 /**
- * Per-world secret-lab bookkeeping.
+ * Per-world bookkeeping for explicitly opted-in historical engine payouts.
  *
  * The payout is rolled from the shared PRNG, so it is canonical state: a peer
  * that rolled a different boon must be detectable. `nextBoonSerial` keeps

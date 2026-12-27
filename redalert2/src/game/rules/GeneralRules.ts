@@ -14,6 +14,7 @@ import { clamp } from '@/util/math';
 import type { AresSideRegistry } from '@/extensions/ares/AresSides';
 import { parseAresBountyGeneralRules } from '@/extensions/ares/AresBounty';
 import { parseAresSecretLabRules } from '@/extensions/ares/AresSecretLabs';
+import { parseAresSecretLabPlanDefaults, type AresSecretLabPlanRef } from "@/extensions/ares/AresSecretLabProduction";
 import { parseAresWallTower } from '@/extensions/ares/AresLaserFences';
 import {
     hasAresGeneralFields,
@@ -63,8 +64,10 @@ export class GeneralRules {
      * authors none of them, so the built-in AI keeps its own behaviour.
      */
     public aresAI?: AresAIGeneralRules;
-    /** Ares SecretLab payout authoring from `[General]`. */
+    /** Historical engine-only global payout, never inferred as a native lab plan. */
     public secretLabRules: any;
+    public legacySecretLabPayouts: boolean = false;
+    public secretLabPlanDefaults: AresSecretLabPlanRef[] = [];
     /**
      * Antares 3.0p1 `[General]` extension rules (self-heal grants and
      * rates, special-unit reveal, civilian-vehicle behaviour and the
@@ -97,6 +100,7 @@ export class GeneralRules {
      * none of them.
      */
     public buildConst!: string[];
+    public startInMultiplayerUnitCost?: number;
     public animToInfantry!: string[];
     public wallTower?: string;
     public buildSpeed!: number;
@@ -125,6 +129,8 @@ export class GeneralRules {
     public dominatorFirstAnim: string = "PDFXCLD";
     public dominatorSecondAnim: string = "PDFXLOC";
     public dominatorFireAtPercentage: number = 20;
+    /** Whether non-allied viewers may see a building repair wrench (Ares 0.8). */
+    public enemyWrench: boolean = true;
     public forceShieldRadius: number = 4;
     public forceShieldDuration: number = 500;
     public forceShieldBlackoutDuration: number = 1000;
@@ -237,6 +243,8 @@ export class GeneralRules {
     public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader, engineerPolicy: MultiEngineerPolicy = "legacy"): void {
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
         this.secretLabRules = parseAresSecretLabRules(ini);
+        this.legacySecretLabPayouts = ini.getBool("LegacySecretLab.Payouts",false);
+        this.secretLabPlanDefaults = parseAresSecretLabPlanDefaults(ini);
         // Ares `[General]` extension keys (self-heal defaults, special-unit
         // revelation, civilian vehicle behaviour, global veterancy ratio).
         // Undefined when the section authors none of them, so a vanilla
@@ -254,6 +262,9 @@ export class GeneralRules {
         this.thirdDisguise = ini.getString('ThirdDisguise');
         this.baseUnit = ini.getArray('BaseUnit');
         this.buildConst = ini.getArray('BuildConst');
+        const startCost = ini.getNumber('StartInMultiplayerUnitCost', Number.NaN);
+        this.startInMultiplayerUnitCost = Number.isFinite(startCost) && startCost >= 0
+            ? Math.trunc(startCost) : undefined;
         this.wallTower = parseAresWallTower(ini.getString('WallTower'));
         this.animToInfantry = ini.getArray('AnimToInfantry');
         this.bridgeVoxelMax = ini.getNumber('BridgeVoxelMax');
@@ -272,6 +283,7 @@ export class GeneralRules {
         this.dominatorFirstAnim = ini.getString('DominatorFirstAnim') || 'PDFXCLD';
         this.dominatorSecondAnim = ini.getString('DominatorSecondAnim') || 'PDFXLOC';
         this.dominatorFireAtPercentage = ini.getNumber('DominatorFireAtPercentage', 20);
+        this.enemyWrench = ini.getBool('EnemyWrench', true);
         this.forceShieldRadius = ini.getNumber('ForceShieldRadius', 4);
         this.forceShieldDuration = ini.getNumber('ForceShieldDuration', 500);
         this.forceShieldBlackoutDuration = ini.getNumber('ForceShieldBlackoutDuration', 1000);

@@ -243,7 +243,11 @@ export class GameScreen extends RootScreen {
                 this.debugMapFile = mapFileData;
                 this.disposables.add(() => this.debugMapFile = undefined);
             }
-            mapFile = new MapFile(mapFileData);
+            if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
+            const {input, effectiveDigest}=Engine.prepareProfileMapInput(mapFileData,isSinglePlayer && !isLanGame && !gameOpts.cncNetSession,
+                params.resumeReplay ? {digest:params.resumeReplay.gameOpts?.phobosEffectiveMapDigest,rawDigest:params.resumeReplay.gameOpts?.mapDigest} : undefined);
+            if(effectiveDigest!==undefined) gameOpts={...gameOpts,phobosEffectiveMapDigest:effectiveDigest,mapDigest:gameOpts.mapDigest || MapDigest.compute(mapFileData)};
+            mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
             if (!playerName && mapFile.player) {
                 playerName = mapFile.player;
                 this.playerName = playerName;
@@ -697,6 +701,8 @@ export class GameScreen extends RootScreen {
             this.messageBoxApi.show(this.strings.get('GUI:MapTransfer'));
             if (params.create) {
                 mapFileData = await this.mapFileLoader.load(mapName, cancellationToken);
+                // Peer setup identifies the raw map, not its untransferred local include files.
+                Engine.materializeProfileMap(mapFileData,false);
                 if (this.mapTransferService.getUrl()) {
                     await this.mapTransferService.putMap(mapFileData.getBytes(), params.gameId, cancellationToken);
                 }

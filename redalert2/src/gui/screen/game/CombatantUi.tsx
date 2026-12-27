@@ -25,6 +25,7 @@ import { GoToCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboa
 import { SpecialActionMode } from '@/gui/screen/game/worldInteraction/SpecialActionMode';
 import { resolveAresSuperWeaponEva } from '@/extensions/ares/AresSuperWeaponPresentation';
 import { SuperWeaponStatus } from '@/game/SuperWeapon';
+import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 import { CenterViewCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterViewCmd';
 import { FollowUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/FollowUnitCmd';
 import { PendingPlacementHandler } from '@/gui/screen/game/worldInteraction/PendingPlacementHandler';
@@ -153,6 +154,11 @@ export class CombatantUi {
         world.onObjectSpawned.subscribe(updateAvailableObjects);
         world.onObjectRemoved.subscribe(updateAvailableObjects);
         this.disposables.add(() => world.onObjectSpawned.unsubscribe(updateAvailableObjects), () => world.onObjectRemoved.unsubscribe(updateAvailableObjects));
+        this.disposables.add(this.game.events.subscribe(EventType.ObjectSpawn,(event:any)=>{
+            // The Secret Lab chooses its native plan after onObjectSpawned's
+            // initial UI callback; refresh once the actual provider is assigned.
+            if(event.gameObject?.aresSecretLabPlanTrait)updateAvailableObjects(event.gameObject);
+        }));
         this.disposables.add(this.game.events.subscribe(EventType.BuildingInfiltration, (event: any) => {
             if (event.source.owner === this.player) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
@@ -177,9 +183,10 @@ export class CombatantUi {
                 this.sidebarModel.updateSuperWeapons();
             if (this.specialMode &&
                 this.worldInteraction?.getMode() === this.specialMode &&
-                !this.player.superWeaponsTrait
-                    ?.getAll()
-                    .find((superWeapon: any) => superWeapon.rules.index === this.specialMode?.superWeaponType)) {
+                (this.specialMode.isPendingDestinationInvalid() ||
+                    !this.player.superWeaponsTrait
+                        ?.getAll()
+                        .find((superWeapon: any) => superWeapon.rules.index === this.specialMode?.superWeaponType))) {
                 this.worldInteraction?.setMode(undefined);
                 this.specialMode.dispose();
                 this.specialMode = undefined;
@@ -538,6 +545,18 @@ export class CombatantUi {
 
     private activateSpecialMode(superWeaponRules: any): void {
         this.specialMode?.dispose();
+        // #169 only: the destination click is valid only for the same live
+        // Chronosphere grant and uninterrupted readiness since its source click.
+        // Other editions and other special modes keep their existing behavior.
+        const guard = this.game.rules.npatchEdition === "extended-169" &&
+            superWeaponRules.type === SuperWeaponType.ChronoSphere ? () => {
+                const lookup = () => this.player.superWeaponsTrait?.get?.(superWeaponRules.name);
+                const weapon = lookup();
+                const generation = weapon?.targetingReadinessGeneration;
+                return () => !!weapon && lookup() === weapon &&
+                    weapon.status === SuperWeaponStatus.Ready &&
+                    weapon.targetingReadinessGeneration === generation;
+            } : undefined;
         const specialMode = SpecialActionMode.factory(
             this.game.rules.superWeaponRules,
             superWeaponRules,
@@ -545,6 +564,7 @@ export class CombatantUi {
             this.pointer,
             this.eva,
             (tile: any) => this.canFireSuperWeaponAt(tile, superWeaponRules),
+            guard,
         );
         this.specialMode = specialMode;
         specialMode.onExecute.subscribe(({ tile, tile2 }) => {

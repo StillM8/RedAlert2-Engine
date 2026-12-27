@@ -1,3 +1,4 @@
+import { localBridgePlan,type LocalBridgePlan } from './CnCNetGameDatagram';
 /** Local XNA launcher checks. Never resolve a file-supplied URL, path or peer. */
 import { parseCnCNetSession, type CnCNetMatchSession } from './CnCNetSession';
 export const MAX_SPAWN_BYTES = 256 * 1024,
@@ -40,6 +41,8 @@ export function readLaunchSections(text: string, withReplayManifest = false) {
             current = undefined;
             if (/^other\d+$/.test(name) && !/^other[1-7]$/.test(name))
                 throw new Error('Invalid remote player slot.');
+            if (/^multi\d+_alliances$/.test(name) && !/^multi[1-8]_alliances$/.test(name))
+                throw new Error('Invalid alliance house slot.');
             if (name !== 'settings' && name !== 'tunnel' && !/^other[1-7]$/.test(name) && !isHouse(name)
                 && !(withReplayManifest && name === 'replayfilehashes')) continue;
             if (sections.has(name)) throw new Error('Duplicate launch section: ' + name);
@@ -166,6 +169,22 @@ export function compareCnCNetLaunches(
     const roster = (p: LaunchPlayer[]) =>
         JSON.stringify([...p].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)));
     eq('human roster (names, sides, colors, spectators)', roster(a.players), roster(b.players));
+    // For the explicit modern local bridge profile, [Settings]Port and each
+    // [OtherN]Port are game-facing identities, NOT the per-machine bridge
+    // socket in [Tunnel]Port. Both peers must assign the same IDs to names.
+    // Native recording setup comparison does not depend on live routing.
+    if (perspective === 'peers') {
+        const label = 'local bridge game-facing player IDs';
+        const bridgeA=localBridgePlan(a),bridgeB=localBridgePlan(b);
+        if (!bridgeA || !bridgeB) unchecked.push(label);
+        else {
+            const ids=(launch:LaunchCheck,bridge:LocalBridgePlan)=>
+                new Map([...bridge.remoteGameIds,[launch.players[0].name,bridge.localGameId] as const]);
+            const left=ids(a,bridgeA),right=ids(b,bridgeB);
+            if (left.size!==right.size || [...left].some(([name,id])=>right.get(name)!==id))
+                differences.push(label);
+        }
+    }
     const compare = (x: Map<string, string>, y: Map<string, string>, label: string) => {
         for (const k of [...new Set([...x.keys(), ...y.keys()])].sort()) eq(label + ': ' + k, x.get(k), y.get(k));
     };

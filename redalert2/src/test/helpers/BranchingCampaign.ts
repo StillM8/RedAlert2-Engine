@@ -1,3 +1,5 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import type { PhobosEdition } from "@/extensions/phobos/MissionVariables";
 // A complete, independently authored mission. The map has two friendly couriers:
 // selecting either lights a four-second beacon, then a scripted win selects the
 // corresponding continuation. Only the terrain image is a fixture; game, units,
@@ -95,15 +97,22 @@ VICTORY=${ops([outcome,"Lead"])}
 `;
 }
 export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToGameScreenParams(
-    createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1) {
+    createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1,
+    transformMap: (source: string) => string = source => source,
+    profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile}) {
     const options = { ...opts, gameSpeed: 5, credits: 0, unitCount: 0, maxSlots: 2,
         shortGame: false, cratesAppear: false, superWeapons: false, humanPlayers: [], aiPlayers: [] };
-    const map = new MapFile().fromString(mapText(authoredResult));
+    const map = new MapFile();
+    const inheritance=profile?.edition==="0.4.0.2" && !!profile.inheritance;
+    map.setPhobosInheritance(inheritance);
+    map.configurePhobosTriggerEdition(profile?.edition ?? "none");
+    map.fromString(transformMap(mapText(authoredResult)));
     const terrain = {getTileImage: () => ({ terrainType: TerrainType.Clear, rampType: 0, height: 0 }),
         isCliffTile: () => false, isHighBridgeBoundaryTile: () => false};
-    const game = GameFactory.create(map as any, terrain, rules.clone(), art, new IniFile(), new IniFile(), [],
+    const scopedArt=profile?.artOverlay?art.clone().mergeWith(profile.artOverlay):art;
+    const game = GameFactory.create(map as any, terrain, rules.clone().setPhobosInheritance(inheritance), scopedArt, new IniFile(), profile?.rulesOverlay ?? new IniFile(), [],
         71, 1, options as any, {getById(){ throw new Error("Campaign does not use skirmish mode"); }} as any, true,
-        {}, undefined, new BoxedVar(false), new BoxedVar(-1));
+        {}, undefined, new BoxedVar(false), new BoxedVar(-1), undefined, "legacy", profile?.npatchEdition ?? "none", profile?.edition ?? "none");
     const local = game.getPlayerByHouseName("Lead");
     game.init(local); game.start();
     const replay = new Replay(); replay.gameOpts = options; replay.name = "Relay beacon";

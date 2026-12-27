@@ -1,4 +1,5 @@
 import { Vector2 } from "@/game/math/Vector2";
+import { Coords } from "@/game/Coords";
 import { FacingUtil } from "@/game/gameobject/unit/FacingUtil";
 import type { AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
 
@@ -25,6 +26,7 @@ export const ARES_SPOTLIGHT_CONE_HALF_WIDTH = 2;
 /** What the spotlight needs to know about its owner. */
 export interface AresSpotlightOwner {
     tile?: { rx: number; ry: number };
+    position?: { worldPosition?: { x: number; z: number } };
     direction?: number;
     rules?: { aresSpotlight?: AresSpotlightRules };
     turretTrait?: { getFacing?(): number; facing?: number };
@@ -37,6 +39,7 @@ export interface AresSpotlightOwner {
 export interface AresSpotlightTarget {
     id?: number;
     tile?: { rx: number; ry: number };
+    position?: { worldPosition?: { x: number; z: number } };
     owner?: any;
     isBuilding?(): boolean;
 }
@@ -70,7 +73,10 @@ export function aresSpotlightCovers(
         targetTile.ry - ownerTile.ry,
     );
     const distance = offset.length();
-    if (distance > rules.distance) {
+    // INI distance is a lepton count, not a tile count. Convert exactly
+    // once into the coordinate space of the existing angular mask.
+    const reach = rules.distance / Coords.LEPTONS_PER_TILE;
+    if (!Number.isFinite(reach) || reach < 0 || distance > reach) {
         return false;
     }
     if (distance === 0) {
@@ -78,7 +84,7 @@ export function aresSpotlightCovers(
     }
     // The cone widens with the distance, so a target far ahead is easier to
     // cover than one right in front of the unit.
-    const halfWidth = ARES_SPOTLIGHT_CONE_HALF_WIDTH * (distance / Math.max(1, rules.distance));
+    const halfWidth = ARES_SPOTLIGHT_CONE_HALF_WIDTH * (distance / Math.max(1, reach));
     const along = (offset.x * forward.x + offset.y * forward.y) / distance;
     const across = Math.abs((offset.x * forward.y - offset.y * forward.x) / distance);
     return along >= 0 && across <= Math.max(0.5, halfWidth);
@@ -99,6 +105,18 @@ export function aresSpotlightFacing(owner: AresSpotlightOwner): number {
         }
     }
     return typeof owner.direction === "number" ? owner.direction : 0;
+}
+
+/** Ground coordinate in fractional cells, from the object's actual lepton
+ * position when available. A tile-only caller (e.g. a targeting predicate)
+ * retains tile-center semantics. Vertical elevation does not alter ground
+ * reach. */
+function spotlightGroundPoint(object:AresSpotlightOwner|AresSpotlightTarget):{rx:number;ry:number}|undefined {
+    const position=object.position?.worldPosition;
+    if(position&&Number.isFinite(position.x)&&Number.isFinite(position.z)){
+        return {rx:position.x/Coords.LEPTONS_PER_TILE,ry:position.z/Coords.LEPTONS_PER_TILE};
+    }
+    return object.tile?{rx:object.tile.rx+0.5,ry:object.tile.ry+0.5}:undefined;
 }
 
 /**
@@ -122,6 +140,8 @@ export function aresSpotlightDetections(
         return [];
     }
     const facing = aresSpotlightFacing(owner);
+    const origin=spotlightGroundPoint(owner);
+    if(!origin)return [];
     const detections: AresSpotlightDetection[] = [];
     for (const enemy of enemies) {
         if (!enemy?.tile || enemy.owner === owner) {
@@ -131,7 +151,8 @@ export function aresSpotlightDetections(
         if (alreadyFound.has(id)) {
             continue;
         }
-        if (!aresSpotlightCovers(rules, owner.tile, facing, enemy.tile)) {
+        const point=spotlightGroundPoint(enemy);
+        if (!point || !aresSpotlightCovers(rules, origin, facing, point)) {
             continue;
         }
         detections.push({ owner, enemy });

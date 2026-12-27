@@ -3,6 +3,7 @@ import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
 import { NotifySell } from './interface/NotifySell';
 import { DockableTrait } from './DockableTrait';
+import { HarvesterStatus } from './HarvesterTrait';
 import { Coords } from '@/game/Coords';
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifySpawn } from './interface/NotifySpawn';
@@ -29,6 +30,7 @@ interface Building {
     };
     rules: {
         unitRepair?: boolean;
+        refinery?: boolean;
         naval: boolean;
     };
     helipadTrait?: any;
@@ -69,6 +71,7 @@ interface Unit {
     };
     isVehicle(): boolean;
     isAircraft(): boolean;
+    harvesterTrait?: unknown;
 }
 interface Tile {
 }
@@ -121,7 +124,7 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
     [NotifyTick.onTick](): void {
         for (let i = 0; i < this.numberOfDocks; i++) {
             const unit = this.unitsByDockNumber[i];
-            if (unit && unit.tile !== this.getDockTile(i)) {
+            if (unit && unit.tile !== this.getOccupiedTileForUnit(unit, i)) {
                 this.undockUnit(unit);
             }
         }
@@ -296,19 +299,21 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
     }
     /**
      * Antares `DockUnloadCell`: the foundation-local cell a unit is placed in
-     * when it leaves this dock. The offset is relative to the building's
+     * when a harvester unloads. The offset is relative to the building's
      * anchor cell, matching Antares' `pCell->X + offset.X` arithmetic.
      * Undefined when the building does not author the key.
      */
     getDockUnloadCell(): { x: number; y: number } | undefined {
-        return (this.building as any)?.rules?.aresBuilding?.dockUnloadCell;
+        const building = this.building as any;
+        return building?.art?.dockUnloadCell ?? building?.rules?.aresBuilding?.dockUnloadCell;
     }
     /**
-     * Antares `DockUnloadFacing`: the facing a unit gets when it leaves this
-     * dock, expressed in the engine's degree-based direction.
+     * Antares `DockUnloadFacing`: the facing a harvester turns to while
+     * docking at a refinery, expressed in the engine's degree-based direction.
      */
     getDockUnloadFacing(): number {
-        const authored = (this.building as any)?.rules?.aresBuilding?.dockUnloadFacing;
+        const building = this.building as any;
+        const authored = building?.art?.dockUnloadFacing ?? building?.rules?.aresBuilding?.dockUnloadFacing;
         return convertAresDockUnloadFacingToDegrees(
             authored ?? ARES_DEFAULT_DOCK_UNLOAD_FACING,
         );
@@ -380,6 +385,22 @@ export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, 
         if (index !== -1) {
             this.undockUnitAt(index);
         }
+    }
+    private getOccupiedTileForUnit(unit: Unit, index: number): Tile {
+        // The one-berth refinery's unloading harvester must remain docked at
+        // its authored unload cell for the entire unloading animation. Keep
+        // the conventional DockingOffset for other types of docked units.
+        const harvesterStatus = (unit.harvesterTrait as {status?: HarvesterStatus} | undefined)?.status;
+        if (this.building.rules.refinery && this.numberOfDocks === 1 &&
+            (harvesterStatus === HarvesterStatus.Docking || harvesterStatus === HarvesterStatus.PreparingToUnload || harvesterStatus === HarvesterStatus.Unloading)) {
+            const unloadTile = this.getDockUnloadTile();
+            if (unloadTile) return unloadTile;
+        }
+        return this.dockTiles[index];
+    }
+    occupiesDockTile(unit: Unit): boolean {
+        const index = this.unitsByDockNumber.indexOf(unit);
+        return index >= 0 && !!unit.tile && unit.tile === this.getOccupiedTileForUnit(unit, index);
     }
     isDocked(unit: Unit): boolean {
         return this.unitsByDockNumber.includes(unit);

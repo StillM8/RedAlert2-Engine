@@ -4,8 +4,8 @@ No game binary, recording, assets, network, or installation is used.
 """
 import pathlib, subprocess, sys, tempfile
 
-if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--target-orders", "--deploy-orders", "--house-samples")):
-    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders | --deploy-orders | --house-samples]")
+if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--target-orders", "--deploy-orders", "--house-samples", "--move-orders", "--attack-orders", "--move-stop-orders")):
+    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders | --deploy-orders | --house-samples | --move-orders | --attack-orders | --move-stop-orders]")
 
 pin = "c69d7d723e4a36759a216e1c59c7bc1c0e475b19"
 root = pathlib.Path(sys.argv[1]).resolve()
@@ -90,6 +90,53 @@ int main() {
     frame.FrameNumber=12;
     emit({ev(9,3,12,{3,2,1,0,52})});
 """
+        move_driver=r"""
+    // Standard MEGAMISSION, ordinary Mission::Move, generic unit handle
+    // 66051, empty target/follow, explicit Cell destination (X+1000*Y).
+    frame.SelectedObjectIDs.clear();
+    frame.FrameNumber=4;
+    emit({ev(4,0,6,{3,2,1,0,52,2,0,0,0,0,0,0,0x1d,0x52,0,0,11,0,0,0,0,0,0})});
+    frame.FrameNumber=44;
+    // Independently authored wrong-owner command at a different destination.
+    emit({ev(4,1,47,{3,2,1,0,52,2,0,0,0,0,0,0,0xef,0x59,0,0,11,0,0,0,0,0,0})});
+    frame.FrameNumber=100;
+    emit({ev(4,0,105,{3,2,1,0,52,2,0,0,0,0,0,0,0x36,0x4e,0,0,11,0,0,0,0,0,0})});
+    frame.FrameNumber=175;
+    emit({});
+"""
+        attack_driver=r"""
+    // Standard MEGAMISSION, ordinary Mission::Attack, generic unit handle
+    // 66051 and explicit generic target handles 131844 / 131845. No planned
+    // routes, destination cell or follow reference.
+    frame.SelectedObjectIDs.clear();
+    frame.FrameNumber=4;
+    // Wrong-owner selection of the same attacker.
+    emit({ev(4,1,6,{3,2,1,0,52,1,0,4,3,2,0,52,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=44;
+    emit({ev(4,0,47,{3,2,1,0,52,1,0,4,3,2,0,52,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=100;
+    emit({ev(4,0,105,{3,2,1,0,52,1,0,5,3,2,0,52,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=175;
+    emit({});
+"""
+        stop_driver=r"""
+    // Ordinary Move and Stop, same independently identified generic object
+    // handle. Stop has no target, destination, follow or planning flag.
+    frame.SelectedObjectIDs.clear();
+    frame.FrameNumber=4;
+    emit({ev(4,0,6,{3,2,1,0,52,2,0,0,0,0,0,0,0xc5,0x61,0,0,11,0,0,0,0,0,0})});
+    frame.FrameNumber=8;
+    // Non-owner Stop must not interrupt the other house's moving unit.
+    emit({ev(4,1,9,{3,2,1,0,52,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=17;
+    emit({ev(4,0,18,{3,2,1,0,52,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=100;
+    emit({ev(4,0,105,{3,2,1,0,52,2,0,0,0,0,0,0,0x36,0x4e,0,0,11,0,0,0,0,0,0})});
+    frame.FrameNumber=108;
+    emit({ev(4,1,109,{3,2,1,0,52,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0})});
+    frame.FrameNumber=175;
+    emit({});
+"""
         stats_driver=r"""
     frame.SelectedObjectIDs.clear();
     HouseStatsSample one{}, two{};
@@ -105,7 +152,7 @@ int main() {
     frame.HasHouseStats=true; frame.HouseStats={one,two};
     emit({});
 """
-        driver=driver[:a]+{"--target-orders":target_driver,"--deploy-orders":deploy_driver,"--house-samples":stats_driver}[sys.argv[2]]+driver[b:]
+        driver=driver[:a]+{"--target-orders":target_driver,"--deploy-orders":deploy_driver,"--house-samples":stats_driver,"--move-orders":move_driver,"--attack-orders":attack_driver,"--move-stop-orders":stop_driver}[sys.argv[2]]+driver[b:]
     (p/"fixture.cpp").write_text(shim+append+write+driver)
     subprocess.run(["c++","-std=c++17","-fshort-wchar","-I",td,str(p/"fixture.cpp"),"-o",str(p/"emit")],check=True)
     print(subprocess.check_output([str(p/"emit")]).hex())

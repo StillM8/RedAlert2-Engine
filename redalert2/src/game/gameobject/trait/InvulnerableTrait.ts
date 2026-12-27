@@ -35,6 +35,8 @@ export class InvulnerableTrait {
         return this.timer.isActive();
     }
 
+    isForceShielded():boolean{return this.isActive() && this.source==="force-shield";}
+
     isIronCurtained(): boolean {
         return this.isActive() && this.source === 'iron-curtain';
     }

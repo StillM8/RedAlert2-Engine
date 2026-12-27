@@ -13,9 +13,11 @@ import { BuildStatus } from "@/game/gameobject/Building";
 import { WaitForBuildUpTask } from "@/game/gameobject/task/WaitForBuildUpTask";
 import { MoveToBlockTask } from "@/game/gameobject/task/move/MoveToBlockTask";
 import { LandType } from "@/game/type/LandType";
+import { FactoryType } from "@/game/rules/TechnoRules";
 import { AttackMoveTask } from "@/game/gameobject/task/move/AttackMoveTask";
 import { AttackMoveTargetTask } from "@/game/gameobject/task/move/AttackMoveTargetTask";
 import { MoveTargetTask } from "@/game/gameobject/task/move/MoveTargetTask";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 export class MoveOrder extends Order {
     private game: any;
     private map: any;
@@ -39,7 +41,37 @@ export class MoveOrder extends Order {
         }
         this.forceMove = (state as any).forceMove;
     }
+    /** Extended #169, bug fix 17: reject a player's attempt to place a
+     * shipyard rally on land, not move it to a nearby coastal tile.
+     * Internal factory initialization and AI orders are not player clicks. */
+    private rejectsNavalRally(): boolean {
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            this.sourceObject.isBuilding() && this.sourceObject.owner?.isAi === false &&
+            this.sourceObject.factoryTrait?.type === FactoryType.NavalUnitType &&
+            !!this.sourceObject.rallyTrait?.getRallyPoint() &&
+            this.target.tile.landType !== LandType.Water;
+    }
+    /** Phobos 0.4.0.2 TechnoClass_CanPlayerMove_NoManualMove.
+     * Reject the human's direct ordinary ground move, not locomotion itself.
+     * Attack pursuit, script/AI movement, and factory exit/rally tasks are
+     * not this manual move command. Aircraft/naval/undeploying buildings
+     * and nonordinary locomotor combinations are not qualified here. */
+    rejectsPhobosManualMove(): boolean {
+        const source = this.sourceObject;
+        return this.game.rules?.phobosEdition === "0.4.0.2" &&
+            source.rules?.phobosNoManualMove === true &&
+            source.owner?.isAi === false &&
+            (source.isInfantry() || source.isVehicle()) &&
+            source.zone === ZoneType.Ground && !source.rules?.consideredAircraft &&
+            !source.rules?.naval &&
+            source.rules?.movementZone !== MovementZone.Fly &&
+            source.rules?.movementZone !== MovementZone.Subterranean;
+    }
     getPointerType(isMini: boolean): PointerType {
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally()) {
+            return isMini ? PointerType.NoActionMini :
+                resolveAresCursorPointerTypeOr(this.sourceObject.rules?.aresAntaresType?.cursor?.noMove, PointerType.NoMove);
+        }
         let canMove = this.isAllowed();
         if (!canMove ||
             this.forceMove ||
@@ -114,6 +146,7 @@ export class MoveOrder extends Order {
         return false;
     }
     isAllowed(): boolean {
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally()) return false;
         if (this.sourceObject.isUnit() &&
             this.sourceObject.moveTrait.isDisabled()) {
             return false;

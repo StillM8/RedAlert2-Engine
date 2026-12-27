@@ -128,6 +128,8 @@ interface GameObject {
     autoRepairTrait?: {
         isDisabled(): boolean;
     };
+    cloakableTrait?: {isCloaked(): boolean;};
+    warpedOutTrait?: {isActive(): boolean;};
     harvesterTrait?: {
         gems: number;
         ore: number;
@@ -244,7 +246,7 @@ export class PipOverlay {
         value: boolean;
     }, debugTextEnabled: {
         value: boolean;
-    }, animFactory: AnimFactory, useSpriteBatching: boolean, useMeshInstancing: boolean) {
+    }, animFactory: AnimFactory, useSpriteBatching: boolean, useMeshInstancing: boolean, private readonly enemyWrench: boolean = true) {
         this.paradropRules = paradropRules;
         this.audioVisualRules = audioVisualRules;
         this.gameObject = gameObject;
@@ -859,7 +861,9 @@ export class PipOverlay {
             this.updateRallyPointLine(rallyPoint, this.rallyLine);
         }
         if (gameObject.isBuilding()) {
-            const repairState = !gameObject.autoRepairTrait?.isDisabled();
+            const repairState = gameObject.autoRepairTrait?.isDisabled() === false &&
+                !gameObject.warpedOutTrait?.isActive() &&
+                (!this.objectIsOpaqueToViewer() || (this.enemyWrench && !gameObject.cloakableTrait?.isCloaked()));
             if (this.lastRepairState !== repairState) {
                 this.lastRepairState = repairState;
                 this.updateRepairWrenchSprite(repairState);
@@ -972,6 +976,8 @@ export class PipOverlay {
     private updateRepairWrenchSprite(enabled: boolean): void {
         if (this.repairWrench) {
             this.rootObj!.remove(this.repairWrench.get3DObject());
+            this.repairWrench.dispose();
+            this.repairWrench = undefined;
         }
         if (enabled) {
             this.repairWrench = this.createRepairWrench();

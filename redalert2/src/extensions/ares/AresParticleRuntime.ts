@@ -218,6 +218,8 @@ export function applyAresParticleDamagePulse(
 /** A world-independent damage cloud scheduler. Rendering must not own combat. */
 export interface AresParticleDamageCloud { particleId: number; source?: unknown; sourcePlayer?: unknown; warheadName?: string; pulseEveryFrames: number; nextPulseFrame: number; }
 export interface AresParticleDamageWorld<T = unknown> {
+    /** The live combat world. The scheduler adapter itself is not a Game. */
+    damageContext?: unknown;
     currentFrame: number;
     targetsForParticle(particle: AresRuntimeParticle, cloud?: AresParticleDamageCloud): readonly AresParticleDamageApplicationTarget<T>[];
     resolveWarhead(name: string | undefined): { computeDamage(base: number, target: T, world: unknown): number; inflictDamage(amount: number, target: T, info: unknown, world: unknown): boolean } | undefined;
@@ -293,7 +295,7 @@ export class AresParticleDamageRuntime {
             const warhead = world.resolveWarhead(particle.state.particleType.warhead);
             const damage = particle.state.particleType.damage;
             if (warhead && damage) {
-                const pulse = applyAresParticleDamagePulse(particle.state.particleType, world.targetsForParticle(particle, cloud), warhead, world, { particle: particle.state.particleType, source: cloud.source, sourcePlayer: cloud.sourcePlayer, warhead: cloud.warheadName });
+                const pulse = applyAresParticleDamagePulse(particle.state.particleType, world.targetsForParticle(particle, cloud), warhead, world.damageContext ?? world, { particle: particle.state.particleType, source: cloud.source, sourcePlayer: cloud.sourcePlayer, warhead: cloud.warheadName });
                 for (const application of pulse) { applied.push(application); world.apply?.(application, cloud); }
             }
             cloud.nextPulseFrame = world.currentFrame + cloud.pulseEveryFrames;

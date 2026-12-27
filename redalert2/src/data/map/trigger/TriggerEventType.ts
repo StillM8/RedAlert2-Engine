@@ -88,5 +88,10 @@ export enum TriggerEventType {
     DestroyedByHouse = 85,
     TechnoTypeDoesNotExistMoreThan = 86,
     AllKeepAlivesDestroyed = 87,
-    AllKeepAliveBuildingsDestroyed = 88
+    AllKeepAliveBuildingsDestroyed = 88,
+    PhobosShieldBroken = 600,
+    PhobosHouseOwnsTechno = 601,
+    PhobosHouseLacksTechno = 602,
+    PhobosCellHasTechnoType = 604,
+    PhobosCellHasTechnoFromList = 605,
 }

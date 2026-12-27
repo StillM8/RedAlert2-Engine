@@ -18,6 +18,7 @@ import { EngineerMissionFactory } from "@/game/ai/thirdpartbot/builtIn/bot/logic
 function gameWithSecretLab(boons: any[], buildingRules: any = { secretLab: true }): any {
     return {
         getGeneralRules: () => ({
+            legacySecretLabPayouts: true,
             secretLabRules: {
                 boons,
                 generateOnCapture: true,
@@ -30,7 +31,13 @@ function gameWithSecretLab(boons: any[], buildingRules: any = { secretLab: true 
     };
 }
 
-describe("Ares secret lab AI", () => {
+describe("Explicit legacy secret lab payout AI", () => {
+    test("unmarked authoring and native plans do not receive the legacy bonus priority", () => {
+        const game = gameWithSecretLab([{kind:"money",number:4000}]);
+        expect(buildAresSecretLabValue(game,{secretLab:true,secretLabProduction:{options:["E1"],fixed:[],generateOnCapture:false}})).toBe(0);
+        const general = game.getGeneralRules();
+        expect(buildAresSecretLabValue({...game,getGeneralRules:()=>({...general,legacySecretLabPayouts:false})},{secretLab:true})).toBe(0);
+    });
     test("a money boon is worth its face value", () => {
         expect(aresSecretLabBoonValue({ kind: "money", number: 5000 })).toBe(5000);
         expect(aresSecretLabBoonValue({ kind: "money", number: 0 })).toBe(0);
@@ -118,6 +125,7 @@ describe("Ares secret lab AI", () => {
                 rules: { capturable: true, produceCashAmount: 0, secretLab: true },
             }),
             getGeneralRules: () => ({
+                legacySecretLabPayouts: true,
                 secretLabRules: {
                     boons: [{ kind: "money", number: 10000 }],
                     generateOnCapture: true,

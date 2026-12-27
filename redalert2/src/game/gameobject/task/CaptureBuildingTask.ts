@@ -1,3 +1,4 @@
+import { grantAresPermanentFactoryPlans } from "@/extensions/ares/AresFactoryPlans";
 import { getEngineerBuildingAction, type EngineerBuildingAction } from "@/extensions/ares/AresMultiEngineer";
 import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
 import { Warhead } from "@/game/Warhead";
@@ -30,9 +31,7 @@ export class CaptureBuildingTask extends EnterBuildingTask {
         // A conventional engineer capture establishes a new true owner. This
         // is distinct from Ares Bunker.Raidable's temporary garrison ownership.
         this.target.garrisonTrait?.setTrueOwner?.(t.owner);
-        if (this.target.rules.factoryOwnersPermanent) {
-            t.owner.production?.addPermanentFactoryOwnerPlans(this.target.initialFactoryOwnerId);
-        }
+        grantAresPermanentFactoryPlans(this.target,t.owner);
         this.game.events.dispatch(new BuildingCaptureEvent(this.target, previousOwner));
     }
 }

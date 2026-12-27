@@ -6,6 +6,7 @@ import {
     type NativeSetup,
 } from '@/network/cncnet/CnCNetNativeReplay';
 
+import { compareNativeFrameHashes, describeNativeFrameHashComparison, requireComparableNativeHashSetups } from '@/network/cncnet/CnCNetNativeFrameHashes';
 import { nativeSamplePhase, MP_PHASE } from '@/network/cncnet/CnCNetNativeHouseParity';
 import { describeOrder, readNativeEvents, type NativeTimeline } from '@/network/cncnet/CnCNetNativeEvents';
 
@@ -31,6 +32,9 @@ function Picker({ title, accept, onSelect }: { title: string; accept: string; on
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Unable to read recording.');
 export function NativeRecordingPanel() {
     const referenceFile = useRef<File | undefined>(undefined);
+    const comparedRecording = useRef<{file:File; setup:NativeSetup} | undefined>(undefined);
+    const [hasComparedRecording,setHasComparedRecording]=useState(false);
+    const [hashStatus,setHashStatus]=useState('');
     const [timeline, setTimeline] = useState<NativeTimeline>();
     const [eventStatus, setEventStatus] = useState('');
     const [record, setRecord] = useState<NativeSetup>();
@@ -40,6 +44,7 @@ export function NativeRecordingPanel() {
     const active = useRef<{
         reference?: AbortController;
         events?: AbortController;
+        hashes?: AbortController;
         other?: AbortController;
         map: number;
     }>({ map: 0 });
@@ -47,6 +52,7 @@ export function NativeRecordingPanel() {
         () => () => {
             active.current.reference?.abort();
             active.current.events?.abort();
+            active.current.hashes?.abort();
             active.current.other?.abort();
             active.current.map++;
         },
@@ -54,6 +60,10 @@ export function NativeRecordingPanel() {
     );
     async function open(side: 'reference' | 'other', file: File) {
         active.current[side]?.abort();
+        active.current.hashes?.abort();
+        comparedRecording.current=undefined;
+        setHasComparedRecording(false);
+        setHashStatus('');
         const task = new AbortController();
         active.current[side] = task;
         const note = side === 'reference' ? setStatus : setComparison;
@@ -83,12 +93,14 @@ export function NativeRecordingPanel() {
                 return;
             }
             if (!record) return;
+            comparedRecording.current={file,setup:r};
+            setHasComparedRecording(true);
             const { different, unchecked } = compareNativeSetups(record, r);
             const outcome = different.length
                 ? 'Setup differs: ' + different.join(', ') + '.'
                 : unchecked.length
                   ? 'No difference in the comparable setup fields.'
-                  : 'Recorded setup agrees: multiplayer settings, declared file list and generated map bytes.';
+                  : 'Recorded setup agrees: initial simulation fields, multiplayer settings, declared file list and generated map bytes.';
             note(
                 outcome +
                     (unchecked.length ? ' Not checked: ' + unchecked.join(', ') + '.' : '') +
@@ -99,6 +111,26 @@ export function NativeRecordingPanel() {
             );
         } catch (e) {
             if (!task.signal.aborted) note(errorText(e));
+        }
+    }
+    async function compareHashes() {
+        const a=record, file=referenceFile.current, b=comparedRecording.current;
+        if(!a||!file||!b)return;
+        active.current.hashes?.abort();
+        const task=new AbortController();
+        active.current.hashes=task;
+        setHashStatus('Reading recorded state checksums…');
+        try {
+            requireComparableNativeHashSetups(a,b.setup);
+            // Read sequentially to keep bounded decompression buffers from
+            // both files from accumulating at the same time.
+            const first=await readNativeEvents(file,task.signal,'state-hashes');
+            const second=await readNativeEvents(b.file,task.signal,'state-hashes');
+            if(task.signal.aborted)return;
+            if(first.kind!=='timeline'||second.kind!=='timeline')throw Error('Unsupported recording version.');
+            setHashStatus(describeNativeFrameHashComparison(compareNativeFrameHashes(a,first,b.setup,second)));
+        } catch(e) {
+            if(!task.signal.aborted)setHashStatus(errorText(e));
         }
     }
     async function inspectEvents() {
@@ -153,6 +185,9 @@ export function NativeRecordingPanel() {
                             (record.scenarioKind === 'campaign' ? 'Campaign' : 'Unspecified mode')}
                         {record.seed !== undefined ? ' · Seed ' + record.seed : ''}
                     </p>
+                    <p>{record.recordedStart
+                        ? 'Recorded initial simulation fields available (engine seed, object counter, randomizer and recorded speed).'
+                        : 'Recorded initial simulation fields unavailable or invalid; no complete startup comparison.'}</p>
                     {record.players.length > 0 && (
                         <p>
                             {record.players
@@ -192,6 +227,18 @@ export function NativeRecordingPanel() {
                                 {timeline.otherEvents} other events, including {timeline.extensionEvents}{' '}
                                 unknown extensions. These are recorded inputs, not verified match outcomes.
                             </p>
+                            {timeline.droppedHouseCount > 0 && (
+                                <section aria-label="Recorded dropped houses">
+                                    <h4>Recorded dropped houses</h4>
+                                    <p>{timeline.droppedHouseCount} recorded lifecycle inputs outside the normal
+                                        event queue. They are not implemented in project order rehearsals.</p>
+                                    <ul>{timeline.droppedHouses.map((d,index) => (
+                                        <li key={index}>Frame {d.capture} · house {d.house} · flagged frame {d.flaggedFrame}</li>
+                                    ))}</ul>
+                                    {timeline.droppedHouseCount > timeline.droppedHouses.length &&
+                                        <p>Showing the first {timeline.droppedHouses.length} dropped-house records.</p>}
+                                </section>
+                            )}
                             {timeline.preview.length > 0 && (
                                 <ol>
                                     {timeline.preview.map((o, index) => (
@@ -247,6 +294,14 @@ export function NativeRecordingPanel() {
                         onSelect={(f) => void open('other', f)}
                     />
                     <p role="status">{comparison}</p>
+                    {hasComparedRecording && (
+                        <>
+                            <button type="button" onClick={() => void compareHashes()}>
+                                Compare recorded state checksums
+                            </button>
+                            <p role="status">{hashStatus}</p>
+                        </>
+                    )}
                 </>
             )}
         </section>

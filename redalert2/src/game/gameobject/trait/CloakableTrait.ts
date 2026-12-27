@@ -1,7 +1,7 @@
 import { fnv32aStrings } from "@/util/math";
 import { ObjectCloakChangeEvent } from "@/game/event/ObjectCloakChangeEvent";
 import { GameSpeed } from "@/game/GameSpeed";
-import { NotifyDamage } from "@/game/gameobject/trait/interface/NotifyDamage";
+import { NotifyDamage, type DamageNotificationPolicy } from "@/game/gameobject/trait/interface/NotifyDamage";
 import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import type { AresCloakRules } from "@/extensions/ares/AresTechnoUnitRules";
@@ -211,8 +211,10 @@ export class CloakableTrait {
             context.events.dispatch(new ObjectCloakChangeEvent(this.gameObject));
         }
     }
-    [NotifyDamage.onDamage](target: any, context: any): void {
-        this.uncloak(context);
+    [NotifyDamage.onDamage](target: any, context: any, _damage?: number, _source?: any, policy?:DamageNotificationPolicy): void {
+        // Phobos DecloakDamagedTargets=no skips only this receive-damage
+        // Uncloak call, including its ordinary cooldown reset.
+        if (!policy?.skipDecloak) this.uncloak(context);
     }
     dispose(): void {
         this.gameObject = undefined;

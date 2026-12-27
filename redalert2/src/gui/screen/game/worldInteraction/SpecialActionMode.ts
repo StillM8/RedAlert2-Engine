@@ -26,6 +26,9 @@ export class SpecialActionMode {
         tile2?: any;
     }>();
     private isPostClick = false;
+    private chronoPreviewVisible = false;
+    private postClickGuard?: () => boolean;
+    private invalidated = false;
     private preTile?: any;
     private pointerSwType?: SuperWeaponType;
     /** The rules the aiming cursor is resolved from. */
@@ -43,8 +46,9 @@ export class SpecialActionMode {
         pointer: any,
         eva: any,
         canFireAtCell?: (tile: any) => boolean,
+        capturePostClickGuard?: () => () => boolean,
     ): SpecialActionMode {
-        return new SpecialActionMode(allSuperWeaponRules, superWeaponRules, superWeaponFxHandler, pointer, eva, canFireAtCell);
+        return new SpecialActionMode(allSuperWeaponRules, superWeaponRules, superWeaponFxHandler, pointer, eva, canFireAtCell, capturePostClickGuard);
     }
     constructor(
         private readonly allSuperWeaponRules: any,
@@ -58,6 +62,7 @@ export class SpecialActionMode {
          * enabled pointer is kept.
          */
         private readonly canFireAtCell?: (tile: any) => boolean,
+        private readonly capturePostClickGuard?: () => () => boolean,
     ) {
         this.pointerSwType = this.superWeaponRules.type;
         this.pointerRules = this.superWeaponRules;
@@ -105,14 +110,32 @@ export class SpecialActionMode {
         }
         return canFire(tile) !== false;
     }
+    isPendingDestinationInvalid(): boolean {
+        return this.invalidated || (this.isPostClick && this.postClickGuard?.() === false);
+    }
     execute(hover: any): false | void {
+        // The frame listener may not have run since a power/charge change.
+        // Do not dispatch a stale source, even after readiness was restored.
+        if (this.isPendingDestinationInvalid()) {
+            this.invalidated = true;
+            this.end();
+            this.pointer.setPointerType(PointerType.Default);
+            return;
+        }
         const tile = hover?.tile;
         if (!tile) {
             return false;
         }
         if (this.superWeaponRules.type === SuperWeaponType.ChronoSphere &&
             !this.isPostClick) {
+            this.postClickGuard = this.capturePostClickGuard?.();
+            if (this.postClickGuard?.() === false) {
+                this.invalidated = true;
+                this.pointer.setPointerType(PointerType.Default);
+                return;
+            }
             this.superWeaponFxHandler.createChronoSphereAnim(tile);
+            this.chronoPreviewVisible = true;
         }
         const aresDependentRules = !this.isPostClick
             ? resolveAresPostDependentSuperWeapon(this.allSuperWeaponRules.values(), this.superWeaponRules)
@@ -141,7 +164,8 @@ export class SpecialActionMode {
         this.end();
     }
     private end(): void {
-        if (this.superWeaponRules.type === SuperWeaponType.ChronoSphere && this.isPostClick) {
+        if (this.chronoPreviewVisible) {
+            this.chronoPreviewVisible = false;
             this.superWeaponFxHandler.disposeChronoSphereAnim();
         }
     }

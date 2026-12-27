@@ -265,15 +265,25 @@ export class OrderUnitsAction extends Action {
                 continue;
             }
             baseOrder.sourceObject = unit;
+            // Rejected explicit Phobos MOVE/ForceMove must not turn into an
+            // unrelated priority order or consume a formation destination.
+            // Other explicit gameplay orders retain normal validation.
+            if (baseOrder instanceof MoveOrder && baseOrder.rejectsPhobosManualMove()) continue;
             if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
                 const target = baseOrder.unresolvedMorphTarget();
                 if (target !== undefined) {
                     this.game.events.dispatch(new DeployNotAllowedEvent(unit, { code: "UNRESOLVED_DEPLOY_TARGET", target }));
-                    console.warn(`Cannot deploy [${unit.name}]: DeploysInto=${target} is not a registered building`);
+                    const npatch = baseOrder.isNpatchTrueConversion();
+                    console.warn("Cannot deploy ["+unit.name+"]: "+(npatch ? "UnloadingClass" : "DeploysInto")+"="+target+" is not a registered "+(npatch ? "vehicle" : "building"));
                     // A data error is not a request for another default command.
                     continue;
                 }
-                if (!baseOrder.isAllowed()) this.game.events.dispatch(new DeployNotAllowedEvent(unit));
+                if (!baseOrder.isAllowed()) {
+                    this.game.events.dispatch(new DeployNotAllowedEvent(unit));
+                    // A temporarily blocked or not-yet-supported requested
+                    // true conversion is not an instruction to move/guard.
+                    if (baseOrder.isNpatchTrueConversion()) continue;
+                }
             }
             if (baseOrder.singleSelectionRequired && selectedUnits.length > 1) {
                 continue;
@@ -284,6 +294,7 @@ export class OrderUnitsAction extends Action {
                 validOrders.push(order);
             }
             else {
+                if (this.orderType === OrderType.Carryall) continue;
                 let orderFound = false;
                 for (const priorityOrderType of orderPriorities) {
                     const order = this.orderFactory.create(priorityOrderType, selection);

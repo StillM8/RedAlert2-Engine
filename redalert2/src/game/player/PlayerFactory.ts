@@ -1,3 +1,4 @@
+import { AresTunnelNetworksTrait } from "@/game/player/trait/AresTunnelNetworksTrait";
 import { Player } from '@/game/Player';
 import { Country } from '@/game/Country';
 import { PowerTrait } from './trait/PowerTrait';
@@ -51,6 +52,10 @@ export class PlayerFactory {
         }
         player.powerTrait = new PowerTrait(player);
         player.traits.add(player.powerTrait);
+        if(this.rules?.aresTunnelTypes?.size){
+            player.aresTunnelNetworksTrait=new AresTunnelNetworksTrait(player,this.rules.aresTunnelTypes);
+            player.traits.add(player.aresTunnelNetworksTrait);
+        }
         player.radarTrait = new RadarTrait();
         player.traits.add(player.radarTrait);
         player.superWeaponsTrait = new SuperWeaponsTrait();
@@ -74,12 +79,15 @@ export class PlayerFactory {
         player.radarTrait.setDisabled(false);
         return player;
     }
-    createNeutral(rules: any, id: any): Player {
-        const neutralCountryRule = rules.getNeutralCountry();
+    createNeutral(rules: any, id: any, neutralCountryRule = rules.getNeutralCountry()): Player {
         let country = new Country(neutralCountryRule);
         let player = new Player(id, country, undefined, rules.colors.get("LightGrey"));
         player.powerTrait = new PowerTrait(player);
         player.traits.add(player.powerTrait);
+        if(this.rules?.aresTunnelTypes?.size){
+            player.aresTunnelNetworksTrait=new AresTunnelNetworksTrait(player,this.rules.aresTunnelTypes);
+            player.traits.add(player.aresTunnelNetworksTrait);
+        }
         return player;
     }
 }

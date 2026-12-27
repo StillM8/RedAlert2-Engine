@@ -2,6 +2,7 @@ import { OrderType } from "./OrderType";
 export const orderPriorities = [
     OrderType.Occupy,
     OrderType.Dock,
+    OrderType.Carryall,
     OrderType.Attack,
     OrderType.Capture,
     OrderType.Repair,

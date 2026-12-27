@@ -6,6 +6,7 @@ import { ResourceLayer } from "@/data/vfs/ResourceLayer";
 import { FileNotFoundError } from "@/data/vfs/FileNotFoundError";
 import { GAME_PROFILES } from "@/engine/GameProfile";
 import { EngineType } from "@/engine/EngineType";
+import { LazyResourceCollection } from "@/engine/LazyResourceCollection";
 import { DataStream } from "@/data/DataStream";
 import { MixEntry } from "@/data/MixEntry";
 import { MixFile } from "@/data/MixFile";
@@ -730,6 +731,68 @@ describe("VirtualFileSystem resource precedence", () => {
 
         expect(vfs.hasArchive("expandmo41.mix")).toBe(true);
         expect(vfs.explain("missionmo.ini").winner?.archive).toBe("expandmo42.mix");
+    });
+
+    test("delaying a numbered MIX does not reverse same-priority shell ownership versus eager loading", async () => {
+        const b = (value: string) => new TextEncoder().encode(value);
+        const packs = new Map([
+            ["expand99.mix", createMixBytes([["profile.ini", b("ready")]])],
+            ["expand95.mix", createMixBytes([["screen.shp", b("numbered")]])],
+            ["unrelated.mix", createMixBytes([["screen.shp", b("fallback")], ["only-here.bin", b("kept")]])],
+        ]);
+        const profile = { ...GAME_PROFILES.yr, fileNameOverrides: { "rules.ini": "profile.ini" }, campaignIniFiles: [] };
+        async function mount(deferred: boolean) {
+            const reads: string[] = [];
+            const rfs = {
+                async *getEntriesRecursive() { yield* packs.keys(); },
+                async openFile(name: string) {
+                    const bytes = packs.get(name.toLowerCase());
+                    if (!bytes) throw new FileNotFoundError(name);
+                    reads.push(name);
+                    return VirtualFile.fromBytes(bytes, name);
+                },
+            };
+            const vfs = new VirtualFileSystem(rfs as any, { info() {}, warn() {}, error() {} });
+            await vfs.loadExtraMixFiles(EngineType.YurisRevenge, profile, { deferAfterProfileFiles: deferred, deferMapArchives: true });
+            const cache = new LazyResourceCollection(file => file.readAsString());
+            cache.setVfs(vfs);
+            if (deferred) {
+                expect(reads).not.toContain("expand95.mix");
+                expect(cache.get("screen.shp")).toBe("fallback");
+                await vfs.loadDeferredExtraMixFiles(EngineType.YurisRevenge, profile);
+                await vfs.loadDeferredExtraMixFiles(EngineType.YurisRevenge, profile);
+            }
+            expect(reads.filter(n => n === "expand95.mix")).toHaveLength(1);
+            expect(cache.get("screen.shp")).toBe("numbered");
+            expect(cache.get("only-here.bin")).toBe("kept");
+            const owners = vfs.debugListFileOwners("screen.shp");
+            vfs.removeArchive("expand95.mix");
+            expect(cache.get("screen.shp")).toBe("fallback");
+            return owners;
+        }
+        expect(await mount(false)).toEqual(["expand95.mix", "unrelated.mix"]);
+        expect(await mount(true)).toEqual(["expand95.mix", "unrelated.mix"]);
+    });
+
+    test("latest explicit directory wins same-name numbered MIX collisions, without losing older unique members", async () => {
+        const payload = (s: string) => new TextEncoder().encode(s);
+        const rfs = {
+            async *getEntriesRecursive() { yield "expand98.mix"; },
+            async openFile(name: string) { throw new FileNotFoundError(name); },
+            // Enumeration order is intentionally unrelated to the overlay order.
+            async openFilesFromLayers(name: string) {
+                return [1, 0, 2].map(i => ({
+                    file: VirtualFile.fromBytes(createMixBytes([
+                        ["pixel.bin", payload("layer" + i)], ["distinct" + i, payload("kept")],
+                    ]), name),
+                    directoryIndex: i,
+                }));
+            },
+        };
+        const vfs = new VirtualFileSystem(rfs as any, { info() {}, warn() {}, error() {} });
+        await vfs.loadExtraMixFiles(EngineType.YurisRevenge, GAME_PROFILES.yr, { deferMapArchives: true });
+        expect(vfs.openFile("pixel.bin").readAsString()).toBe("layer2");
+        for (let i = 0; i < 3; i++) expect(vfs.fileExists("distinct" + i)).toBe(true);
     });
 
     test("defers large profile MIX layers until a content consumer requests them", async () => {

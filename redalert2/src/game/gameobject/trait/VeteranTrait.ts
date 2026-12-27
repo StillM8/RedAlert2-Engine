@@ -165,6 +165,21 @@ export class VeteranTrait implements NotifyTargetDestroy {
             this.handlePromotion(this.gameObject, gameManager);
         }
     }
+    /**
+     * Initial benefits set an absolute minimum, not an XP award: country
+     * veteran plus a half-rank academy means veteran, not veteran-and-a-half.
+     * Store the fractional part in the same XP used by combat and snapshots.
+     * Do not emit a combat promotion event or convert a newly made unit.
+     */
+    ensureStartingVeterancy(value: number): void {
+        if (!Number.isFinite(value) || value <= 0) return;
+        const floor = Math.min(value, VeteranLevel.Elite);
+        const level = Math.floor(floor) as VeteranLevel;
+        const xp = (floor - level) * this.promotionThresh;
+        if (this.veteranLevel > level || (this.veteranLevel === level && this.xp >= xp)) return;
+        this.setVeteranLevel(level);
+        this.xp = xp;
+    }
     setRelativeXP(percentage: number): void {
         this.gainXP(Math.floor(percentage * this.promotionThresh));
     }

@@ -25,10 +25,10 @@ export class ScatterOrder extends Order {
             throw new Error("Target should be set for executing a scatter order. See OrderUnitsAction.");
         }
         return [
-            new ScatterTask(this.game, {
+            ScatterTask.forPlayerOrder(this.game, {
                 tile: this.target.tile,
                 toBridge: !!this.target.getBridgeFor(this.sourceObject),
-            }, undefined),
+            }),
         ];
     }
 }

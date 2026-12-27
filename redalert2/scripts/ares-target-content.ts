@@ -378,7 +378,8 @@ verify("ares.powered-by", "PoweredBy", (section) => parseAresPoweredByRules(sect
 verify("ares.customizable-veterancy", "VeteranAbilities", (section) => parseAresVeterancyRules(section));
 verify("ares.bounty", "Bounty", (section) => parseAresBountyTechnoRules(section));
 verify("ares.bounty", "BountyEnablers", (section) => parseAresBountyGeneralRules(section));
-verify("ares.secret-labs", "SecretLab.PossibleBoons", acceptsAny);
+// The presence of PossibleBoons cannot establish that a target mod's actual
+// factory-backed Secret Lab plan works. Do not certify it by an acceptsAny probe.
 verify("ares.superweapon-availability", "SW.ShowCameo", (section) => parseAresSuperWeaponDefinition(section));
 verify("ares.superweapon-presentation", "SW.Animation", (section) => parseAresSuperWeaponDefinition(section));
 verify("ares.superweapon-providers", "SW.AuxBuildings", (section) => parseAresSuperWeaponDefinition(section));
