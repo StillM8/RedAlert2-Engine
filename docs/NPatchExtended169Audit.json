@@ -707,7 +707,15 @@
       "item": "Temporal scoring",
       "acceptance": "Friendly temporal kill gives no XP; enemy temporal destruction yields one award.",
       "area": "veterancy",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTemporalExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-temporal-experience.ts",
+        "notes": "NPatchExtended169TemporalExperience.md",
+        "scope": "Evidence only: actual queued own/startup ally ForceAttack and hostile Attack through normal temporal hold, stop/release/rebind and terminal destruction/unspawn. Friendly erasure no XP/promote/score point (ordinary kill/loss ledger counts retained); actual single hostile 121-cost award level1/xp20 and next level2/xp40, two simultaneous sources only actual erasure source awarded. Stock same, 12 offline Chromium/1618 equal repeat ticks,67 focused. Existing runtime unchanged.",
+        "candidateRevision": "2a788ea15b53b0b56ffcbf4d9c2610f616978c41",
+        "limitation": "Ordinary authored ground vehicles and startup ally relation, not dynamic capture/alliance, mixed active effects/save/native/retail/multiplayer parity."
+      }
     },
     {
       "id": "B08",
@@ -1322,7 +1330,15 @@
       "item": "Post-invulnerability retaliation",
       "acceptance": "AI defense reacquires target after Iron Curtain expires.",
       "area": "AI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiIronCurtainDefense.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-iron-curtain-defense.ts",
+        "notes": "NPatchExtended169AiIronCurtainDefense.md",
+        "scope": "Evidence only: actual BuiltInBotAdapter static AI guard initial target ID5, genuine IC at2 then retreat loses41, alternate ID6 acquired42; original returns, fires129/141 while protected, actual expiry153 while alternate still targeted. Genuine alternate destruction158, clear160, original reacquired161, real damage162 HP660\u2192620 by163, stock/no-protection and durable-alternate/no-forced-switch/continuous/retaliation controls. 11 focused/Chromium,1470 deterministic repeated ticks. No runtime edit.",
+        "candidateRevision": "929f070ddc1b8286a9963ceff3d62f03ae2e6b7d",
+        "limitation": "Ordinary AI static defense genuine post-expiry reacquisition, not expiration-forced retarget, strategic squad AI, arbitrary saves/native/retail parity."
+      }
     },
     {
       "id": "B48",
@@ -1795,7 +1811,15 @@
       "item": "Submarine/dolphin land trees",
       "acceptance": "LandTargeting=1 water units can't attack land trees.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchLandTreeTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-land-tree-targeting.ts",
+        "notes": "NPatchExtended169LandTreeTargeting.md",
+        "scope": "Evidence only: actual map-authored Clear/Beach land-tree, submerged/organic ordinary water unit LandTargeting=1 object normal/Ctrl pointer Default/no emitted UI order, raw recorded Attack/ForceAttack refused no task/shot (object order equals idle and explicit Move no action); coordinate Ctrl ordinary MoveTask stays in water and not idle, mode0 trees and same mode1 hostile water actual eligible shots HP500\u2192490, both #169/stock. 152 actual Chromium/5980 matching tick hashes,83 focused. Existing runtime unchanged.",
+        "candidateRevision": "5af0503fe3ed10d7610aa31e0c9d5654f3fec8c5",
+        "limitation": "Authored ordinary flat clear/shore and water cases only; no special geometry/native/original content parity."
+      }
     },
     {
       "id": "B78",
