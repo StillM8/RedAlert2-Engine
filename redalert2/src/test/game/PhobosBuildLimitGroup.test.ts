@@ -2,7 +2,7 @@ import { expect,test } from "bun:test";
 import {buildLimitGroupSkirmish,groupCases} from "@/test/helpers/PhobosBuildLimitGroup";
 for(const mode of groupCases)test("authored Phobos build limit group "+mode,()=>{
     const r=buildLimitGroupSkirmish(mode);
-    const limited=!["stock","omitted"].includes(mode),blockedAfterCapture=["ordinary","one-way","candidate-weight"].includes(mode);
+    const limited=!["stock","omitted","duplicate","queue-mode","extra-max"].includes(mode),blockedAfterCapture=["ordinary","one-way","candidate-weight"].includes(mode);
     expect(r.initial).toEqual({scouts:0,available:true,other:true,rival:true,credits:1000});
     expect(r.first).toEqual({scouts:1,available:!limited,other:true,rival:true,credits:900});
     expect(r.secondQueued).toBe(!limited);

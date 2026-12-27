@@ -12,7 +12,7 @@ import { EventType } from "@/game/event/EventType";
 import { startAuthoredNpatchSkirmish } from "./AuthoredNpatchSkirmish";
 import { rules, art, solidOverlayPack } from "./AuthoredRelayContent";
 
-export const groupCases=["group","stock","omitted","weighted","ordinary","one-way","candidate-weight"] as const;
+export const groupCases=["group","stock","omitted","weighted","ordinary","one-way","candidate-weight","duplicate","queue-mode","extra-max"] as const;
 export type GroupCase=typeof groupCases[number];
 export function buildLimitGroupSkirmish(mode:GroupCase){
     const cfg=rules.clone(), graphics=art.clone();
@@ -47,7 +47,8 @@ CanPassiveAquire=no
 CanRetaliate=no
 BuildLimit=${mode==="ordinary"?1:100}
 BuildLimitGroup.Factor=${mode==="candidate-weight"?2:1}
-${mode==="omitted"?"":"BuildLimitGroup.Types=SCOUT,OUTPOST"+(mode==="one-way"?",OTHER":"")+"\nBuildLimitGroup.Nums="+(["weighted","candidate-weight"].includes(mode)?3:2)}
+${mode==="omitted"?"":"BuildLimitGroup.Types=SCOUT,OUTPOST"+(mode==="one-way"?",OTHER":mode==="duplicate"?",SCOUT":"")+"\nBuildLimitGroup.Nums="+(["weighted","candidate-weight"].includes(mode)?3:2)}
+${mode==="queue-mode"?"BuildLimitGroup.NotBuildableIfQueueMatch=yes":mode==="extra-max"?"BuildLimitGroup.ExtraLimit.MaxNum=1":""}
 [OTHER]
 Strength=100
 Cost=100

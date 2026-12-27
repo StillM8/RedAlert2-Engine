@@ -10,13 +10,13 @@ export function phobosOwnedBuildLimitReached(item:any,player:any,rules:any):bool
     if(rules?.phobosEdition!=="0.4.0.2") return false;
     const ini=item?.ini;
     const types:string[] = ini?.getArray("BuildLimitGroup.Types") ?? [];
-    if(!types.length) return false;
+    if(!types.length||item.deploysInto||item.undeploysInto||item.powersUpBuilding) return false;
     const limits:number[] = ini.getNumberArray("BuildLimitGroup.Nums");
     if(limits.length!==1||!Number.isSafeInteger(limits[0])||limits[0]<=0||
        ini.getBool("BuildLimitGroup.ContentIfAnyMatch")||
        ini.getBool("BuildLimitGroup.NotBuildableIfQueueMatch")||
-       ini.getString("BuildLimitGroup.ExtraLimit.Types").trim()||
-       ini.getString("BuildLimitGroup.ExtraLimit.Nums").trim()) return false;
+       ["Types","Nums","MaxCount","MaxNum"].some(suffix=>
+           ini.getString("BuildLimitGroup.ExtraLimit."+suffix).trim())) return false;
     const normalize=(name:string)=>name.trim().toLowerCase();
     const registry = [rules.buildingRules,rules.infantryRules,rules.vehicleRules,rules.aircraftRules];
     const factor=(type:any)=>type.ini?.getNumber("BuildLimitGroup.Factor",1)??1;

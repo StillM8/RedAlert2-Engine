@@ -22,7 +22,7 @@ try{
     assert.deepEqual(Object.keys(results),[...groupCases]);
     for(const mode of groupCases){
         const r=results[mode];
-        const limited=!["stock","omitted"].includes(mode),blockedAfterCapture=["ordinary","one-way","candidate-weight"].includes(mode);
+        const limited=!["stock","omitted","duplicate","queue-mode","extra-max"].includes(mode),blockedAfterCapture=["ordinary","one-way","candidate-weight"].includes(mode);
         assert.deepEqual(r.initial,{scouts:0,available:true,other:true,rival:true,credits:1000});
         assert.deepEqual(r.first,{scouts:1,available:!limited,other:true,rival:true,credits:900});
         assert.equal(r.secondQueued,!limited);
@@ -35,5 +35,5 @@ try{
         ]);
     }
     assert.deepEqual(errors,[]);
-    console.log("PASS seven authored Phobos live-owner build-limit group and paid production matches",JSON.stringify(results));
+    console.log("PASS ten authored Phobos live-owner build-limit group and paid production matches",JSON.stringify(results));
 }finally{await browser.close();}
