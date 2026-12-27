@@ -133,7 +133,7 @@
       "item": "DisableAIParallelProduction;EnableAIBuildLimitation",
       "acceptance": "Exercise each switch independently with multiple factories, positive/negative BuildLimit, unavailable defensive prerequisites and no valid AI builds.",
       "area": "production/AI",
-      "status": "missing-key-reader",
+      "status": "scoped-test-candidate",
       "keyInspection": [
         {
           "symbol": "DisableAIParallelProduction",
@@ -143,7 +143,13 @@
           "symbol": "EnableAIBuildLimitation",
           "matchingProductionLinesAtBaseline": 0
         }
-      ]
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiProductionControl.test.ts",
+        "notes": "NPatchExtended169AiProductionControl.md",
+        "scope": "Edition-gated readers, strict opt-in zero-cap AI eligibility, retained serial positive/negative paid caps, no valid prerequisites, mixed Phobos speed and completed-factory controls.",
+        "limitation": "Partial only: native default-off multi-factory duplicate jobs, alternate scheduler and over-limit counters not implemented; native comparison unqualified."
+      }
     },
     {
       "id": "F05",
@@ -1485,8 +1491,8 @@
     }
   ],
   "counts": {
-    "missing-key-reader": 2,
-    "scoped-test-candidate": 39,
+    "missing-key-reader": 1,
+    "scoped-test-candidate": 40,
     "shared-route-unqualified": 0,
     "unqualified": 83
   },

@@ -1,3 +1,4 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { RadarRules } from './general/RadarRules';
 import { RepairRules } from './general/RepairRules';
 import { VeteranRules } from './general/VeteranRules';
@@ -240,7 +241,15 @@ export class GeneralRules {
      */
     public empulseSparkles?: string;
     public veteran!: VeteranRules;
-    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader, engineerPolicy: MultiEngineerPolicy = "legacy"): void {
+    /** F04 flags are read only for the pinned Extended edition. Native
+     * simultaneous duplicate jobs are not modeled by our one-queue-per-kind
+     * production system; the former flag must not remove a speed bonus. */
+    public npatchDisableAIParallelProduction = false;
+    public npatchEnableAIBuildLimitation = false;
+    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader,
+        engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none"): void {
+        this.npatchDisableAIParallelProduction = npatchEdition === "extended-169" && ini.getBool("DisableAIParallelProduction", false);
+        this.npatchEnableAIBuildLimitation = npatchEdition === "extended-169" && ini.getBool("EnableAIBuildLimitation", false);
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
         this.secretLabRules = parseAresSecretLabRules(ini);
         this.legacySecretLabPayouts = ini.getBool("LegacySecretLab.Payouts",false);

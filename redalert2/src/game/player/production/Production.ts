@@ -254,7 +254,14 @@ export class Production {
     }
     private hasReachedBuildLimit(object: any): boolean {
         const limit = object?.buildLimit;
-        if (!Number.isFinite(limit) || limit === 0) return limit === 0 && !this.player.isAi;
+        if (!Number.isFinite(limit)) return false;
+        if (limit === 0) {
+            // The serial paid-order path already rejects zero in every
+            // edition. Under strict #169 AI limitation, do not advertise
+            // that impossible option to the planner either.
+            return !this.player.isAi || (this.rules?.npatchEdition === "extended-169" &&
+                this.rules.general?.npatchEnableAIBuildLimitation === true);
+        }
         const count = limit < 0
             ? this.player.getLimitedUnitsBuilt?.(object.name) ?? 0
             : this.player.getBuildLimitCount?.(object) ??

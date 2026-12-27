@@ -24,7 +24,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         vfs.addArchive(fileArchive,"base",{layer:ResourceLayer.Expansion});e.vfs=vfs;e.iniSourceLoader=new IniSourceLoader(vfs,()=>Engine.getPhobosInheritance(),()=>Engine.getPhobosInclude());
         Engine.theaterSettings.set(EngineType.YurisRevenge,[]);
         const crc=(prefix:Uint8Array[],markers:string[])=>{const c=new Crc32();for(const value of prefix)append.call(c,value);for(const value of [...markers,Engine.getVersion()])append.call(c,binaryStringToUint8Array(value));return c.get();};
-        const np="|npatch-v30:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
+        const np="|npatch-v31:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
             [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,vars]],
@@ -37,6 +37,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
             // Hold the shared revision fixed to isolate each extension delta.
             expect(hash===crc(prefix,markers.map(m=>m===ph?ph.replace(":organic-protection-v1", ""):m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v30:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v29:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v28:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v27:extended-169":m))).toBe(!markers.includes(np));
