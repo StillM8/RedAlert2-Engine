@@ -206,8 +206,36 @@ Negative controls reject wrong tick/version, missing/count-zero proof,
 wrong type, target ID/type/name, owner slots, reorder, truncation, unknown
 fields, missing reconstructed queue and a live mixed unsupported event
 queue without any state mutation. This qualifies the named headless solo
-ownership-change case only; no general pending-event codec or shipping
-browser acceptance is implied.
+ownership-change case only; no general pending-event codec is implied.
+
+The subsequent offline Chromium gate
+`redalert2/scripts/qualify-campaign-pending-owner-save.ts` uses the real
+`GameScreen.saveGame` prototype method, ReplayManager, ReplayStorageFileSystem,
+RealFileSystemDir and browser OPFS file/manifest. No Vite server is needed
+(Bun bundles an authored button adapter; all non-loopback requests and
+WebSocket connections are blocked). The actual UnitSelectionHandler
+multi-selection is queued and processed as two solo actions at tick 3.
+The immediate tick-4 save carries both owner-change proof rows, and a
+fresh page loads identical state. The linked trigger returns the intended
+infantry exactly once at tick 4; the tick-5 repeat save has one remaining
+ownership-change row. Another fresh page loads that state and all three
+runs agree for five more turns including full hashes, owner roster, queue
+and trigger state. This qualifies the named shipping save/storage and solo
+replay paths on independently authored data, not the full rendered
+GameScreen/ReplayScreen or original campaigns.
+
+The browser initially reproduced a distinct failure: the human runtime
+display name differs from the authored `Lead` map house, so the linked
+action 14 set its objective but silently failed to return ownership. Named
+campaign trigger house operands now prioritize unique exact authored
+`houseName` / map house name or section name over display/country aliases.
+Case is ignored, ambiguous authored names fail closed, and numeric and
+noncampaign reference semantics are unchanged. The real GameFactory
+collision test uses a human nickname matching the other house after
+placement and verifies the trigger resolver and actual transfer choose the
+authored house, not the nickname. Initial map placement's
+`Game.getPlayerByHouseName` alias-first collision remains a separate
+unqualified candidate; this change does not modify map spawning.
 
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or

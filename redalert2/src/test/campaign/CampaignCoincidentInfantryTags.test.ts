@@ -4,47 +4,12 @@ import { ActionFactory } from "@/game/action/ActionFactory";
 import { ActionFactoryReg } from "@/game/action/ActionFactoryReg";
 import { CampaignSelectionAction } from "@/game/action/CampaignSelectionAction";
 import { EventType } from "@/game/event/EventType";
-import { UnitSelectionHandler } from "@/gui/screen/game/worldInteraction/UnitSelectionHandler";
+import { resolveHousePlayer, resolveHousePlayers, houseReferenceMatches } from "@/game/trigger/HouseReference";
 import { Replay } from "@/network/gamestate/Replay";
 import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
 import { startBranchingCampaign as start } from "@/test/helpers/BranchingCampaign";
 
-// Three identical infantry in the same cell: an untagged control and two
-// targets in separate subcells. Selection of each tagged unit changes ONLY
-// its own owner via action 14 and sets its own objective via action 56.
-const map = (source: string) => source
-    .replace("0=Lead,MECHANIC,256,20,22,1,Guard,0,PRIMARYTAG,0,0,0,0\n1=Lead,MECHANIC,256,20,21,1,Guard,0,ALTTAG,0,0,0,0",
-        "0=Lead,MECHANIC,256,20,22,1,Guard,0,<none>,0,0,0,0\n1=Lead,MECHANIC,256,20,22,2,Guard,0,primarytag,0,0,0,0\n2=Lead,MECHANIC,256,20,22,3,Guard,0,ALTTAG,0,0,0,0")
-    .replace("[VariableNames]", "[VariableNames]\n30=FirstCaptured,0\n31=SecondCaptured,0")
-    .replace(/^PRIMARY=.*$/m, "PRIMARY=Lead,<none>,First capture,0,1,1,1,0")
-    .replace(/^ALTERNATE=.*$/m, "ALTERNATE=Lead,<none>,Second capture,0,1,1,1,0")
-    .replace(/^PRIMARY=5,.*$/m, "PRIMARY=2,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0")
-    .replace(/^ALTERNATE=5,.*$/m, "ALTERNATE=2,14,0,Guard,0,0,0,0,0,56,0,31,0,0,0,0,0");
-
-type Run = ReturnType<typeof start>;
-function unit(run: Run, subCell: number) {
-    const found = run.game.world.getAllObjects().find(o =>
-        o.name === "MECHANIC" && o.position.subCell === subCell);
-    if (!found) throw new Error("missing authored infantry " + subCell);
-    return found;
-}
-function select(run: Run, subCell: number) {
-    new UnitSelectionHandler(undefined, undefined, run.local, run.game.getUnitSelection(), undefined, 2)
-        .selectSingleUnit(unit(run, subCell));
-}
-function choose(run: Run, subCell: number) {
-    select(run, subCell);
-    run.step();
-}
-function snapshot(run: Run) {
-    return {
-        owners: [1, 2, 3].map(n => unit(run, n).owner.houseName),
-        roster: ["Lead","Guard"].map(house => [house, [1,2,3].filter(n => run.game.getPlayerByHouseName(house).getOwnedObjectById(unit(run,n).id) === unit(run,n))]),
-        flags: [30, 31].map(n => run.game.triggers.getLocalVariable(n)),
-        triggerHash: run.game.triggers.getHash(),
-        retired: run.game.triggers.captureState().retired,
-    };
-}
+import { coincidentInfantryMap as map, pendingInfantryMap as pendingMap, unit, select, choose, snapshot, type Run } from "@/test/helpers/CampaignCoincidentInfantry";
 
 test("each co-located authored infantry selection changes only the intended attached unit's owner after cold restore", () => {
     const a = start(undefined, undefined, 1, map);
@@ -234,18 +199,6 @@ test("observer-style campaign replay without local player processes the canonica
     } finally { playback?.dispose(); viewer.dispose(); live.dispose(); }
 });
 
-// Both selected infantry transfer during one turn. A linked persistent tag
-// consumes the first ownership event next turn and returns that infantry once.
-const pendingMap = (source: string) => map(source)
-    .replace("PRIMARYTAG=0", "PRIMARYTAG=2")
-    .replace("PRIMARY=Lead,<none>,First capture", "PRIMARY=Lead,AFTER,First capture")
-    .replace("[Triggers]", "[Triggers]\nAFTER=Lead,<none>,Transfer verified,0,1,1,1,0")
-    .replace("[Events]", "[Events]\nAFTER=1,29,0,0")
-    .replace("PRIMARY=2,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0",
-        "PRIMARY=3,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0,54,0,PRIMARY,0,0,0,0,0")
-    .replace("[Actions]", "[Actions]\nAFTER=3,14,0,Lead,0,0,0,0,0,56,0,32,0,0,0,0,0,54,0,AFTER,0,0,0,0,0")
-    .replace("[VariableNames]", "[VariableNames]\n32=TransferVerified,0");
-
 function pendingTransfer(run: Run) {
     run.step(3);
     select(run,2);
@@ -350,4 +303,39 @@ test("strict pending ownership proof rejects absent, altered, unsupported and re
         expect(()=>manager.restoreState({...unsupported,pendingEventCount:0},{strict:true})).toThrow(/in-flight/);
         expect(manager.captureState()).toEqual(unsupported);
     } finally { blank.dispose(); a.dispose(); }
+});
+
+test("named authored campaign house resolution outranks colliding runtime display nickname and fails closed ambiguity", () => {
+    const run = start(undefined, undefined, 1, pendingMap, undefined, true, false, true);
+    try {
+        const lead = run.local, guard = run.game.getPlayerByHouseName("Guard");
+        expect(lead.houseName).toBe("Lead");
+        expect(lead.name).not.toBe("Lead");
+        // Use the real GameFactory players once initial map placement has
+        // completed. Separate map-spawn nickname precedence is not changed.
+        (lead as any).name="Guard";
+        expect(resolveHousePlayer(run.game,"Guard")?.playerListIndex).toBe(guard.playerListIndex);
+        expect(resolveHousePlayer(run.game," lEaD ")).toBe(lead);
+        expect(resolveHousePlayers(run.game,"Guard")).toEqual([guard]);
+        expect(houseReferenceMatches(run.game,lead,"Guard")).toBe(false);
+        expect(houseReferenceMatches(run.game,guard,"Guard")).toBe(true);
+
+        const originalHouse=guard.houseName;
+        guard.houseName="Lead";
+        expect(resolveHousePlayer(run.game,"Lead")).toBeUndefined();
+        expect(resolveHousePlayers(run.game,"Lead")).toEqual([]);
+        guard.houseName=originalHouse;
+        run.game.campaignMode=false;
+        expect(resolveHousePlayer(run.game,"Guard")).toBe(lead);
+        run.game.campaignMode=true;
+
+        run.step(3); select(run,2); run.step();
+        expect(unit(run,2).owner).toBe(guard);
+        expect(unit(run,3).owner).toBe(lead);
+        run.step();
+        expect(unit(run,2).owner).toBe(lead);
+        expect(guard.getOwnedObjectById(unit(run,2).id)).toBeUndefined();
+        expect(lead.getOwnedObjectById(unit(run,2).id)).toBe(unit(run,2));
+        expect(run.game.triggers.getLocalVariable(32)).toBe(true);
+    } finally { run.dispose(); }
 });

@@ -164,7 +164,21 @@ export function canonicalizeHouseReference(reference: unknown): string {
     return compact(reference);
 }
 
+// Campaign map-house keys are distinct from a runtime nickname or country.
+// Reserve exact authored names before falling back to the legacy aliases;
+// if two authored identities conflict, neither is a safe recipient. Numeric
+// and noncampaign references retain their existing version-specific rules.
+export function authoredCampaignHouseMatches(context: HouseContext, reference: unknown): any[] {
+    const name = normalize(reference);
+    if (!context.campaignMode || !name || numericReference(reference) !== undefined) return [];
+    return players(context).filter(player => player.mapHouse &&
+        [player.houseName, player.mapHouse.name, player.mapHouse.sectionName]
+            .some(identity => normalize(identity) === name));
+}
+
 export function houseReferenceMatches(context: HouseContext, player: any, reference: unknown): boolean {
+    const exact = authoredCampaignHouseMatches(context, reference);
+    if (exact.length) return exact.length === 1 && exact[0] === player;
     const numeric = numericReference(reference);
     if (numeric === -1) {
         return false;
