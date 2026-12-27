@@ -123,7 +123,14 @@ export class FactoryTrait {
             const queue = this.type !== FactoryType.BuildingType ? production.getQueueForFactory(this.type) : undefined;
             const item = queue?.status === QueueStatus.Ready ? queue.getFirst() : undefined;
             const routed = item && production.usesAresFactoryRouting?.(item.rules);
-            const canDeliver = routed ? production.getAresRoutedFactory(item.rules) === building :
+            // B49 changes the exit for ordinary land vehicles, not the queue's
+            // price or speed. An incomplete primary stays selected even when
+            // a completed alternate delivers this ticket on its behalf.
+            const readyLandExit = world.rules?.npatchEdition === "extended-169" &&
+                this.type === FactoryType.UnitType && !routed;
+            if (readyLandExit && building.buildStatus !== BuildStatus.Ready) return;
+            const needsAlternate = readyLandExit && item && primaryFactory?.buildStatus === BuildStatus.BuildUp;
+            const canDeliver = (routed || needsAlternate) ? production.getAresRoutedFactory(item.rules) === building :
                 (primaryFactory?.warpedOutTrait.isActive() ||
                     primaryFactory === building ||
                     (primaryFactory?.factoryTrait?.deliveringUnit &&

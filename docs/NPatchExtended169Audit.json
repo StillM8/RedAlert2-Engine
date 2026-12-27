@@ -1038,7 +1038,14 @@
       "item": "Unfinished primary factory",
       "acceptance": "Set under-construction factory primary; delivery uses only valid exit.",
       "area": "production",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchUnfinishedFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unfinished-factory.ts",
+        "notes": "NPatchExtended169UnfinishedFactory.md",
+        "scope": "Paid land vehicle exit, held ticket, single debit/delivery, primary preservation, completion mid-production, loss/cancellation/refund/recovery, no-factory refusal, BuiltAt/stock negatives and strict extension-state rebind.",
+        "limitation": "No verified native tie-break, full active construction save, other production classes or native multiplayer."
+      }
     },
     {
       "id": "B50",
@@ -1472,9 +1479,9 @@
   ],
   "counts": {
     "missing-key-reader": 2,
-    "scoped-test-candidate": 37,
+    "scoped-test-candidate": 38,
     "shared-route-unqualified": 0,
-    "unqualified": 85
+    "unqualified": 84
   },
   "nativeComparison": {
     "performed": false,
