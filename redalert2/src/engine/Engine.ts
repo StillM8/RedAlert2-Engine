@@ -644,6 +644,9 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|authored-campaign-map-house-v1"));
         // Strict pending terminal infantry death pairs use separate exact replay proof.
         crc.append(stringUtils.binaryStringToUint8Array("|pending-campaign-infantry-death-proof-v1"));
+        // Explicit future solo selection checkpoint and assigned airport descent compatibility.
+        crc.append(stringUtils.binaryStringToUint8Array("|pending-solo-campaign-selection-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|assigned-airport-descent-checkpoint-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v39:" + this.getNpatchEdition()));
