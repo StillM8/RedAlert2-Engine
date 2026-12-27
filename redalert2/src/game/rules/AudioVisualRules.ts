@@ -1,6 +1,8 @@
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 export class AudioVisualRules {
     public npatchShakeThreshold=0;
+    /** Native IFV repair-order voice used by the selected Extended #169 profile. */
+    public voiceIfvRepair?: string;
     private ini: any;
     private ambientChangeRate: number = 0;
     private ambientChangeStep: number = 0;
@@ -93,6 +95,7 @@ export class AudioVisualRules {
             const value = ini.getArray(key);
             return value && value.length ? value : fallback;
         };
+        this.voiceIfvRepair = ini.getString("VoiceIFVRepair") || undefined;
         this.npatchShakeThreshold = npatchEdition==="extended-169" ? ini.getNumber("ShakeScreen",0) : 0;
         this.ambientChangeRate = ini.getNumber("AmbientChangeRate");
         this.ambientChangeStep = ini.getNumber("AmbientChangeStep");

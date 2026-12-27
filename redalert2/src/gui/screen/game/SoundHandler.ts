@@ -723,6 +723,23 @@ export class SoundHandler {
      * selection as the attack task without changing orders or weapon state. */
     private directAttackVoice(unit: any, orderType: OrderType, target: any): string | undefined {
         const rules = unit.rules;
+        // #169 B27: direct IFV repair uses an AttackOrder, not the infantry
+        // RepairOrder that the feedback switch already handles. Use the
+        // actual selected negative-damage slot of a boarded engineer.
+        if (this.game.rules?.npatchEdition === "extended-169" && orderType === OrderType.Attack &&
+            unit.owner === this.player && unit.isVehicle?.() && unit.zone === ZoneType.Ground &&
+            unit.gunnerTrait && target?.obj?.isVehicle?.() && target.obj.zone === ZoneType.Ground) {
+            const passenger = unit.transportTrait?.units[0];
+            const selected = unit.attackTrait?.selectWeaponVersus(unit, target, this.game);
+            if (passenger?.isInfantry?.() && passenger.rules.engineer &&
+                Number.isInteger(passenger.rules.ifvMode) &&
+                unit.gunnerTrait.getIfvMode?.()?.mode === passenger.rules.ifvMode &&
+                selected && selected === unit.primaryWeapon && selected.rules.damage < 0) {
+                return rules.ares?.ifv?.voiceIfvRepair ||
+                    (unit.name.toUpperCase() === "FV" ? this.game.rules.audioVisual?.voiceIfvRepair : undefined) ||
+                    rules.voiceAttack;
+            }
+        }
         if (this.game.rules?.npatchEdition === "extended-169" && orderType === OrderType.Attack &&
             (rules.voiceSecondaryWeaponAttack || rules.voiceSecondaryEliteWeaponAttack) &&
             unit.owner === this.player && unit.zone === ZoneType.Ground &&

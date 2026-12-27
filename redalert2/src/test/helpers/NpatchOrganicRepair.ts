@@ -11,13 +11,15 @@ import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;damagedGarage?:boolean;repairSpread?:number;airport?:boolean;airportOwner?:"Blue"|"Azure"|"Amber";repairEngineer?:boolean;}
+export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;damagedGarage?:boolean;repairSpread?:number;airport?:boolean;airportOwner?:"Blue"|"Azure"|"Amber";repairEngineer?:boolean;voiceFixture?:{nativeIfv?:boolean;global?:string;perType?:string};}
 /** Real paid authored vehicles and infantry, actual loading, and direct
  * player repair orders. Targets start with authored map damage and identical
  * armor; neither their health nor the selected IFV slot is assigned by tests. */
-export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false,damagedGarage=false,repairSpread=0,airport=false,airportOwner="Blue",repairEngineer=true}:OrganicRepairOptions={}){
-    const cfg=rules.clone(),graphics=art.clone(),hostName=ordinary?"MENDER":"FIELDVAN";
-    cfg.mergeWith(new IniFile(`[General]
+export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false,damagedGarage=false,repairSpread=0,airport=false,airportOwner="Blue",repairEngineer=true,voiceFixture}:OrganicRepairOptions={}){
+    const cfg=rules.clone(),graphics=art.clone(),ifvName=voiceFixture?.nativeIfv?"FV":"FIELDVAN",hostName=ordinary?"MENDER":ifvName;
+    cfg.mergeWith(new IniFile(`[AudioVisual]
+${voiceFixture?.global?"VoiceIFVRepair="+voiceFixture.global:""}
+[General]
 BuildSpeed=0.15
 MaximumQueuedObjects=4
 [DEPOT]
@@ -60,11 +62,12 @@ IFVMode=${mode}
 MovementZone=Infantry
 Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
 [VehicleTypes]
-1=FIELDVAN
+1=${ifvName}
 2=MENDER
 3=HUSK
 4=PLATE
-[FIELDVAN]
+[${ifvName}]
+${voiceFixture?"VoiceAttack=GenericAttack"+(voiceFixture.perType?"\nVoiceIFVRepair="+voiceFixture.perType:""):""}
 Strength=100
 Cost=160
 TechLevel=1
@@ -95,6 +98,7 @@ Weapon3=${mode===2?"MEND":"STANDARD"}
 CanPassiveAquire=no
 CanRetaliate=no
 [MENDER]
+${voiceFixture?"VoiceAttack=GenericAttack":""}
 Strength=100
 Cost=160
 TechLevel=1
@@ -202,7 +206,7 @@ CanPassiveAquire=no
 [Clear]
 Winged=100%`));
     if(airport)graphics.mergeWith(new IniFile("[FIGHTER]\nVoxel=yes\n[PAD]\nFoundation=1x1\nDockingOffset0=0,0,0\n[ALT]\nFoundation=1x1\nDockingOffset0=0,0,0"));
-    graphics.mergeWith(new IniFile("[GARAGE]\nFoundation=3x2\n[BARRACK]\nFoundation=2x2\n[FIELDVAN]\nVoxel=yes\n[MENDER]\nVoxel=yes\n[HUSK]\nVoxel=yes\n[PLATE]\nVoxel=yes\n[RIDER]"));
+    graphics.mergeWith(new IniFile(`[GARAGE]\nFoundation=3x2\n[BARRACK]\nFoundation=2x2\n[${ifvName}]\nVoxel=yes\n[MENDER]\nVoxel=yes\n[HUSK]\nVoxel=yes\n[PLATE]\nVoxel=yes\n[RIDER]`));
     const map=new MapFile().fromString(`[Basic]
 Name=Authored organic direct IFV repair
 MultiplayerOnly=yes
