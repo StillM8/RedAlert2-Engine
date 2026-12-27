@@ -4,7 +4,7 @@ import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import {Replay} from "@/network/gamestate/Replay";
 import {startBranchingCampaign} from "@/test/helpers/BranchingCampaign";
 
-function mutation(edition:NpatchEdition="extended-169",resume?:Replay,blocked=true){
+function mutation(edition:NpatchEdition="extended-169",resume?:Replay,blocked=true,crowded=false){
     const authored=new IniFile(`[BuildingTypes]
 1=BLOCK
 [InfantryTypes]
@@ -44,6 +44,7 @@ ${blocked?"2=Lead,BLOCK,256,18,18,0,None,0,0,1,Guard,0,0,0,0,0":""}
 0=Guard,MECHANIC,256,20,20,1,Guard,0,None,0,0,0,0
 1=Guard,MECHANIC,256,20,21,1,Guard,0,None,0,0,0,0
 2=Guard,MECHANIC,256,20,22,1,Guard,0,None,0,0,0,0
+${crowded?[2,4,3].map((sub,i)=>`${3+i}=Lead,BRUTE,256,20,20,${sub},Guard,0,None,0,0,0,0`).join("\n"):""}
 [VariableNames]`),{
         edition:"none",npatchEdition:edition,rulesOverlay:authored,artOverlay:new IniFile("[BRUTE]\n[BLOCK]\nFoundation=5x7")});
     const blocker=world.local.getOwnedObjects().find(o=>o.name==="BLOCK");
@@ -130,4 +131,19 @@ test("strict cold save after two blocked attempts keeps disposition and next id 
         expect(live.state().products[0][0]).toBe(nextId);
         for(let i=0;i<30;i++){live.step();cold.step();expect(cold.state()).toEqual(live.state());}
     }finally{cold?.dispose();live.dispose();}
+});
+
+test("full infantry subcells reject the home cell and use a free neighboring tile",()=>{
+    const g=mutation("extended-169",undefined,false,true);
+    try{
+        const originals=g.state().worldProducts;
+        expect(originals).toHaveLength(3);
+        g.activate(20);
+        const added=g.state().products.filter(o=>!originals.includes(o[0]));
+        expect(added).toHaveLength(1);
+        expect(added[0].slice(3)).not.toEqual([20,20]);
+        const product=g.game.world.getObjectById(added[0][0]);
+        expect([2,4,3]).toContain(product.position.desiredSubCell);
+        expect(g.victims()).toHaveLength(2);
+    }finally{g.dispose();}
 });
