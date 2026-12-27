@@ -340,7 +340,7 @@ export class FactoryTrait {
         world.traits.filter(NotifyProduceUnit).forEach((trait: any) => {
             trait[NotifyProduceUnit.onProduce](unit, world);
         });
-        world.events.dispatch(new FactoryProduceUnitEvent(unit));
+        world.events.dispatch(new FactoryProduceUnitEvent(unit, true));
         if (building.rules.deployTime) {
             unit.unitOrderTrait.addTask(new TaskGroup(new WaitMinutesTask(building.rules.deployTime), new CallbackTask(() => {
                 if (building.isSpawned && building.buildStatus !== BuildStatus.BuildDown) {
@@ -379,7 +379,7 @@ export class FactoryTrait {
         world.traits.filter(NotifyProduceUnit).forEach((trait: any) => {
             trait[NotifyProduceUnit.onProduce](unit, world);
         });
-        world.events.dispatch(new FactoryProduceUnitEvent(unit));
+        world.events.dispatch(new FactoryProduceUnitEvent(unit, true));
         return true;
     }
     computeExitCoords(building: any, factoryType: FactoryType): {

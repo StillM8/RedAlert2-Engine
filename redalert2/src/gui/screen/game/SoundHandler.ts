@@ -231,6 +231,7 @@ export class SoundHandler {
                 this.handleCratePickupSound(event);
                 break;
             case EventType.FactoryProduceUnit:
+                if (this.handlePhobosCreatedVoice(event)) break;
                 if (event.unit?.owner === this.player) {
                     this.eva.play('EVA_UnitReady');
                 }
@@ -638,6 +639,19 @@ export class SoundHandler {
             // lost, instead of the retail "unit lost" line.
             this.eva.play(target.rules.evaLost ?? 'EVA_UnitLost');
         }
+    }
+    /** Qualified Phobos paid factory delivery, not a generic ObjectSpawn.
+     * The actual FactoryProduceUnitEvent carries target; leave the preexisting
+     * unqualified/default announcement path alone. */
+    private handlePhobosCreatedVoice(event:any):boolean {
+        if(this.game.rules?.phobosEdition!=="0.4.0.2"||event.paid!==true)return false;
+        const unit=event.target;
+        if(!(unit?.isInfantry?.()||unit?.isVehicle?.()))return false;
+        const name=unit?.rules?.ini?.getString("VoiceCreated")?.trim();
+        if(!name||/^(?:none|<none>)$/i.test(name)||!unit.owner)return false;
+        if(this.game.rules.audioVisual?.isVoiceCreatedGlobal||unit.owner===this.player)
+            this.sound.play(name,ChannelType.Effect);
+        return true;
     }
     /** Phobos sale audio belongs to the selling player, not the map location. */
     private handlePhobosObjectSellSound(event: any): void {

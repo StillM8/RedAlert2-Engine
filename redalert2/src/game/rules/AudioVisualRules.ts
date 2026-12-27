@@ -77,6 +77,8 @@ export class AudioVisualRules {
     public firestormAirAnim: string = 'FSAIR';
     /** Ares global fallback for TechnoType Bounty.Display. */
     public bountyDisplay = false;
+    /** Phobos authored unit creation sound may be heard by every listener. */
+    public isVoiceCreatedGlobal = false;
     /** Ares promotion flash frames; per-type Promote.*Flash overrides these. */
     public veteranFlashTimer = 0;
     /** Retail YR elite flash duration; Ares VeteranFlashTimer mirrors it. */
@@ -155,6 +157,7 @@ export class AudioVisualRules {
         this.weatherConBoltExplosion = str("WeatherConBoltExplosion", "EXPLOLB");
         this.weatherConBolts = arr("WeatherConBolts", ["WCLBOLT1", "WCLBOLT2", "WCLBOLT3"]);
         this.bountyDisplay = ini.getBool("BountyDisplay");
+        this.isVoiceCreatedGlobal = ini.getBool("IsVoiceCreatedGlobal");
         this.veteranFlashTimer = ini.getNumber("VeteranFlashTimer", 0);
         this.eliteFlashTimer = ini.getNumber("EliteFlashTimer", 0);
         this.firestormActiveAnim = str("FirestormActiveAnim", "GAFSDF_A");
