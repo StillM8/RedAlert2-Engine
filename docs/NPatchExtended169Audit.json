@@ -821,7 +821,11 @@
         "supplementalNotes": "NPatchExtended169QueuedTrappedTransport.md",
         "supplementalRevision": "ea7c6fd1a462ba1a90301dee68f6bce7a808015d",
         "supplementalScope": "Evidence-only actual accepted queue=true delayed embark before hostile parasite captures free carrier, guard stops late callback before shore move; repair+retreat no latent order, fresh physical boarding; stock/nonparalyzing controls, recorded-action independent replay 375 matching future ticks and isolated mutation guard sensitivity.",
-        "limitation": "Already-running approach trapped post-waypoint, strict opaque callback restore, non-hover transport and native art/water physics unqualified."
+        "limitation": "Capture during final land-bound segment, arbitrary active hover route, strict active movement/callback restore, non-hover transport and native art/water physics unqualified.",
+        "runningApproachTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "runningApproachNotes": "NPatchExtended169RunningTrappedTransport.md",
+        "runningApproachRevision": "a61525ef30bf3947ddce24557d49e91d85116b2e",
+        "runningApproachScope": "Evidence-only actual prior nonqueued embark, capture during second reserved water waypoint; completes that reserved waypoint, pauses offshore; new rider order rejected, original task identity retained, actual repair resumes prior first passenger route only, fresh second passenger boards. Stock/direct-own-move/nonparalyzing controls; independent recorded-action replay 555 paired future ticks and repair endpoint; strict active move/callback rejected."
       }
     },
     {
@@ -1663,9 +1667,9 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 59,
+    "scoped-test-candidate": 63,
     "shared-route-unqualified": 0,
-    "unqualified": 65
+    "unqualified": 61
   },
   "nativeComparison": {
     "performed": false,
