@@ -817,7 +817,11 @@
         "notes": "NPatchExtended169TrappedTransport.md",
         "scope": "Actual offshore hover carrier held by paralyzing limbo parasite rejects new cursor and serialized boarding, no latent host/rider tasks after normal repair, new genuine shore approach and boarding succeeds; ordinary and stock controls.",
         "candidateRevision": "a66333f850c7ceeb494e27700e8eb4bcfe447213",
-        "limitation": "No immediate native escape claim. Active previously accepted boarding race, callback restore, non-hover transport and native art/water physics unqualified."
+        "supplementalTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "supplementalNotes": "NPatchExtended169QueuedTrappedTransport.md",
+        "supplementalRevision": "ea7c6fd1a462ba1a90301dee68f6bce7a808015d",
+        "supplementalScope": "Evidence-only actual accepted queue=true delayed embark before hostile parasite captures free carrier, guard stops late callback before shore move; repair+retreat no latent order, fresh physical boarding; stock/nonparalyzing controls, recorded-action independent replay 375 matching future ticks and isolated mutation guard sensitivity.",
+        "limitation": "Already-running approach trapped post-waypoint, strict opaque callback restore, non-hover transport and native art/water physics unqualified."
       }
     },
     {
