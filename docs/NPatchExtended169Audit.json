@@ -1493,7 +1493,15 @@
       "item": "Swimming infantry posture",
       "acceptance": "Infantry swimming does not adopt prone animation from incoming hit.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSwimmingSuppression.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-swimming-suppression.ts",
+        "notes": "NPatchExtended169SwimmingSuppression.md",
+        "scope": "Actual #169 preplaced and genuine shoreline-entry infantry in water survive ordered weapon hit without starting ground suppression or prone transition; canonical subsequent movement matches authored PreventScatter control and 35 repeated hashes.",
+        "candidateRevision": "8374eb508dc9bfe6d63eccd7f44b54f8cf9cd540",
+        "limitation": "Scoped newly hit ordinary infantry already in water; land-origin active suppression, exceptional/aerial/transport states, native artwork and animation timing unqualified."
+      }
     },
     {
       "id": "B70",
