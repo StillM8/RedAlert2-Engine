@@ -444,10 +444,8 @@ test("actual land-bound capture checkpoint refuses unsupported active move and r
         let rejected="";try{strict.step(held.tick);}catch(e){rejected=String(e);}
         const infestation=world.objects.find(o=>o.id===a.host.id)!.traits.find(t=>t.key==="ParasiteableTrait")!.state as any;
         console.log("strict held land-bound refusal",rejected,JSON.stringify(infestation));
-        // Current organic rocking cooldown serializes to null; if that independent
-        // cadence defect is repaired, the opaque active movement still must refuse.
-        expect(rejected).toBe(Number.isSafeInteger(infestation.damageTickCooldown) && infestation.damageTickCooldown>=0
-            ?"Error: Cannot restore unit order task unclassified-plain-move":"Error: Invalid parasiteable state");
+        expect(infestation.damageTickCooldown).toBe(22);
+        expect(rejected).toBe("Error: Cannot restore unit order task unclassified-plain-move");
         expect(a.read()).toEqual(held);expect(captureWorldState(a.game)).toEqual(world);expect(captureExtensionState(a.game)).toEqual(extension);
         strict.dispose();strict=undefined;
         replay.worldState=undefined;replay.extensionState=undefined;

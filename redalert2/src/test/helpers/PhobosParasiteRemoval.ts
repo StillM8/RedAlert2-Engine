@@ -18,7 +18,7 @@ import {EventType} from "@/game/event/EventType";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 
 export interface ParasiteConfig {remove?:string; damage?:number; verses?:number; stock?:boolean; area?:boolean;
-    delay?:boolean; noOwner?:boolean; organic?:boolean; shield?:boolean; unqualifiedZero?:boolean; sonicFlag?:string; }
+    delay?:boolean; noOwner?:boolean; organic?:boolean; npatch?:boolean; rocker?:boolean; shield?:boolean; unqualifiedZero?:boolean; sonicFlag?:string; }
 export function parasiteRemovalBattle(cfg:ParasiteConfig={},resume?:Replay){
     const damage=cfg.damage??-20;
     const defs=rules.clone().mergeWith(new IniFile(`[VAN]
@@ -85,6 +85,7 @@ AG=yes
 [InfestWH]
 Parasite=yes
 Paralyzes=1
+${cfg.rocker?"Rocker=yes":""}
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 [CleanWH]
 ${cfg.sonicFlag!==undefined?"Sonic=yes\nNonprovocative="+cfg.sonicFlag:""}
@@ -145,7 +146,7 @@ Theater=SNOW
     const options={gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,
         superWeapons:true,humanPlayers:humans,aiPlayers:[]};
     const game=GameFactory.create(map as any,terrain,defs,art.clone().mergeWith(new IniFile("[DRONE]\nVoxel=yes\n[CLEANER]\nVoxel=yes")),
-        new IniFile(),new IniFile(),[],71,1,options as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",cfg.stock?"none":"0.4.0.2");
+        new IniFile(),new IniFile(),[],71,1,options as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",cfg.npatch?"extended-169":"none",cfg.stock?"none":"0.4.0.2");
     const blue=game.getPlayerByName("Blue"),amber=game.getPlayerByName("Amber");
     game.init(blue);game.start();
     const objects=game.world.getAllObjects() as any[],drone=objects.find(o=>o.name==="DRONE"),host=objects.find(o=>o.name==="VAN"),cleaner=objects.find(o=>o.name==="CLEANER");

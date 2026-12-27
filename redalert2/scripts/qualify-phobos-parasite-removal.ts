@@ -65,6 +65,17 @@ try{
     assert.equal(cured.infested,false);assert.equal(cured.moveDisabled,false);assert.equal(cured.droned,true);
     await press("Save battle");await press("Move treated vehicle");const moved=await trace(65);assert.deepEqual(moved[64].hostTile,[24,24]);
     await press("Cold-load battle");assert.deepEqual(await read(),cured);await press("Move treated vehicle");assert.deepEqual(await trace(65),moved);
+    const organicRows=[];
+    for(const cfg of [{stock:true},{stock:true,npatch:true},{}]){
+        await mount({...cfg,organic:true,rocker:true});await press("Attach drone to vehicle");
+        const attached=await read();assert.equal(attached.tick,3);assert.equal(attached.parasiteState.damageTickCooldown,34);
+        assert.equal(attached.hostHP,500);assert.equal(attached.droneSpawned,false);assert.equal(attached.moveDisabled,true);
+        await trace(34);const expiry=await read();assert.equal(expiry.tick,37);assert.equal(expiry.parasiteState.damageTickCooldown,0);
+        await press("Save battle");const future=await trace(76);
+        assert.deepEqual(future.filter((s:any,i:number)=>s.hostHP!==(i===0?500:future[i-1].hostHP)).map((s:any)=>[s.tick,s.hostHP]),[[38,492],[75,484],[112,476]]);
+        await press("Cold-load battle");assert.deepEqual(await read(),expiry);assert.deepEqual(await trace(76),future);
+        organicRows.push({cfg,expiry:expiry.tick,final:future[75].tick,hp:future[75].hostHP});
+    }
     await page.evaluate(()=>(window as any).closeParasiteRemoval());assert.deepEqual(errors,[]);
-    console.log("PASS: 22 authored offline Chromium skirmishes; actual infestation/removal, raw damage sign and Verses, retained repair and future damage, freed movement, stock/profile/owner controls and strict 145+145+65 continuation records. No external requests or page errors.",browser.version(),JSON.stringify({rows,healed,checkpoints,cured,moved:moved[64]}));
+    console.log("PASS: 25 authored offline Chromium skirmishes; actual infestation/removal, raw damage sign and Verses, retained repair and future damage, freed movement, stock/profile/owner controls and strict 145+145+65 continuation records plus three organic expiry checkpoints with 76 matching ticks each. No external requests or page errors.",browser.version(),JSON.stringify({organicRows,rows,healed,checkpoints,cured,moved:moved[64]}));
 }finally{await browser.close();}
