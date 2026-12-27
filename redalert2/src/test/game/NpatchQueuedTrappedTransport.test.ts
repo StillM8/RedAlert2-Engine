@@ -14,12 +14,13 @@ import {ActionsApi} from "@/game/api/ActionsApi";
 import {ActionFactory} from "@/game/action/ActionFactory";
 import {ActionFactoryReg} from "@/game/action/ActionFactoryReg";
 import {ActionQueue} from "@/game/action/ActionQueue";
+import {MoveState} from "@/game/gameobject/trait/MoveTrait";
 import {OrderType} from "@/game/order/OrderType";
 import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "../helpers/AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-function start(edition:NpatchEdition,paralyze=true,resume?:Replay) {
+function start(edition:NpatchEdition,paralyze=true,resume?:Replay,longShore=false) {
     const defs=rules.clone().mergeWith(new IniFile(`[General]
 HoverHeight=64
 HoverBob=0.1
@@ -125,11 +126,12 @@ Theater=SNOW
 [Units]
 0=Blue,TRAP,256,19,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
 1=Amber,VAN,256,22,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
-2=Amber,CLEANER,256,26,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
+2=Amber,CLEANER,256,${longShore?30:26},22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
 [Infantry]
-0=Amber,MECHANIC,256,25,22,1,Guard,0,None,0,0,0,0,0
+0=Amber,MECHANIC,256,${longShore?29:25},22,1,Guard,0,None,0,0,0,0,0
+${longShore?"1=Amber,MECHANIC,256,30,23,1,Guard,0,None,0,0,0,0,0":""}
 `);
-    for(const t of map.tiles) if(t && t.rx>=20&&t.rx<=23&&t.ry>=20&&t.ry<=24) t.tileNum=1;
+    for(const t of map.tiles) if(t && t.rx>=20&&t.rx<=(longShore?27:23)&&t.ry>=20&&t.ry<=24) t.tileNum=1;
     const terrain={getTileImage:(n:number)=>({terrainType:n===1?TerrainType.Water:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const modes=new GameModes(new IniFile("[Battle]\n0=Battle,Shore,fixture.ini,standard,yes"),()=>defs);
     const humans=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
@@ -140,6 +142,7 @@ Theater=SNOW
     const blue=game.getPlayerByName("Blue"),amber=game.getPlayerByName("Amber");game.init(blue);game.start();
     const trap=blue.getOwnedObjects().find(o=>o.name==="TRAP")!,host=amber.getOwnedObjects().find(o=>o.name==="VAN")!,rider=amber.getOwnedObjects().find(o=>o.name==="MECHANIC")!;
     const cleaner=amber.getOwnedObjects().find(o=>o.name==="CLEANER")!;
+    const otherRider=amber.getOwnedObjects().find(o=>o.name==="MECHANIC"&&o!==rider);
     const factory=new ActionFactory(),one=new ActionQueue(),two=new ActionQueue();new ActionFactoryReg().register(factory,game,blue.name);
     const replay=new Replay();replay.name="Queued trapped transport";replay.gameOpts=options;if(resume)replay.actionRecords=resume.actionRecords.map(r=>({...r}));
     const recorder=new ReplayRecorder(game,replay);
@@ -153,7 +156,7 @@ Theater=SNOW
     b.init();a.init();let active=b;const ba=new ActionsApi(game as any,factory,one,blue),aa=new ActionsApi(game as any,factory,two,amber);
     const step=(n=1)=>{while(n-->0)active.doGameTurn(game.currentTick*active.getTurnMillis());};
     const wait=(predicate:()=>boolean,label:string,max=300)=>{for(let i=0;i<max&&!predicate();i++)step();if(!predicate())throw Error(label+" "+JSON.stringify(read()));};
-    const read=()=>({tick:game.currentTick,hash:game.getHash(),tile:[host.tile.rx,host.tile.ry],zone:host.zone,hp:host.healthTrait.getHitPoints(),
+    const read=()=>({moveState:host.moveTrait.moveState,waypoint:host.moveTrait.captureState().currentWaypoint,position:[host.position.worldPosition.x,host.position.worldPosition.y,host.position.worldPosition.z],tick:game.currentTick,hash:game.getHash(),tile:[host.tile.rx,host.tile.ry],zone:host.zone,hp:host.healthTrait.getHitPoints(),
         disabled:host.moveTrait.isDisabled(),infected:host.parasiteableTrait.isInfested(),parasite:host.parasiteableTrait.getParasite()?.id??null,trap:trap.id,
         trapSpawned:trap.isSpawned,stationary:host.moveTrait.isIdle(),riderTasks:rider.unitOrderTrait.getTasks().map(t=>t.constructor.name),tasks:host.unitOrderTrait.getTasks().map(t=>t.constructor.name),rider:rider.id,
         hold:host.transportTrait.units.map(u=>u.id),queue:host.transportTrait.captureState().loadQueueUnitIds,shorePass:game.map.terrain.getPassableSpeed(host.tile,rider.rules.speedType,true,false)});
@@ -169,9 +172,11 @@ Theater=SNOW
     const attack=()=>{active=b;ba.orderUnits([trap.id],OrderType.Attack,host.id);};
     const clean=()=>{active=a;aa.orderUnits([cleaner.id],OrderType.Attack,host.id);wait(()=>!host.parasiteableTrait.isInfested(),"Actual repair evicts parasite");
         if(trap.isSpawned&&!trap.isDestroyed){active=b;ba.orderUnits([trap.id],OrderType.Move,18,20);step();active=a;}};
+    const ownMove=()=>{active=a;aa.orderUnits([host.id],OrderType.Move,29,22);};
+    const additionalBoard=()=>{if(!otherRider)throw Error("No second rider");active=a;aa.orderUnits([otherRider.id],OrderType.EnterTransport,host.id);};
     const fresh=()=>{active=a;aa.orderUnits([rider.id],OrderType.EnterTransport,host.id);};
     const save=()=>{const r=new Replay();Object.assign(r,{name:replay.name,gameOpts:options,actionRecords:replay.actionRecords.map(x=>({...x})),worldState:captureWorldState(game),extensionState:captureExtensionState(game)});r.finish(game.currentTick);return r.serialize();};
-    return {game,host,trap,rider,read,step,wait,queuedBoard,attack,clean,fresh,save,restore,dispose(){a.dispose();b.dispose();game.dispose();}};
+    return {game,host,trap,rider,otherRider,additionalBoard,read,step,wait,queuedBoard,attack,clean,fresh,ownMove,save,restore,dispose(){a.dispose();b.dispose();game.dispose();}};
 }
 function race(edition:NpatchEdition,paralyze=true){
     const g=start(edition,paralyze);try{
@@ -242,4 +247,112 @@ test("strict cold save still refuses the actual pending opaque queued callback, 
         expect(()=>b!.step(pending.tick)).toThrow(/Cannot restore unit order task unclassified-task/);
         expect(a.read()).toEqual(pending);expect(captureWorldState(a.game)).toEqual(world);expect(captureExtensionState(a.game)).toEqual(extension);
     }finally{a.dispose();b?.dispose();}
+},60000);
+
+// The B21 source prohibits a new embark order while already grabbed. It
+// does not specify cancellation of a previously legitimate running route.
+function runningApproach(g:ReturnType<typeof start>,direct=false){
+    g.step(20);const before=g.read();
+    expect(before.tile).toEqual([22,22]);expect(before.shorePass).toBe(0);expect(before.infected).toBe(false);
+    if(direct)g.ownMove();else g.fresh();
+    g.wait(()=>(g.read().waypoint?.rx??0)>=24&&g.read().moveState===MoveState.Moving,"second actual offshore waypoint",150);
+    const approach=g.read();
+    expect(approach.tile).toEqual([23,22]);expect(approach.waypoint).toMatchObject({rx:24,ry:22});
+    expect(approach.position[0]).toBeGreaterThan(before.position[0]);
+    expect(approach.shorePass).toBe(0);expect(approach.infected).toBe(false);
+    expect(approach.tasks).toEqual(direct?["MoveTask"]:["MoveTask","CallbackTask"]);
+    return approach;
+}
+function trapRunning(g:ReturnType<typeof start>){
+    g.attack();g.wait(()=>g.read().parasite===g.trap.id,"actual capture on second active waypoint",40);
+    const trapped=g.read();
+    expect(trapped.infected).toBe(true);expect(trapped.trapSpawned).toBe(false);
+    expect(trapped.moveState).toBe(MoveState.Moving);expect(trapped.shorePass).toBe(0);
+    return trapped;
+}
+function heldRunning(g:ReturnType<typeof start>,existing:unknown[]){
+    g.wait(()=>g.read().moveState===MoveState.ReachedNextWaypoint,"reach held offshore waypoint",60);
+    const held=g.read();
+    expect(held.tile).toEqual([24,22]);expect(held.shorePass).toBe(0);expect(held.disabled).toBe(true);
+    expect(held.hold).toEqual([]);expect(held.queue).toEqual([]);
+    expect(g.host.unitOrderTrait.getTasks()).toHaveLength(existing.length);
+    existing.forEach((t,i)=>expect(g.host.unitOrderTrait.getTasks()[i]).toBe(t));
+    return held;
+}
+function horizontal(r:ReturnType<ReturnType<typeof start>["read"]>){return [r.position[0],r.position[2]];}
+test("#169 already running legitimate embark stops on offshore waypoint; a new rider order cannot alter it",()=>{
+    const g=start("extended-169",true,undefined,true);
+    try{
+        expect(g.otherRider).toBeDefined();const approach=runningApproach(g),original=g.host.unitOrderTrait.getTasks().slice();
+        const trapped=trapRunning(g);const held=heldRunning(g,original);
+        expect(horizontal(held)).not.toEqual(horizontal(trapped));
+        g.additionalBoard();
+        for(let i=0;i<120;i++){
+            g.step();const r=g.read();
+            expect(horizontal(r)).toEqual(horizontal(held));expect(r.shorePass).toBe(0);
+            expect(r.parasite).toBe(g.trap.id);expect(r.hold).toEqual([]);expect(r.queue).toEqual([]);
+            expect(g.otherRider!.unitOrderTrait.getTasks()).toEqual([]);
+            original.forEach((t,j)=>expect(g.host.unitOrderTrait.getTasks()[j]).toBe(t));
+        }
+        g.clean();g.wait(()=>g.host.transportTrait.units.includes(g.rider),"legitimate prior shore task resumes after repair",300);
+        g.step(10);const resumed=g.read();
+        expect(resumed.hold).toEqual([g.rider.id]);expect(resumed.queue).toEqual([]);
+        expect(resumed.tasks).toEqual([]);expect(resumed.shorePass).toBeGreaterThan(0);
+        expect(g.otherRider!.isSpawned).toBe(true);
+        // That second rider can legitimately board, but only after a fresh request.
+        g.additionalBoard();g.wait(()=>g.host.transportTrait.units.includes(g.otherRider),"new legal boarding after release",300);
+        expect(g.read().hold).toEqual([g.rider.id,g.otherRider!.id]);
+        console.log("running approach",JSON.stringify({approach,trapped,held,resumed,final:g.read()}));
+    }finally{g.dispose();}
+},60000);
+
+test("stock prior accepted approach, ordinary own move and nonparalyzing capture retain existing behavior",()=>{
+    for(const [edition,paralyzes,direct] of [["none",true,false],["extended-169",true,true],["extended-169",false,false]] as const){
+        const g=start(edition,paralyzes,undefined,true);
+        try{
+            const approach=runningApproach(g,direct),original=g.host.unitOrderTrait.getTasks().slice();
+            const trapped=trapRunning(g);expect(trapped.disabled).toBe(paralyzes);
+            if(paralyzes){
+                const held=heldRunning(g,original);
+                g.step(100);expect(horizontal(g.read())).toEqual(horizontal(held));expect(g.read().parasite).toBe(g.trap.id);
+                g.clean();
+            }
+            g.wait(()=>direct?g.read().tasks.length===0&&g.read().shorePass>0:g.host.transportTrait.units.includes(g.rider),"prior accepted route reaches land",300);
+            g.step(10);
+            expect(g.read().hold).toEqual(direct?[]:[g.rider.id]);
+            expect(g.read().infected).toBe(!paralyzes);expect(g.read().shorePass).toBeGreaterThan(0);
+            console.log("running control",JSON.stringify({edition,paralyzes,direct,approach,trapped,done:g.read()}));
+        }finally{g.dispose();}
+    }
+},60000);
+
+test("record-only replay catches genuine active shore approach; strict cold save still refuses unsupported movement/callback",()=>{
+    const a=start("extended-169",true,undefined,true);let strict:typeof a|undefined,b:typeof a|undefined;
+    try{
+        const approach=runningApproach(a),world=captureWorldState(a.game),extension=captureExtensionState(a.game);
+        const order=world.objects.find(o=>o.id===a.host.id)!.traits.find(t=>t.key==="UnitOrderTrait")!.state as any;
+        expect(order.tasks.map(t=>t.type)).toEqual(["unclassified-plain-move","unclassified-task"]);
+        const saved=new Replay();saved.unserialize(a.save());expect(saved.actionRecords.length).toBeGreaterThanOrEqual(2);
+        strict=start("extended-169",true,saved,true);
+        let rejected="";try{strict.step(approach.tick);}catch(e){rejected=String(e);}
+        console.log("strict active approach refusal",rejected);
+        expect(rejected).toBe("Error: Cannot restore unit order task unclassified-plain-move");
+        expect(a.read()).toEqual(approach);expect(captureWorldState(a.game)).toEqual(world);expect(captureExtensionState(a.game)).toEqual(extension);
+        strict.dispose();strict=undefined;
+        saved.worldState=undefined;saved.extensionState=undefined;
+        b=start("extended-169",true,saved,true);b.step(approach.tick);
+        expect(b.read()).toEqual(approach);expect(captureWorldState(b.game)).toEqual(world);expect(captureExtensionState(b.game)).toEqual(extension);
+        const compare=(n:number)=>{for(let i=0;i<n;i++){a.step();b!.step();expect(a.read()).toEqual(b!.read());}};
+        a.attack();b.attack();compare(65);
+        expect(a.read().tile).toEqual([24,22]);expect(a.read().disabled).toBe(true);
+        a.additionalBoard();b.additionalBoard();compare(120);
+        expect(a.read().hold).toEqual([]);expect(a.read().tasks).toEqual(["MoveTask","CallbackTask"]);
+        a.clean();b.clean();expect(a.read()).toEqual(b.read());compare(220);
+        expect(a.read().hold).toEqual([a.rider.id]);expect(b.host.transportTrait.units[0]).toBe(b.rider);expect(b.rider).not.toBe(a.rider);
+        a.additionalBoard();b.additionalBoard();compare(150);
+        expect(a.read().hold).toEqual([a.rider.id,a.otherRider!.id]);
+        expect(b.host.transportTrait.units[1]).toBe(b.otherRider);
+        expect(captureWorldState(b.game)).toEqual(captureWorldState(a.game));expect(captureExtensionState(b.game)).toEqual(captureExtensionState(a.game));
+        console.log("paired active approach replay",approach.tick,a.read().tick);
+    }finally{a.dispose();strict?.dispose();b?.dispose();}
 },60000);
