@@ -7,6 +7,7 @@ import { GameModes } from "@/game/ini/GameModes";
 import { BoxedVar } from "@/util/BoxedVar";
 import { ActionsApi } from "@/game/api/ActionsApi";
 import { ActionFactory } from "@/game/action/ActionFactory";
+import { ActionType } from "@/game/action/ActionType";
 import { ActionFactoryReg } from "@/game/action/ActionFactoryReg";
 import { ActionQueue } from "@/game/action/ActionQueue";
 import { OrderType } from "@/game/order/OrderType";
@@ -188,8 +189,39 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
         // The receiver is Blue for both streams: Amber's genuine resign is a
         // remote-player action as it would be processed on this local peer.
         new ActionFactoryReg().register(factory,game,blue.name);
-        const turns=new SoloPlayTurnManager(game,owner,queue,undefined,{recordActions(){}});
-        turns.init();return {turns,api:new ActionsApi(game as any,factory,queue,owner)};
+        const remoteCampaignActor=campaign&&owner!==blue;
+        // This authored two-house qualification drives the scripted enemy
+        // through an explicit remote actor turn stream, never through the
+        // local-only solo campaign UI. Do not install a local selection sink
+        // on the synthetic remote turn manager.
+        const input=remoteCampaignActor?{dequeueAll:()=>queue.dequeueAll()}:queue;
+        const turns=new SoloPlayTurnManager(game,owner,input,undefined,{recordActions(){}});
+        turns.init();
+        const api=new ActionsApi(game as any,factory,queue,owner);
+        const orderUnits=(unitIds:number[],orderType:OrderType,targetId:number)=>{
+            if(!remoteCampaignActor){api.orderUnits(unitIds,orderType,targetId);return;}
+            if((orderType!==OrderType.Capture&&orderType!==OrderType.Occupy)||
+                !game.getWorld().hasObjectId(targetId))throw Error("Unsupported synthetic remote campaign order");
+            const playerId=game.getPlayerNumber(owner);
+            if(game.getPlayer(playerId)!==owner)throw Error("Remote actor identity mismatch");
+            const target=game.getObjectById(targetId);
+            // Same normal selection/order operands, serialized and decoded
+            // through the production action factory with canonical actor slot
+            // just as replay records are. The remote turn still runs all
+            // normal ownership/order validation and ticks.
+            const emit=(actionType:ActionType,configure:(action:any)=>void)=>{
+                const outgoing=factory.create(actionType);outgoing.player=owner;configure(outgoing);
+                const record={tick:game.currentTick,playerId,actionType,data:outgoing.serialize()};
+                const incoming=factory.create(record.actionType);incoming.unserialize(record.data);
+                incoming.player=game.getPlayer(record.playerId);
+                queue.push(incoming);
+            };
+            emit(ActionType.SelectUnits,a=>a.unitIds=unitIds);
+            emit(ActionType.OrderUnits,a=>{
+                a.orderType=orderType;a.target=game.createTarget(target,target.tile);
+            });
+        };
+        return {turns,api,orderUnits};
     };
     const b=controller(blue),a=controller(amber);let active=a;
     const tick=()=>active.turns.doGameTurn(game.currentTick*active.turns.getTurnMillis());
@@ -210,7 +242,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
             .sort((x:any,y:any)=>Math.hypot(x.tile.rx-obj.tile.rx,x.tile.ry-obj.tile.ry)-
                 Math.hypot(y.tile.rx-obj.tile.rx,y.tile.ry-obj.tile.ry))[0];
         if(!engineer)throw Error("No engineer");
-        a.api.orderUnits([engineer.id],OrderType.Capture,obj.id);
+        a.orderUnits([engineer.id],OrderType.Capture,obj.id);
         for(let i=0;i<200&&obj.owner!==amber;i++)tick();
         if(obj.owner!==amber)throw Error("Capture failed "+obj.name);
     };
@@ -241,7 +273,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
         for(const name of ["TECH","PLAIN","VETO","FOREIGNTECH"])capture(get(name));
         const sentries=amber.getOwnedObjects().filter(o=>o.name==="SENTRY");
         for(const sentry of sentries) {
-            a.api.orderUnits([sentry.id],OrderType.Occupy,get("URBAN").id);
+            a.orderUnits([sentry.id],OrderType.Occupy,get("URBAN").id);
             for(let i=0;i<150&&!get("URBAN").garrisonTrait.getOccupantsInEntryOrder().includes(sentry);i++)tick();
             if(!get("URBAN").garrisonTrait.getOccupantsInEntryOrder().includes(sentry))throw Error("Occupy failed");
         }

@@ -629,3 +629,17 @@ canonical ownership, task, exact hashes and zero selection-trigger
 side effects. This verifies the actual ordinary move and save/replay
 route through the DOM adapter, not all action-specific semantics,
 the full game renderer, original scenarios, native or stock multiplayer.
+
+
+The existing NPatch defeat-structures qualification includes a synthetic
+solo campaign control with Blue initialized as local but a separate
+scripted enemy Amber command stream. It must not invoke the local-only
+ActionsApi as Amber. The fixture now serializes the same Amber Capture
+and Occupy SelectUnits/OrderUnits operands through the production action
+factory, decodes them with the canonical remote player slot, and feeds
+the explicit synthetic remote turn manager; the latter does not install
+a UI selection sink. Its full campaign result is byte-for-byte unchanged
+from the preceding source, final tick 188 and hash 2637606302. All original
+NPatch gate assertions remain in place and the actual local ordinary-action
+guard has not been weakened. This is a test harness, not permission for
+a remote player to act through the shipping solo local UI API.
