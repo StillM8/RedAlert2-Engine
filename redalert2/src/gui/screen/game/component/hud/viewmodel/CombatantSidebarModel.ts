@@ -53,6 +53,8 @@ function applyCameoPriority(items: Array<{target: {rules: {cameoPriority?: numbe
     items.sort((a,b) => (b.target.rules.cameoPriority ?? 0) - (a.target.rules.cameoPriority ?? 0));
 }
 export class CombatantSidebarModel extends SidebarModel {
+    // Only tabs that gained, retained, or lost a special need a per-frame refresh.
+    private previousSpecialTabs = new Set<SidebarCategory>();
     player: any;
     rules: any;
     get credits(): number {
@@ -150,17 +152,13 @@ export class CombatantSidebarModel extends SidebarModel {
             .sort((a: any, b: any) => 1000 * (a.rules.rechargeTime - b.rules.rechargeTime) +
             a.name.charCodeAt(0) -
             b.name.charCodeAt(0));
-        const tab = this.tabs[SidebarCategory.Armory];
-        tab.needsUpdate = true;
-        // Specials may sort on either side of a techno. Keep in-progress
-        // production objects intact and refresh only special items.
-        const technos = tab.items.filter(item => item.target.type === SidebarItemTargetType.Techno);
-        const items = superWeapons
+        const itemsByTab = new Map<SidebarCategory, SidebarSpecialItem[]>();
+        superWeapons
             ?.filter((sw: any) => isAresSuperWeaponCameoVisible({
                 swShowCameo: sw.rules.ares?.swShowCameo,
                 swAutoFire: sw.rules.ares?.swAutoFire,
             }))
-            .map((sw: any) => {
+            .forEach((sw: any) => {
                 const status = superWeaponStatusToSidebarStatus.get(sw.status);
                 if (status === undefined) {
                     throw new Error(`Unhandled super weapon status "${sw.status}"`);
@@ -198,11 +196,22 @@ export class CombatantSidebarModel extends SidebarModel {
                         )
                         : undefined,
                 };
-                return item;
-            }) ?? [];
-        tab.items.splice(0, tab.items.length, ...items, ...technos);
-        applyCameoPriority(tab.items);
-        this.updateTabFlashing(tab);
+                const tabId = sw.rules.sidebarTabIndex ?? SidebarCategory.Armory;
+                const group = itemsByTab.get(tabId);
+                if (group) group.push(item);
+                else itemsByTab.set(tabId, [item]);
+            });
+        for (const tabId of new Set([...this.previousSpecialTabs, ...itemsByTab.keys()])) {
+            const tab = this.tabs[tabId];
+            // Keep production item identity/progress even if a special sorts
+            // between two queued items or the final grant in this tab disappears.
+            const technos = tab.items.filter(item => item.target.type === SidebarItemTargetType.Techno);
+            tab.items.splice(0, tab.items.length, ...(itemsByTab.get(tabId) ?? []), ...technos);
+            applyCameoPriority(tab.items);
+            this.updateTabFlashing(tab);
+            tab.needsUpdate = true;
+        }
+        this.previousSpecialTabs = new Set(itemsByTab.keys());
     }
     updateTabFlashing(tab: any) {
         tab.flashing = tab.items.some((item: any) => item.status === SidebarItemStatus.Ready);

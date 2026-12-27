@@ -932,7 +932,7 @@ export class Rules {
             if (!section) {
                 throw new Error("Missing rules section for superweapon type " + name);
             }
-            this.superWeaponRules.set(name, new SuperWeaponRules(id).readIni(section, this.general, this.combatDamage));
+            this.superWeaponRules.set(name, new SuperWeaponRules(id).readIni(section, this.general, this.combatDamage, this.phobosEdition));
         });
     }
     private buildWeaponsList(): void {

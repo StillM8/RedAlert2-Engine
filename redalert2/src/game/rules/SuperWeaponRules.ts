@@ -1,9 +1,12 @@
+import type { PhobosEdition } from '@/extensions/phobos/MissionVariables';
 import { SuperWeaponType } from '../type/SuperWeaponType';
 import { parseAresSuperWeaponDefinition, parseSuperWeaponType, type AresSuperWeaponDefinition } from '@/extensions/ares/AresSuperWeapons';
 import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresCameoPalette } from '@/extensions/ares/AresPcxCameos';
 export class SuperWeaponRules {
     public index: number;
     public cameoPriority = 0;
+    /** Sidebar presentation only; 1 is the stock arsenal tab. */
+    public sidebarTabIndex = 1;
     public disableableFromShell: boolean;
     public isPowered: boolean;
     public name: string;
@@ -27,11 +30,14 @@ export class SuperWeaponRules {
     constructor(index: number) {
         this.index = index;
     }
-    readIni(ini: any, general?: any, combatDamage?: any): this {
+    readIni(ini: any, general?: any, combatDamage?: any, phobosEdition: PhobosEdition = "none"): this {
         this.disableableFromShell = ini.getBool("DisableableFromShell");
         this.isPowered = ini.getBool("IsPowered", true);
         this.name = ini.name;
         this.cameoPriority = Math.trunc(ini.getNumber('CameoPriority', 0));
+        const rawTab = phobosEdition === "0.4.0.2" ? ini.getString("TabIndex").trim() : "";
+        const tab = /^[+-]?\d+$/.test(rawTab) ? Number(rawTab) : NaN;
+        this.sidebarTabIndex = tab >= 0 && tab <= 3 ? tab : 1;
         this.preClick = ini.getBool("PreClick");
         const preDependentId = ini.getString("PreDependent") || undefined;
         this.preDependent = parseSuperWeaponType(preDependentId);
