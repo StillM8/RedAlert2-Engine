@@ -90,6 +90,12 @@ export class GameFactory {
         mapFile.configurePhobosTriggerEdition?.(phobosEdition);
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
+        // Old replays and map-only campaign callers may bypass the menu adapter.
+        // Match the existing campaign provider-grant policy for construction too,
+        // without rewriting the caller's persisted skirmish preference.
+        if (campaignMode && gameOpts.superWeapons !== true) {
+            gameOpts = { ...gameOpts, superWeapons: true };
+        }
         const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules);
         for (const additionalRule of additionalRules) {
             mergeAresBountyRuleLayer(mergedRules, additionalRule);

@@ -1318,7 +1318,11 @@
       "item": "Campaign superweapon option isolation",
       "acceptance": "Disable skirmish superweapons, then start campaign; campaign-owned availability is unaffected.",
       "area": "campaign",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchCampaignShellIsolation.test.ts",
+        "notes": "NPatchExtended169CampaignShellIsolation.md"
+      }
     },
     {
       "id": "B77",

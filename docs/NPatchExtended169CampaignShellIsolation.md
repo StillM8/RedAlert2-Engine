@@ -1,0 +1,13 @@
+# NPatch Extended #169 B76: campaign shell option isolation
+
+Scope comes from the original maintainer's #169 bugfix audit, B76 (see [audit source and edition notes](NPatchCompatibilityAudit.md)): turning off superweapons in skirmish must not disable campaign-owned availability. The actual campaign menu already produced a true default at Batch36. Provider grants also already bypassed the false shell toggle in campaign. Two remaining entry points were inconsistent: a stale false override in the GameScreen launch adapter survived, and a direct campaign-mode GameFactory call (including a serialized legacy option) let Production reject a building that provided a DisableableFromShell special even though ownership would grant it. The underlying troop production gate, not a recreated native executable, is the defect reproduced here.
+
+The campaign adapter and authoritative GameFactory mode detection now normalize this single lobby-only flag true. The factory copies options when changing them; the caller's saved preference remains unchanged. No skirmish/network flag is rewritten, and the real owner/prerequisite/TechLevel/recharge rules are not overridden. This shared fix affects ordinary campaigns too and should carry a simulation compatibility marker in integration.
+
+## Independent synthetic evidence
+
+The exact same two-edition tests (Extended #169 and stock profile) instantiate an offline skirmish with the switch disabled, serialize the shipping PreferredHostOpts, use the actual CampaignSelectionScreen launch, and adapt it with the stale override. Skirmish provider construction/queue and associated special remain disabled, ordinary non-disableable provider remains available, and the first campaign menu launch was already enabled on baseline. Test-only on exact Batch36 reproduces four failures at the stale-adapter and actual production gates.
+
+The direct campaign fixture uses false through the real GameFactory, remains recognized as campaign, waits for authored production enable, then pays 120 and places the building through normal commands. Campaign player receives the special only once it has an actual provider; an authored TechLevel -1 control still cannot be produced. The fixture saves and serializes the actual two recorded production actions and a strict world/extension checkpoint, restores into a new game, reaches equal hashes and successfully activates the special once, with matching post-action hashes. The original stale caller option remains false. No original assets, native/reference install, full campaign, AI or online session claims.
+
+Run `bun test --timeout 60000 src/test/game/NpatchCampaignShellIsolation.test.ts` in redalert2.

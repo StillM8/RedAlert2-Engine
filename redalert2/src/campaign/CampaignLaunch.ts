@@ -123,6 +123,8 @@ export function campaignLaunchToGameOptions(
     return {
         ...defaultGameOptions(launch),
         ...overrides,
+        // The lobby's superweapon toggle is not a campaign option.
+        superWeapons: true,
         mapName: overrides.mapName ?? launch.mapFile,
         mapTitle: overrides.mapTitle ?? launch.presentation.title,
         buildOffAlly: overrides.buildOffAlly ?? launch.buildOffAlly,
