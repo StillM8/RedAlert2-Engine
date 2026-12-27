@@ -11,4 +11,3 @@ export function startNpatchIronCurtainTargeting(cfg:PenetrationConfig={},resume?
     const issue=(target:any,force=false)=>b.actions.orderUnits([actor.id],force?OrderType.ForceAttack:OrderType.Attack,target.id);
     return {...b,actor,subject,fort,plain,order,issue};
 }
-
