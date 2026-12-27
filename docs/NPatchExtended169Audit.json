@@ -779,7 +779,15 @@
       "item": "Beam origin and metadata",
       "acceptance": "Check secondary/other weapon beam origin and its actual authored damage/warhead; #170 separately corrects another residual.",
       "area": "combat/presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBeamMetadata.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-beam-metadata.ts",
+        "notes": "NPatchExtended169BeamMetadata.md",
+        "scope": "Evidence only: real ordinary authored in-game primary/secondary/elite-secondary laser/radbeam/electric bolt with distinct actual selected weapon/projectile/warhead identities in WeaponFire/InflictDamage/WarheadDetonate, distinct simulated HP results, exact selected emitter/visual geometry origins and distinct laser pixel-offset controls. Actual per-style GPU origin/midpoint pixels, stock controls,1200 render/no-render and320 paired #169/stock tick traces equal. Existing runtime correct.",
+        "candidateRevision": "615e7255436b7a71b42a0997b7732d116a98b416",
+        "limitation": "Ordinary authored direct visual origins and existing metadata only; special prism/compound, native style/terminal segment and separate #170 residual unqualified."
+      }
     },
     {
       "id": "B15",
@@ -1340,7 +1348,15 @@
       "item": "Passenger shoreline audio",
       "acceptance": "Riding amphibious transport does not trigger passenger's own enter/leave-water audio.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPassengerShoreline.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-passenger-shoreline.ts",
+        "notes": "NPatchExtended169PassengerShoreline.md",
+        "scope": "Evidence only: actual open-topped armed amphibious carrier boards rider at15 and held16, 307 carried limbo/unspawn/renderer absent samples, real proxy weapon active; land-water-land carrier movement and independent swimmer own enter/leave cues while rider silent, actual leave322/fresh renderer323, rider independently swims and gives only its own enter327/leave404. Actual production RenderableManager/WorldScene/Infantry.update and WorldSound/SoundHandler symbolic sink; closed/stock controls,442 steps/case. No actual audio or runtime edit.",
+        "candidateRevision": "d485f026b27f33fb88fa3fe00e79b00671cb2300",
+        "limitation": "Authored ordinary open-topped/closed amphibious carrier and rider, synthetic symbolic cues only; actual native/retail sound, nested/airborne/unload-into-water exceptional and full lobby/HUD unqualified."
+      }
     },
     {
       "id": "B52",
@@ -1664,7 +1680,15 @@
       "item": "NavalTargeting=6 water tile",
       "acceptance": "Reject attacks against empty water cell for this nominal targeting mode.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEmptyWaterTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-empty-water-targeting.ts",
+        "notes": "NPatchExtended169EmptyWaterTargeting.md",
+        "scope": "Evidence only: actual ordinary authored NavalTargeting=6 refuses AttackOrder on empty water and occupied water object/raw cell; Ctrl pointer chooses Move, serialized Attack/ForceAttack recorded but normal nonattack priority fallback MoveTask equals explicit Move wire 65 tick hashes per case, not idle; no shots/HP change. Mode5 water and mode6 land actual eligible attacks and damage. Both #169 and stock,46 offline games and1560 equal hashes. No runtime edit.",
+        "candidateRevision": "450096d588211aceb8625b1e2f60203d0cff3479",
+        "limitation": "Ordinary authored clear/occupied water and land cases, not no command admission or all targeting; bridge/submerged/air/special weapon/native parity unqualified."
+      }
     },
     {
       "id": "B73",
