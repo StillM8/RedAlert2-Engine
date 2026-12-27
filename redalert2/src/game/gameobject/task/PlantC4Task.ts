@@ -1,6 +1,8 @@
 import { hasAresSabotageCharge } from "@/game/gameobject/trait/AresSaboteurTrait";
 import { GameSpeed } from "@/game/GameSpeed";
 import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
+import { RadarTrait } from "@/game/trait/RadarTrait";
+import { RadarEventType } from "@/game/rules/general/RadarRules";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class PlantC4Task extends EnterBuildingTask {
     constructor(game: any, target: any, private readonly forceAttack = false) {
@@ -25,10 +27,24 @@ export class PlantC4Task extends EnterBuildingTask {
         const chargeTime = Math.floor(60 *
             this.game.rules.combatDamage.c4Delay *
             GameSpeed.BASE_TICKS_PER_SECOND);
+        const alreadyCharged = this.target.c4ChargeTrait.hasCharge();
         this.target.c4ChargeTrait.setCharge(chargeTime, {
             player: e.owner,
             obj: e,
         });
+        // #169 B81: C4 entry does not use the normal warhead damage path,
+        // so a newly armed hostile charge needs the existing owner warning.
+        // Do not report a failed/repeated entry or bridge demolition, and
+        // preserve the normal radar suppression window and audience.
+        const owner = this.target.owner;
+        if (this.game.rules?.npatchEdition === "extended-169" &&
+            !alreadyCharged && this.target.c4ChargeTrait.hasCharge() &&
+            e.isInfantry() && owner?.isAi === false && owner.isCombatant() &&
+            !this.game.areFriendly(e, this.target) && !this.target.cabHutTrait &&
+            !this.target.rules.canBeOccupied && !this.target.rules.needsEngineer) {
+            this.game.traits.get(RadarTrait).addEventForPlayer(
+                RadarEventType.BaseUnderAttack, owner, this.target.tile, this.game);
+        }
         this.game.events.dispatch(new EnterObjectEvent(this.target, e));
         return false;
     }
