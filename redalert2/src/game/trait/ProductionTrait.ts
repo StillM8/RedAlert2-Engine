@@ -1,3 +1,4 @@
+import { phobosOwnedGroupQueueExcess } from "@/extensions/phobos/BuildLimitGroup";
 import { NotifyTick } from "@/game/trait/interface/NotifyTick";
 import { NotifyUnspawn } from "@/game/trait/interface/NotifyUnspawn";
 import { NotifyOwnerChange } from "@/game/trait/interface/NotifyOwnerChange";
@@ -39,6 +40,7 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
     [NotifyTick.onTick](gameState: any): void {
         for (const combatant of gameState.getCombatants()) {
             for (const queue of combatant.production.getAllQueues()) {
+                this.trimPhobosOwnedGroupQueue(queue, combatant);
                 this.tickQueue(queue, combatant, gameState);
             }
         }
@@ -246,6 +248,21 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
         }
         if (hasProgress) {
             queue.notifyUpdated();
+        }
+    }
+    /** Native group cameo checks can trim reservations. Mirror this on
+     * deterministic simulation ticks, never from the UI availability query.
+     * The normal tail-removal operation preserves the paid head if any
+     * quantity survives; otherwise refund the removed record once. */
+    private trimPhobosOwnedGroupQueue(queue:ProductionQueue,player:any):void {
+        if(this.rules.phobosEdition!=="0.4.0.2"||!queue.currentSize||
+            player.production?.productionEnabled===false||player.productionEnabled===false)return;
+        for(const item of queue.getAll()){
+            const excess=phobosOwnedGroupQueueExcess(item.rules,player,this.rules,queue);
+            if(!excess)continue;
+            const refund=excess===item.quantity?item.creditsSpent:0;
+            queue.pop(item.rules,excess);
+            player.credits+=refund;
         }
     }
     private ensurePrerequisites(player: any): void {
