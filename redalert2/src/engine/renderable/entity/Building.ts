@@ -31,6 +31,7 @@ import * as AlphaRenderable from "@/engine/renderable/AlphaRenderable";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as MathUtils from "@/engine/gfx/MathUtils";
 import * as THREE from "three";
+import { getNpatchSensorPlacementRadius } from "@/extensions/npatch/SensorPlacementRadius";
 import { getLaserFenceArtFrame } from "@/extensions/ares/AresLaserFences";
 import { getAresFirestormWallFrameIndex, isAresFirestormActive } from "@/extensions/ares/AresFirestorm";
 const d = ShpBuilder;
@@ -912,17 +913,7 @@ export class Building {
         }
         if (this.gameObject.primaryWeapon ||
             this.gameObject.rules.hasRadialIndicator) {
-            // Antares' RadialIndicatorRadius overrides the radius the game
-            // picks automatically; without it the automatic radius applies,
-            // which is the behaviour vanilla ships.
-            const authoredRadius = this.gameObject.rules.aresAntaresType?.radialIndicatorRadius;
-            a =
-                (typeof authoredRadius === "number" && Number.isFinite(authoredRadius)
-                    ? authoredRadius
-                    : undefined) ??
-                    this.gameObject.psychicDetectorTrait?.radiusTiles ??
-                    this.gameObject.gapGeneratorTrait?.radiusTiles ??
-                    this.gameObject.primaryWeapon?.range;
+            a = this.getRangeCircleRadius();
             if (a) {
                 a = this.rangeCircle = this.createRangeCircle(a) as any;
                 let e = (this.rangeCircleWrapper = new THREE.Object3D());
@@ -1143,6 +1134,17 @@ export class Building {
                     Math.cos(this.camera.rotation.y)) * g.Coords.ISO_WORLD_SCALE),
             r.updateMatrix(),
             { turret: r, turretRot: s });
+    }
+    getRangeCircleRadius(): number | undefined {
+        // Keep explicit Antares' RadialIndicatorRadius authoritative.
+        const authoredRadius = this.gameObject.rules.aresAntaresType?.radialIndicatorRadius;
+        return (typeof authoredRadius === "number" && Number.isFinite(authoredRadius)
+            ? authoredRadius
+            : undefined) ??
+            getNpatchSensorPlacementRadius(this.rules.npatchEdition, this.gameObject.rules) ??
+            this.gameObject.psychicDetectorTrait?.radiusTiles ??
+            this.gameObject.gapGeneratorTrait?.radiusTiles ??
+            this.gameObject.primaryWeapon?.range;
     }
     createRangeCircle(e) {
         var t = e * g.Coords.getWorldTileSize();
