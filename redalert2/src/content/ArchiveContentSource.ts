@@ -758,8 +758,10 @@ async function extractOneArchive(
                 }
             }
         }
-        for (const [key, file] of localFiles) {
-            merged.files.set(key, file);
+        // localFiles uses archive paths to verify extraction against the listing.
+        // Across archives, only the final game-relative namespace is shared.
+        for (const file of localFiles.values()) {
+            merged.files.set(gamePathKey(file.path), file);
         }
         report(onProgress, `Extracted ${localFiles.size} files from ${label}`);
     }

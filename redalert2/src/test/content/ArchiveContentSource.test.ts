@@ -204,6 +204,42 @@ describe("browser archive content extraction", () => {
         expect(source.disposeCount).toBe(1);
     });
 
+    test("rejects duplicate game-relative files from differently wrapped ZIPs", async () => {
+        const source = sourceFromFixtures([
+            { name: "a.zip", entries: { "Release/INI/Rules.ini": "first" } },
+            { name: "b.zip", entries: { "Update/ini/RULES.ini": "second" } },
+        ]);
+        await expect(extractArchiveContentSource(source, undefined, {
+            createModule: createRealModule,
+        })).rejects.toThrow(/collision.*ini\/RULES.ini.*a\.zip.*b\.zip/i);
+        expect(source.disposeCount).toBe(1);
+    });
+
+    test("rejects a file and directory at the same unwrapped game path", async () => {
+        const source = sourceFromFixtures([
+            { name: "a.zip", entries: { "Release/INI": "file" } },
+            { name: "b.zip", entries: { "Update/ini/extra.ini": "nested" } },
+        ]);
+        await expect(extractArchiveContentSource(source, undefined, {
+            createModule: createRealModule,
+        })).rejects.toThrow(/collision.*INI.*a\.zip.*directory.*b\.zip/i);
+        expect(source.disposeCount).toBe(1);
+    });
+
+    test("does not confuse a stripped wrapper with a later authored directory", async () => {
+        const { result } = await extract([
+            { name: "a.zip", entries: { "Release/rules.ini": "at root" } },
+            { name: "b.zip", entries: { "Release/rules.ini": "nested", "extra.ini": "at root too" } },
+        ]);
+        try {
+            expect(result.files.map((f) => f.path)).toEqual(["extra.ini", "Release/rules.ini", "rules.ini"]);
+            expect(await sourceText(result, "rules.ini")).toBe("at root");
+            expect(await sourceText(result, "Release/rules.ini")).toBe("nested");
+        } finally {
+            result.dispose();
+        }
+    });
+
     test("rejects extraction failures and cleans temporary files", async () => {
         const bytes = zipBytes({ "bad.txt": "hello" });
         bytes[30 + "bad.txt".length] ^= 1;
