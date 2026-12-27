@@ -449,7 +449,7 @@ export class CombatantUi {
             action.orderType = orderType;
             action.target = target;
         });
-        this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType);
+        this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType, target);
     }
     private queueOrders(paths: any[]): void {
         if (!paths.length) {
