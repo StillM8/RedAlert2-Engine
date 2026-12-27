@@ -52,7 +52,7 @@ async function actualTerminal(kind:"stock"|"lan"|"campaign"){
     if(!route)throw Error("Terminal score route missing: "+kind);
     return {params:route.params,source,game,local,left,dispose(){game.onEnd.unsubscribe(handle);source.dispose();}};
 }
-async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"none"){
+async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only"){
     const vfs=await Engine.initVfs(undefined,console,GAME_PROFILES.yr);
     const archive=new MemArchive();
     const images=new Map<string,ShpFile>(),palettes=new Map<string,Palette>();
@@ -67,7 +67,7 @@ async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"non
     // Because both score images use the authored multiplayer palette, add
     // the two distinct indices to the same wholly synthetic palette.
     const common=paletteForIndex(2,[60,4,3]);common.set([7,18,57],3*3);
-    if(mode!=="none"){
+    if(mode!=="none"&&mode!=="mission-only"){
         addImage(fallback,4);addPalette(fallbackPal,4,[1,56,7]);
     }
     if(mode==="all"||mode==="no-mission"||mode==="no-match"){
@@ -75,7 +75,8 @@ async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"non
         archive.addFile(VirtualFile.fromBytes(common,customPal));
         palettes.set(customPal,Palette.fromVirtualFile(VirtualFile.fromBytes(common,customPal)));
     }
-    if(mode==="all"||mode==="no-match")addImage(mission,3);
+    if(mode==="no-palette")addImage(custom,2);
+    if(mode==="all"||mode==="no-match"||mode==="no-palette"||mode==="mission-only")addImage(mission,3);
     vfs.addArchive(archive,"authored-score-art.mix");
     // Confirm selected assets exist in the real asset graph (renderer
     // resources are decoded using the same authored bytes).
@@ -91,7 +92,7 @@ function readPixels(renderer:any){
     return {count,error:gl.getError()};
 }
 
-(window as any).runCampaignScoreBackground=async(kind:"stock"|"lan"|"campaign",mode:"all"|"no-mission"|"no-match"|"fallback"|"none")=>{
+(window as any).runCampaignScoreBackground=async(kind:"stock"|"lan"|"campaign",mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only")=>{
     const live=await actualTerminal(kind),assets=await authoredAssets(mode);
     const descriptor=live.local.country.sideDefinition;
     if(descriptor?.campaignScore?.background!==mission||descriptor?.multiplayerScoreBackground!==custom)

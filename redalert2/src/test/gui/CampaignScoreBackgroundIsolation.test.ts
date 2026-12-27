@@ -50,3 +50,45 @@ test("actual ScoreScreen isolates authored mission background across campaign ->
         expect(await enter(campaign,true,launch)).toEqual({image:"fixture-mission.shp",palette:"fixture-score.pal"});
     }finally{await score.onLeave();campaign.dispose();skirmish.dispose();lan.dispose();(Engine as any).vfs=before;}
 });
+
+// A campaign image may outlive the optional authored multiplayer palette.
+// A half-pair cannot render, and must not prevent the score table/continuation.
+test("campaign score requires its existing image and palette pair before fallback",async()=>{
+    const before=Engine.vfs;
+    const run=startBranchingCampaign(undefined,undefined,1,s=>s,{edition:"none",rulesOverlay:overlay});
+    let selected:any,rendered=0,buttons:any[]=[];
+    const screen=new ScoreScreen({get:(key:string)=>key},{render(node:any){
+        const sprite=node.props.children.find((n:any)=>n?.type==="sprite");
+        selected=sprite?{image:sprite.props.image,palette:sprite.props.palette}:null;
+        if(selected&&(!Engine.vfs.fileExists(selected.image)||!Engine.vfs.fileExists(selected.palette)))
+            throw Error("Missing selected score image/palette");
+        rendered++;
+        return [{}];
+    }},undefined,undefined,{catalog:campaignCatalog});
+    screen.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,
+        setSidebarButtons:(b:any[])=>buttons=b});
+    try{
+        run.select("alternate");run.step(100);expect(run.game.status).toBe(2);
+        const launch=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"});
+        async function enter(fallback:boolean,customPalette:boolean){
+            const fixture=new VirtualFileSystem(undefined,{info:noop,warn:noop,error:noop}),archive=new MemArchive();
+            archive.addFile(VirtualFile.fromBytes(shpScreen(2,2,2),"fixture-mission.shp"));
+            if(fallback){
+                archive.addFile(VirtualFile.fromBytes(shpScreen(2,2,2),"mpascrnl.shp"));
+                archive.addFile(VirtualFile.fromBytes(paletteForIndex(2,[12,34,56]),"mpascrn.pal"));
+            }
+            if(customPalette)archive.addFile(VirtualFile.fromBytes(paletteForIndex(2,[12,34,56]),"fixture-score.pal"));
+            fixture.addArchive(archive,"synthetic-score-pair.mix");(Engine as any).vfs=fixture;
+            await screen.onEnter({game:run.game,localPlayer:run.local,singlePlayer:true,tournament:false,
+                campaignLaunch:launch,campaignState:run.game.getCampaignState()});
+            expect(buttons.map(b=>b.label)).toEqual(["GUI:NextMission"]);
+            await screen.onLeave();return selected;
+        }
+        expect(await enter(true,false)).toEqual({image:"mpascrnl.shp",palette:"mpascrn.pal"});
+        expect(await enter(false,false)).toBeNull();
+        // The genuine complete campaign image/palette pair still wins
+        // even when no ordinary match image or default art exists.
+        expect(await enter(false,true)).toEqual({image:"fixture-mission.shp",palette:"fixture-score.pal"});
+        expect(rendered).toBe(3);
+    }finally{await screen.onLeave();run.dispose();(Engine as any).vfs=before;}
+});

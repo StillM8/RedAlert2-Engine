@@ -14,14 +14,15 @@ try{
     });
     await context.routeWebSocket("**/*",r=>{blocked.push(r.url());r.close();});
     const cases=[["stock","all","match"],["lan","all","match"],["campaign","all","mission"],
-        ["campaign","no-mission","match"],["stock","no-match","fallback"],["stock","fallback","fallback"],["stock","none",null]];
+        ["campaign","no-mission","match"],["stock","no-match","fallback"],["stock","fallback","fallback"],["stock","none",null],
+        ["campaign","no-palette","fallback"],["campaign","mission-only",null],["stock","no-palette","fallback"]];
     const failures:string[]=[];
     for(const [kind,mode,expected] of cases){
         const p=await context.newPage();p.on("pageerror",e=>errors.push(String(e)));
         await p.goto(origin);await p.waitForFunction(()=>typeof(window as any).runCampaignScoreBackground==="function");
-        const r=await p.evaluate(([k,m])=>(window as any).runCampaignScoreBackground(k,m),[kind,mode]);
-        console.log(JSON.stringify({expected,...r}));
         try{
+            const r=await p.evaluate(([k,m])=>(window as any).runCampaignScoreBackground(k,m),[kind,mode]);
+            console.log(JSON.stringify({expected,...r}));
             const names:any={match:"authored-match.shp",mission:"authored-mission.shp",fallback:"mpascrnl.shp"};
             assert.equal(r.selected?.image??null,expected?names[expected]:null);
             assert.equal(r.selected?.palette??null,expected==="fallback"?"mpascrn.pal":expected?"authored-score.pal":null);
@@ -35,7 +36,7 @@ try{
             if(kind==="stock")assert.equal(r.roster,"1/1");
             if(kind==="lan")assert.equal(r.roster,"2/0");
             assert.equal(r.left,kind==="lan"?1:0);assert.equal(r.reports,kind==="lan"?1:0);
-        }catch(e){failures.push(kind+"/"+mode+": "+String(e));}
+        }catch(e){failures.push(kind+"/"+mode+": "+String(e));console.log(JSON.stringify({kind,mode,error:String(e)}));}
         await p.close();
     }
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);assert.deepEqual(failures,[]);

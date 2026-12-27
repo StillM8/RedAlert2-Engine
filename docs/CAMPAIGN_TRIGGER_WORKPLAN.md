@@ -1169,3 +1169,40 @@ Run from redalert2/:
 `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
 No audio is played or generated. This is not a full native renderer,
 retail asset, live LAN or platform qualification.
+
+### Campaign score background requires a complete image/palette pair (Batch58)
+
+Batch57 qualified campaign-only background selection but intentionally left
+its palette policy untouched. An authored campaign score SHP is paired with
+the existing selected multiplayer score palette. Checking only for the
+campaign image allowed a missing authored palette to reach the JSX sprite
+renderer, which throws for the missing palette before rendering the result
+table. An ordinary match already checked both members of its image/palette
+pair.
+
+The campaign candidate now uses the same existing pair-availability check
+as ordinary score art. If the selected authored palette is missing, a
+complete ordinary fallback pair is used; if none exists, the score table
+and navigation still render without a background. A campaign image is
+never silently recolored with an unrelated fallback palette. A complete
+campaign pair still takes precedence, including when no ordinary image
+exists. Scope is missing asset files, not malformed images, malformed
+palettes, transition art or music. No game, replay, outcome or navigation
+logic changed.
+
+The extended authored offline Chromium score gate uses actual terminal
+campaign score routing, actual ScoreScreen/ScoreTable and production JSX
+SHP/palette/WebGL sprite rendering. Two new campaign cases retain the
+mission image but omit its authored palette, with and without a complete
+fallback pair. The former must show only the fallback graphic (384 green
+pixels); the latter must show no sprite, while both still display the
+actual result and route Next Mission to the authored river scenario. A
+stock game with an incomplete authored pair remains an ordinary fallback
+control, and all seven Batch57 cases remain in the gate. The focused
+campaign test additionally retains the mission pair alone to establish
+that the ordinary image is not necessary.
+
+Run from redalert2/:
+`bun test src/test/gui/CampaignScoreBackgroundIsolation.test.ts`
+and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
+No retail assets or audio, native rendering or live transport are used.
