@@ -14,7 +14,9 @@ export function captureNpatchGarrisonFiringAttribution(
 ): GarrisonFiringAttribution | undefined {
     if (edition !== "extended-169" || !isOrdinaryGarrisonWeaponHost(host) ||
         weapon?.type !== WeaponType.Primary || host.armedTrait?.primaryWeapon !== weapon ||
-        weapon.rules?.spawner || weapon.rules?.limboLaunch || weapon.warhead?.rules?.sonic ||
+        weapon.rules?.spawner || weapon.rules?.limboLaunch || weapon.rules?.isSonic ||
+        weapon.rules?.isMagBeam || weapon.rules?.aresWeaponVisuals?.waveIsLaser ||
+        weapon.rules?.aresWeaponVisuals?.waveIsBigLaser || weapon.warhead?.rules?.sonic ||
         weapon.warhead?.rules?.temporal || weapon.warhead?.rules?.parasite ||
         weapon.warhead?.rules?.mindControl || weapon.warhead?.rules?.isLocomotor ||
         weapon.warhead?.rules?.nukeMaker) return undefined;
