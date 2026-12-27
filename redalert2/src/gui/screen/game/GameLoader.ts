@@ -1,3 +1,4 @@
+import { resolveNpatchWaterBodyArt } from "@/extensions/npatch/WaterArt";
 import { readCnCNetSessionFromVfs } from "@/network/cncnet/CnCNetSpawnIni";
 import { IniFile } from '@/data/IniFile';
 import { DataStream } from '@/data/DataStream';
@@ -539,6 +540,8 @@ export class GameLoader {
                 const filesToAdd: string[] = [];
                 if (obj.type !== ObjectType.Building) {
                     filesToAdd.push(`${imageName}.vxl`);
+                    const waterArt = resolveNpatchWaterBodyArt(rules, art, obj, artObj);
+                    if (waterArt) filesToAdd.push(`${waterArt.imageName.toLowerCase()}.vxl`);
                     if (obj.spawns && obj.noSpawnAlt) {
                         filesToAdd.push(`${imageName}wo.vxl`);
                     }

@@ -438,13 +438,20 @@
       "item": "AlternateOnWaterArt",
       "acceptance": "Use alternate image on actual water surface; exclude hovering above water; check simple-deployer conflict.",
       "area": "presentation",
-      "status": "missing-key-reader",
+      "status": "scoped-test-candidate",
       "keyInspection": [
         {
           "symbol": "AlternateOnWaterArt",
           "matchingProductionLinesAtBaseline": 0
         }
-      ]
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchWaterArt.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-water-art.ts",
+        "notes": "NPatchExtended169WaterArt.md",
+        "scope": "Exact profile VXL body art resolves referenced UnloadingClass Art.Image; water surface not hovering, landed/bridge/air/land default controls, visible WebGL pixels with authored shapes and unchanged world fingerprints.",
+        "limitation": "Partial only: #171 naming corroboration, not native #169 proof. SHP, turret/rotor, actual shore traversal/shipyard, deploy/harvester conflicts and native resource naming unqualified."
+      }
     },
     {
       "id": "F19",
@@ -1491,8 +1498,8 @@
     }
   ],
   "counts": {
-    "missing-key-reader": 1,
-    "scoped-test-candidate": 40,
+    "missing-key-reader": 0,
+    "scoped-test-candidate": 41,
     "shared-route-unqualified": 0,
     "unqualified": 83
   },

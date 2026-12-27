@@ -599,6 +599,7 @@ export class TechnoRules extends ObjectRules {
     declare hasRadialIndicator: boolean;
     declare harvester: boolean;
     declare unloadingClass: string;
+    declare alternateOnWaterArt: boolean;
     declare dock: string[];
     declare radar: boolean;
     declare radarInvisible: boolean;
@@ -1267,6 +1268,7 @@ export class TechnoRules extends ObjectRules {
         this.hasRadialIndicator = this.ini.getBool("HasRadialIndicator");
         this.harvester = this.ini.getBool("Harvester");
         this.unloadingClass = this.ini.getString("UnloadingClass");
+        this.alternateOnWaterArt = this.type === ObjectType.Vehicle && this.ini.getBool("AlternateOnWaterArt");
         this.dock = this.ini.getArray("Dock");
         this.radar = this.ini.getBool("Radar");
         this.radarInvisible = this.ini.getBool("RadarInvisible");
