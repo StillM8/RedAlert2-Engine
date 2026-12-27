@@ -1248,3 +1248,56 @@ Run from redalert2/:
 and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
 All art is independently authored synthetic data. This is not a full
 retail campaign visual, native/platform or live-network qualification.
+
+### Use complete documented default Ares campaign score artwork (Batch60)
+
+The [pinned Ares score screen page](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/sidescountries/scorescreens.txt)
+specifies campaign background/palette defaults for the first two sides
+and all remaining sides. Previously ScoreScreen considered only an
+explicit campaign image; a complete default pair in the VFS was
+ignored, even with an explicitly authored campaign palette. Actual
+authored campaign scores consequently used unrelated ordinary art.
+
+The campaign-only selector now resolves the documented filename pairs
+by authored side order: first `ascrbkmd.shp`/`ascore.pal`, second
+`sscrbkmd.shp`/`sscore.pal`, others
+`sycrbkmd.shp`/`yscore.pal`. The existing legacy side adapter is
+used if no usable side index/order exists. A palette-only declaration
+can pair with its side's existing default image. Explicit image or
+palette declarations remain authoritative: a missing explicit asset
+does not fall back to another campaign image or recolor the default
+image with an ordinary palette. If an authored campaign image omits
+its palette, prefer its documented default palette when the pair
+exists; retain the previous implicit ordinary-palette path only for
+that older authored-image case when the default pair is unavailable.
+When there is no complete candidate campaign pair, ordinary complete
+pairs or the score table alone retain the prior fallback policy.
+Ordinary matches do not resolve campaign defaults. No simulation,
+score result, navigation, replay, transition or theme code changed.
+
+The new asset-free Chromium gate mounts tiny independently authored
+SHP and palette bytes under the documented names, including other-side
+decoys, so selection is observable through the production lazy VFS,
+JSX sprite decoding and WebGL pixels. Real authored terminal campaigns
+with GDI, Nod and a custom fourth side reach ScoreScreen through the
+actual GameScreen handler; the custom side's authored order is 3.
+Baseline used ordinary art (384 red pixels) for each complete default
+pair and the palette-only authored campaign. The corrected selector
+must render the respective default pair, and a distinct explicit
+palette on the default image when present. Controls include missing
+image with explicit palette present, missing explicit palette with
+default palette present, missing default image/palette, explicit
+image-only legacy palette fallback, missing explicit image with an
+existing default pair, no complete pair, and genuine stock/2-human
+non-solo controls. Each uses the real result view and click callback
+for its original Next Mission or Continue destination. Prior
+Batch57–59 authored explicit-art, fallback and palette controls remain
+separate in their original browser gate.
+
+Run from redalert2/:
+`bun test src/test/gui/CampaignScoreBackgroundIsolation.test.ts src/test/compatibility/AresSides.test.ts`
+and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-default-campaign-score.ts`.
+This is static background selection for authored side order and
+recognizable existing file pairs, not sparse-index, malformed assets,
+transition/animation, retail artwork, audio, native platform or
+live LAN qualification.

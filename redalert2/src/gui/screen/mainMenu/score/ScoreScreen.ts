@@ -2,7 +2,7 @@ import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { ScoreTable } from "@/gui/screen/mainMenu/score/ScoreTable";
 import { SideType } from "@/game/SideType";
-import { expandAresMultiplayerScoreBars, resolveCampaignScorePresentation, resolveMultiplayerScorePresentation, type CampaignScorePresentation, type MultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
+import { expandAresMultiplayerScoreBars, resolveCampaignScorePresentation, resolveDefaultCampaignScoreArt, resolveMultiplayerScorePresentation, type CampaignScorePresentation, type MultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
 import { Engine } from "@/engine/Engine";
 import { MusicType } from "@/engine/sound/Music";
 import { MainMenuScreen } from "@/gui/screen/mainMenu/MainMenuScreen";
@@ -453,16 +453,20 @@ export class ScoreScreen extends MainMenuScreen {
         };
         const customAssetsAvailable = hasAssetPair(scorePresentation.image, scorePresentation.palette);
         const fallbackAssetsAvailable = hasAssetPair(fallbackPresentation.image, fallbackPresentation.palette);
-        // Antares `CampaignScore.Background`: the campaign score screen shows
-        // its own background image when the content authors one.
-        // A side can author both score backgrounds. The campaign image
-        // must not override the ordinary skirmish/multiplayer presentation.
-        const campaignBackground = campaign ? this.campaignScorePresentation?.background : undefined;
-        // An explicitly authored campaign palette belongs to the campaign
-        // image, not the ordinary score image. Preserve the existing
-        // palette choice if omitted, and do not recolor an incomplete
-        // campaign pair with an unrelated ordinary/fallback palette.
-        const campaignPalette = this.campaignScorePresentation?.palette ?? scorePresentation.palette;
+        // The authored/default campaign pair is exclusive to campaigns.
+        // An explicit missing image/palette never substitutes default art
+        // or recolors it with a multiplayer palette. Only old authored images
+        // with an omitted palette retain the implicit ordinary-palette
+        // fallback when the documented campaign default pair is unavailable.
+        const defaultCampaignArt = campaign
+            ? resolveDefaultCampaignScoreArt(localPlayer.country?.sideDefinition, side)
+            : undefined;
+        const authoredCampaignImage = campaign ? this.campaignScorePresentation?.background : undefined;
+        const authoredCampaignPalette = campaign ? this.campaignScorePresentation?.palette : undefined;
+        const campaignBackground = authoredCampaignImage ?? defaultCampaignArt?.image;
+        const campaignPalette = authoredCampaignPalette ?? (defaultCampaignArt &&
+            (!authoredCampaignImage || hasAssetPair(authoredCampaignImage, defaultCampaignArt.palette))
+            ? defaultCampaignArt.palette : scorePresentation.palette);
         const campaignBackgroundAvailable = campaignBackground
             ? hasAssetPair(campaignBackground, campaignPalette)
             : false;

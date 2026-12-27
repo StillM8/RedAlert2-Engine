@@ -131,3 +131,44 @@ test("explicit mission palette is an independent pair and never recolors ordinar
         expect(await enter([...mission,...ordinary],false)).toEqual({image:ordinary[0],palette:ordinary[1]});
     }finally{await screen.onLeave();missionRun.dispose();matchRun.dispose();(Engine as any).vfs=before;}
 });
+
+test("score uses the documented complete default campaign pair or an explicit palette with default art",async()=>{
+    const before=Engine.vfs;
+    const ordinary=new IniFile(`[GDI]
+MultiplayerScore.Background=fixture-match.shp
+MultiplayerScore.Palette=fixture-score.pal`);
+    const paletteOnly=new IniFile(ordinary.toString()+"\nCampaignScore.Palette=fixture-campaign.pal\n");
+    const plain=startBranchingCampaign(undefined,undefined,1,s=>s,{edition:"none",rulesOverlay:ordinary});
+    const custom=startBranchingCampaign(undefined,undefined,1,s=>s,{edition:"none",rulesOverlay:paletteOnly});
+    const stock=terminalSkirmish(false,true,ordinary,true);
+    let selected:any,buttons:any[]=[];
+    const score=new ScoreScreen({get:(key:string)=>key},{render(node:any){
+        const sprite=node.props.children.find((n:any)=>n?.type==="sprite");
+        selected=sprite?{image:sprite.props.image,palette:sprite.props.palette}:null;return [{}];
+    }},undefined,undefined,{catalog:campaignCatalog});
+    score.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,
+        setSidebarButtons:(b:any[])=>buttons=b});
+    try{
+        for(const run of [plain,custom]){run.select("alternate");run.step(100);expect(run.game.status).toBe(2);}
+        while(stock.game.status!==2&&stock.game.currentTick<100)stock.turns.doGameTurn(0);
+        const launch=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"});
+        const enter=async(run:any,files:string[],campaign=true)=>{
+            const vfs=new VirtualFileSystem(undefined,{info:noop,warn:noop,error:noop}),archive=new MemArchive();
+            for(const n of files)archive.addFile(VirtualFile.fromBytes(n.endsWith(".pal")?
+                paletteForIndex(2,[12,34,56]):shpScreen(2,2,2),n));
+            vfs.addArchive(archive,"synthetic-default-campaign-pairs.mix");(Engine as any).vfs=vfs;
+            await score.onEnter({game:run.game,localPlayer:run.local,singlePlayer:true,tournament:false,
+                ...(campaign?{campaignLaunch:launch,campaignState:run.game.getCampaignState()}: {})});
+            expect(buttons[0].label).toBe(campaign?"GUI:NextMission":"GUI:Continue");
+            await score.onLeave();return selected;
+        };
+        const defaults=["ascrbkmd.shp","ascore.pal"],match=["fixture-match.shp","fixture-score.pal"],palette="fixture-campaign.pal";
+        expect(await enter(plain,[...defaults,...match])).toEqual({image:defaults[0],palette:defaults[1]});
+        expect(await enter(custom,[...defaults,...match,palette])).toEqual({image:defaults[0],palette});
+        expect(await enter(custom,[...defaults,...match])).toEqual({image:match[0],palette:match[1]});
+        expect(await enter(custom,[defaults[1],...match,palette])).toEqual({image:match[0],palette:match[1]});
+        expect(await enter(plain,[defaults[0],...match])).toEqual({image:match[0],palette:match[1]});
+        expect(await enter(plain,[defaults[0]])).toBeNull();
+        expect(await enter(stock,[...defaults,...match],false)).toEqual({image:match[0],palette:match[1]});
+    }finally{await score.onLeave();plain.dispose();custom.dispose();stock.dispose();(Engine as any).vfs=before;}
+});

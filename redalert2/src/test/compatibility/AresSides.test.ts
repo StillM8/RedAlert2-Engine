@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { expandAresMultiplayerScoreBars, resolveLoadingTheme, resolveMultiplayerScorePresentation, resolveSideMixSelection, resolveSidePresentation } from "@/extensions/ares/AresSides";
+import { expandAresMultiplayerScoreBars, resolveDefaultCampaignScoreArt, resolveLoadingTheme, resolveMultiplayerScorePresentation, resolveSideMixSelection, resolveSidePresentation } from "@/extensions/ares/AresSides";
 import { SideType } from "@/game/SideType";
 import { IniSection } from "@/data/IniSection";
 import { AresCountryRegistry, AresSideRegistry } from "@/extensions/ares/AresSides";
@@ -367,4 +367,16 @@ describe("Ares side presentation", () => {
             },
         });
     });
+});
+
+test("campaign default art follows authored first, second and other side order",()=>{
+    const allied={image:"ascrbkmd.shp",palette:"ascore.pal"},soviet={image:"sscrbkmd.shp",palette:"sscore.pal"},
+        other={image:"sycrbkmd.shp",palette:"yscore.pal"};
+    expect(resolveDefaultCampaignScoreArt({id:"CustomFirst",order:0},SideType.Yuri)).toEqual(allied);
+    expect(resolveDefaultCampaignScoreArt({id:"CustomSecond",order:1},SideType.GDI)).toEqual(soviet);
+    expect(resolveDefaultCampaignScoreArt({id:"GDI",order:3},SideType.GDI)).toEqual(other);
+    expect(resolveDefaultCampaignScoreArt({id:"IndexedFirst",index:0},SideType.Nod)).toEqual(allied);
+    expect(resolveDefaultCampaignScoreArt(undefined,SideType.GDI)).toEqual(allied);
+    expect(resolveDefaultCampaignScoreArt(undefined,SideType.Nod)).toEqual(soviet);
+    expect(resolveDefaultCampaignScoreArt(undefined,SideType.Yuri)).toEqual(other);
 });

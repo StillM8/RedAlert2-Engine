@@ -232,6 +232,25 @@ export function resolveCampaignScorePresentation(
     return { ...campaignScore };
 }
 
+/**
+ * Documented campaign score artwork defaults are selected by authored side
+ * order (first, second, all others), not a custom side's display name.
+ * The legacy adapter is only needed when a side descriptor is unavailable.
+ */
+export function resolveDefaultCampaignScoreArt(
+    side: SideDescriptor | undefined,
+    legacySide: SideType = SideType.Civilian,
+): { image: string; palette: string } {
+    const order = [side?.order, side?.index].find(value =>
+        typeof value === "number" && Number.isInteger(value) && value >= 0);
+    const slot = order ?? (legacySide === SideType.GDI ? 0 : legacySide === SideType.Nod ? 1 : 2);
+    return slot === 0
+        ? { image: "ascrbkmd.shp", palette: "ascore.pal" }
+        : slot === 1
+            ? { image: "sscrbkmd.shp", palette: "sscore.pal" }
+            : { image: "sycrbkmd.shp", palette: "yscore.pal" };
+}
+
 /** Country overrides take precedence over the side default for multiplayer loading audio. */
 export function resolveLoadingTheme(
     side: SideDescriptor | undefined,
