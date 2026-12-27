@@ -2,7 +2,7 @@
 // Actual game, selection, trigger dispatch, ordered event proof and turn restore.
 import "../../src/setupThreeGlobal";
 import { startBranchingCampaign as start } from "../../src/test/helpers/BranchingCampaign";
-import { pendingInfantryMap, unit, snapshot, type Run } from "../../src/test/helpers/CampaignCoincidentInfantry";
+import { authoredCollisionMap, pendingInfantryMap, unit, snapshot, type Run } from "../../src/test/helpers/CampaignCoincidentInfantry";
 import { EventType } from "../../src/game/event/EventType";
 import { UnitSelectionHandler } from "../../src/gui/screen/game/worldInteraction/UnitSelectionHandler";
 import { GameScreen } from "../../src/gui/screen/game/GameScreen";
@@ -15,9 +15,10 @@ const w=window as any;
 let run:Run|undefined, manager:ReplayManager|undefined, storage:ReplayStorageFileSystem|undefined,
     nativeDir:FileSystemDirectoryHandle|undefined;
 let ownershipEvents: number[][] = [];
+let launchNickname="Commander", useCollisionMap=false;
 function newRun(resume?:Replay) {
     run?.dispose();
-    run=start(resume,undefined,1,pendingInfantryMap,undefined,true,false,true);
+    run=start(resume,undefined,1,useCollisionMap?authoredCollisionMap:pendingInfantryMap,undefined,true,false,launchNickname);
     ownershipEvents=[];
     const game=run.game;
     game.events.subscribe(EventType.ObjectOwnerChange,(event:any)=>ownershipEvents.push(
@@ -31,6 +32,10 @@ function read() {
         ids:[1,2,3].map(n=>unit(m,n).id), types:[1,2,3].map(n=>unit(m,n).type),
         playerSlots:["Lead","Guard"].map(h=>m.game.getPlayerByHouseName(h).playerListIndex),
         localDisplay:m.local.name, localHouse:m.local.houseName,
+        authoredPlayers:m.game.getAllPlayers().filter(p=>p.mapHouse).map(p=>[p.playerListIndex,p.houseName,p.name]),
+        authoredObjectOwners:m.game.world.getAllObjects().filter(o=>o.isTechno()).map(o=>[o.id,o.name,o.owner.playerListIndex]),
+        authoredAlliances:m.game.getAllPlayers().filter(p=>p.mapHouse).map(p=>[
+            p.playerListIndex,m.game.alliances.getAllies(p).map(a=>a.playerListIndex).sort((a,b)=>a-b)]),
         followUp:m.game.triggers.getLocalVariable(32), pendingCount:state.pendingEventCount,
         proof:state.pendingOwnerChanges??null, ownershipEvents:ownershipEvents.map(row=>[...row]),
         retired:state.retired??null,
@@ -41,7 +46,8 @@ function button(label:string,fn:()=>void|Promise<void>) {
     b.onclick=()=>{void Promise.resolve(fn()).catch(error=>{w.failure=String(error);throw error;});};
     document.body.append(b);
 }
-w.mountPendingOwnerSave=async (name:string)=>{
+w.mountPendingOwnerSave=async (name:string,nickname="Commander",collision=false)=>{
+    launchNickname=nickname;useCollisionMap=collision;
     newRun();
     nativeDir=await (await navigator.storage.getDirectory()).getDirectoryHandle(name,{create:true});
     storage=new ReplayStorageFileSystem(new RealFileSystemDir(nativeDir) as any);
@@ -65,7 +71,7 @@ w.mountPendingOwnerSave=async (name:string)=>{
         const manifest=JSON.parse(await index.text());
         w.saved={tick:replay.finishedTick,keep:entry.keep,bytes:file.size,manifestCount:manifest.length,
             world:!!replay.worldState,extension:!!replay.extensionState,
-            records:replay.actionRecords.map(r=>[r.tick,r.actionType,new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength).getUint32(0,true)]),
+            records:replay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength).getUint32(0,true)]),
             proof:(replay.extensionState as any)?.triggerState?.pendingOwnerChanges??null,
             pendingCount:(replay.extensionState as any)?.triggerState?.pendingEventCount,
             toasts:[...w.toasts]};

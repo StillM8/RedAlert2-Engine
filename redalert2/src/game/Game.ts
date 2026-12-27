@@ -52,7 +52,7 @@ import { OBS_COUNTRY_ID } from "./gameopts/constants";
 import { getZoneType } from "./gameobject/unit/ZoneType";
 import { Prng } from "./Prng";
 import { TriggerManager } from "./trigger/TriggerManager";
-import { multiplayerStartHouseIndex, resolveMultiplayerStartHouse } from "./trigger/HouseReference";
+import { authoredCampaignHouseMatches, multiplayerStartHouseIndex, resolveMultiplayerStartHouse } from "./trigger/HouseReference";
 import { TeamRuntime } from "./trigger/TeamRuntime";
 import { AresSecretLabService } from "@/extensions/ares/AresSecretLabRuntime";
 import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
@@ -382,7 +382,10 @@ export class Game {
         }
         this.aresSecretLabService.grant(rules, building, building.owner);
     }
-    getPlayerByHouseName(name: string): any {        const normalized = this.normalizeOwnerIdentity(name);
+    getPlayerByHouseName(name: string): any {
+        const exact = authoredCampaignHouseMatches(this, name);
+        if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+        const normalized = this.normalizeOwnerIdentity(name);
         return this.playerList.getAll().find((player: any) =>
             this.normalizeOwnerIdentity(player.houseName) === normalized ||
             this.normalizeOwnerIdentity(player.mapHouse?.name) === normalized ||
@@ -405,6 +408,10 @@ export class Game {
         if (!this.campaignMode && multiplayerStartHouseIndex(raw) !== undefined) {
             return resolveMultiplayerStartHouse(this, raw);
         }
+        // Campaign map identifiers are reserved even when a player's runtime
+        // nickname collides. Do not fall through if the authorship is ambiguous.
+        const exact = authoredCampaignHouseMatches(this, raw);
+        if (exact.length) return exact.length === 1 ? exact[0] : undefined;
         // Explicit passive map houses are map identity, not a lobby nickname.
         const passiveHouse = this.playerList.getAll().find((player: any) => player.isNeutral && player.mapHouse &&
             this.normalizeOwnerIdentity(player.houseName) === normalized);
@@ -457,6 +464,19 @@ export class Game {
     }
     getPlayerByName(name: string) {
         return this.playerList.getPlayerByName(name);
+    }
+    /** Only the explicit solo campaign UI can disambiguate the requested
+     * nickname using the uniquely authored human house. The generic player
+     * list and every other session retain strict display-name lookup. */
+    resolveLocalPlayerForSession(name: string): any {
+        if (this.campaignMode && this.soloCampaignSelection &&
+            this.playerList.getAll().some(player => player.mapHouse && !player.isNeutral)) {
+            const human = this.getSoloCampaignHuman();
+            if (!human || human.name !== name)
+                throw new Error("Solo campaign local human does not match the requested player name");
+            return human;
+        }
+        return this.getPlayerByName(name);
     }
     getAiPlayerName(aiPlayer: any) {
         let index: number;

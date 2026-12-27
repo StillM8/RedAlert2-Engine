@@ -233,9 +233,32 @@ Case is ignored, ambiguous authored names fail closed, and numeric and
 noncampaign reference semantics are unchanged. The real GameFactory
 collision test uses a human nickname matching the other house after
 placement and verifies the trigger resolver and actual transfer choose the
-authored house, not the nickname. Initial map placement's
-`Game.getPlayerByHouseName` alias-first collision remains a separate
-unqualified candidate; this change does not modify map spawning.
+authored house, not the nickname. The next authored launch fixture deliberately supplies the human's
+runtime nickname as `Guard`, identical to a different authored enemy
+house. Before the map-owner fix, the enemy DEPOT was assigned to Lead's
+slot, Guard's authored alliance with Support was misassigned, and the
+UI's generic name lookup rejected the duplicate display name.
+`Game.getPlayerByHouseName` and `resolveMapOwner` now give unique exact
+authored campaign identities precedence before old aliases; ambiguous
+authored names stop resolution instead of falling through. Numeric,
+country, neutral/passive and noncampaign fallback remain unchanged.
+`Game.resolveLocalPlayerForSession` is used by both GameLoader and
+GameScreen; only explicit solo authored campaign sessions can resolve
+their uniquely authored human using the exact requested runtime nickname.
+Generic PlayerList display-name ambiguity remains rejected, and replay
+viewers with no local player are not assigned one. If no authored
+combatant identity exists the historical strict lookup remains in place.
+
+The actual GameFactory test checks initially distinct object rosters,
+Guard-Support alliance (not Lead-Support), named/ambiguous/unknown and
+legacy controls, recorded selection action player slot, strict immediate
+cold ownership proof and next linked return exactly once. The existing
+Chromium GameScreen save/ReplayManager OPFS gate additionally runs both
+the ordinary Commander launch and the colliding Guard launch through the
+same two saves at ticks 4/5 and three-way cold continuation. These are
+authored offline fixtures with production simulation, local-session identity
+resolver, save/storage and turn replay; no full GameLoader art-rendering
+path, original campaign, native or co-op qualification is implied.
 
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or

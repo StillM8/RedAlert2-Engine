@@ -49,3 +49,11 @@ export const pendingInfantryMap = (source: string) => coincidentInfantryMap(sour
         "PRIMARY=3,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0,54,0,PRIMARY,0,0,0,0,0")
     .replace("[Actions]", "[Actions]\nAFTER=3,14,0,Lead,0,0,0,0,0,56,0,32,0,0,0,0,0,54,0,AFTER,0,0,0,0,0")
     .replace("[VariableNames]", "[VariableNames]\n32=TransferVerified,0");
+
+// The actual launch nickname "Guard" is also the enemy's authored house.
+// A third district deliberately allies with the enemy, never with Lead.
+export const authoredCollisionMap = (source:string)=>pendingInfantryMap(source)
+    .replace("1=Guard","1=Guard\n2=Support")
+    .replace("Country=Ochre\nColor=Red","Country=Ochre\nColor=Red\nAllies=Support\n[Support]\nCountry=Ochre\nColor=Blue")
+    .replace("2=Lead,MECHANIC,256,20,22,3,Guard,0,ALTTAG,0,0,0,0",
+        "2=Lead,MECHANIC,256,20,22,3,Guard,0,ALTTAG,0,0,0,0\n3=Support,MECHANIC,256,21,21,4,Guard,0,None,0,0,0,0");

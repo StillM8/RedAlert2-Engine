@@ -100,10 +100,10 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1,
     transformMap: (source: string) => string = source => source,
     profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile},
-    isSinglePlayer = true, viewerReplay = false, shippingRoster = viewerReplay) {
+    isSinglePlayer = true, viewerReplay = false, shippingRoster: boolean | string = viewerReplay) {
     const options = { ...opts, gameSpeed: 5, credits: 0, unitCount: 0, maxSlots: 2,
         shortGame: false, cratesAppear: false, superWeapons: false,
-        humanPlayers: shippingRoster ? [{ name: "Commander", countryId: 0, colorId: 0, startPos: 0, teamId: 0 }] : [],
+        humanPlayers: shippingRoster ? [{ name:typeof shippingRoster === "string" ? shippingRoster : "Commander", countryId: 0, colorId: 0, startPos: 0, teamId: 0 }] : [],
         aiPlayers: [] };
     const map = new MapFile();
     const inheritance=profile?.edition==="0.4.0.2" && !!profile.inheritance;
@@ -116,7 +116,11 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const game = GameFactory.create(map as any, terrain, rules.clone().setPhobosInheritance(inheritance), scopedArt, new IniFile(), profile?.rulesOverlay ?? new IniFile(), [],
         71, 1, options as any, {getById(){ throw new Error("Campaign does not use skirmish mode"); }} as any, isSinglePlayer,
         {}, undefined, new BoxedVar(false), new BoxedVar(-1), undefined, "legacy", profile?.npatchEdition ?? "none", profile?.edition ?? "none");
-    const local = game.getPlayerByHouseName("Lead");
+    // Exercise the same local-session resolution as the shipping Loader
+    // and Screen when an actual launch nickname is supplied.
+    const local = shippingRoster && isSinglePlayer && !viewerReplay
+        ? game.resolveLocalPlayerForSession(options.humanPlayers[0].name)
+        : game.getPlayerByHouseName("Lead");
     game.init(viewerReplay ? undefined : local); game.start();
     const replay = new Replay(); replay.gameOpts = options; replay.name = "Relay beacon";
     if (resume) {

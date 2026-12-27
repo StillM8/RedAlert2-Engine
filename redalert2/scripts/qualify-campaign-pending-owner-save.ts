@@ -18,13 +18,13 @@ try {
         return route.fulfill({contentType:"text/html",body:'<!doctype html><title>Authored transfer test</title><script type="module" src="/bundle.js"></script>'});
     });
     await context.routeWebSocket("**/*",r=>{blocked.push(r.url());r.close();});
-    const mount=async()=>{
+    const mount=async(name:string,nickname:string,collision:boolean)=>{
         const page=await context.newPage();
         page.on("pageerror",e=>errors.push(String(e)));
         page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
         await page.goto(origin);
         await page.waitForFunction(()=>typeof(window as any).mountPendingOwnerSave==="function");
-        await page.evaluate(()=>(window as any).mountPendingOwnerSave("pending-owner"));
+        await page.evaluate(([name,nickname,collision])=>(window as any).mountPendingOwnerSave(name,nickname,collision),[name,nickname,collision] as const);
         return page;
     };
     const read=(p:Page)=>p.evaluate(()=>(window as any).readPendingOwner());
@@ -39,9 +39,19 @@ try {
         await p.waitForFunction(t=>(window as any).loaded?.tick===t,tick);
         return p.evaluate(()=>(window as any).loaded);
     };
-    const live=await mount();
+    for(const [nickname,collision] of [["Commander",false],["Guard",true]] as const) {
+    const name=collision?"pending-owner-collision":"pending-owner";
+    const live=await mount(name,nickname,collision);
     const before=(await step(live,3)).at(-1);
     assert.deepEqual(before.owners,["Lead","Lead","Lead"]);
+    assert.equal(before.localHouse,"Lead");
+    assert.equal(before.localDisplay,nickname);
+    if(collision) {
+        assert.deepEqual(before.authoredPlayers,[[0,"Lead","Guard"],[1,"Guard","Guard"],[2,"Support","Support"]]);
+        assert.deepEqual(before.authoredObjectOwners.map((row:any)=>[row[1],row[2]]),[
+            ["DEPOT",1],["MECHANIC",0],["MECHANIC",0],["MECHANIC",0],["MECHANIC",2]]);
+        assert.deepEqual(before.authoredAlliances,[[0,[]],[1,[2]],[2,[1]]]);
+    }
     await live.getByRole("button",{name:"Select both couriers"}).click();
     assert.deepEqual(await read(live),before,"UI-only selection must not simulate before the turn");
     const mid=(await step(live,1)).at(-1);
@@ -57,10 +67,10 @@ try {
     assert.deepEqual(mid.ownershipEvents,[[3,first,lead,guard],[3,second,lead,guard]]);
     const meta=await save(live,4);
     assert(meta.keep&&meta.world&&meta.extension&&meta.bytes>0);
-    assert.equal(meta.manifestCount,1);assert.deepEqual(meta.records,[[3,16,first],[3,16,second]]);
+    assert.equal(meta.manifestCount,1);assert.deepEqual(meta.records,[[3,lead,16,first],[3,lead,16,second]]);
     assert.deepEqual(meta.proof,mid.proof);assert.equal(meta.pendingCount,2);
     assert.deepEqual(meta.toasts,["Game saved"]);
-    const cold=await mount();
+    const cold=await mount(name,nickname,collision);
     assert.deepEqual(await load(cold,4),mid);
     const next=(await step(live,1)).at(-1);
     assert.deepEqual((await step(cold,1)).at(-1),next);
@@ -74,7 +84,7 @@ try {
     assert(secondMeta.keep&&secondMeta.world&&secondMeta.extension&&secondMeta.bytes>0);
     assert.equal(secondMeta.manifestCount,2);assert.deepEqual(secondMeta.records,meta.records);
     assert.deepEqual(secondMeta.proof,next.proof);assert.equal(secondMeta.pendingCount,1);
-    const again=await mount();
+    const again=await mount(name,nickname,collision);
     assert.deepEqual(await load(again,5),next);
     const rows=await step(live,5);
     assert.deepEqual(await step(cold,5),rows);assert.deepEqual(await step(again,5),rows);
@@ -82,7 +92,8 @@ try {
     assert.deepEqual(rows.at(-1).ownershipEvents,completedEvents);
     assert.equal(rows.at(-1).ids[0],control);
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-    console.log("PASS immediate authored solo ownership checkpoint at ticks 4 and 5 via shipping GameScreen.saveGame, ReplayManager, OPFS and real cold replay catch-up",browser.version());
+    console.log("PASS",nickname,"immediate authored solo ownership checkpoint at ticks 4 and 5 via shipping GameScreen.saveGame, ReplayManager, OPFS and real cold replay catch-up",browser.version());
     console.log(JSON.stringify({meta,secondMeta,mid,next,final:rows.at(-1),sameTrajectoryTicks:5,externalRequests:blocked.length,pageErrors:errors.length},null,2));
     for(const page of [live,cold,again]){await page.evaluate(()=>(window as any).closePendingOwner());await page.close();}
+    }
 }finally{await browser.close();}

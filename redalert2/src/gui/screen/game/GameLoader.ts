@@ -103,7 +103,7 @@ export class GameLoader {
         let useYuriArt = false;
         let localPlayer: any;
         if (playerName) {
-            localPlayer = game.getPlayerByName(playerName);
+            localPlayer = game.resolveLocalPlayerForSession(playerName);
             if (!localPlayer.isObserver) {
                 const yuri = isYuriCountry(localPlayer.country);
                 sideDescriptor = game.rules.sideRegistry?.resolve(localPlayer.country.sideId ?? localPlayer.country.name);

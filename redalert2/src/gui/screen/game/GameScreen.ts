@@ -309,7 +309,7 @@ export class GameScreen extends RootScreen {
         this.disposables.add(game, () => this.game = undefined, () => Engine.unloadTheater(theater.type));
         let localPlayer: any;
         try {
-            localPlayer = game.getPlayerByName(playerName);
+            localPlayer = game.resolveLocalPlayerForSession(playerName);
         }
         catch (error) {
             console.error('[GameScreen] Failed to resolve local player after load', {
