@@ -3,6 +3,10 @@ import { GameObject } from "@/game/gameobject/GameObject";
 import { World } from "@/game/World";
 import { GameSpeed } from "@/game/GameSpeed";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
+import { BuildStatus } from "@/game/gameobject/BuildStatus";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
 import { selectAresPromotableValue } from "@/extensions/ares/AresTechnoUnitRules";
 import {
     resolveAresSelfHealGrant,
@@ -30,6 +34,7 @@ export class AresSelfHealGrantTrait {
         if (!grant) {
             return;
         }
+        this.applyNpatchTechAircraftRepair(building, world, grant.units);
         const garrison = building.garrisonTrait?.units;
         if (!Array.isArray(garrison) || !garrison.length) {
             return;
@@ -49,6 +54,66 @@ export class AresSelfHealGrantTrait {
             this.healUnit(unit, building, world, grant);
         }
     }
+    /** #169 B32, ordinary captured tech-machine-shop grant. This is the
+     * owner's free native unit-heal pulse, not the dock repair clock or
+     * the independent Ares garrison healing operation. */
+    private applyNpatchTechAircraftRepair(building: GameObject, world: World, unitsGrant: boolean): void {
+        const owner = building.owner, rules = building.rules;
+        if (world.rules?.npatchEdition !== "extended-169" || !unitsGrant ||
+            !building.isSpawned || building.isDestroyed || building.isDisposed ||
+            building.buildStatus !== BuildStatus.Ready || owner?.isCombatant?.() !== true ||
+            owner.defeated || owner.resigned || rules.techLevel !== -1 ||
+            rules.capturable !== true || rules.needsEngineer !== true || rules.power !== 0 ||
+            building.factoryTrait || building.unitRepairTrait || building.unitReloadTrait ||
+            building.garrisonTrait || building.hospitalTrait || building.armedTrait ||
+            building.warpedOutTrait?.isActive() || building.empTrait?.isUnderEMP?.()) return;
+
+        const originIndex = building.initialReturnOwnerIndex;
+        const origin = Number.isSafeInteger(originIndex) && originIndex >= 0
+            ? world.playerList?.getAll?.()[originIndex] : undefined;
+        if (!origin || origin === owner || origin.playerListIndex !== originIndex ||
+            !origin.isNeutral || origin.country?.isMultiplayerPassive !== true ||
+            origin.country?.id !== building.initialFactoryOwnerId) return;
+
+        // Only explicit positive native timing/amount authoring is qualified.
+        // The shared global frame is already deterministic; no wound/capture
+        // relative timer, attached state or checkpoint extension is minted.
+        const ini = world.rules.getIni?.();
+        if (!ini || ini.getSection(building.name)?.getString("UnitsGainSelfHeal").trim() !== "1") return;
+        const general = ini.getSection("General");
+        const positiveInteger = (key: string): number | undefined => {
+            const authored = general?.getString(key).trim() ?? "";
+            const value = Number(authored);
+            return /^\d+$/.test(authored) && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+        };
+        const frames = positiveInteger("SelfHealUnitFrames"), amount = positiveInteger("SelfHealUnitAmount");
+        if (frames === undefined || amount === undefined || world.currentTick % frames !== 0) return;
+
+        const owned = owner.getOwnedObjects(true);
+        // Native multiplicity / other unit grants are not qualified in this
+        // slice. Never sum or choose between multiple live owner providers.
+        const providers = owned.filter((obj: any) => obj.isBuilding?.() && obj.owner === owner &&
+            obj.isSpawned && !obj.isDestroyed && !obj.isDisposed && obj.buildStatus === BuildStatus.Ready &&
+            (resolveAresSelfHealGrant(obj.rules, world.rules.general.aresGeneral?.selfHeal)?.units ||
+                Number(ini.getSection(obj.name)?.getString("UnitsGainSelfHeal")) > 0));
+        if (providers.length !== 1 || providers[0] !== building) return;
+
+        for (const unit of owned.slice().sort((a:any,b:any)=>a.id-b.id)) {
+            if (!unit.isAircraft?.() || unit.owner !== owner || !unit.isSpawned || unit.isDestroyed ||
+                unit.isDisposed || unit.isCrashing || unit.limboData || unit.rules.missileSpawn ||
+                unit.rules.spawned || unit.missileSpawnTrait || unit.spawnLinkTrait ||
+                unit.rules.organic || unit.rules.selfHealing || unit.carryallTrait ||
+                unit.veteranTrait?.hasVeteranAbility?.(VeteranAbility.SELF_HEAL) ||
+                unit.warpedOutTrait?.isActive() || unit.parasiteableTrait?.isInfested() ||
+                unit.traits?.find(DockableTrait)?.dock || ini.getSection(unit.name)?.has("SelfHealGainType") ||
+                (unit.zone !== ZoneType.Air && unit.zone !== ZoneType.Ground)) continue;
+            const health = unit.healthTrait;
+            if (!health) continue;
+            const missing = health.getMaxHitPoints() - health.getHitPoints();
+            if (missing > 0) health.healBy(Math.min(amount, missing), building, world);
+        }
+    }
+
     /**
      * The healing rate of the grant. The global `InfantrySelfHealRate` or
      * `UnitsSelfHealRate` applies, and a type's own `SelfHealing.Rate` may
