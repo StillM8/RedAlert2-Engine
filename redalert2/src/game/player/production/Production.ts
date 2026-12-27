@@ -1,3 +1,4 @@
+import { phobosOwnedBuildLimitReached } from "@/extensions/phobos/BuildLimitGroup";
 import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import {
     QueueType,
@@ -270,6 +271,7 @@ export class Production {
         return count >= Math.abs(limit);
     }
     isAvailableForProduction(object: any): boolean {
+        if (phobosOwnedBuildLimitReached(object,this.player,this.rules)) return false;
         if (isBuildingUpgrade(object) && ![...(this.player.buildings ?? [])].some(host=>
             host.owner === this.player && host.aresUpgradeTrait?.canInstall(object))) return false;
         if (!this.productionEnabled) {
