@@ -59,6 +59,10 @@ export class MagnetizedTrait {
     isActive(): boolean {
         return this.active;
     }
+    /** Live relationship for presentation; not a new suspension state. */
+    getLifter(): any | undefined {
+        return this.active ? this.lifter : undefined;
+    }
 
     [NotifyTick.onTick](gameObject: any): void {
         if (!this.active) {

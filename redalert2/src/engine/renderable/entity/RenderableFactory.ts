@@ -1,3 +1,4 @@
+import { NpatchTractionLinkPlugin } from "@/engine/renderable/entity/plugin/NpatchTractionLinkPlugin";
 import { NpatchVehicleCanopyPlugin } from "@/engine/renderable/entity/plugin/NpatchVehicleCanopyPlugin";
 import { Building } from "@/engine/renderable/entity/Building";
 import { Vehicle } from "@/engine/renderable/entity/Vehicle";
@@ -63,6 +64,7 @@ interface GameEntity {
     empTrait?: any;
     mindControllerTrait?: any;
     mindControllableTrait?: any;
+    magnetizedTrait?: any;
     psychicDetectorTrait?: any;
     harvesterTrait?: any;
     disguiseTrait?: any;
@@ -101,6 +103,7 @@ interface Art {
     hasObject(name: string, type: ObjectType): boolean;
 }
 interface MapRenderable {
+    getShroud?(): {isShrouded(tile: any, elevation: number): boolean} | undefined;
     terrainLayer?: any;
     overlayLayer?: any;
     smudgeLayer?: any;
@@ -290,6 +293,10 @@ export class RenderableFactory {
             }
             else if (entity.isVehicle()) {
                 renderable = new Vehicle(entity, this.rules, this.art, this.imageFinder, this.theater, this.voxels, this.voxelAnims, palette, this.camera, this.lighting, this.debugWireframes, this.gameSpeed, selectionModel, this.vxlBuilderFactory, this.useSpriteBatching, pipOverlay, this.worldSound);
+                if (this.rules.npatchEdition === "extended-169" && entity.magnetizedTrait) {
+                    plugins.push(new NpatchTractionLinkPlugin(entity, renderable as Vehicle, this.localPlayer,
+                        () => this.mapRenderable?.getShroud?.()));
+                }
                 if (this.rules.audioVisual.bombParachute) {
                     plugins.push(new NpatchVehicleCanopyPlugin(entity, renderable as Vehicle, this.rules.audioVisual.bombParachute));
                 }
