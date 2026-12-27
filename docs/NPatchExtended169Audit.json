@@ -999,7 +999,14 @@
       "item": "Radiation during death",
       "acceptance": "Dying irradiated infantry is not killed again by an additional radiation tick.",
       "area": "destruction",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIrradiatedInfantryDeath.test.ts",
+        "notes": "NPatchExtended169IrradiatedInfantryDeath.md",
+        "scope": "Evidence-only actual irradiation site and periodic damage then ordinary InfDeath 1/2 terminal hostile kill; repeated radiation pulses and living replacement receive damage, no duplicate death/score/loss or old ID, stock and radiation-only lethal controls.",
+        "candidateRevision": "dcdfc2837685155d2a3bcf4e7754737e04394ab8",
+        "limitation": "Existing synchronous ground terminal destruction only; native delayed death animation/live dying-object window and original graphics remain unqualified."
+      }
     },
     {
       "id": "B39",
@@ -1259,7 +1266,15 @@
       "item": "Mind-controller transportation",
       "acceptance": "Controller remains eligible to board while holding a controlled unit.",
       "area": "transport",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchControllerBoarding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-controller-boarding.ts",
+        "notes": "NPatchExtended169ControllerBoarding.md",
+        "scope": "Actual active ground infantry controller boards live direct conventional ground vehicle, retains acquired link, unload/reboard, victim/controller/host death and survivor controls; strict exact direct carrier proof and reciprocal spawned targets, independent matched-roster rebind and tamper controls.",
+        "candidateRevision": "b20d68890a72af561922a811915e4baa5378ca1a",
+        "limitation": "Explicit #169 only, no nested/bridge/air/special carriers, active mid-approach checkpoint, onboard mind-control proxy firing, native visuals or arbitrary save rollback."
+      }
     },
     {
       "id": "B62",
@@ -1606,14 +1621,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 57,
+    "scoped-test-candidate": 59,
     "shared-route-unqualified": 0,
-    "unqualified": 67
+    "unqualified": 65
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "c761f369dfca4a9f884f4e5e10792b2ed65866dc"
+  "candidateRevision": "b87237bda76a91e1b4134abe8d3d41ad8a813ce8"
 }
