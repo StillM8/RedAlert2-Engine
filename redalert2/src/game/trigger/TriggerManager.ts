@@ -9,6 +9,9 @@ import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
 import { TriggerEventType } from "@/data/map/trigger/TriggerEventType";
 import { EventType } from "@/game/event/EventType";
 import { ObjectOwnerChangeEvent } from "@/game/event/ObjectOwnerChangeEvent";
+import { ObjectDestroyEvent } from "@/game/event/ObjectDestroyEvent";
+import { ObjectUnspawnEvent } from "@/game/event/ObjectUnspawnEvent";
+import { GameObject } from "@/game/gameobject/GameObject";
 import { TriggerExecutorFactory } from "@/game/trigger/TriggerExecutorFactory";
 import {
     canRememberTriggerEvent,
@@ -84,6 +87,18 @@ interface PendingOwnerChangeProof {
     tick: number;
     events: PendingOwnerChangeIdentity[];
 }
+// Additional proof for the scripted-death qualification fixture: terminal
+// infantry death with no attacker and nonincidental disposition, paired in
+// order with unspawn of the same dead object. The payload cannot identify
+// a unique source action, so eligibility is structural, not action provenance.
+type PendingScriptedInfantryDeathIdentity =
+    [EventType.ObjectDestroy, number, ObjectType.Infantry, string, number, null, false] |
+    [EventType.ObjectUnspawn, number, ObjectType.Infantry, string, number];
+interface PendingScriptedInfantryDeathProof {
+    version: 1;
+    tick: number;
+    events: PendingScriptedInfantryDeathIdentity[];
+}
 
 export interface TriggerManagerState {
     version: typeof TRIGGER_MANAGER_STATE_VERSION;
@@ -95,6 +110,7 @@ export interface TriggerManagerState {
     localVariables: [string, boolean][];
     pendingEventCount: number;
     pendingOwnerChanges?: PendingOwnerChangeProof;
+    pendingScriptedInfantryDeaths?: PendingScriptedInfantryDeathProof;
     pendingTagDestructions?: string[];
     allowWinHolds?: TriggerManagerAllowWinHoldState[];
 }
@@ -781,17 +797,78 @@ export class TriggerManager {
         return { version: 1, tick: context.currentTick, events };
     }
 
-    private matchesPendingOwnerChangeProof(candidate: TriggerManagerState): boolean {
-        const proof = candidate.pendingOwnerChanges;
-        const actual = this.pendingOwnerChangeProof();
+    private pendingScriptedInfantryDeathProof(): PendingScriptedInfantryDeathProof | undefined {
+        const context = this.context;
+        if (!context?.campaignMode || !context?.soloCampaignSelection ||
+            !Number.isSafeInteger(context.currentTick) || context.currentTick < 0 ||
+            !this.pendingGameEvents.length || this.pendingGameEvents.length % 2 !== 0) return undefined;
+        const players = context.getAllPlayers?.(), world = context.getWorld?.();
+        if (!Array.isArray(players) || !world) return undefined;
+        const events: PendingScriptedInfantryDeathIdentity[] = [];
+        const ids = new Set<number>();
+        const liveInstances = [...this.triggerInstances.values()];
+        for (let i=0;i<this.pendingGameEvents.length;i+=2) {
+            const destroy = this.pendingGameEvents[i], unspawn = this.pendingGameEvents[i+1];
+            if (!(destroy instanceof ObjectDestroyEvent) ||
+                Object.getPrototypeOf(destroy) !== ObjectDestroyEvent.prototype ||
+                destroy.type !== EventType.ObjectDestroy ||
+                Reflect.ownKeys(destroy).length !== 4 ||
+                Object.keys(destroy).sort().join(",") !== "attackerInfo,incidental,target,type" ||
+                destroy.attackerInfo !== undefined || destroy.incidental !== false ||
+                !(unspawn instanceof ObjectUnspawnEvent) ||
+                Object.getPrototypeOf(unspawn) !== ObjectUnspawnEvent.prototype ||
+                unspawn.type !== EventType.ObjectUnspawn ||
+                Reflect.ownKeys(unspawn).length !== 2 ||
+                Object.keys(unspawn).sort().join(",") !== "gameObject,type" ||
+                unspawn.gameObject !== destroy.target) return undefined;
+            const target = destroy.target, id = target?.id;
+            if (!(target instanceof GameObject) || target.type !== ObjectType.Infantry ||
+                target.isTechno() !== true || target.isInfantry() !== true ||
+                target.isDestroyed !== true || target.isDisposed !== true || target.isSpawned !== false ||
+                target.limboData || !Number.isSafeInteger(id) || id < 0 || ids.has(id) ||
+                typeof target.name !== "string" || world.hasObjectId?.(id) !== false ||
+                players.some(player=>typeof player.getOwnedObjectById !== "function" ||
+                    player.getOwnedObjectById(id) !== undefined)) return undefined;
+            const owner = target.owner?.playerListIndex;
+            if (!Number.isSafeInteger(owner) || owner < 0 || players[owner] !== target.owner) return undefined;
+            // The dead object cannot be looked up or recreated by a saved ID.
+            // Require an active pending trigger's actual retained target and
+            // reject competing target references with the same ID.
+            const hasCompetingRef = (targets:any[]) => targets.some(other=>other?.id === id && other !== target);
+            if (!liveInstances.some(instance => {
+                const runtime = this.tagRuntimes.get(tagIdOf(firstTagForTrigger(instance.trigger)));
+                return !instance.disabled && !instance.finished && !instance.markedForDestruction &&
+                    !instance.trigger.hasUnknownEvents && !instance.trigger.hasUnknownActions &&
+                    instance.trigger.events.some(event=>event.type===TriggerEventType.DestroyedByAny) &&
+                    instance.targets.includes(target) && !!runtime && !runtime.destroyed && runtime.targets.includes(target);
+            }) ||
+                liveInstances.some(instance => hasCompetingRef(instance.targets)) ||
+                [...this.tagRuntimes.values()].some(runtime=>hasCompetingRef(runtime.targets)))
+                return undefined;
+            ids.add(id);
+            events.push([EventType.ObjectDestroy,id,ObjectType.Infantry,target.name,owner,null,false],
+                [EventType.ObjectUnspawn,id,ObjectType.Infantry,target.name,owner]);
+        }
+        return { version:1, tick:context.currentTick, events };
+    }
+
+    private matchesPendingProof(
+        proof: PendingOwnerChangeProof | PendingScriptedInfantryDeathProof | undefined,
+        actual: PendingOwnerChangeProof | PendingScriptedInfantryDeathProof | undefined,
+        count:number,
+    ): boolean {
         return Boolean(proof && actual && typeof proof === "object" &&
+            Reflect.ownKeys(proof).length === 3 &&
             Object.keys(proof).sort().join(",") === "events,tick,version" && proof.version === actual.version &&
             proof.tick === actual.tick && Array.isArray(proof.events) &&
-            candidate.pendingEventCount === actual.events.length && proof.events.length === actual.events.length &&
+            count === actual.events.length && proof.events.length === actual.events.length &&
+            Object.keys(proof.events).length === actual.events.length &&
+            Reflect.ownKeys(proof.events).length === actual.events.length + 1 &&
             actual.events.every((row,index) => {
                 const represented = proof.events[index];
                 return Array.isArray(represented) && represented.length === row.length &&
                     Object.keys(represented).length === row.length &&
+                    Reflect.ownKeys(represented).length === row.length + 1 &&
                     row.every((value,column) => represented[column] === value);
             }));
     }
@@ -799,6 +876,7 @@ export class TriggerManager {
     captureState(): TriggerManagerState {
         const retired = this.retiredState();
         const pendingOwnerChanges = this.pendingOwnerChangeProof();
+        const pendingScriptedInfantryDeaths = pendingOwnerChanges ? undefined : this.pendingScriptedInfantryDeathProof();
         return {
             ...(retired ? {retired} : {}),
             version: TRIGGER_MANAGER_STATE_VERSION,
@@ -828,6 +906,7 @@ export class TriggerManager {
                 .map(([id, variable]) => [id, variable.value] as [string, boolean]),
             pendingEventCount: this.pendingGameEvents.length,
             ...(pendingOwnerChanges ? { pendingOwnerChanges } : {}),
+            ...(pendingScriptedInfantryDeaths ? { pendingScriptedInfantryDeaths } : {}),
             pendingTagDestructions: [...this.pendingTagDestructions].sort(compareText),
             allowWinHolds: this.allowWinHoldEntries(),
         };
@@ -942,12 +1021,18 @@ export class TriggerManager {
             throw new Error("Invalid trigger manager state: pendingEventCount");
         }
         const strict = options.strict === true;
+        const hasOwnerChangeProof = candidate.pendingOwnerChanges !== undefined;
+        const hasScriptedDeathProof = candidate.pendingScriptedInfantryDeaths !== undefined;
         const requiresPendingProof = candidate.pendingEventCount > 0 ||
-            candidate.pendingOwnerChanges !== undefined ||
+            hasOwnerChangeProof || hasScriptedDeathProof ||
             (this.context?.campaignMode === true && this.context?.soloCampaignSelection === true &&
                 this.pendingGameEvents.length > 0);
-        const preservePendingEvents = strict && requiresPendingProof &&
-            this.matchesPendingOwnerChangeProof(candidate);
+        const preservePendingEvents = strict && requiresPendingProof && (
+            hasOwnerChangeProof && !hasScriptedDeathProof &&
+                this.matchesPendingProof(candidate.pendingOwnerChanges,this.pendingOwnerChangeProof(),candidate.pendingEventCount) ||
+            hasScriptedDeathProof && !hasOwnerChangeProof &&
+                this.matchesPendingProof(candidate.pendingScriptedInfantryDeaths,this.pendingScriptedInfantryDeathProof(),candidate.pendingEventCount)
+        );
         if (strict && requiresPendingProof && !preservePendingEvents) {
             throw new Error(
                 "Cannot restore trigger state: in-flight trigger events are not restorable without an exact ordered replay proof",

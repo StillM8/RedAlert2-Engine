@@ -208,6 +208,47 @@ fields, missing reconstructed queue and a live mixed unsupported event
 queue without any state mutation. This qualifies the named headless solo
 ownership-change case only; no general pending-event codec is implied.
 
+A separate optional nested `pendingScriptedInfantryDeaths` proof (version 1)
+qualifies another exact replay-matched queue shape. The authored fixture
+uses recorded selection and action 32 to destroy a tagged infantry; its
+actual emitted pair is ObjectDestroy (attackerInfo undefined, incidental
+false) followed by ObjectUnspawn of the same dead object. The object has
+been disposed and removed from both world and owner rosters, but an
+enabled event-7 trigger and its live tag retain the same reference.
+The proof carries the exact tick and ordered event tuples: type, object
+ID/type/name, canonical owner slot, and the explicit absence of an
+attacker/nonincidental flags for destruction. Eligibility requires the
+real event classes and exact fields, a terminal destroyed/disposed/
+unspawned infantry, no world/roster membership or competing identity,
+and the enabled trigger's retained target. Paired ordering and identity
+are checked; unsupported, attributed, incidental, mixed, unpaired,
+unanchored or ambiguous queues fail closed. The event does not expose
+unique action-source provenance: other structurally identical uncredited
+nonincidental deaths might qualify, but only the action-32 fixture has
+been verified. No dead object is manufactured or retrieved by saved ID.
+
+The real recorded replay reconstructs the same absent-world dead
+reference, losses, full game and trigger hashes. Strict restore preserves
+both existing events without dispatching duplicates. The next linked
+event-7 trigger extends the actual timer by two seconds exactly once;
+the timer then decrements normally and losses remain one. Snapshot
+and live-event tamper controls cover order, type, target ID/type/name,
+owner slot, attacker, incidental flag, tick/version, missing/extra
+fields, a stale or ambiguous retained target, missing/duplicated pair,
+mixed queue and cross-proof confusion. The previous owner-change branch
+and non-solo/permissive behavior remain unchanged. No attributed combat,
+rubble/other object death, mixed event queue, or general pending-event
+codec qualification is implied.
+
+Run the separate authored offline Chromium gate
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-pending-scripted-destroy.ts`
+from `redalert2/` (no Vite required). It exercises actual
+GameScreen.saveGame, ReplayManager, OPFS file and manifest, a fresh
+page cold restore at tick 4, and six exact matching continued ticks with
+the linked timer, one loss and the original two death events. This
+is shipping save/storage and simulation qualification through a small
+DOM adapter, not full renderer, native or retail campaign acceptance.
+
 The subsequent offline Chromium gate
 `redalert2/scripts/qualify-campaign-pending-owner-save.ts` uses the real
 `GameScreen.saveGame` prototype method, ReplayManager, ReplayStorageFileSystem,

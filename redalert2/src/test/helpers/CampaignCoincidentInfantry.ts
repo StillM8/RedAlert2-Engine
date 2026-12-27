@@ -57,3 +57,12 @@ export const authoredCollisionMap = (source:string)=>pendingInfantryMap(source)
     .replace("Country=Ochre\nColor=Red","Country=Ochre\nColor=Red\nAllies=Support\n[Support]\nCountry=Ochre\nColor=Blue")
     .replace("2=Lead,MECHANIC,256,20,22,3,Guard,0,ALTTAG,0,0,0,0",
         "2=Lead,MECHANIC,256,20,22,3,Guard,0,ALTTAG,0,0,0,0\n3=Support,MECHANIC,256,21,21,4,Guard,0,None,0,0,0,0");
+
+// Actual recorded selection triggers DestroyObject (32). Persistent linked
+// tag consumes the resulting terminal destruction event on the next turn.
+export const destroyedInfantryMap = (source:string)=>pendingInfantryMap(source)
+    .replace("PRIMARY=3,14,0,Guard,0,0,0,0,0,56,0,30,0,0,0,0,0,54,0,PRIMARY,0,0,0,0,0",
+        "PRIMARY=3,32,0,0,0,0,0,0,0,56,0,30,0,0,0,0,0,54,0,PRIMARY,0,0,0,0,0")
+    .replace("AFTER=1,29,0,0","AFTER=1,7,0,0")
+    .replace("AFTER=3,14,0,Lead,0,0,0,0,0,56,0,32,0,0,0,0,0,54,0,AFTER,0,0,0,0,0",
+        "AFTER=3,56,0,32,0,0,0,0,0,25,0,2,0,0,0,0,0,54,0,AFTER,0,0,0,0,0");
