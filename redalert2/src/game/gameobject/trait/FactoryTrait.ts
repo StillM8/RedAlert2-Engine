@@ -110,6 +110,7 @@ export class FactoryTrait {
                         this.exitRetryTicks = 90;
                         const rally = this.deliveryRally;
                         if (rally) {
+                            unit.harvesterTrait?.clearPaidOrdinaryOrigin?.();
                             unit.unitOrderTrait.addTask(new ExitFactoryTask(world, building, rally.rallyPoint, rally.rallyNode));
                         }
                     }
@@ -356,13 +357,21 @@ export class FactoryTrait {
                     !unit.rules.balloonHover&&!unit.transportTrait&&!unit.harvesterTrait&&unit.rules.locomotor===LocomotorType.Vehicle&&
                     unit.rules.movementZone===MovementZone.Normal&&unit.rules.speedType===SpeedType.Track&&
                     !unit.owner.isAi&&!unit.owner.isNeutral&&!unit.owner.isObserver;
-                const production=building.owner.production,queue=(infantry||vehicle)?production?.getQueueForFactory(this.type):undefined;
-                const paid=(infantry||vehicle)&&!this.isCloningVats&&!building.rules.deployTime&&
+                const miner=this.type===FactoryType.UnitType&&unit.isVehicle()&&unit.harvesterTrait&&unit.rules.harvester===true&&
+                    !unit.rules.teleporter&&!unit.rules.slaved&&!unit.rules.enslaves&&!unit.rules.naval&&!unit.rules.consideredAircraft&&
+                    !unit.rules.balloonHover&&!unit.transportTrait&&unit.rules.locomotor===LocomotorType.Vehicle&&
+                    unit.rules.movementZone===MovementZone.Normal&&unit.rules.speedType===SpeedType.Track&&
+                    !unit.owner.isAi&&!unit.owner.isNeutral&&!unit.owner.isObserver;
+                const production=building.owner.production,queue=(infantry||vehicle||miner)?production?.getQueueForFactory(this.type):undefined;
+                const paid=(infantry||vehicle||miner)&&!this.isCloningVats&&!building.rules.deployTime&&
                     queue?.status===QueueStatus.Ready&&queue.currentSize===1&&queue.getFirst()===item&&
                     item.quantity===1&&item.progress===1&&Number.isSafeInteger(item.creditsEach)&&item.creditsEach>0&&
                     item.creditsSpent===item.creditsEach&&unit.purchaseValue===item.creditsEach&&
                     production.getPrimaryFactory(this.type)===building&&!production.usesAresFactoryRouting?.(item.rules);
-                unit.unitOrderTrait.addTaskNext(paid
+                if(paid&&miner&&rallyNode===undefined&&building.rallyTrait.getRallyPoint()===rallyPoint&&
+                    this.computeDefaultRallyPoint(building,this.type,world.map)===rallyPoint)unit.harvesterTrait.recordPaidOrdinaryOrigin?.({version:1,actor:unit.id,owner:unit.owner.playerListIndex,
+                    factory:building.id,price:item.creditsEach,tick:world.currentTick});
+                unit.unitOrderTrait.addTaskNext(paid&&!miner
                     ?(infantry?ExitFactoryTask.forPaidInfantryDelivery(world,building,rallyPoint,rallyNode,unit,item.creditsEach)
                         :ExitFactoryTask.forPaidVehicleDelivery(world,building,rallyPoint,rallyNode,unit,item.creditsEach))
                     :new ExitFactoryTask(world,building,rallyPoint,rallyNode));

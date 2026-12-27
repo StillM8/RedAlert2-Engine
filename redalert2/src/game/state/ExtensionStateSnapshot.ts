@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidOreUnloadProduction} from "./OrdinaryPaidOreUnloadPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "./PaidVehicleExitPreflight";
 import {preflightPaidInfantryExitProduction} from "./PaidInfantryExitPreflight";
@@ -684,6 +685,7 @@ export function restoreExtensionState(
     if(strict&&game?.phobosCampaignRedeploy)game.triggers?.validateCampaignRedeployTriggers?.(parsed.triggerState);
     preflightPaidInfantryExitProduction(game,parsed,strict);
     preflightPaidVehicleExitProduction(game,parsed,strict);
+    preflightOrdinaryPaidOreUnloadProduction(game,parsed,strict);
     if (pendingSelections) {
         if (!strict || (options.pendingSelectionPolicy !== "solo-resume" && options.pendingSelectionPolicy !== "viewer"))
             throw Error("Pending solo campaign selections require an explicit solo resume or viewer inspection");

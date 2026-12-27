@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
 import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExit} from "./PaidVehicleExitPreflight";
@@ -1143,6 +1144,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     preflightSelfHealingTimers(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightPaidInfantryExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightPaidVehicleExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightOrdinaryPaidOreUnload(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
     );

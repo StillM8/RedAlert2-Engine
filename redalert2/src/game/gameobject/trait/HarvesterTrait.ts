@@ -1,3 +1,4 @@
+import type {PaidHarvesterOrigin} from "../task/harvester/OrdinaryPaidOreUnloadType";
 import { NotifyTick } from './interface/NotifyTick';
 import { ReturnOreTask } from '../task/harvester/ReturnOreTask';
 import { GatherOreTask } from '../task/harvester/GatherOreTask';
@@ -40,6 +41,12 @@ export class HarvesterTrait {
     private ticksSinceLastRefineryCheck: number;
     private ticksSinceLastOreCheck: number;
     private lastOreSite?: any;
+    // Replay-only provenance from the actual sole fully paid factory ticket.
+    // Capture/restore of general harvester trait state does not invent it.
+    private paidOrdinaryOrigin?:PaidHarvesterOrigin;
+    recordPaidOrdinaryOrigin(origin:PaidHarvesterOrigin):void { this.paidOrdinaryOrigin=Object.freeze({...origin}); }
+    getPaidOrdinaryOrigin():PaidHarvesterOrigin|undefined { return this.paidOrdinaryOrigin; }
+    clearPaidOrdinaryOrigin():void { this.paidOrdinaryOrigin=undefined; }
     constructor(storage: number) {
         this.storage = storage;
         this.ore = 0;
@@ -59,6 +66,7 @@ export class HarvesterTrait {
         }
     }
     [NotifyOwnerChange.onChange](unit: any, oldOwner: any, world: any): void {
+        this.paidOrdinaryOrigin=undefined;
         if ((!oldOwner.isCombatant() && unit.owner.isCombatant()) ||
             world.alliances.areAllied(unit.owner, oldOwner)) {
             world.afterTick(() => {
@@ -109,6 +117,7 @@ export class HarvesterTrait {
         }
     }
     [NotifyTeleport.onBeforeTeleport](unit: any, world: any, tile: any, keepDock: boolean): void {
+        this.paidOrdinaryOrigin=undefined;
         if (!keepDock && unit.owner.isCombatant()) {
             this.status = HarvesterStatus.Idle;
             this.lastOreSite = undefined;
@@ -120,6 +129,7 @@ export class HarvesterTrait {
         }
     }
     [NotifyOrder.onPush](unit: any, orderType: OrderType): void {
+        this.paidOrdinaryOrigin=undefined;
         this.autoGatherOnNextIdle = [
             OrderType.AttackMove,
             OrderType.Move,

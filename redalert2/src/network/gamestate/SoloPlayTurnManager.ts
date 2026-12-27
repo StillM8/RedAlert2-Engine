@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
 import {preflightPaidInfantryExitProduction} from "@/game/state/PaidInfantryExitPreflight";
@@ -297,6 +298,7 @@ export class SoloPlayTurnManager {
                 preflightOrdinaryApproachMovement(this.game,this.resumeExtensionState);
                 preflightPaidInfantryExitProduction(this.game,this.resumeExtensionState);
                 preflightPaidVehicleExitProduction(this.game,this.resumeExtensionState);
+                preflightOrdinaryPaidOreUnloadProduction(this.game,this.resumeExtensionState);
             }
             if (this.zeroTickCampaignSnapshot) {
                 // Preflight both structural envelopes before either restorer

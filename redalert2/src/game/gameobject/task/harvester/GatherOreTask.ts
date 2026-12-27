@@ -1,3 +1,4 @@
+import {capturePaidHarvestReturnOrigin} from "./OrdinaryPaidOreUnloadCheckpoint";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { HarvesterTrait, HarvesterStatus, canAresHarvestWithoutRefinery } from "@/game/gameobject/trait/HarvesterTrait";
@@ -25,6 +26,12 @@ export class GatherOreTask extends Task {
     private scanNearRadius: number;
     private scanFarRadius: number;
     private target?: any;
+    // Per concrete Gather invocation: prove every bail of this full load
+    // was collected from the same actual ore overlay, starting empty.
+    private paidOrdinaryBails=0;
+    private paidOrdinaryOreId?:number;
+    private paidOrdinaryInitialBails?:number;
+    private paidOrdinaryInvalid=false;
     public useChildTargetLines: boolean = true;
     public preventOpportunityFire: boolean = false;
     constructor(game: any, initialTarget?: any, explicitOrder: boolean = false) {
@@ -41,6 +48,7 @@ export class GatherOreTask extends Task {
         if (!unit.harvesterTrait) {
             throw new Error(`Unit ${unit.name} is not a harvester.`);
         }
+        this.paidOrdinaryInvalid=!unit.harvesterTrait.isEmpty();
         unit.harvesterTrait.status = HarvesterStatus.MovingToOreSite;
         unit.harvesterTrait.lastGatherExplicit = this.explicitOrder;
     }
@@ -139,7 +147,7 @@ export class GatherOreTask extends Task {
             return false;
         }
         if (harvester.isFull()) {
-            this.returnOreIfPossible(unit);
+            this.returnOreIfPossible(unit,true);
             return true;
         }
         const tiberiumOverlay = this.game.map
@@ -157,7 +165,15 @@ export class GatherOreTask extends Task {
             }
         }
         const tiberiumTrait = tiberiumOverlay.traits.get(TiberiumTrait);
-        const collectedType = tiberiumTrait.collectBail();
+        const bailsBefore=tiberiumTrait.getBailCount(),collectedType = tiberiumTrait.collectBail();
+        if(unit.harvesterTrait.getPaidOrdinaryOrigin?.()){
+            if(!this.paidOrdinaryInvalid&&collectedType===TiberiumType.Ore&&harvester.gems===0&&
+                harvester.ore===this.paidOrdinaryBails&&tiberiumTrait.getBailCount()===bailsBefore-1&&
+                (this.paidOrdinaryOreId===undefined||this.paidOrdinaryOreId===tiberiumOverlay.id)&&
+                (this.paidOrdinaryInitialBails===undefined||this.paidOrdinaryInitialBails-this.paidOrdinaryBails===bailsBefore)){
+                this.paidOrdinaryOreId=tiberiumOverlay.id;this.paidOrdinaryInitialBails??=bailsBefore;this.paidOrdinaryBails++;
+            }else this.paidOrdinaryInvalid=true;
+        }
         if (!tiberiumTrait.getBailCount()) {
             this.game.unspawnObject(tiberiumOverlay);
         }
@@ -271,9 +287,12 @@ export class GatherOreTask extends Task {
             .getObjectsOnTile(tile)
             .find((obj: any) => obj.isBuilding() && obj.rules.refinery);
     }
-    private returnOreIfPossible(unit: any): void {
+    private returnOreIfPossible(unit: any,full=false): void {
         if (unit.unitOrderTrait.getTasks().length === 1) {
-            unit.unitOrderTrait.addTask(new ReturnOreTask(this.game));
+            const origin=full&&!this.explicitOrder&&!this.forceMoveTried&&this.target===unit.tile&&!this.paidOrdinaryInvalid&&
+                this.paidOrdinaryBails===unit.harvesterTrait.ore&&this.paidOrdinaryOreId!==undefined&&this.paidOrdinaryInitialBails!==undefined
+                ?capturePaidHarvestReturnOrigin(this.game,unit,this.target,this.paidOrdinaryOreId,this.paidOrdinaryInitialBails-this.paidOrdinaryBails):undefined;
+            unit.unitOrderTrait.addTask(origin?ReturnOreTask.forOrdinaryPaidFullHarvest(this.game,unit,origin):new ReturnOreTask(this.game));
         }
     }
     getTargetLinesConfig(unit: any): any {
