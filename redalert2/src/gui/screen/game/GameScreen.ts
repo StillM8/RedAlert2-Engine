@@ -248,7 +248,7 @@ export class GameScreen extends RootScreen {
                 params.resumeReplay ? {digest:params.resumeReplay.gameOpts?.phobosEffectiveMapDigest,rawDigest:params.resumeReplay.gameOpts?.mapDigest} : undefined);
             if(effectiveDigest!==undefined) gameOpts={...gameOpts,phobosEffectiveMapDigest:effectiveDigest,mapDigest:gameOpts.mapDigest || MapDigest.compute(mapFileData)};
             mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
-            if (isSinglePlayer && !isLanGame && (isCampaignLaunch || isCampaignOptions || mapFile.isCampaign)) {
+            if (isSinglePlayer && !isLanGame && !gameOpts.cncNetSession && (isCampaignLaunch || isCampaignOptions || mapFile.isCampaign)) {
                 // Campaign launch options do not know the selected archive member's
                 // bytes. Bind new recordings to the actual raw map at admission
                 // (also when no Phobos include materialization was needed).

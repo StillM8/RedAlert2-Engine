@@ -171,5 +171,30 @@ w.runAdmission=async(include:boolean)=>{
     errors.length=0;const matching=await launch(include,undefined,stored);step(matching,stored.finishedTick);
     result.matchingResume={errors:[...errors],admitted:!!matching.game,raw:matching.replay.gameOpts.mapDigest,world:state(matching.game)};
     closeLive(matching);
-    result.rejects=rejects;return result;
+    result.rejects=rejects;
+    // Stop at the actual GameLoader boundary for modes outside this fix.
+    // In particular, never initiate a live network match from the marked options.
+    if(!include){
+        const probe=async(networkMarked:boolean)=>{
+            const savedSource=source;
+            if(!networkMarked) source=source.replace("[Basic]","[Basic]\nMultiplayerOnly=yes");
+            const opts=campaignLaunchToGameScreenParams(launchDef,{playerName:"Guard",timestamp:42000});
+            if(networkMarked){
+                opts.gameOpts.cncNetSession={gameId:7,isHost:true,port:4711,protocol:2};
+            }else{
+                delete opts.gameOpts.isCampaign;delete opts.gameOpts.campaign;
+                delete (opts as any).campaignLaunch;delete (opts as any).kind;
+            }
+            const screen:any=Object.create(GameScreen.prototype);
+            let observed:any;
+            Object.assign(screen,common(makeMap(false)),{gameLoader:{clearStaticCaches:noop,load:async(_id:string,_ts:number,o:any,map:any,_name:string,solo:boolean)=>{
+                observed={raw:o.mapDigest,networkMarked:!!o.cncNetSession,authoredCampaign:map.isCampaign,singlePlayer:solo};
+                return new Promise((_resolve,reject)=>reject(new Error("Probe stops at asset loading")));
+            }}});
+            errors.length=0;await screen.onEnter(opts);closeLive(screen);source=savedSource;
+            return observed;
+        };
+        result.outsideScope={networkMarked:await probe(true),skirmish:await probe(false)};
+    }
+    return result;
 };

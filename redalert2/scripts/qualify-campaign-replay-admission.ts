@@ -50,6 +50,10 @@ try{
             }
         }
         assert.deepEqual(r.matchingResume,{errors:[],admitted:true,raw:r.actualCrc,world:r.rows.at(-1)});
+        if(!include)assert.deepEqual(r.outsideScope,{
+            networkMarked:{raw:"",networkMarked:true,authoredCampaign:true,singlePlayer:true},
+            skirmish:{raw:"",networkMarked:false,authoredCampaign:false,singlePlayer:true},
+        });
         await p.close();
     }
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);

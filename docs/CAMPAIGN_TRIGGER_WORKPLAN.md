@@ -704,3 +704,12 @@ legacy solo resumes with absent and empty metadata still work and do not
 retroactively bind a digest. The test gates neither actual retail map
 archives nor deferred content-identity changes that may need separate
 qualification.
+
+The raw-CRC binding is also explicitly excluded for options carrying
+C&C Net session metadata, matching the pre-existing profile-map dependency
+policy. The offline gate separately probes actual GameScreen.onEnter
+with valid-shaped network-marked campaign options and an authored
+`MultiplayerOnly=yes` solo skirmish map. Both retain their original
+unspecified raw CRC at the GameLoader boundary. The probes deliberately
+stop there, before asset loading or simulation/network setup: they
+qualify admission scope, not a C&C Net game or complete skirmish run.
