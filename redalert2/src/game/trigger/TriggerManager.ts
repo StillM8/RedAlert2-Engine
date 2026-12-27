@@ -1,4 +1,5 @@
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
+import { ObjectType } from "@/engine/type/ObjectType";
 import type { PhobosMissionVariables, PhobosVariableSnapshot } from "@/extensions/phobos/MissionVariables";
 import { variableKey } from "@/game/trigger/MissionVariableId";
 import { fnv32aStrings } from "@/util/math";
@@ -398,10 +399,18 @@ export class TriggerManager {
             if (!tile) {
                 continue;
             }
-            const mapObj = context.map.getObjectsOnTile?.(tile)
-                ?.find((entry: any) => entry.name === obj.name && entry.type === obj.type);
+            const authoredTag = findTag(id);
+            const candidates = context.map.getObjectsOnTile?.(tile)
+                ?.filter((entry: any) => entry.name === obj.name && entry.type === obj.type) ?? [];
+            // Infantry can share the same tile and type. Match the actual
+            // placed attachment and authored subcell, never a different
+            // infantry simply because it was spawned first on this tile.
+            const mapObj = obj.type === ObjectType.Infantry && Number.isSafeInteger(obj.subCell)
+                ? candidates.find((entry: any) => authoredTag &&
+                    entry.tag === authoredTag && entry.position?.subCell === obj.subCell)
+                : candidates[0];
             if (mapObj) {
-                this.addTarget(findTag(id)?.id ?? id, mapObj);
+                this.addTarget(authoredTag?.id ?? id, mapObj);
             }
         }
         for (const cellTag of context.map.getCellTags?.() ?? []) {

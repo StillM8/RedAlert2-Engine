@@ -136,6 +136,19 @@ mixed-case-tagged cell sets its local objective and retires that tag. This
 qualifies these synthetic paths only, not retail mission progress or all
 dynamic attachment and overlapping-object cases.
 
+Map-placed infantry with an authored subcell bind to the actual placed
+tag attachment and matching subcell, instead of the first same-named
+infantry on the tile. In `CampaignCoincidentInfantryTags.test.ts`, the
+untagged infantry sharing a cell with two identical tagged infantry
+changes no objective when selected. The real action 14 (ChangeHouse) and
+action 56 (local variable set) act on each intended target separately;
+the other infantry and objective are unchanged. A strict cold save before
+the transfer then repeats both selections with matching trigger hashes and
+retirement records. This does not qualify overlapping bridge layers,
+multiple same-tag targets sharing a fingerprint, or restoring a world
+after ownership transfer: the latter independently failed strict restore
+with an unresolved ownership diagnostic and is a separate candidate.
+
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or
 executing the known subset. This conservative policy avoids partial mission
