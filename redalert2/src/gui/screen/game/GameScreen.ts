@@ -1690,10 +1690,14 @@ export class GameScreen extends RootScreen {
             });
 
             if (this.jsxRenderer && this.viewport) {
+                // GraphicalText frames distinguish campaign results from match
+                // results, not local versus network transport. Offline
+                // skirmish is a multiplayer-style match, not a mission.
+                const campaign = game.campaignMode === true;
                 [gameResultPopup] = this.jsxRenderer.render(jsx(GameResultPopup, {
                     type: isVictory && !isObserver
-                        ? this.isSinglePlayer ? GameResultType.SpVictory : GameResultType.MpVictory
-                        : this.isSinglePlayer ? GameResultType.SpDefeat : GameResultType.MpDefeat,
+                        ? campaign ? GameResultType.SpVictory : GameResultType.MpVictory
+                        : campaign ? GameResultType.SpDefeat : GameResultType.MpDefeat,
                     image: this.sidePresentation?.graphicalTextImage,
                     palette: this.sidePresentation?.graphicalTextPalette,
                     viewport: this.viewport.value

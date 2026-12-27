@@ -14,7 +14,7 @@ import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
 import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 
-export function terminalSkirmish(viewer=false,singlePlayer=true,rulesOverlay?:IniFile,trainingDummy=false){
+export function terminalSkirmish(viewer=false,singlePlayer=true,rulesOverlay?:IniFile,trainingDummy=false,defeatLocal=false){
     const map=new MapFile().fromString(`[Basic]
 Name=Terminal stock skirmish
 MultiplayerOnly=yes
@@ -40,7 +40,7 @@ KILL=Blue,<none>,Eliminate second house,0,1,1,1,0
 [Events]
 KILL=1,13,0,3
 [Actions]
-KILL=1,119,0,${trainingDummy?"Spawn2":"Amber"},0,0,0,0,0`);
+KILL=1,119,0,${defeatLocal?"Blue":trainingDummy?"Spawn2":"Amber"},0,0,0,0,0`);
     const terrain={getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const cfg=rulesOverlay?rules.clone().mergeWith(rulesOverlay):rules.clone(),modes=new GameModes(new IniFile("[Battle]\n0=Battle,Terminal fixture,fixture.ini,standard,yes"),()=>cfg);
     const humanPlayers=(trainingDummy?["Blue"]:["Blue","Amber"]).map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));

@@ -1,0 +1,20 @@
+# Ares 3.0: GraphicalText campaign and match-result banner selection
+
+Scope: presentation only. The pinned [Ares score-screen and graphical-banner documentation](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/sidescountries/scorescreens.txt), lines 92–105, specifies four outcome frames (campaign victory and defeat, then multiplayer victory and defeat) in a side's SHP with its selected palette. It specifies a minimum of four frames, not precisely four.
+
+The unchanged B61 source (`d7b198cdb280b46e63d8def778ce0d5aa139df3b`, tree `222e2099325d046719c44a54e5b3aaa1d5b065ad`) already selected side images and palettes but used `GameScreen.isSinglePlayer` to choose the frame. An actual authored offline skirmish with one human and one AI on a `MultiplayerOnly=yes` map has `campaignMode=false`; the baseline rendered the first two **campaign** frames on its win and defeat despite routing correctly to ordinary Score/Continue. Actual campaign and two-human non-solo LAN controls selected their expected frames. The second failure was independent: the mere presence of a custom SHP/PAL accepted a one- or three-frame image. On a genuine two-human loss a three-frame custom sprite's requested fourth frame was clamped by the generic SHP builder to the third (victory) frame, even with a complete default image and palette available.
+
+`GameScreen.onGameEnd` now classifies the banner by the actual game's campaign mode, not its transport. This does not change terminal result ownership, replay saving, score parameters, music or navigation. `GameResultPopup` retains the established missing-custom-pair fallback if the decoded custom SHP contains fewer than four frames. Complete four- and five-frame files and independently authored image-only/palette-only choices paired with the effective default counterpart continue to work. The generic SHP renderer, decoder, score screen and simulation are unchanged; no new decoder-corruption recovery policy or simulation/network marker is introduced.
+
+## Qualification
+
+From `redalert2` run:
+
+```sh
+bun test --timeout 20000 src/test/gui/GameResultPopup.test.ts src/test/gui/CampaignScoreBackgroundIsolation.test.ts src/test/compatibility/AresSides.test.ts src/test/compatibility/AresSideExtensions.test.ts
+RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-result-banner.ts
+```
+
+The new focused decoded-asset test on the baseline had four controls pass and one fail; the candidate and neighboring score/Ares-side tests pass 34 tests, 169 assertions. The actual Chromium 147.0.7727.0 fixture starts real terminal games using authored trigger outcomes (including ordinary local loss), listens to the genuine game end event, invokes the shipping `GameScreen.onGameEnd` and renders the actual popup with the production `JsxRenderer`, lazy VFS SHP/palette decode, `UiScene`, WebGL and centered frame. Its 24×16 original solid plates have eight distinct custom/default palette colors; it checks exactly 384 expected pixels and the centered bounds, then that the terminal banner is removed and the actual `ScoreScreen` controls navigate correctly. The baseline initial eleven cases had seven controls pass and four classification failures; the five additional complete/short image cases had a complete five-frame control pass and four failures. All sixteen candidate cases preserve the genuine campaign/stock/LAN outcome and score routes, with custom/default/absent/short asset controls. No page errors, GL errors, external requests or WebSockets.
+
+No original SHP, PAL or audio assets were retrieved, loaded or recreated. The fixture uses a real game and terminal screen method with an offline navigation boundary, not complete lobby-to-match/HUD loading, installed content, native rendering or a live LAN transport. Observer-specific outcomes, absent/incomplete default artwork, malformed decoder bytes, and native palette remapping remain unqualified. The NPatch #169 B01 generator layout remains unqualified: the source exposes random-map permission metadata but no generator UI; this work does not claim generator support or layout parity.

@@ -21,6 +21,15 @@ export type GameResultPopupProps = UiComponentProps & {
     image?: string;
     palette?: string;
 };
+/** Ares GraphicalText reserves four outcome frames. The generic SHP
+ * renderer clamps invalid frame numbers, which would show the wrong outcome
+ * for a short authored banner instead of the normal fallback pair. */
+function hasCompleteBanner(image?: string, palette?: string): boolean {
+    if (!image || !palette || !Engine.vfs?.fileExists(image) || !Engine.vfs.fileExists(palette)) return false;
+    const shp = Engine.getImages().get(image);
+    return !!shp && Math.min(shp.numImages, shp.images.length) >= 4;
+}
+
 export class GameResultPopup extends UiComponent<GameResultPopupProps> {
     createUiObject() {
         const { viewport } = this.props;
@@ -33,7 +42,7 @@ export class GameResultPopup extends UiComponent<GameResultPopupProps> {
         const { viewport, type } = this.props;
         const customImage = this.props.image;
         const customPalette = this.props.palette;
-        const hasCustomPresentation = !!customImage && !!customPalette && !!Engine.vfs?.fileExists(customImage) && !!Engine.vfs?.fileExists(customPalette);
+        const hasCustomPresentation = hasCompleteBanner(customImage, customPalette);
         return jsx("sprite", {
             image: hasCustomPresentation ? customImage : "grfxtxt.shp",
             palette: hasCustomPresentation ? customPalette : "grfxtxt.pal",
