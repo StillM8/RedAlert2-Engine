@@ -879,7 +879,7 @@ restored/emp.txt	52	declaration candidate	Warhead	EMP.Cap	unclassified	unclassif
 restored/emp.txt	156	declaration candidate	TechnoType	ImmuneToEMP	unclassified	unclassified	-
 restored/emp.txt	195	declaration candidate	TechnoType	EMP.Modifier	unclassified	unclassified	-
 restored/emp.txt	215	declaration candidate	TechnoType	EMP.Threshold	unclassified	unclassified	-
-restored/emp.txt	248	declaration candidate	TechnoType	EMP.Sparkles	unclassified	unclassified	-
+restored/emp.txt	248	declaration candidate	TechnoType	EMP.Sparkles	unclassified	verified-partial	ARES-EMP-SPARKLES
 restored/emp.txt	256	declaration candidate	Warhead	EMP.Sparkles	unclassified	unclassified	-
 restored/emp.txt	271	declaration candidate	CombatDamage	EMPAIRecoverMission	unclassified	unclassified	-
 restored/firestormwall.txt	37	declaration candidate	BuildingType	Firestorm.Wall	unclassified	unclassified	-

@@ -1243,7 +1243,15 @@
       "item": "Temporal vs EMP animation",
       "acceptance": "Erasure has no power-off animation; EMP case retains it.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/AresEmpTemporalPresentation.test.ts",
+        "browser": "redalert2/scripts/qualify-ares-emp-temporal-presentation.ts",
+        "notes": "AresEmpTemporalSparklePresentation.md",
+        "scope": "Partial evidence: actual ordinary scripted/simulation temporal erasure has actual distinct authored ChronoSparkle/WarpAway transient meshes without EMP event/sparkle; actual legacy #169 and authored Ares EMP are distinct, actual deactivation now triggers narrow documented Ares sparkle (type/global opt-out respected), actual queued paid BuildingUp counter nonzero without deactivation stays silent until Ready/EMP applied. 13 actual offline Chromium,942 matched authoritative ticks across each of four baseline/candidate attached/detached variants. Presentation only.",
+        "candidateRevision": "ee902a1f374469940db858e3196ea4faf6010df8",
+        "limitation": "Literal native NPatch POWEROFF route absent; exact temporal-vs-native-poweroff remains unqualified. Adjacent authored Ares sparkle proof is not native B39 parity."
+      }
     },
     {
       "id": "B40",
@@ -1283,7 +1291,15 @@
       "item": "AI target persistence",
       "acceptance": "Repeated passenger fire doesn't permanently stall tower charge; simultaneous attackers don't reset every AI shot.",
       "area": "combat/AI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiTargetPersistence.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-target-persistence.ts",
+        "notes": "NPatchExtended169AiTargetPersistence.md",
+        "scope": "Evidence only: actual two infantry boarded in open-topped carrier fire proxy shots/impacts every3 ticks into actual AI FireUp20 ordinary/implicit-global PrismType tower without support providers, completes five genuine 20\u21920 charge windows under pressure, fires171/200/229 then actual withdrawal/out-of-range and reacquisition alternate fire300/329. Actual mobile BuiltInBotAdapter defender under23 simultaneous paired hits retains original target, actual death122 then alternate shots130 onward; retaliation-only25 paired hits first reply14, original death134, alternate142. Stock same, 16 authored offline Chromium/2072 matched full ticks,19/404 focused. Existing runtime unchanged.",
+        "candidateRevision": "4876053fd390767f6dac437f27b7eb077ce45684",
+        "limitation": "Ordinary authored open-top grouped firing and charge tower, actual ordinary mobile/retaliation semantics; separate rider cadence, broad strategic AI/prism support network and native/owned-content unqualified."
+      }
     },
     {
       "id": "B43",
@@ -1880,7 +1896,15 @@
       "item": "Dominator destruction score",
       "acceptance": "Score building destroyed by psychic dominator to correct player.",
       "area": "scoring",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDominatorScore.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-dominator-score.ts",
+        "notes": "NPatchExtended169DominatorScore.md",
+        "scope": "Evidence only: three actual natural-charge providers, actual local or remote caster queued launch27 and delayed actual effect impact72. Enemy points37+91=128 to actual launching owner, 2 building kills and original owner losses, no fabricated source object/weapon or other-player credit. Genuine own/allied mixed kills count but no additional points; masked/nonlethal/excluded and stock controls, no duplicate through40 settled ticks. 11/330 focused,11 Chromium/1243 paired authoritative ticks. Existing runtime unchanged.",
+        "candidateRevision": "822f33261382f630da0e1063c02e9e3c3da8594c",
+        "limitation": "Ordinary authored naturally charged Psychic Dominator building point attribution, no dynamic ownership or arbitrary active save/native/retail/network parity."
+      }
     },
     {
       "id": "B81",

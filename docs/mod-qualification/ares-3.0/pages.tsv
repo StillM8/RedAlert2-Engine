@@ -373,7 +373,7 @@ new/weapons/weapontypes.txt	new	feature	4ce0fe88d58374e834904608ca33bb1cc8ee958c
 notes.txt	other	index/reference	a9e48ac20433446f2fbaf3322b415f18b823eb328543fcab163848f8055d20b4	no	2	n/a	n/a	-
 restored/actionsellunit.txt	restored	feature	40a32348544b0f6c420715120efc1b58b981de3cfef07e07936fa0dd13d621fd	yes	0	unclassified	unclassified	-
 restored/amphibiousimagechanges.txt	restored	feature	ecf290b201e0502ce8c8eb6696417106079302495c69f9014cc0739491b87b8a	yes	1	unclassified	unclassified	-
-restored/emp.txt	restored	feature	b7f1b7352ebaa79f8c3a2b5f4040e1bcd621a5e031c5c74eb71549964ba5210e	yes	8	unclassified	unclassified	-
+restored/emp.txt	restored	feature	b7f1b7352ebaa79f8c3a2b5f4040e1bcd621a5e031c5c74eb71549964ba5210e	yes	8	unclassified	verified-partial	ARES-EMP-SPARKLES
 restored/firestormwall.txt	restored	feature	4b94f288194ab24f1928347a189da668270ebe7a191f1a14907be40352e23e36	yes	7	unclassified	unclassified	-
 restored/index.txt	restored	index/reference	ea13fa2564ed7560df1acb7e41fecde3bf5cc5a54e6393c429d2a02b57560dda	no	0	n/a	n/a	-
 restored/laserfences.txt	restored	feature	b5b0331a8aed247a878c87260a453357ffaf78d297daefd3bbb3a8ef91081f9b	yes	0	unclassified	unclassified	-

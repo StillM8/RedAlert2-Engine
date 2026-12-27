@@ -12,12 +12,12 @@
   },
   "candidate_page_statuses": {
     "n/a": 24,
-    "unclassified": 347,
-    "verified-partial": 33
+    "unclassified": 346,
+    "verified-partial": 34
   },
   "candidate_scoped_statuses": {
-    "unclassified": 858,
-    "verified-partial": 86
+    "unclassified": 857,
+    "verified-partial": 87
   },
   "catalog_paths": 133,
   "docs_commit": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
@@ -59,7 +59,8 @@
     "ARES-CAMPAIGN-SCORE-BACKGROUND",
     "ARES-GROUNDED-TECHNICIAN-PILOT",
     "ARES-CAMPAIGN-SCORE-PALETTE",
-    "ARES-GRAPHICAL-TEXT-OUTCOMES"
+    "ARES-GRAPHICAL-TEXT-OUTCOMES",
+    "ARES-EMP-SPARKLES"
   ],
   "exact_matches_including_catalog_roots": 116,
   "exact_path_matches": 109,

@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through Batch62 GraphicalText result banner revision fe189fac447c7a217a00ee92f4af67a84f98e94e, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through B69 actual EMP sparkle presentation revision ee902a1f374469940db858e3196ea4faf6010df8, incorporating previously scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -830,6 +830,35 @@
           "redalert2/src/gui/screen/game/component/GameResultPopup.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-EMP-SPARKLES",
+      "page": "restored/emp.txt",
+      "keys": [
+        "TechnoType:EMP.Sparkles"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/engine/renderable/entity/plugin/AresEmpSparklePlugin.ts",
+        "redalert2/src/extensions/ares/AresEMP.ts",
+        "redalert2/src/engine/renderable/entity/RenderableFactory.ts"
+      ],
+      "evidence": "Actual ordinary Ares authored per-Techno and General fallback EMP sparkle lifecycle used missing optional isActive predicate; real deactivated targets had no animation while the counter ran. Corrected presentation predicate to actual isDeactivated, exact explicit case-insensitive none masks authored type/global without fallback. Actual paid queued EMP counter nonzero while BuildUp remains silent until Ready/deactivated167; real expiry311 ends and finishes314; short queued EMP expires before Ready with no event/animation. Actual legacy, canonical, temporal ChronoSparkle/WarpAway separation, stock/hardened/plain damage/no art/none controls. 13 actual offline Chromium vs9 baseline,94 focused and338 Bun assertions plus shared strict checks; 942 complete ticks per each of four baseline/candidate attached/detached variants (3768 observations) byte-equal. Presentation only.",
+      "remaining": "Ordinary per-Techno/global authored synthetic animation and applied deactivation lifecycle; Warhead-specific override separate unqualified, native POWEROFF route, installed art/audio, real GPU readback, native and broader exceptional state parity unqualified. General fallback observed but not a separate enumerated scoped row.",
+      "candidate_evidence": {
+        "revision": "ee902a1f374469940db858e3196ea4faf6010df8",
+        "document": "docs/AresEmpTemporalSparklePresentation.md",
+        "tests": [
+          "redalert2/src/test/game/AresEmpTemporalPresentation.test.ts",
+          "redalert2/src/test/compatibility/AresEmpSparkle.test.ts",
+          "redalert2/scripts/qualify-ares-emp-temporal-presentation.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/engine/renderable/entity/plugin/AresEmpSparklePlugin.ts",
+          "redalert2/src/extensions/ares/AresEMP.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -853,5 +882,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "fe189fac447c7a217a00ee92f4af67a84f98e94e"
+  "candidate_commit": "ee902a1f374469940db858e3196ea4faf6010df8"
 }
