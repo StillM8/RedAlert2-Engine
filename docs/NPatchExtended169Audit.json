@@ -872,7 +872,15 @@
       "item": "Minimap sabotage",
       "acceptance": "A radar click cannot issue the infantry building-demolition order.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchRadarDemolition.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
+        "notes": "NPatchExtended169RadarDemolition.md",
+        "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
+        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
+        "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
+      }
     },
     {
       "id": "B26",
@@ -886,7 +894,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7",
+        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -1007,7 +1015,7 @@
         "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
         "notes": "NPatchExtended169DockedFighterRepair.md",
         "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
-        "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7",
+        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
         "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
       }
     },
@@ -1064,7 +1072,15 @@
       "item": "Iron Curtain targeting",
       "acceptance": "Human-controlled units cannot target armored-invulnerable target under Iron Curtain.",
       "area": "orders",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIronCurtainTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-iron-curtain-targeting.ts",
+        "notes": "NPatchExtended169IronCurtainTargeting.md",
+        "scope": "Actual direct ordinary/forced human ground vehicle positive ordinary body attack toward nonorganic ground vehicle with actual Iron Curtain timer rejected without priority or approach fallback; actual expiry and fresh attack, protected settled cold checkpoint, stock, Force Shield, autonomous AI, pre-launched shot and explicit combined Phobos controls.",
+        "candidateRevision": "5d750ee8b1de55506358f188a2fada2d16e63180",
+        "limitation": "Explicit #169 bounded ordinary ground vehicles, no general human classes, special attacks, existing task acquisition, native input or broad active checkpoint admission."
+      }
     },
     {
       "id": "B42",
@@ -1717,14 +1733,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 67,
+    "scoped-test-candidate": 69,
     "shared-route-unqualified": 0,
-    "unqualified": 57
+    "unqualified": 55
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "7e16d912a330c110bc76f3b59d589314932a6bf7"
+  "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028"
 }
