@@ -1344,7 +1344,15 @@
       "item": "Half-health damage sound",
       "acceptance": "Cross exactly to yellow health threshold; trigger damage sound once.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBuildingDamageSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-building-damage-sound.ts",
+        "notes": "NPatchExtended169BuildingDamageSound.md",
+        "scope": "Actual authored building damage from 150 to exactly 75 HP, then 73, actual repair to 77, re-cross 75, red 30, subsequent 26 and lethal 0. Exact previous/current event percentages yield three generic cue calls [75,75,30] instead of six duplicate and overkill calls; direct crossings, walls, mobile units and untouched stock controls. Eight sampled simulation/event states and hashes identical; actual browser silent recording boundary only.",
+        "candidateRevision": "9e2575b90b34964e5c6acca0cb9db45a16e5561c",
+        "limitation": "Presentation only; no game audio loaded or played, native output timing, mixer or asset parity unqualified."
+      }
     },
     {
       "id": "B66",
@@ -1667,14 +1675,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 63,
+    "scoped-test-candidate": 64,
     "shared-route-unqualified": 0,
-    "unqualified": 61
+    "unqualified": 60
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "b87237bda76a91e1b4134abe8d3d41ad8a813ce8"
+  "candidateRevision": "9e2575b90b34964e5c6acca0cb9db45a16e5561c"
 }
