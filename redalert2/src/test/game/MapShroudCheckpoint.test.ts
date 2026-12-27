@@ -10,7 +10,8 @@ test("issued scout order loses future knowledge on strict checkpoint restore, th
     const g=shroudCheckpointScenario(); let h:ReturnType<typeof shroudCheckpointScenario>|undefined;
     try{
         g.advance(5);g.scout();g.advance(20);const b=g.state(),r=new Replay();r.unserialize(g.snapshot());
-        expect(r.worldState.traits.map((x:any)=>x.key)).toEqual(["MapShroudTrait"]);
+        expect(r.worldState.traits.map((x:any)=>x.key)).toEqual(["MapShroudTrait","CrateGeneratorTrait"]);
+        expect(r.worldState.traits[1].state).toEqual({version:2,crates:[]});
         const shrouds=g.game.mapShroudTrait.captureState();h=shroudCheckpointScenario(r);h.advance(190);
         expect(h.state().explored[0]).toBeGreaterThan(b.explored[0]+100);
         const live=h.game.mapShroudTrait.getPlayerShroud(h.blue), events:string[]=[];
