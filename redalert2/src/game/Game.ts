@@ -1855,10 +1855,12 @@ export class Game {
             }
         });
     }
-    /** Ares Returnable: only a structure whose original house is the actual
-     * passive map house can survive a multiplayer defeat/resignation. */
+    /** Ares Returnable, and #169 B56's narrower default for a defeat:
+     * only proven passive-origin structures are eligible for return. */
     private returnAresStructure(obj: any, departingOwner: any): boolean {
-        if (this.campaignMode || !obj.isBuilding() || !obj.rules.returnable) return false;
+        if (this.campaignMode || !obj.isBuilding() ||
+            !(obj.rules.returnable || (this.rules.npatchEdition === "extended-169" &&
+                obj.rules.npatchReturnOnDefeat && departingOwner.defeated))) return false;
         const initial = obj.initialReturnOwnerIndex;
         const original = Number.isSafeInteger(initial) && initial >= 0
             ? this.playerList.getAll()[initial] : undefined;

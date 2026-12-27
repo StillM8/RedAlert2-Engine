@@ -294,7 +294,7 @@ export class Building extends Techno {
         // Stock, never-transferred buildings keep their existing state fingerprint.
         const countryHash = initial === current ? base : fnv32aStrings([base, "building-initial-country", initial ?? ""]);
         const originalHouse = this.initialReturnOwnerIndex;
-        return this.rules.returnable && originalHouse !== this.owner?.playerListIndex
+        return (this.rules.returnable || this.rules.npatchReturnOnDefeat) && originalHouse !== this.owner?.playerListIndex
             ? fnv32aStrings([countryHash, "building-return-owner", originalHouse ?? -1])
             : countryHash;
     }

@@ -13,17 +13,25 @@ import { OrderType } from "@/game/order/OrderType";
 import { SoloPlayTurnManager } from "@/network/gamestate/SoloPlayTurnManager";
 import { captureWorldState, restoreWorldState, validateWorldState } from "@/game/state/WorldStateSnapshot";
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
+import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import { rules, art, solidOverlayPack } from "./AuthoredRelayContent";
 
 type Mode="defeat"|"resign"|"default-off"|"campaign"|"restore"|"unknown"|"original-defeated"|"standard-neutral"|"recapture";
-export function returnStructuresSkirmish(mode:Mode="defeat",restoreFrom?:any):any {
+export interface ReturnStructureProfile {
+    edition?:NpatchEdition;
+    global?:"omitted"|"yes"|"no";
+    standard?:boolean;
+    unmarkedPlain?:boolean;
+    lethal?:boolean;
+}
+export function returnStructuresSkirmish(mode:Mode="defeat",restoreFrom?:any,profile:ReturnStructureProfile={}):any {
     const cfg=rules.clone(), ar=art.clone();
     const campaign=mode==="campaign";
-    const standard=mode==="standard-neutral";
+    const standard=mode==="standard-neutral"||profile.standard;
     const recapture=mode==="recapture";
     const global=mode!=="default-off";
     cfg.mergeWith(new IniFile(`[General]
-ReturnStructures=${global?"yes":"no"}
+${profile.global==="omitted"?"":"ReturnStructures="+(profile.global??(global?"yes":"no"))}
 [Countries]
 3=LocalAuthority
 [Sides]
@@ -57,7 +65,7 @@ Strength=250
 Owner=Indigo,Ochre
 Capturable=yes
 KeepAlive=no
-Returnable=yes
+${profile.unmarkedPlain?"":"Returnable=yes"}
 [VETO]
 Strength=200
 Owner=Indigo,Ochre
@@ -172,7 +180,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
     const humans=(recapture?["Blue","Amber","Green"]:["Blue","Amber"]).map((name,i)=>({name,countryId:i%2,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,cfg,ar,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits:2000,unitCount:0,maxSlots:humans.length,shortGame:true,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers:humans,aiPlayers:[],isCampaign:campaign} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",profile.edition);
     const blue=game.getPlayerByName("Blue"),amber=game.getPlayerByName("Amber");
     game.init(blue);game.start();
     const controller=(owner:any)=>{
@@ -207,7 +215,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
         if(obj.owner!==amber)throw Error("Capture failed "+obj.name);
     };
     const finish=()=>{
-        if(campaign||mode==="defeat") {
+        if(campaign||mode==="defeat"||profile.lethal) {
             active=b;
             const gun=blue.getOwnedObjects().find(o=>o.name==="VAN") as any;
             if(!gun)throw Error("No human attack unit");
@@ -224,7 +232,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
         return {after:inspect(),defeated:amber.defeated,resigned:amber.resigned,
             survivingOccupants:amber.getOwnedObjects(true).filter(o=>o.name==="SENTRY").length,
             survivingOccupantObjects:game.world.getAllObjects().filter(o=>o.name==="SENTRY").length,
-            blueDefeated:blue.defeated};
+            blueDefeated:blue.defeated,finalHash:game.getHash(),finalTick:game.currentTick};
     };
     try {
         active=a;step(30);
@@ -264,7 +272,7 @@ ${campaign?"[Units]\n0=Blue,VAN,256,19,19,0,Guard,None,0,0,0,0\n1=Amber,VAN,256,
             }
             const checkpoint=JSON.parse(JSON.stringify({world:captureWorldState(game),extension:captureExtensionState(game)}));
             const trace=settledTrace();
-            return {initial,roster,before,worldBoundary,trace,...finish(),restored:returnStructuresSkirmish("restore",checkpoint)};
+            return {initial,roster,before,worldBoundary,trace,...finish(),restored:returnStructuresSkirmish("restore",checkpoint,profile)};
         }
         // Explicit fail-closed controls: no ordinary action can make a passive
         // map owner defeated or lose a provenance field. Deliberately induce

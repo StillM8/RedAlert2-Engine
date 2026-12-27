@@ -210,7 +210,7 @@ function captureObjectCore(object: any): Record<string, unknown> {
     }
     if (object?.type === ObjectType.Building) {
         core.initialFactoryOwnerId = object.initialFactoryOwnerId ?? null;
-        if (object.rules?.returnable || object.initialReturnOwnerIndex !== undefined) {
+        if (object.rules?.returnable || object.rules?.npatchReturnOnDefeat || object.initialReturnOwnerIndex !== undefined) {
             core.initialReturnOwnerIndex = object.initialReturnOwnerIndex ?? null;
         }
     }
@@ -1097,7 +1097,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
             }
             if (Object.prototype.hasOwnProperty.call(objectState.core, "initialReturnOwnerIndex")) {
                 object.initialReturnOwnerIndex = objectState.core.initialReturnOwnerIndex;
-            } else if (object.rules?.returnable && (newlyCreated || object.initialReturnOwnerIndex === undefined)) {
+            } else if ((object.rules?.returnable || object.rules?.npatchReturnOnDefeat) && (newlyCreated || object.initialReturnOwnerIndex === undefined)) {
                 // Do not infer a missing original house from its current country.
                 // Replay-backed existing objects retain their proven origin.
                 object.initialReturnOwnerIndex = null;

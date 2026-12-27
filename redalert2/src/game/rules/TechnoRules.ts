@@ -281,6 +281,7 @@ export class TechnoRules extends ObjectRules {
     declare clickRepairable: boolean;
     declare unsellable: boolean;
     declare returnable: boolean;
+    declare npatchReturnOnDefeat: boolean;
     declare gdiBarracks: boolean;
     declare nodBarracks: boolean;
     declare numberOfDocks: number;
@@ -891,6 +892,9 @@ export class TechnoRules extends ObjectRules {
         this.capturable = this.ini.getBool("Capturable");
         this.spyable = this.ini.getBool("Spyable");
         this.needsEngineer = this.ini.getBool("NeedsEngineer");
+        this.npatchReturnOnDefeat = this.type === ObjectType.Building &&
+            this.generalRules.npatchReturnTechOnDefeat === true && !this.ini.has("Returnable") &&
+            ((this.capturable && this.needsEngineer) || this.canBeOccupied);
         this.c4 = this.ini.getBool("C4");
         this.canC4 = this.ini.getBool("CanC4", true);
         this.eligibleForDelayKill = this.ini.getBool("EligibleForDelayKill");

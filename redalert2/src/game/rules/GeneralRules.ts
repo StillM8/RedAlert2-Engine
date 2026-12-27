@@ -190,6 +190,8 @@ export class GeneralRules {
     public hunterSeekerBuildings!: string[];
     public refundPercent!: number;
     public returnStructures!: boolean;
+    /** #169 B56 supplies a default on defeat, not an override of authored Ares policy. */
+    public npatchReturnTechOnDefeat = false;
     public unitsUnsellable!: boolean;
     /** Ares default visibility for veterancy insignia on enemy units. */
     public enemyInsignia!: boolean;
@@ -351,6 +353,7 @@ export class GeneralRules {
         this.refundPercent = clamp(ini.getNumber('RefundPercent'), 0, 1);
         this.repair = new RepairRules().readIni(ini);
         this.returnStructures = ini.getBool('ReturnStructures');
+        this.npatchReturnTechOnDefeat = npatchEdition === "extended-169" && !ini.has("ReturnStructures");
         this.revealTriggerRadius = Math.min(10, ini.getNumber('RevealTriggerRadius'));
         this.shipSinkingWeight = ini.getNumber('ShipSinkingWeight');
         this.sovietDisguise = ini.getString('SovietDisguise');

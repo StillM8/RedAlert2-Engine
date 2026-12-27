@@ -118,7 +118,7 @@ export class Player {
         // ReturnStructures needs the original *house*, not merely the country
         // (multiple authored passive houses can have the very same country).
         // Set once before captures. Null is unresolved legacy provenance.
-        if (object.type === ObjectType.Building && object.rules?.returnable &&
+        if (object.type === ObjectType.Building && (object.rules?.returnable || object.rules?.npatchReturnOnDefeat) &&
             object.initialReturnOwnerIndex === undefined) {
             const original = object.owner ?? this;
             object.initialReturnOwnerIndex = Number.isSafeInteger(original.playerListIndex) &&
