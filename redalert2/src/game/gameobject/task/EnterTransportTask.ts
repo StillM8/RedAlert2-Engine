@@ -1,3 +1,4 @@
+import {allowsNpatchControllerBoarding} from "@/extensions/npatch/ControllerBoarding";
 import {PLAYER_BOARDING_TASK,supportsPlayerGroundBoarding,supportedPlayerBoardingInside,validatePlayerBoardingParent} from "./PlayerGroundTransportCheckpoint";
 import {registerTaskStateFactory,captureTaskCell,type TaskStateContext} from "./TaskStateRegistry";
 import {TaskStatus} from "./system/TaskStatus";
@@ -80,7 +81,8 @@ export class EnterTransportTask extends Task {
             this.target.moveTrait.moveState === MoveState.Idle &&
             !this.target.warpedOutTrait.isActive() &&
             !unit.mindControllableTrait?.isActive() &&
-            !unit.mindControllerTrait?.isActive());
+            (!unit.mindControllerTrait?.isActive() ||
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, unit, this.target)));
     }
     onStart(unit: any): void {
         if(this.playerOrder)this.checkpointActor=unit;
@@ -181,7 +183,7 @@ export class EnterTransportTask extends Task {
                 this.state = EnterTransportState.ClearTransport;
                 return false;
             }
-            this.game.limboObject(unit, {
+            const board = () => this.game.limboObject(unit, {
                 selected: false,
                 controlGroup: this.game
                     .getUnitSelection()
@@ -189,6 +191,12 @@ export class EnterTransportTask extends Task {
                     .getControlGroupNumber(),
                 inTransport: true
             });
+            // #169 retains the actual acquired link while this infantry is
+            // held. Suppress only the unspawn caused by this validated entry.
+            if (unit.mindControllerTrait?.isActive() &&
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, unit, this.target)) {
+                unit.mindControllerTrait.withPreservedNpatchBoarding(board);
+            } else board();
             this.game.events.dispatch(new EnterTransportEvent(this.target));
             this.game.events.dispatch(new EnterObjectEvent(this.target, unit));
             this.target.transportTrait.units.push(unit);

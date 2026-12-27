@@ -1,3 +1,4 @@
+import {allowsNpatchControllerBoarding} from "@/extensions/npatch/ControllerBoarding";
 import {isNpatchTrappedTransport} from "@/extensions/npatch/TrappedTransport";
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
@@ -61,7 +62,8 @@ export class EnterTransportOrder extends Order {
             target.moveTrait.moveState === MoveState.Idle &&
             !target.warpedOutTrait.isActive() &&
             !source.mindControllableTrait?.isActive() &&
-            !source.mindControllerTrait?.isActive());
+            (!source.mindControllerTrait?.isActive() ||
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, source, target)));
     }
     process(): (EnterTransportTask | CallbackTask)[] {
         if (this.rejectsNpatchTrappedTransport()) return [];

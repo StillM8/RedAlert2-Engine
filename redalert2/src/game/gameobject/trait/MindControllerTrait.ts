@@ -1,3 +1,4 @@
+import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyUnspawn } from './interface/NotifyUnspawn';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
@@ -20,6 +21,8 @@ export class MindControllerTrait {
     private gameObject: GameObject;
     private maxCapacity: number;
     private targets: GameObject[];
+    /** Synchronous only: EnterTransportTask is committing the actual hold entry. */
+    private preservingNpatchBoarding = false;
 
     constructor(gameObject: GameObject, maxCapacity: number = 1) {
         this.gameObject = gameObject;
@@ -170,7 +173,28 @@ export class MindControllerTrait {
         return this.captureState();
     }
 
+    withPreservedNpatchBoarding(board: () => void): void {
+        this.preservingNpatchBoarding = true;
+        try { board(); }
+        finally { this.preservingNpatchBoarding = false; }
+    }
+
+    [NotifyDestroy.onDestroy](gameObject: GameObject, world: World): void {
+        // A held controller never receives the ordinary spawned object's
+        // subsequent Unspawn notification when killed inside its transport.
+        if (world.rules?.npatchEdition === "extended-169" && gameObject.isInfantry() &&
+            !gameObject.isSpawned && gameObject.limboData?.inTransport) {
+            for (const target of this.targets.slice()) {
+                const trait = target.mindControllableTrait;
+                if (trait?.getController() === gameObject) trait.restore(world);
+            }
+            this.targets.length = 0;
+        }
+    }
+
     [NotifyUnspawn.onUnspawn](gameObject: GameObject, world: World): void {
+        if (this.preservingNpatchBoarding && world.rules?.npatchEdition === "extended-169" &&
+            gameObject.limboData?.inTransport) return;
         for (const target of this.targets) {
             target.mindControllableTrait.restore(world);
         }

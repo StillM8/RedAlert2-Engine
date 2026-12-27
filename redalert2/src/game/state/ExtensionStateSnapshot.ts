@@ -1,3 +1,4 @@
+import { allowsNpatchControllerBoarding } from "@/extensions/npatch/ControllerBoarding";
 import { paradropPassengerType } from "@/extensions/npatch/Paradrop";
 import { ObjectType } from "@/engine/type/ObjectType";
 import {
@@ -94,6 +95,8 @@ export interface ExtensionStatePlayerEntry {
 export interface ExtensionStateObjectEntry {
     objectId: number;
     state: unknown;
+    /** Only #169 held mind-controller entries may carry this direct carrier identity. */
+    heldTransportId?: number;
 }
 
 export interface ExtensionStateSnapshot {
@@ -156,6 +159,82 @@ function collectSuperWeapons(player: any): any[] {
 
 function collectObjects(game: any): any[] {
     return game?.world?.getAllObjects?.() ?? game?.getAllObjects?.() ?? [];
+}
+
+/** B61 admits a controller that is absent from the spawned world while
+ * held. Only accept an actual, direct ground-vehicle hold and the rider's
+ * real owned-object membership. No arbitrary limbo, nested or ID inference. */
+function collectNpatchHeldControllers(game: any): Array<{rider:any;host:any}> {
+    if (game?.rules?.npatchEdition !== "extended-169") return [];
+    const roster = new Map<number, Array<{object:any;owner:any}>>();
+    const players = game?.playerList?.getAll?.() ?? [];
+    const carriers = new Set<any>(collectObjects(game));
+    for (const owner of players) for (const object of owner.getOwnedObjects?.(true) ?? []) {
+        if (!isCanonicalId(object.id)) continue;
+        const entries=roster.get(object.id)??[];
+        entries.push({object,owner});roster.set(object.id,entries);
+        carriers.add(object);
+    }
+    const hasCanonicalOwner=(object:any)=>{
+        const owner=object.owner,index=owner?.playerListIndex,entries=roster.get(object.id);
+        return isCanonicalId(index) && players[index]===owner &&
+            entries?.length===1 && entries[0].owner===owner && entries[0].object===object;
+    };
+    // Count even ineligible/nested cargo appearances so duplicate reference
+    // evidence cannot be hidden outside the direct conventional ground hold.
+    const memberships=new Map<number,number>();
+    for(const host of carriers) for(const rider of host.transportTrait?.units??[]){
+        if(isCanonicalId(rider?.id))memberships.set(rider.id,(memberships.get(rider.id)??0)+1);
+    }
+    const held:Array<{rider:any;host:any}>=[];
+    for (const host of collectObjects(game)) {
+        if (!host?.isSpawned || host.isDestroyed || host.isDisposed || !isCanonicalId(host.id) || !hasCanonicalOwner(host)) continue;
+        for (const rider of host.transportTrait?.units ?? []) {
+            if (!allowsNpatchControllerBoarding(game.rules.npatchEdition, rider, host) ||
+                !rider.mindControllerTrait || rider.isSpawned || rider.isDestroyed || rider.isDisposed ||
+                !rider.limboData?.inTransport || !isCanonicalId(rider.id) || memberships.get(rider.id)!==1 ||
+                game.world?.hasObjectId?.(rider.id) || !hasCanonicalOwner(rider) ||
+                (host.owner!==rider.owner && game.areFriendly?.(host,rider)!==true)) continue;
+            held.push({rider,host});
+        }
+    }
+    return held;
+}
+
+/** Validate exact held host and reciprocal target references before any
+ * extension restore. A caller must first restore the matching world graph. */
+function prepareNpatchHeldControllerRestore(game:any, snapshot:ExtensionStateSnapshot):Map<number,any> {
+    const resolved=new Map<number,any>();
+    const entries=parseObjectEntries(snapshot.mindControllerStates,"mindControllerStates");
+    const held=collectNpatchHeldControllers(game);
+    const victims=parseObjectEntries(snapshot.mindControlStates,"mindControlStates");
+    for(const entry of entries){
+        if(entry.heldTransportId===undefined) continue;
+        const match=held.find(({rider,host})=>rider.id===entry.objectId && host.id===entry.heldTransportId);
+        const targets=(entry.state as any)?.targetIds;
+        if(!match || !Array.isArray(targets) || !targets.length ||
+            targets.some(id=>!isCanonicalId(id)) || new Set(targets).size!==targets.length)
+            throw Error("Cannot restore #169 held mind-controller: unresolved carrier or targets");
+        const {rider}=match;
+        const reciprocal=victims.filter(v=>(v.state as any)?.controllerId===rider.id);
+        if(reciprocal.length!==targets.length || reciprocal.some(v=>!targets.includes(v.objectId)) ||
+            entries.some(other=>other!==entry && other.objectId!==entry.objectId &&
+                Array.isArray((other.state as any)?.targetIds) &&
+                (other.state as any).targetIds.some((id:number)=>targets.includes(id))))
+            throw Error("Cannot restore #169 held mind-controller: reciprocal links mismatch");
+        for(const v of reciprocal){
+            const object=resolveObjectById(game,v.objectId),state=v.state as any;
+            if(!object?.isSpawned || object.isDestroyed || object.isDisposed || !object.mindControllableTrait ||
+                object.owner!==rider.owner || state.permanent!==false ||
+                state.controllerPlayerIndex!==rider.owner?.playerListIndex)
+                throw Error("Cannot restore #169 held mind-controller: invalid target owner or link");
+        }
+        resolved.set(rider.id,rider);
+    }
+    if(held.some(({rider})=>!resolved.has(rider.id) &&
+        victims.some(v=>(v.state as any)?.controllerId===rider.id)))
+        throw Error("Cannot restore #169 held mind-controller: missing carrier identity");
+    return resolved;
 }
 
 function findWorldSuperWeaponsTrait(game: any): any {
@@ -249,6 +328,7 @@ function captureObjectStates(
     game: any,
     findTrait: (object: any) => any,
     method: "captureState" | "serializeState",
+
 ): ExtensionStateObjectEntry[] {
     return collectObjects(game)
         .map((object: any) => ({ objectId: object?.id, trait: findTrait(object) }))
@@ -357,7 +437,10 @@ function parseObjectEntries(
             throw new Error(`Invalid extension state snapshot: duplicate ${label} object ${entry.objectId}`);
         }
         ids.add(entry.objectId);
-        return { objectId: entry.objectId, state: entry.state };
+        if(entry.heldTransportId!==undefined && (label!=="mindControllerStates" || !isCanonicalId(entry.heldTransportId)))
+            throw Error(`Invalid extension state snapshot: ${label} held transport identity`);
+        return { objectId: entry.objectId, state: entry.state,
+            ...(entry.heldTransportId!==undefined?{heldTransportId:entry.heldTransportId}:{}) };
     });
 }
 
@@ -490,7 +573,11 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         prismSupportStates: captureObjectStates(game, findPrismSupportTrait, "captureState"),
         protectionStates: captureObjectStates(game, findProtectionTrait, "captureState"),
         mindControlStates: captureObjectStates(game, findMindControllableTrait, "captureState"),
-        mindControllerStates: captureObjectStates(game, findMindControllerTrait, "captureState"),
+        mindControllerStates: [
+            ...captureObjectStates(game, findMindControllerTrait, "captureState"),
+            ...collectNpatchHeldControllers(game).filter(({rider})=>rider.mindControllerTrait.isActive())
+                .map(({rider,host})=>({objectId:rider.id,state:rider.mindControllerTrait.captureState(),heldTransportId:host.id})),
+        ].sort((a,b)=>a.objectId-b.objectId),
         ...(laserFenceState !== undefined ? { laserFenceState } : {}),
         ...(game?.aresParticleRuntime?.serialize ? { aresParticleState: { particles: game.aresParticleRuntime.serialize(), damageClouds: game.aresParticleDamageRuntime?.serialize?.() ?? [] } } : {}),
         ...(aresPresentationState !== undefined ? { aresPresentationState } : {}),
@@ -528,6 +615,8 @@ export function restoreExtensionState(
 ): void {
     const parsed = parseSnapshot(snapshot);
     const strict = options.strict === true;
+    const heldControllers=prepareNpatchHeldControllerRestore(game,parsed);
+    const resolveMindControlObject=(id:number)=>resolveObjectById(game,id)??heldControllers.get(id);
     const playerList = game?.playerList?.getAll?.() ?? [];
     const productionContext: ProductionRestoreContext = {
         resolveObjectById: id => resolveObjectById(game, id),
@@ -612,7 +701,7 @@ export function restoreExtensionState(
         strict,
     };
     const mindControlContext: MindControllableTraitRestoreContext = {
-        resolveObjectById: id => resolveObjectById(game, id),
+        resolveObjectById: resolveMindControlObject,
         resolvePlayerByIndex: index => resolvePlayerByIndex(game, index),
         resolvePlayerByName: name => game?.getPlayerByName?.(name),
         changeObjectOwner: (object, owner) => {
@@ -852,7 +941,7 @@ export function restoreExtensionState(
         mindControlRestores.push({ trait, state: entry.state });
     }
     for (const entry of parseObjectEntries(parsed.mindControllerStates, "mindControllerStates")) {
-        const object = findObject(game, entry.objectId);
+        const object = entry.heldTransportId===undefined?findObject(game,entry.objectId):heldControllers.get(entry.objectId);
         const trait = object && findMindControllerTrait(object);
         if (!trait) {
             unresolved(`mind-controller object ${entry.objectId} is unresolved`);
