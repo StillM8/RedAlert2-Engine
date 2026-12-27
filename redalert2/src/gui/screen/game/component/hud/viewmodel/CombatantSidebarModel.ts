@@ -89,8 +89,14 @@ export class CombatantSidebarModel extends SidebarModel {
             // type veteran, which is the country's veteran list plus the
             // factory infiltration state. The per-factory veteran flag is
             // only a fallback for a content that names neither.
-            const promoted = this.isCameoElite(obj, objRules) ||
-                (this.player.production.hasVeteranType(factoryType) && obj.trainable);
+            // #169 B82: the alternate icon is for a type that can actually
+            // emerge promoted. A country list does not make an untrainable
+            // ordinary land infantry/vehicle veteran at production time.
+            const untrainableLandUnit = this.rules.npatchEdition === "extended-169" &&
+                (obj.type === ObjectType.Infantry || obj.type === ObjectType.Vehicle) &&
+                !obj.naval && !obj.consideredAircraft && obj.trainable === false;
+            const promoted = !untrainableLandUnit && (this.isCameoElite(obj, objRules) ||
+                (this.player.production.hasVeteranType(factoryType) && obj.trainable));
             const pcx = normalizeAresPcxCameos({
                 cameoPcx: objRules.art?.getString?.("CameoPCX"),
                 altCameoPcx: objRules.art?.getString?.("AltCameoPCX"),
