@@ -1,3 +1,6 @@
+import {PLAYER_BOARDING_TASK,supportsPlayerGroundBoarding,supportedPlayerBoardingInside,validatePlayerBoardingParent} from "./PlayerGroundTransportCheckpoint";
+import {registerTaskStateFactory,captureTaskCell,type TaskStateContext} from "./TaskStateRegistry";
+import {TaskStatus} from "./system/TaskStatus";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { MoveOutsideTask } from "@/game/gameobject/task/move/MoveOutsideTask";
 import { MoveInsideTask } from "@/game/gameobject/task/move/MoveInsideTask";
@@ -27,11 +30,45 @@ export class EnterTransportTask extends Task {
     private initialTargetTile: any;
     private state: EnterTransportState;
     private queueingNode?: QueueingNode;
-    constructor(game: any, target: any) {
+    private checkpointActor?:any;
+    constructor(game: any, target: any,private readonly playerOrder=false) {
         super();
         this.game = game;
         this.target = target;
         this.preventOpportunityFire = false;
+    }
+    static forPlayerOrder(game:any,target:any):EnterTransportTask{
+        return new EnterTransportTask(game,target,true);
+    }
+    /** An explicit isolated first rider already queued at a stationary
+     * conventional ground vehicle, before the actual MoveInsideTask finishes. */
+    capturePlayerGroundBoardingCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.checkpointActor,host=this.target;
+        if(!this.playerOrder||this.status!==TaskStatus.Running||this.state!==EnterTransportState.MoveToTransport||
+            !this.movePerformed||this.queueingNode!==undefined||this.initialTargetTile!==host.tile||
+            !actor?.unitOrderTrait?.isIsolatedTask?.(this)||!supportsPlayerGroundBoarding(this.game,actor,host)||
+            this.children.length!==1||this.children[0].constructor!==MoveInsideTask)return undefined;
+        const base=super.getDeterministicState(),child=(this.children[0] as MoveInsideTask).capturePlayerGroundBoardingInside(actor,host);
+        if(!supportedPlayerBoardingInside(child,actor,host))return undefined;
+        return {...base,type:PLAYER_BOARDING_TASK,version:1,actor:actor.id,host:host.id,
+            initialTargetTile:captureTaskCell(this.initialTargetTile),children:[child]};
+    }
+    getDeterministicState():Record<string,unknown>{
+        return this.capturePlayerGroundBoardingCheckpoint()??super.getDeterministicState();
+    }
+    static fromPlayerGroundBoarding(payload:any,context:TaskStateContext):EnterTransportTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor)
+            throw Error("Invalid player ground boarding actor or host");
+        validatePlayerBoardingParent(payload,context,actor,host);
+        const task=EnterTransportTask.forPlayerOrder(context.game,host);
+        task.checkpointActor=actor;
+        task.initialTargetTile=host.tile;
+        task.state=EnterTransportState.MoveToTransport;
+        task.movePerformed=true;
+        // No onStart, duplicate queue push, retarget, or random draw. The
+        // registry restores the independent actual MoveInsideTask child.
+        return task;
     }
     isAllowed(unit: any): boolean {
         return (!this.target.isDestroyed &&
@@ -46,6 +83,7 @@ export class EnterTransportTask extends Task {
             !unit.mindControllerTrait?.isActive());
     }
     onStart(unit: any): void {
+        if(this.playerOrder)this.checkpointActor=unit;
         if (!this.target.transportTrait) {
             throw new Error(`Unit ${this.target.name} is not a valid transport`);
         }
@@ -165,3 +203,5 @@ export class EnterTransportTask extends Task {
         };
     }
 }
+
+registerTaskStateFactory(PLAYER_BOARDING_TASK,EnterTransportTask.fromPlayerGroundBoarding);

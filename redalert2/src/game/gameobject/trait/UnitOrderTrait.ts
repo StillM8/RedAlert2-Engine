@@ -345,6 +345,11 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
     getCurrentTask(): Task | undefined {
         return this.tasks[0];
     }
+    /** A bounded task codec may require no companion or queued order. */
+    isIsolatedTask(task:Task):boolean {
+        return this.tasks.length===1&&this.tasks[0]===task&&this.orders.length===0&&
+            !this.waypointPath&&!this.currentWaypoint;
+    }
     cancelAllTasks(): void {
         this.tasks.forEach(task => task.cancel());
     }

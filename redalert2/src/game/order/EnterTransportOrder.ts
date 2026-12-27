@@ -62,7 +62,7 @@ export class EnterTransportOrder extends Order {
         const source = this.sourceObject;
         const target = this.target.obj;
         if (this.game.map.terrain.getPassableSpeed(target.tile, source.rules.speedType, source.isInfantry(), source.onBridge)) {
-            return [new EnterTransportTask(this.game, target)];
+            return [EnterTransportTask.forPlayerOrder(this.game, target)];
         }
         return [
             new CallbackTask(() => {

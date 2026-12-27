@@ -618,6 +618,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|transport-destroy-queue-v1"));
         // Authored trigger references use the same case-folding as the loader.
         crc.append(stringUtils.binaryStringToUint8Array("|trigger-reference-case-v1"));
+        // Exact replay-known stationary first player ground boarding can resume its approach.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v30:" + this.getNpatchEdition()));

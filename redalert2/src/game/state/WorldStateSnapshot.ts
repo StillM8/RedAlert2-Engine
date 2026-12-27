@@ -1,3 +1,4 @@
+import {preflightPlayerGroundBoarding} from "./PlayerGroundBoardingPreflight";
 import { selectGarrisonOccupyWeapon,isOrdinaryGarrisonWeaponHost } from "@/game/gameobject/trait/GarrisonOccupyWeapon";
 import type { PreparedOccupiedGarrisonWeapon } from "@/game/gameobject/trait/ArmedTrait";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
@@ -1029,6 +1030,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     const applyCrates = prepareCrates(parsed, game, resolveObject);
     preflightTunnelRestore(parsed,game,players,strict);
     const occupiedGarrisonWeapons=prepareOccupiedGarrisonWeapons(parsed,resolveObject,strict);
+    preflightPlayerGroundBoarding(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
     );

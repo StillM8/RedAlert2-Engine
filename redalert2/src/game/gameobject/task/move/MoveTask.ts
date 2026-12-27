@@ -191,7 +191,15 @@ export class MoveTask extends Task {
         // A subclass with additional behavior must opt into its own codec;
         // the ordinary movement factory cannot correctly replace it.
         if(this.constructor!==MoveTask) return {...base,type:this.deterministicType==="move"?"unclassified-move-subclass":this.deterministicType};
+        return this.captureBoundOrdinaryPath(base);
+    }
+
+    /** A specialized task may explicitly reuse the exact ordinary ground path
+     * binding only after it supplies and validates its own separate behavior
+     * descriptor. This does not classify other MoveTask subclasses. */
+    protected captureBoundOrdinaryPath(base:any,expectedActor?:Unit):Record<string,unknown>{
         const actor=this.checkpointActor;
+        if(expectedActor&&actor!==expectedActor)return {...base,type:"unclassified-plain-move"};
         if(!actor) return base; // unstarted ordinary movement/old descriptor
         const binding=this.capturePathBinding(actor);
         if(!this.supportsPlainCheckpoint(actor)||binding.hasPreviewPlan||
