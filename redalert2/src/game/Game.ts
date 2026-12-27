@@ -1727,8 +1727,11 @@ export class Game {
         if (this.campaignResult) {
             return this.campaignResult;
         }
-        const target = house === undefined ? this.localPlayer : this.resolveMapOwner(house);
-        const local = this.localPlayer;
+        // The canonical authored human is the simulation's outcome
+        // perspective in an explicit solo campaign, including an observer
+        // replay with no local UI player.
+        const local = this.getSoloCampaignHuman() ?? this.localPlayer;
+        const target = house === undefined ? local : this.resolveMapOwner(house);
         const localIsTarget = !target || target === local;
         const localHasAlliedTarget = Boolean(target && local && this.alliances.areAllied(local, target));
         let victory: boolean;
@@ -1827,7 +1830,17 @@ export class Game {
             const authoredOutcome = this.triggerOutcome;
             if (authoredOutcome && !result) {
                 const kind: CampaignOutcomeKind = authoredOutcome.outcome === "won" ? "win" : "lose";
-                const target = authoredOutcome.player ?? authoredOutcome.playerIndex;
+                // WinLoseExecutor already resolved the authored house. Its
+                // canonical slot must not be reinterpreted as the runtime
+                // display name (which can name another authored house).
+                let target = authoredOutcome.player ?? authoredOutcome.playerIndex;
+                if (this.getSoloCampaignHuman() && authoredOutcome.playerIndex !== undefined) {
+                    const slot = authoredOutcome.playerIndex;
+                    const resolved = Number.isSafeInteger(slot) && slot >= 0 ? this.playerList.getAll()[slot] : undefined;
+                    if (!resolved || resolved.playerListIndex !== slot)
+                        throw Error("Invalid canonical solo campaign outcome player slot");
+                    target = resolved;
+                }
                 if (!this.setCampaignOutcome(kind, target)) {
                     return;
                 }

@@ -866,3 +866,53 @@ Run `bun test src/test/campaign/CampaignTickZeroSave.test.ts` and
 from redalert2/. The browser fixture adapts only asset-dependent
 initialization/presentation and explicitly drives the shipping
 turn managers; it does not load retail content or native clients.
+
+### Canonical scripted mission outcome identity (Batch51)
+
+WinLoseExecutor already resolves an authored Win/Lose house to a player
+and records both its display label and canonical slot in the in-memory
+trigger outcome. The old Game.end chose the label first. In the authored
+relay mission launched with player nickname Guard (also the enemy's
+authored house), Win Lead completed as defeat and Lose Lead as victory.
+Even a noncolliding nickname could not fix the independent viewer defect:
+the replay has no local UI player, so the authored human's win looked
+hostile and the AllowWin hold could be bypassed.
+
+For an explicit solo campaign with a unique canonical human, Game.end
+now consumes the already-resolved canonical slot as the player object
+instead of doing another house/name lookup. A present invalid slot throws
+rather than falling back to a colliding alias; the existing legacy path
+without a resolved slot is unchanged. The outcome evaluator uses the
+canonical authored human's perspective even when the viewer has no
+local UI player. Friendly, allied and hostile target relationships and
+AllowWin gating are then computed by the existing logic. Non-solo
+campaigns keep their previous identity path. This does not modify the
+wire action format, rename players, weaken lookup/restore checks, or
+serialize an unverified pending outcome; replay reconstructs the
+actual trigger and deferred request. Unscripted/ForceEnd fallback and
+arbitrary unresolved authored house semantics are not newly qualified.
+
+The authored mission regression covers the colliding and ordinary
+nicknames, named Lead/Guard/Support wins and losses, and actual Win/Lose
+actions held by AllowWin until an authored elapsed trigger destroys
+the persistent hold tag. Both deferred cases save before the request
+and again with the real pending outcome. Strict cold resumes and a
+no-local-player replay viewer agree tick by tick with the uninterrupted
+game's outcome, target, continuation, world and trigger hashes. The
+defeat cases retain living human units; no destruction-based victory
+heuristic substitutes for the script. A malformed present slot control
+rejects before committing an outcome.
+
+From redalert2/, run `bun test src/test/campaign/CampaignOutcomeIdentity.test.ts`
+and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-outcome-identity.ts`.
+The latter uses the actual deferred synthetic YRO, GameScreen OPFS saves,
+LoadGameScreen admission and strict solo catch-up, actual ReplaySelScreen
+and ReplayScreen playback of a terminal save, and real ScoreScreen
+presentation/routing from the authored result. Lead's held victory and
+Guard's held loss both request the outcome on tick 64 and release it on
+tick 121 (58 paired boundary samples each); Lead's actual scripted loss
+ends tick 64 (42 paired samples). All use the colliding Guard nickname,
+record a canonical slot-zero selection at tick 3, and yield the intended
+Victory/Next Mission or Defeat/Retry. The fixtures adapt asset-dependent
+initialization, rendering and score presentation boundaries; they do not
+claim retail mission, native client, or full asset qualification.

@@ -222,9 +222,9 @@ function rawMix(entries:Record<string,string>){
     });
     return bytes;
 }
-async function deferredMount(strength:number){
+async function deferredMount(strength:number, authoredMap?:string){
     const launchDef=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"})!,name=launchDef.mapFile;
-    const data=rawMix({[name]:authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
+    const data=rawMix({[name]:authoredMap??authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
     const rfs:any={async *getEntriesRecursive(){yield "authored.yro";},async openFile(n:string){
         if(n.toLowerCase()!=="authored.yro")throw new FileNotFoundError(n);
         return VirtualFile.fromBytes(data,n);
@@ -444,4 +444,87 @@ w.runTickZeroCheckpoint=async()=>{
         closeLive(refused);
     }
     return result;
+};
+
+import { outcomeIdentityMap } from "../../src/test/helpers/CampaignOutcomeIdentity";
+import { ScoreScreen } from "../../src/gui/screen/mainMenu/score/ScoreScreen";
+import { makeScoreRenderer } from "../../src/test/helpers/ScoreOutcomeBrowserView";
+w.runOutcomeIdentity=async(c:{action:1|2;target:"Lead"|"Guard"|"Support";hold:boolean;route:"primary"|"alternate"})=>{
+    (Engine as any).unloadTheater=noop;
+    (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const authored=outcomeIdentityMap(mapText(c.action),c.target,c.hold);
+    const mount=()=>deferredMount(67,authored),m=await mount();
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("outcome-"+c.action+c.target+Number(c.hold),{create:true});
+    manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    const prefs=new Map<string,string>();
+    const localPrefs={getItem:(k:string)=>prefs.get(k),setItem:(k:string,v:string)=>{prefs.set(k,v);return true;},removeItem:(k:string)=>prefs.delete(k)};
+    const params=campaignLaunchToGameScreenParams(m.launchDef,{playerName:"Guard",timestamp:42000,gameOptions:{gameSpeed:5}});
+    const open=async(mount:Awaited<ReturnType<typeof deferredMount>>,p:any)=>{
+        const screen:any=Object.create(GameScreen.prototype);
+        Object.assign(screen,deferredCommon(mount),{replayManager:manager,toastApi:{push:noop},loadUi:()=>({}),onGameStart:(_local:any,g:any)=>g.start(),localPrefs});
+        await screen.onEnter(p);if(!screen.game)throw Error(JSON.stringify(errors));return screen;
+    };
+    const read=(g:any)=>{
+        const r=g.campaignResult,p=g.pendingCampaignOutcome,h=g.getSoloCampaignHuman();
+        return {tick:g.currentTick,hash:g.getHash(),triggerHash:g.triggers.getHash(),ended:g.status===2,
+            result:r?{outcome:r.outcome,victory:r.victory,house:r.houseName,slot:r.house?.playerListIndex,next:r.nextScenario}:null,
+            hold:g.triggers.getAllowWinHoldCount(h),pending:p?[p.kind,p.house?.playerListIndex]:null,defeated:h.defeated};
+    };
+    const live=await open(m,params);
+    step(live,3);
+    const click=live.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o.tile.ry===(c.route==="alternate"?21:22));
+    new UnitSelectionHandler(undefined,undefined,live.game.localPlayer,live.game.getUnitSelection(),undefined,2).selectSingleUnit(click);
+    step(live,20);
+    let extra=0;
+    if(c.hold){while(!live.game.pendingCampaignOutcome&&live.game.status!==2&&extra++<150)step(live,1);}
+    const checkpoint=read(live.game);
+    await live.saveGame(live.game);const entry=(await manager.loadList())[0],saved=await manager.loadReplay(entry);
+    const liveRows=[checkpoint];
+    for(let i=0;i<160&&live.game.status!==2;i++){step(live,1);liveRows.push(read(live.game));}
+    const final=read(live.game);if(!final.ended)throw Error("Authored outcome did not end");
+    await live.saveGame(live.game);
+    let finalEntry:any,finalReplay:Replay|undefined;
+    for(const candidate of await manager.loadList()){const r=await manager.loadReplay(candidate);if(r.finishedTick===final.tick){finalEntry=candidate;finalReplay=r;break;}}
+    if(!finalReplay)throw Error("Missing terminal replay");
+    // The score screen consumes the actual authored result, not a synthetic
+    // boolean or localPlayer.defeated. Check its visible presentation and route.
+    const view=document.createElement("section");document.body.replaceChildren(view);
+    let routedScore:any;let buttons:any[]=[];
+    const labels:Record<string,string>={"gui:gameresultvictory":"Victory!","gui:gameresultdefeat":"Defeat!"};
+    const score=new ScoreScreen({get:(k:string)=>labels[k]??k},makeScoreRenderer(view),undefined,undefined,
+        {goToScreen:(_s:any,p:any)=>routedScore=p.campaignLaunch?.mapFile},{catalog:campaignCatalog});
+    score.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,setSidebarButtons:(b:any[])=>buttons=b});
+    await score.onEnter({game:live.game,localPlayer:live.game.localPlayer,singlePlayer:true,tournament:false,returnTo:{screenType:"Home"},
+        campaignLaunch:m.launchDef,result:live.game.campaignResult});
+    const scoreText=view.querySelector(".game-result")?.textContent,scoreButton=buttons[0]?.label;
+    if(buttons[0])await buttons[0].onClick();
+    closeLive(live);
+    const coldMount=await mount();let routed:any;
+    const loader:any=Object.create(LoadGameScreen.prototype);
+    errors.length=0;Object.assign(loader,{selectedSave:entry,replayManager:manager,strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+        messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>routed=p}});
+    await loader.loadSelectedSave();if(!routed)throw Error(JSON.stringify(errors));
+    const cold=await open(coldMount,routed);while(cold.gameTurnMgr.isResuming())cold.gameTurnMgr.doGameTurn(0);
+    const coldRows=[read(cold.game)];for(let i=0;i<160&&cold.game.status!==2;i++){step(cold,1);coldRows.push(read(cold.game));}
+    closeLive(cold);
+    const vMount=await mount();let replay:any;
+    const selector:any=Object.create(ReplaySelScreen.prototype);
+    Object.assign(selector,{engineVersion:appVersion,engineModHash:vMount.shell,replayManager:manager,selectedReplay:finalEntry,
+        strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+        messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>replay=p.replay}});
+    await selector.loadSelectedReplay();if(!replay)throw Error(JSON.stringify(errors));
+    const viewer:any=Object.create(ReplayScreen.prototype);
+    Object.assign(viewer,deferredCommon(vMount),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+    await viewer.onEnter({replay});
+    const viewerRows=[];
+    for(let i=0;i<=replay.finishedTick+1&&!viewer.gameTurnMgr.isFinished();i++){
+        viewer.gameTurnMgr.doGameTurn(0);
+        if(viewer.game.currentTick>=saved.finishedTick&&!viewer.gameTurnMgr.isFinished())viewerRows.push(read(viewer.game));
+    }
+    const observerFinal=read(viewer.game),viewerLocal=viewer.game.localPlayer??null,observerFinished=viewer.gameTurnMgr.isFinished();
+    await viewer.onLeave();
+    return {c,checkpoint,final,liveRows,coldRows,viewerRows,observerFinal,viewerLocal,observerFinished,
+        record:finalReplay.actionRecords.map(r=>[r.tick,r.playerId,r.actionType,[...r.data]]),scoreText,scoreButton,routedScore,errors:[...errors]};
 };
