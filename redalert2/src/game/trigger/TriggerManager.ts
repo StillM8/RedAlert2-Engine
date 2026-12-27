@@ -133,7 +133,7 @@ function tagIdOf(value: any): string {
 
 function triggerReferenceMatches(trigger: any, reference: string): boolean {
     const normalized = reference.toLocaleLowerCase("en-US");
-    return keyOf(trigger?.id) === reference ||
+    return keyOf(trigger?.id).toLocaleLowerCase("en-US") === normalized ||
         keyOf(trigger?.name).toLocaleLowerCase("en-US") === normalized;
 }
 

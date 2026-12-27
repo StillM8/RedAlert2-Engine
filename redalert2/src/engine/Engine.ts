@@ -616,6 +616,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|active-generated-crate-checkpoint-v2"));
         // A destroyed transport releases all pending approaches, including non-first riders.
         crc.append(stringUtils.binaryStringToUint8Array("|transport-destroy-queue-v1"));
+        // Authored trigger references use the same case-folding as the loader.
+        crc.append(stringUtils.binaryStringToUint8Array("|trigger-reference-case-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v30:" + this.getNpatchEdition()));

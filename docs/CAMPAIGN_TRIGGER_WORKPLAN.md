@@ -117,6 +117,12 @@ uses an observer in place of action execution and is not a full map launch.
 Event and action records are associated with trigger IDs case-insensitively,
 including the unknown-event marker; the original ID spelling is retained on
 the parsed records. A mixed-case regression is in `TriggerReaders.test.ts`.
+Runtime actions 12/22/53/54 (destroy/force/enable/disable trigger) likewise
+match a full ID or display name without regard to case. In the synthetic
+`src/test/game/CampaignTriggerReferences.test.ts` mission fixture, selecting
+a tagged scout dispatches those actions and changes the expected local flags;
+selecting an untagged scout changes none. This tests the parser, selection
+event, manager and executors together, not a retail mission or native parity.
 
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or
