@@ -1134,7 +1134,11 @@
         "notes": "NPatchExtended169FighterLandingRestriction.md",
         "scope": "Evidence-only actual airport-bound damaged fighter force movement across plain, repair, naval-flagged docks without invalid ground/dock/reservation while real alternate friendly helipad reservation/dock and ground repair continue; stock and repeated hashes.",
         "candidateRevision": "c761f369dfca4a9f884f4e5e10792b2ed65866dc",
-        "limitation": "Existing scoped traversal/docking route, no runtime change or comparative native timing/geometry. Real retail aircraft/airfield types not qualified."
+        "supplementalTest": "redalert2/src/test/game/NpatchFighterLandingCheckpoint.test.ts",
+        "supplementalNotes": "AirportLandingDescentCheckpoint.md",
+        "supplementalRevision": "58ec39a7c2e9aa1aabe708c77dae5a510af0d43a",
+        "supplementalScope": "Shared narrow actual assigned stationary airport-bound descent cold and displaced restore in stock and #169; exact absolute altitude and canonical preferred pad, 40 matching future ticks through real landing, 19 atomic tamper refusals; active approach remains unclassified.",
+        "limitation": "Only valid stationary assigned flat same-owner pad descent, not arbitrary approach/tasks, aircraft/airfield types, native timing/geometry or retail content."
       }
     },
     {
