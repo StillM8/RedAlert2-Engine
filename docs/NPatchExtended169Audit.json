@@ -945,7 +945,14 @@
       "item": "Damaged persistent bunker",
       "acceptance": "Exit and reenter a damaged bunker whose rules do not eject infantry at red health.",
       "area": "garrison",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPersistentBunker.test.ts",
+        "notes": "NPatchExtended169PersistentBunker.md",
+        "scope": "Actual owned permanent CanBeOccupied battle bunker receives hostile red-health damage, retains occupant, voluntarily exits/reenters, ordinary capacity and later single attributed host destruction; already-red authored TechLevel and civilian/stock controls.",
+        "candidateRevision": "e9693aa5892ff8bd3da6649783ad0156ac7563f6",
+        "limitation": "Finite authored TechLevel != -1 explicit #169 only. Active red-garrison cold restore, complex raid/assault combinations, native client and retail content unqualified."
+      }
     },
     {
       "id": "B35",
@@ -1222,7 +1229,15 @@
       "item": "Civilian conyard",
       "acceptance": "Transfer conyard to neutral faction without invalid state.",
       "area": "ownership",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNeutralConyard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-neutral-conyard.ts",
+        "notes": "NPatchExtended169NeutralConyard.md",
+        "scope": "Evidence-only: genuine timed ChangeHouse to Neutral preserves exact yard and passive power, cancels/refunds only last factory queue, spare-yard queue continuation, engineer recapture and paid placement; independent same-roster strict rebind and controls.",
+        "candidateRevision": "3e5ed9317873e81a048e2c4d2dfea8de7ea31571",
+        "limitation": "Existing baseline behavior, no runtime change. Other specialized yards, arbitrary ownership rollback/native saves and actual retail/reference client unqualified."
+      }
     },
     {
       "id": "B61",
@@ -1561,14 +1576,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 51,
+    "scoped-test-candidate": 53,
     "shared-route-unqualified": 0,
-    "unqualified": 73
+    "unqualified": 71
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "77ab8dcd69f882711cce273379857decfa9c22d2"
+  "candidateRevision": "3e5ed9317873e81a048e2c4d2dfea8de7ea31571"
 }
