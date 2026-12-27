@@ -65,7 +65,9 @@ export class CrewedTrait implements NotifyCrash {
         // Preserve the established non-Ares behavior exactly: moving vehicles
         // and crashable objects do not emit the legacy crew here.
         if (!(target.isVehicle() && target.moveTrait.isMoving()) && !target.crashableTrait) {
-            this.spawnLegacySurvivors(target, context);
+            // The building key chooses ordinary crew at destruction, not at sale.
+            const sideCrew = target.isBuilding?.() ? getAresSideSurvivorOverride(target) : undefined;
+            this.spawnLegacySurvivors(target, context, sideCrew);
         }
     }
 
@@ -182,7 +184,7 @@ export class CrewedTrait implements NotifyCrash {
         return undefined;
     }
 
-    private spawnLegacySurvivors(target: any, context: any): void {
+    private spawnLegacySurvivors(target: any, context: any, sideCrew?: string): void {
         const crewRules = context.rules.general.crew;
         const side = target.owner.country.side;
         const sideDefinition = target.owner.country.sideDefinition;
@@ -202,6 +204,9 @@ export class CrewedTrait implements NotifyCrash {
         }
         else {
             return;
+        }
+        if (sideCrew && context.rules.hasObject(sideCrew, ObjectType.Infantry)) {
+            crewType = sideCrew;
         }
         let survivorCount = context.sellTrait.computeRefundValue(target) / survivorDivisor;
         survivorCount = survivorCount > 0 && survivorCount < 1 ? 1 : Math.floor(survivorCount);

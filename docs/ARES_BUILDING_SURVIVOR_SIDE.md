@@ -1,0 +1,9 @@
+# Ares: a destroyed crewed building uses its current side's ordinary survivor
+
+The [Ares 3.0 manual, Units and Buildings](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/survivors.txt) defines `Survivor.Side#` as an infantry override indexed by the owner's side; `<none>` restores ordinary crew selection. The side is the owner's **at destruction**, not the building's original owner or the attacker's side.
+
+The runtime already consulted this setting for vehicle/aircraft pilot identity, but building destruction always chose the default country crew. It now reuses the current-owner side lookup for ordinary building crew and checks the override against the registered infantry types. If absent, reset, unregistered, or of another type, the existing default survives. No crew trait is added to uncrewed structures. Counts, construction-yard engineer replacement, ownership transfer, vehicle/aircraft pilots and sale behavior are unchanged.
+
+**Evidence.** Two actual ordered lethal attacks failed against the prior implementation: Amber's station emitted BASIC instead of STEWARD, and after Blue captured it with an engineer the station emitted BASIC instead of RIGGER. On the corrected engine each attack fires once, destroys the station once, and the expected living, full-health infantry is registered to the owner at destruction. Seven controls cover omitted, reset, other side only, unknown ID, vehicle ID, no crew and ordinary sale. The same nine skirmishes pass in isolated Chromium. Only the identity of ordinary destruction crew is qualified. This does not qualify native captured-building crew counts, technician/engineer chances, invalid-ID diagnostics, sale parity, custom-side defaults or an installed game/mod.
+
+From `redalert2`: `bun test src/test/game/AresBuildingSurvivorSide.test.ts`; `bun scripts/qualify-ares-building-survivor-side.ts` for the asset-free loopback-only Chromium gate.
