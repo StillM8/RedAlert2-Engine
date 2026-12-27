@@ -64,6 +64,15 @@ export class MagnetizedTrait {
         return this.active ? this.lifter : undefined;
     }
 
+    /** #169 B74: the accepted Stop order can end this exact live hold.
+     * Keep the existing damage and movement/attack resumption behavior. */
+    releaseFromNpatchStop(gameObject: any, lifter: any, game: any): void {
+        if (game?.rules?.npatchEdition !== "extended-169" || !this.active ||
+            this.lifter !== lifter || this.gameObject !== gameObject || this.game !== game) return;
+        this.holdTicks = 0;
+        this.release(gameObject, true);
+    }
+
     [NotifyTick.onTick](gameObject: any): void {
         if (!this.active) {
             return;

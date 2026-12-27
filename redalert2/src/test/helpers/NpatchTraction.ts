@@ -14,6 +14,11 @@ import {OrderType} from "@/game/order/OrderType";
 import {ActionFactory} from "@/game/action/ActionFactory";
 import {ActionFactoryReg} from "@/game/action/ActionFactoryReg";
 import {ActionQueue} from "@/game/action/ActionQueue";
+import {ActionType} from "@/game/action/ActionType";
+import {CombatantUi} from "@/gui/screen/game/CombatantUi";
+import {UnitSelectionHandler} from "@/gui/screen/game/worldInteraction/UnitSelectionHandler";
+import {KeyBinds} from "@/gui/screen/game/worldInteraction/keyboard/KeyBinds";
+import {KeyboardHandler} from "@/gui/screen/game/worldInteraction/keyboard/KeyboardHandler";
 import {ActionsApi} from "@/game/api/ActionsApi";
 import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
@@ -31,7 +36,13 @@ FiringFrames=1
 StartFiringFrame=0
 Shadow=no`;
 type Draw=(world:WorldScene)=>{cyan:number};
-export function tractionBattle(mode:TractionCase,draw?:Draw,render=true){
+export interface TractionStopOptions {
+    route:"key"|"wire"|"move"|"other"|"idle"|"queued";
+    complex?:boolean;
+    passive:boolean;
+    acquisition:"manual"|"passive";
+}
+export function tractionBattle(mode:TractionCase,draw?:Draw,render=true,stopOptions?:TractionStopOptions){
     const hidden=mode.startsWith("hidden"),death=mode.endsWith("death");
     const cfg=rules.clone(),graphics=art.clone();
     cfg.mergeWith(new IniFile(`[General]
@@ -55,9 +66,10 @@ Speed=6
 ROT=25
 Sight=12
 Primary=DrawWave
+${stopOptions?.complex?"Secondary=BenchHit":""}
 Turret=yes
 Cloakable=${mode==="cloak"?"yes":"no"}
-CanPassiveAquire=no
+CanPassiveAquire=${stopOptions?.passive?"yes":"no"}
 CanRetaliate=no
 MovementZone=Normal
 SpeedType=Track
@@ -71,6 +83,7 @@ ROT=25
 Sight=5
 Cloakable=${mode==="cloak-target"?"yes":"no"}
 Primary=BenchHit
+${stopOptions?.acquisition==="passive"?"ThreatPosed=10":""}
 CanPassiveAquire=no
 CanRetaliate=no
 MovementZone=Normal
@@ -151,8 +164,8 @@ ${hidden?"2=Azure,LOOKOUT,256,"+look+",0,None,0,0,1,Guard,0,0,0,0,0":""}
 [Units]
 0=Blue,LIFTER,256,22,22,0,Guard,None,0,0,0,0,0,0
 1=Amber,CARGO,256,27,22,0,Guard,None,0,0,0,0,0,0
-${death?"2="+(mode==="source-death"?"Amber":"Blue")+",FIRER,256,24,24,0,Guard,None,0,0,0,0,0,0":""}`);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,mode==="stock"?"none":"extended-169",graphics,hidden);
+${death||stopOptions?.route==="other"?"2="+(mode==="source-death"?"Amber":"Blue")+",FIRER,256,24,24,0,Guard,None,0,0,0,0,0,0":""}`);
+    const {game,local,actions,turns,factory,queue}=startAuthoredNpatchSkirmish(cfg,map,mode==="stock"?"none":"extended-169",graphics,hidden);
     const enemy=game.getPlayerByName("Amber"),farObject=enemy.getOwnedObjects().find(o=>o.name==="DEPOT")!;
     const source=local.getOwnedObjects().find(o=>o.name==="LIFTER")!,target=enemy.getOwnedObjects().find(o=>o.name==="CARGO")!;
     const firer=(mode==="source-death"?enemy:local).getOwnedObjects().find(o=>o.name==="FIRER");
@@ -243,14 +256,64 @@ ${death?"2="+(mode==="source-death"?"Amber":"Blue")+",FIRER,256,24,24,0,Guard,No
     const step=()=>{actor.doGameTurn(game.currentTick*actor.getTurnMillis());sample();};
     const until=(p:()=>boolean,msg:string,limit=250)=>{for(let i=0;i<limit&&!p();i++)step();if(!p())throw Error(msg+" "+JSON.stringify(state()));};
     try{
-        for(let i=0;i<25;i++)step();
-        actions.orderUnits([source.id],OrderType.Attack,target.id);
+        if(stopOptions){
+            if(stopOptions.acquisition==="manual"){for(let i=0;i<25;i++)step();actions.orderUnits([source.id],OrderType.Attack,target.id);}
+        }else{
+            for(let i=0;i<25;i++)step();
+            actions.orderUnits([source.id],OrderType.Attack,target.id);
+        }
         if(mode==="ordinary")until(()=>target.healthTrait.getHitPoints()<200,"Actual wave damage did not arrive");
         else until(()=>target.magnetizedTrait.isActive(),"Actual suspension did not occur");
         const acquired=game.currentTick;
-        actions.orderUnits([source.id],OrderType.Stop);
+        let stopMeta:any;
+        if(stopOptions){
+            const selector=new UnitSelectionHandler(undefined,undefined,local,game.getUnitSelection(),undefined,2,game.rules.npatchEdition,game);
+            const selected=stopOptions.route==="other"?firer:source;
+            if(!selected)throw Error("Missing actual Stop selection");
+            selector.selectSingleUnit(selected);
+            const route=stopOptions.route;
+            const commandBefore=state(),sourceTask=source.unitOrderTrait.getCurrentTask()?.constructor.name??null;
+            if(route==="key"||route==="other"){
+                const keyboard=new KeyboardHandler(new KeyBinds(undefined,"",new IniFile("[Hotkey]"))
+                    .loadHotKeys(new IniFile("[Hotkey]\nStopObject=83")),false);
+                const nop=()=>undefined;
+                const interaction={unitSelectionHandler:selector,targetLines:{forceShow:nop},pausePanning:nop,unpausePanning:nop,
+                    registerKeyCommand(type:string,command:any){keyboard.registerCommand(type,command);return this;},
+                    unregisterKeyCommand(type:string){keyboard.unregisterCommand(type);return this;}};
+                const ui=new CombatantUi(game,local,true,queue,factory,{}, {},world,{handleOrderPushed:nop},{},{play:nop},{play:nop},
+                    {},{},{},{cheatsEnabled:new BoxedVar(false),fps:new BoxedVar(false)},new BoxedVar(false),{},{},manager,{},{},{});
+                (ui as any).worldInteraction=interaction;
+                (ui as any).initKeyboardCommands(interaction);
+                try{
+                    const key={key:"s",keyCode:83,altKey:false,ctrlKey:false,shiftKey:false,metaKey:false};
+                    if(realShape){
+                        const down=(e:KeyboardEvent)=>keyboard.handleKeyDown(e),up=(e:KeyboardEvent)=>keyboard.handleKeyUp(e);
+                        document.addEventListener("keydown",down);document.addEventListener("keyup",up);
+                        try{document.dispatchEvent(new KeyboardEvent("keydown",{...key,bubbles:true,cancelable:true}));
+                            document.dispatchEvent(new KeyboardEvent("keyup",{...key,bubbles:true,cancelable:true}));}
+                        finally{document.removeEventListener("keydown",down);document.removeEventListener("keyup",up);}
+                    }else{keyboard.handleKeyDown({...key,preventDefault:nop,stopPropagation:nop} as any);keyboard.handleKeyUp(key as any);}
+                }finally{ui.dispose();keyboard.dispose();}
+            }else if(route==="wire"||route==="queued"){
+                actions.orderUnits([source.id],OrderType.Stop);
+                // The targetless Stop wire format cannot encode queue=true.
+                // Exercise the already-present local queued Action object.
+                if(route==="queued")(queue.getLast() as any).queue=true;
+            }
+            else if(route==="move")actions.orderUnits([source.id],OrderType.Move,21,22);
+            const wire=queue.peekAll().map(a=>({type:(a as any).actionType,print:a.print(),bytes:Array.from(a.serialize())}));
+            if(route==="wire"){
+                for(const out of queue.dequeueAll()){
+                    const input=factory.create((out as any).actionType);input.unserialize(out.serialize());queue.push(input);
+                }
+            }
+            stopMeta={...stopOptions,selected:selected.id,wire,commandBefore,sourceTask,sourcePassive:source.rules.canPassiveAquire,
+                sourcePrimary:source.primaryWeapon.rules.isMagBeam,sourceSecondary:!!source.secondaryWeapon,
+                localQueueFlag:!!(queue.getLast() as any)?.queue,warheadLocomotor:source.primaryWeapon.warhead.rules.isLocomotor,
+                hasStopRecord:wire.some(a=>a.type===ActionType.OrderUnits&&a.bytes[0]===OrderType.Stop)};
+        }else actions.orderUnits([source.id],OrderType.Stop);
         for(let i=0;i<3;i++)step();
-        if(mode==="normal"){
+        if(mode==="normal"&&!stopOptions){
             far();for(let i=0;i<3;i++)step();near();for(let i=0;i<3;i++)step();
             actions.orderUnits([source.id],OrderType.Move,21,22);
         }
@@ -261,8 +324,15 @@ ${death?"2="+(mode==="source-death"?"Amber":"Blue")+",FIRER,256,24,24,0,Guard,No
             until(()=>mode==="source-death"?source.isDestroyed:target.isDestroyed,"Actual endpoint destruction failed");
         }
         until(()=>!target.magnetizedTrait.isActive(),"Actual release failed");
-        const released=game.currentTick;
+        const released=stopOptions?trace.find(t=>t.logical.tick>acquired&&!t.logical.trait.active)!.logical.tick:game.currentTick;
+        if(stopOptions){
+            // After actual release the victim must be able to move via its
+            // owner's genuine command. This is not a manual trait mutation.
+            actor=remote;enemyActions.orderUnits([target.id],OrderType.Move,28,23);
+            until(()=>target.tile.rx===28&&target.tile.ry===23,"Released victim could not move",150);
+            stopMeta.movedAt=game.currentTick;stopMeta.movedCell=[target.tile.rx,target.tile.ry];
+        }
         for(let i=0;i<8;i++)step();
-        return {trace,acquired,released,realShape,source:source.id,target:target.id,mode,metrics};
+        return {trace,acquired,released,realShape,source:source.id,target:target.id,mode,metrics,stopMeta};
     }finally{if(render){manager.dispose();world.dispose();}else world.dispose();turns.dispose();remote.dispose();game.dispose();}
 }

@@ -103,7 +103,7 @@ game artwork/music/audio, native binaries or live game services.
 Native physical lifting/repositioning, native link art/tint, B74
 instant Stop-release semantics, other mixed/complex/air/naval routes,
 and active-state save or live network parity remain unqualified. This
-is a visual presence check for an existing fictional game state only.
+is a visual presence check for an existing fictional game state only. The later [B74 Stop-release qualification](NPatchExtended169TractionStop.md) covers only the separately authored passive-enabled ordinary source; this original passive-disabled visual proof and its natural expiry remain unchanged.
 
 Commands from `redalert2`:
 
