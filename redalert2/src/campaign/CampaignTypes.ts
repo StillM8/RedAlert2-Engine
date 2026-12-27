@@ -111,7 +111,22 @@ export interface CampaignDiagnostic {
     section?: string;
 }
 
+export interface CampaignMapSelectionEntry {
+    section?: string;
+    scenario: string;
+    index: number;
+    sourceFile: string;
+}
+
+export interface CampaignMapSelectionRoute {
+    battleId: string;
+    battleFile: string;
+    entries: readonly CampaignMapSelectionEntry[];
+}
+
 export interface CampaignCatalog {
+    /** Parsed route data stays in the catalog, not the serialized launch/replay. */
+    mapSelectionRoutes?: readonly CampaignMapSelectionRoute[];
     campaigns: CampaignDefinition[];
     allCampaigns: CampaignDefinition[];
     settings: CampaignUiSettings;

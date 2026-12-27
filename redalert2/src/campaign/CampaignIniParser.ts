@@ -8,6 +8,8 @@ import {
     type CampaignDefinition,
     type CampaignDiagnostic,
     type CampaignMissionDefinition,
+    type CampaignMapSelectionEntry as ProgressionEntry,
+    type CampaignMapSelectionRoute,
     type CampaignMissionIdentity,
     type CampaignSide,
     type CampaignSourceBundle,
@@ -30,13 +32,6 @@ interface LocatedValue {
     found: boolean;
     value?: string;
     document?: CampaignSourceDocument;
-}
-
-interface ProgressionEntry {
-    section?: string;
-    scenario: string;
-    index: number;
-    sourceFile: string;
 }
 
 const battleMetadataSections = new Set(["uisettings", "battle", "general", "versioninfo"]);
@@ -479,6 +474,7 @@ function definitionFor(
     buttons: ReturnType<typeof parseAresCampaignButtons>,
     resolver: CampaignStringResolver | undefined,
     diagnostics: CampaignDiagnostic[],
+    routes: CampaignMapSelectionRoute[],
 ): CampaignDefinition {
     const sections = documents
         .slice()
@@ -576,6 +572,9 @@ function definitionFor(
     };
     const progression = progressionFor(mapSelectionDocuments, provisional);
     provisional.nextMission = resolveNextScenario(mapSelectionDocuments, provisional, progression);
+    if (provisional.nextMission?.index !== undefined) {
+        routes.push({ battleId: provisional.battleId, battleFile: provisional.battleFile, entries: progression });
+    }
     if (!scenario) {
         diagnostics.push({
             code: "invalid-entry",
@@ -620,6 +619,7 @@ export class CampaignIniParser {
         const buttons = parseAresCampaignButtons(sources.ui[sources.ui.length - 1], parserOptions.strings);
         const settings = readSettings(sources.ui, parserOptions);
         const ids = listCampaignIds(battleDocuments, diagnostics);
+        const mapSelectionRoutes: CampaignMapSelectionRoute[] = [];
         const allCampaigns = ids.map((id) => definitionFor(
             id,
             battleDocuments,
@@ -628,6 +628,7 @@ export class CampaignIniParser {
             buttons,
             parserOptions.strings,
             diagnostics,
+            mapSelectionRoutes,
         ));
         const campaigns = allCampaigns.filter((campaign) =>
             campaign.enabled &&
@@ -636,6 +637,7 @@ export class CampaignIniParser {
         return {
             campaigns,
             allCampaigns,
+            mapSelectionRoutes,
             settings,
             buttons,
             diagnostics,

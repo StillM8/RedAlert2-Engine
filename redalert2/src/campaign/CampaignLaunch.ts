@@ -444,6 +444,55 @@ function scenarioForIdentity(
     return identityScenario(identity) ?? definitionScenario(definition);
 }
 
+/** Resolve only the selection the catalog actually identified. Indexes alone
+ * are local to a route, and a filename alone may occur multiple times. */
+function indexedMapSelectionStage(
+    catalog: CampaignCatalog,
+    launch: CampaignLaunch,
+    selected: string | undefined,
+    identity: CampaignMissionIdentity | undefined,
+): CampaignDefinition | undefined {
+    if (!selected || !identity || identity.index === undefined ||
+        !sameText(identity.battleId, launch.battleId) || !sameText(identityScenario(identity), selected)) {
+        return undefined;
+    }
+    const route = catalog.mapSelectionRoutes?.find(r =>
+        sameText(r.battleId, launch.battleId) && sameText(r.battleFile, launch.battleFile));
+    const entry = route?.entries[identity.index];
+    if (!route || !entry || entry.index !== identity.index || !sameText(entry.sourceFile, identity.sourceFile) ||
+        !sameText(entry.scenario, selected) || (identity.section !== undefined && !sameText(entry.section, identity.section))) {
+        return undefined;
+    }
+    const definitions = catalogDefinitions(catalog);
+    // A battle with its own authored continuation takes precedence over
+    // inferred ordering. Do not promote all mapsel entries to menu buttons.
+    const owner = definitions.find(def => sameText(def.battleId, route.battleId) &&
+        sameText(def.battleFile, route.battleFile));
+    if (!owner) {
+        return undefined;
+    }
+    const direct = definitions.filter(def => sameText(definitionScenario(def), selected) &&
+        (def.side === undefined || owner.side === undefined || sameText(def.side, owner.side)));
+    if (direct.includes(owner) && (owner.nextScenario || owner.altNextScenario)) {
+        return owner;
+    }
+    if (direct.length === 1 && direct[0] !== owner) {
+        return direct[0];
+    }
+    const next = route.entries[entry.index + 1];
+    return {
+        ...owner,
+        scenario: entry.scenario,
+        mapFile: entry.scenario,
+        mission: undefined,
+        nextScenario: next?.scenario,
+        altNextScenario: undefined,
+        nextMission: next ? {
+            ...next, battleId: owner.battleId, side: owner.side, sideName: owner.sideName, mapFile: next.scenario,
+        } : undefined,
+    };
+}
+
 function cloneLaunchForMission(
     launch: CampaignLaunch,
     definition: CampaignDefinition,
@@ -568,7 +617,8 @@ export function resolveNextCampaignLaunch(
     if (!selectedScenario && !identity) {
         return undefined;
     }
-    const definition = findNextDefinition(catalog, selectedScenario, identity);
+    const definition = indexedMapSelectionStage(catalog, launch, selectedScenario, identity) ??
+        findNextDefinition(catalog, selectedScenario, identity);
     if (!definition) {
         return undefined;
     }
