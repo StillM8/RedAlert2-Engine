@@ -20,7 +20,7 @@ import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "../helpers/AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-function start(edition:NpatchEdition,paralyze=true,resume?:Replay,longShore=false) {
+function start(edition:NpatchEdition,paralyze=true,resume?:Replay,longShore=false,shoreTrap=false) {
     const defs=rules.clone().mergeWith(new IniFile(`[General]
 HoverHeight=64
 HoverBob=0.1
@@ -124,7 +124,7 @@ Theater=SNOW
 0=Blue,DEPOT,256,18,18,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,26,26,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
-0=Blue,TRAP,256,19,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
+0=Blue,TRAP,256,${shoreTrap?24:19},${shoreTrap?23:22},64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
 1=Amber,VAN,256,22,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
 2=Amber,CLEANER,256,${longShore?30:26},22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0
 [Infantry]
@@ -354,5 +354,114 @@ test("record-only replay catches genuine active shore approach; strict cold save
         expect(b.host.transportTrait.units[1]).toBe(b.otherRider);
         expect(captureWorldState(b.game)).toEqual(captureWorldState(a.game));expect(captureExtensionState(b.game)).toEqual(captureExtensionState(a.game));
         console.log("paired active approach replay",approach.tick,a.read().tick);
+    }finally{a.dispose();strict?.dispose();b?.dispose();}
+},60000);
+
+function landBound(g:ReturnType<typeof start>,direct=false){
+    g.step(20);
+    if(direct)g.ownMove();else g.fresh();
+    g.wait(()=>(g.read().waypoint?.rx??0)>=28&&g.read().moveState===MoveState.Moving,"first reserved land waypoint",220);
+    const approaching=g.read();
+    expect(approaching.tile).toEqual([27,22]);expect(approaching.waypoint).toMatchObject({rx:28,ry:22});
+    expect(approaching.shorePass).toBe(0);expect(approaching.infected).toBe(false);
+    expect(approaching.tasks).toEqual(direct?["MoveTask"]:["MoveTask","CallbackTask"]);
+    return approaching;
+}
+function captureLandBound(g:ReturnType<typeof start>,paralyzes=true){
+    g.attack();g.wait(()=>g.read().parasite===g.trap.id,"actual parasite capture before land",40);
+    const trapped=g.read();
+    expect(trapped.tile).toEqual([27,22]);expect(trapped.shorePass).toBe(0);
+    expect(trapped.moveState).toBe(MoveState.Moving);expect(trapped.disabled).toBe(paralyzes);
+    expect(trapped.trapSpawned).toBe(false);expect(trapped.infected).toBe(true);
+    return trapped;
+}
+function reachHeldLand(g:ReturnType<typeof start>){
+    g.wait(()=>g.read().moveState===MoveState.ReachedNextWaypoint,"reserve completes onto land while still held",60);
+    const held=g.read();
+    expect(held.tile).toEqual([28,22]);expect(held.shorePass).toBeGreaterThan(0);
+    expect(held.disabled).toBe(true);expect(held.parasite).toBe(g.trap.id);
+    expect(held.trapSpawned).toBe(false);expect(held.hold).toEqual([]);expect(held.queue).toEqual([]);
+    return held;
+}
+test("#169 capture on reserved land-bound segment keeps original route held and rejects both new boarding orders",()=>{
+    const g=start("extended-169",true,undefined,true,true);
+    try{
+        const approach=landBound(g),original=g.host.unitOrderTrait.getTasks().slice(),trapped=captureLandBound(g);
+        // New passenger command during capture, before the reserved segment reaches land.
+        g.additionalBoard();
+        const held=reachHeldLand(g);
+        expect(horizontal(held)).not.toEqual(horizontal(trapped));
+        expect(g.otherRider!.unitOrderTrait.getTasks()).toEqual([]);
+        // Another actual command while held on already-passable land.
+        g.additionalBoard();
+        for(let i=0;i<120;i++){
+            g.step();const r=g.read();
+            expect(horizontal(r)).toEqual(horizontal(held));expect(r.disabled).toBe(true);
+            expect(r.parasite).toBe(g.trap.id);expect(r.trapSpawned).toBe(false);
+            expect(r.hold).toEqual([]);expect(r.queue).toEqual([]);
+            expect(g.otherRider!.unitOrderTrait.getTasks()).toEqual([]);
+            expect(g.host.unitOrderTrait.getTasks()).toHaveLength(original.length);
+            original.forEach((t,j)=>expect(g.host.unitOrderTrait.getTasks()[j]).toBe(t));
+        }
+        g.clean();g.wait(()=>g.host.transportTrait.units.includes(g.rider),"valid previous approach completes after actual repair",250);
+        g.step(10);const resumed=g.read();
+        expect(resumed.hold).toEqual([g.rider.id]);expect(resumed.tasks).toEqual([]);expect(resumed.queue).toEqual([]);
+        expect(resumed.infected).toBe(false);expect(resumed.disabled).toBe(false);expect(g.otherRider!.isSpawned).toBe(true);
+        g.additionalBoard();g.wait(()=>g.host.transportTrait.units.includes(g.otherRider),"fresh valid second rider command",250);
+        expect(g.read().hold).toEqual([g.rider.id,g.otherRider!.id]);
+        console.log("land-bound approach",JSON.stringify({approach,trapped,held,resumed,final:g.read()}));
+    }finally{g.dispose();}
+},60000);
+
+test("land-bound previous route keeps shared movement behavior in stock, direct-ordered move and mild capture controls",()=>{
+    for(const [edition,paralyzes,direct] of [["none",true,false],["extended-169",true,true],["extended-169",false,false]] as const){
+        const g=start(edition,paralyzes,undefined,true,true);
+        try{
+            const approach=landBound(g,direct),trapped=captureLandBound(g,paralyzes);
+            if(paralyzes){
+                const held=reachHeldLand(g);g.step(100);
+                expect(horizontal(g.read())).toEqual(horizontal(held));expect(g.read().parasite).toBe(g.trap.id);
+                expect(g.read().tasks).toEqual(direct?["MoveTask"]:["MoveTask","CallbackTask"]);
+                g.clean();
+            }
+            g.wait(()=>direct?g.read().tasks.length===0&&g.read().shorePass>0:g.host.transportTrait.units.includes(g.rider),"valid original route ends",300);g.step(10);
+            expect(g.read().hold).toEqual(direct?[]:[g.rider.id]);expect(g.read().infected).toBe(!paralyzes);
+            expect(g.read().shorePass).toBeGreaterThan(0);
+            console.log("late land-bound control",JSON.stringify({edition,paralyzes,direct,approach,trapped,done:g.read()}));
+        }finally{g.dispose();}
+    }
+},60000);
+
+test("actual land-bound capture checkpoint refuses unsupported active move and replay-only input catches up before future release",()=>{
+    const a=start("extended-169",true,undefined,true,true);let b:typeof a|undefined,strict:typeof a|undefined;
+    try{
+        landBound(a);captureLandBound(a);a.additionalBoard();const held=reachHeldLand(a);
+        const world=captureWorldState(a.game),extension=captureExtensionState(a.game);
+        const task=world.objects.find(o=>o.id===a.host.id)!.traits.find(t=>t.key==="UnitOrderTrait")!.state as any;
+        expect(task.tasks.map(t=>t.type)).toEqual(["unclassified-plain-move","unclassified-task"]);
+        const replay=new Replay();replay.unserialize(a.save());expect(replay.actionRecords.length).toBeGreaterThanOrEqual(6);
+        strict=start("extended-169",true,replay,true,true);
+        let rejected="";try{strict.step(held.tick);}catch(e){rejected=String(e);}
+        const infestation=world.objects.find(o=>o.id===a.host.id)!.traits.find(t=>t.key==="ParasiteableTrait")!.state as any;
+        console.log("strict held land-bound refusal",rejected,JSON.stringify(infestation));
+        // Current organic rocking cooldown serializes to null; if that independent
+        // cadence defect is repaired, the opaque active movement still must refuse.
+        expect(rejected).toBe(Number.isSafeInteger(infestation.damageTickCooldown) && infestation.damageTickCooldown>=0
+            ?"Error: Cannot restore unit order task unclassified-plain-move":"Error: Invalid parasiteable state");
+        expect(a.read()).toEqual(held);expect(captureWorldState(a.game)).toEqual(world);expect(captureExtensionState(a.game)).toEqual(extension);
+        strict.dispose();strict=undefined;
+        replay.worldState=undefined;replay.extensionState=undefined;
+        b=start("extended-169",true,replay,true,true);b.step(held.tick);
+        expect(b.read()).toEqual(held);expect(captureWorldState(b.game)).toEqual(world);expect(captureExtensionState(b.game)).toEqual(extension);
+        expect(b.host.parasiteableTrait.getParasite()).toBe(b.trap);expect(b.trap).not.toBe(a.trap);
+        const compare=(n:number)=>{for(let i=0;i<n;i++){a.step();b!.step();expect(a.read()).toEqual(b!.read());}};
+        a.additionalBoard();b.additionalBoard();compare(120);
+        expect(a.read().hold).toEqual([]);expect(a.read().parasite).toBe(a.trap.id);
+        a.clean();b.clean();expect(a.read()).toEqual(b.read());compare(150);
+        expect(a.read().hold).toEqual([a.rider.id]);expect(b.host.transportTrait.units[0]).toBe(b.rider);expect(b.rider).not.toBe(a.rider);
+        a.additionalBoard();b.additionalBoard();compare(100);
+        expect(a.read().hold).toEqual([a.rider.id,a.otherRider!.id]);expect(b.host.transportTrait.units[1]).toBe(b.otherRider);
+        expect(captureWorldState(b.game)).toEqual(captureWorldState(a.game));expect(captureExtensionState(b.game)).toEqual(captureExtensionState(a.game));
+        console.log("paired held land-bound replay",held.tick,a.read().tick);
     }finally{a.dispose();strict?.dispose();b?.dispose();}
 },60000);
