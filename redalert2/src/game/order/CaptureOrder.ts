@@ -41,7 +41,7 @@ export class CaptureOrder extends Order {
     process(): (CaptureBuildingTask | HijackVehicleTask)[] {
         return this.isVehicleHijack()
             ? [new HijackVehicleTask(this.game, this.target.obj)]
-            : [new CaptureBuildingTask(this.game, this.target.obj)];
+            : [CaptureBuildingTask.forPlayerOrder(this.game,this.target.obj)];
     }
     onAdd(tasks: any[], isQueued: boolean): boolean {
         if (!isQueued) {

@@ -8,6 +8,7 @@ import { NotifyTeleport } from './interface/NotifyTeleport';
 import { NotifyOrder } from './interface/NotifyOrder';
 import { OrderType } from '@/game/order/OrderType';
 import { LandType } from '@/game/type/LandType';
+import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 export enum HarvesterStatus {
     Idle = 0,
     LookingForOreSite = 1,
@@ -19,6 +20,16 @@ export enum HarvesterStatus {
     PreparingToUnload = 7,
     Unloading = 8
 }
+/** Ares UnitClass_Mi_Harvest_SkipDock permits ordinary ground miners
+ * to collect cargo even before their house has a compatible refinery.
+ * Leave separate slave/miner, naval and airborne behavior unchanged. */
+export function canAresHarvestWithoutRefinery(unit: any): boolean {
+    const rules = unit?.rules;
+    return unit?.isVehicle?.() === true && rules?.harvester === true &&
+        !rules.slaved && !rules.enslaves && !rules.naval && !rules.consideredAircraft &&
+        unit.zone === ZoneType.Ground;
+}
+
 export class HarvesterTrait {
     private storage: number;
     private ore: number;
@@ -65,9 +76,12 @@ export class HarvesterTrait {
                 else if ([...unit.owner.buildings].some(b => b.rules.refinery) || this.lastGatherExplicit) {
                     unit.unitOrderTrait.addTask(new ReturnOreTask(world, undefined));
                 }
-                else {
+                else if (!canAresHarvestWithoutRefinery(unit) || this.isEmpty()) {
                     this.status = HarvesterStatus.Idle;
                 }
+                // An automatic ordinary miner with cargo stays in the
+                // existing refinery-wait state. A later owned refinery
+                // wakes its normal return path at the same check cadence.
             }
         }
         else if (this.status === HarvesterStatus.LookingForOreSite) {

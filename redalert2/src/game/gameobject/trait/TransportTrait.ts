@@ -61,12 +61,16 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
     unitFitsInside(unit: GameObject): boolean {
         const rules = getAresPassengerRules(this.obj.rules);
         const passengerTypeId = String(unit.rules?.name ?? unit.name ?? '');
-        // Ares' Specific Passengers gate is independent from size/capacity.
-        // SizeLimit is always respected even when Passengers.BySize=no.
-        if (!isAresPassengerTypeAllowed(rules, passengerTypeId) ||
-            unit.rules.size > this.obj.rules.sizeLimit) {
-            return false;
-        }
+        // Specific Passengers restrict entry independently of the hold's
+        // physical limits.
+        return isAresPassengerTypeAllowed(rules, passengerTypeId) && this.unitFitsHoldCapacity(unit);
+    }
+    /** The authored initial payload is created directly inside the hold
+     * (Antares TechnoExt::CreateInitialPayload), not admitted by an entry
+     * order. Skip only the entry type lists; retain SizeLimit and capacity. */
+    unitFitsHoldCapacity(unit: GameObject): boolean {
+        // SizeLimit remains authoritative even with Passengers.BySize=no.
+        if (unit.rules.size > this.obj.rules.sizeLimit) return false;
         return this.getPassengerCapacityCost(unit) <= this.getAvailableCapacity();
     }
     /** NoManualEnter only suppresses player-issued entry. Script/AI/Abductor
@@ -183,10 +187,27 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
         const hasDeathWeapon = !!gameObject.armedTrait?.deathWeapon;
         const isParasite = context?.weapon?.warhead?.rules?.parasite;
         const explicitAresChance = getAresSurvivorPassengerChance(gameObject) >= 0;
+        // Extended #169 manual (2010-12-30), section 3 bug fix 29:
+        // a non-exploding transport helicopter on land can release cargo.
+        // Keep the ordinary ground ejection/spawn resolver and the actual
+        // carrier's independent destruction effect. Explicit Ares survivor
+        // chance, airborne, forced/parasite cleanup and other aerial types
+        // continue through their existing paths.
+        const npatchGroundEscape = world.rules?.npatchEdition === "extended-169" &&
+            !explicitAresChance && !forceDestroy && !isParasite &&
+            gameObject.isVehicle() && gameObject.rules.consideredAircraft === true &&
+            gameObject.rules.locomotor === LocomotorType.Jumpjet && gameObject.rules.landable === true &&
+            gameObject.zone === ZoneType.Ground && gameObject.tileElevation === 0 && !gameObject.onBridge &&
+            gameObject.rules.explodes !== true && gameObject.explodes !== true &&
+            gameObject.deathType === DeathType.Normal && !gameObject.rules.balloonHover &&
+            gameObject.tile?.rampType === 0 && !gameObject.tile.onBridgeLandType &&
+            world.map.getTileZone(gameObject.tile,true) === ZoneType.Ground &&
+            !!context?.weapon?.warhead?.rules && !context.weapon.warhead.rules.temporal &&
+            this.units.every(unit=>unit.isInfantry());
         // Silent/forced destruction remains a hard cleanup path. Without an
         // authored Ares chance, retain the legacy death-weapon/air/parasite
         // behavior; explicit survivor settings are the modder's override.
-        const hardKill = !!forceDestroy || (!explicitAresChance &&
+        const hardKill = !!forceDestroy || (!explicitAresChance && !npatchGroundEscape &&
             (hasDeathWeapon || gameObject.zone === ZoneType.Air || isParasite));
         if (hardKill) {
             for (const unit of this.units) {
@@ -194,38 +215,21 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
             }
         }
         else {
-            this.resolvePassengerDestruction(gameObject, world, context, false);
+            this.resolvePassengerDestruction(gameObject, world, context, false, npatchGroundEscape);
         }
         this.units = [];
-    }
-    /** #169 B29: an ordinary lethal hit on a landed, nonexploding
-     * crashable helicopter may let its infantry passengers leave. Do not
-     * infer that a helicopter whose airborne crash reaches land was
-     * already grounded at the lethal hit, or change an authored chance. */
-    private permitsNpatchGroundedHelicopterEscape(transport: GameObject, world: World, context: any, airborne: boolean): boolean {
-        return world.rules?.npatchEdition === "extended-169" && !airborne &&
-            !transport.isCrashing && transport.deathType === DeathType.Normal &&
-            transport.isVehicle() && transport.rules.locomotor === LocomotorType.Jumpjet &&
-            transport.rules.consideredAircraft && transport.rules.landable && transport.rules.crashable &&
-            !transport.rules.balloonHover && !transport.rules.explodes && !transport.rules.deathWeapon &&
-            !!transport.crashableTrait && transport.zone === ZoneType.Ground &&
-            transport.tileElevation === 0 && !transport.onBridge && transport.tile?.rampType === 0 &&
-            !transport.tile.onBridgeLandType && world.map.getTileZone(transport.tile, true) === ZoneType.Ground &&
-            getAresSurvivorPassengerChance(transport) < 0 &&
-            !!context?.weapon?.warhead?.rules && !context.weapon.warhead.rules.temporal &&
-            this.units.every(unit => unit.isInfantry());
     }
     private resolvePassengerDestruction(
         transport: GameObject,
         world: World,
         context: any,
         airborne: boolean,
+        npatchGroundEscape: boolean = false,
     ): void {
         const passengers = [...this.units];
-        const groundedEscape = this.permitsNpatchGroundedHelicopterEscape(transport, world, context, airborne);
         let survivors = 0;
         for (const unit of passengers) {
-            if (!groundedEscape && !shouldAresPassengerSurvive(transport, world)) {
+            if (!npatchGroundEscape && !shouldAresPassengerSurvive(transport, world)) {
                 this.destroyPassenger(unit, transport, world, context, false);
                 continue;
             }

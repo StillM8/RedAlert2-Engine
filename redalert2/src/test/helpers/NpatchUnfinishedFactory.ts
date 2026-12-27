@@ -12,8 +12,8 @@ import {UnitSelectionHandler} from "@/gui/screen/game/worldInteraction/UnitSelec
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
-export interface UnfinishedFactoryOptions {edition?:NpatchEdition;shortBuildup?:boolean;kind?:"unfinished-primary"|"ready-primary"|"sole-unfinished"|"select-after-ready"|"routed-only";}
-export function startUnfinishedFactory({edition="extended-169",kind="unfinished-primary",shortBuildup=false}:UnfinishedFactoryOptions={}){
+export interface UnfinishedFactoryOptions { mixedProtection?: "none" | "0.4.0.2"; edition?:NpatchEdition;kind?:"unfinished-primary"|"ready-primary"|"sole-unfinished"|"select-after-ready"|"routed-only";}
+export function startUnfinishedFactory({mixedProtection,edition="extended-169",kind="unfinished-primary"}:UnfinishedFactoryOptions={}){
     const sole=kind==="sole-unfinished",late=kind==="select-after-ready",select=kind==="unfinished-primary"||late;
     const cfg=rules.clone(),graphics=art.clone();
     cfg.mergeWith(new IniFile(`[General]
@@ -39,7 +39,6 @@ Power=0
 Sight=8
 TechLevel=1
 [FIELD_B]
-${shortBuildup?"BuildupTime=0.03":""}
 WeaponsFactory=yes
 Factory=UnitType
 Owner=Indigo,Ochre
@@ -72,6 +71,25 @@ CanPassiveAquire=no
 Track=100%
 Wheel=100%
 Foot=100%`));
+    if (mixedProtection !== undefined) cfg.mergeWith(new IniFile(`[DEPOT]
+SuperWeapon=Cover
+[SuperWeaponTypes]
+1=Cover
+[Cover]
+Type=IronCurtain
+Action=IronCurtain
+IsPowered=no
+RechargeTime=1
+SW.InitialReady=yes
+DisableableFromShell=no
+SW.RequiresHouse=all
+SW.RequiresTarget=all
+[CombatDamage]
+IronCurtainDuration=75
+IronCurtain.EffectOnOrganics=ignore
+[COURIER]
+Organic=yes
+IronCurtain.Effect=invulnerable`));
     graphics.mergeWith(new IniFile("[FIELD_A]\nFoundation=3x2\n[FIELD_B]\nFoundation=3x2\n[COURIER]\nVoxel=yes"));
     const map=new MapFile().fromString(`[Basic]
 Name=Authored unfinished primary factory
@@ -93,7 +111,7 @@ Theater=SNOW
 1=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
 ${sole?"":"2=Blue,FIELD_A,256,23,20,0,None,0,0,1,Guard,0,0,0,0,0"}
 `);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics);
+    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics,false,mixedProtection??"none");
     const factory=(name:string)=>local.getOwnedObjects().find(o=>o.name===name);
     const old=factory("FIELD_A"),q=local.production.getQueue(QueueType.Vehicles),structures=local.production.getQueue(QueueType.Structures);
     const newFactory=()=>factory("FIELD_B");
@@ -171,14 +189,7 @@ ${sole?"":"2=Blue,FIELD_A,256,23,20,0,None,0,0,1,Guard,0,0,0,0,0"}
             step(100);const settled=read();
             return {kind,initial,paidPlacement,placed,input,beforeOrder,queued,firstPaidReady,heldPaidTicks,heldPaidConsistent,delivered,settled};
         };
-        return {game,read,awaitReady,finish,beginTrace,getTrace,step,wait,
-            destroyFactory(name:"FIELD_A"|"FIELD_B"){
-                const b=factory(name);if(!b)throw Error("Missing test factory: "+name);
-                game.destroyObject(b,undefined,true);
-            },
-            cancel(){actions.unqueueFromProduction(QueueType.Vehicles,ObjectType.Vehicle,"COURIER",1);step();},
-            requeue(){actions.queueForProduction(QueueType.Vehicles,ObjectType.Vehicle,"COURIER",1);step();},
-            dispose(){turns.dispose();game.dispose();}};
+        return {game,local,actions,step,read,awaitReady,finish,beginTrace,getTrace,dispose(){turns.dispose();game.dispose();}};
     }catch(e){turns.dispose();game.dispose();throw e;}
 }
 export function runUnfinishedFactory(o:UnfinishedFactoryOptions={}){

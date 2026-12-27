@@ -1,8 +1,8 @@
-import { phobosOwnedGroupQueueExcess } from "@/extensions/phobos/BuildLimitGroup";
+import { isSelectedPhobosBuildLimitGroup } from "@/extensions/phobos/BuildLimitGroup";
 import { NotifyTick } from "@/game/trait/interface/NotifyTick";
 import { NotifyUnspawn } from "@/game/trait/interface/NotifyUnspawn";
 import { NotifyOwnerChange } from "@/game/trait/interface/NotifyOwnerChange";
-import { ProductionQueue, QueueStatus } from "@/game/player/production/ProductionQueue";
+import { ProductionQueue, QueueStatus, QueueType } from "@/game/player/production/ProductionQueue";
 import { InsufficientFundsEvent } from "@/game/event/InsufficientFundsEvent";
 import { TechnoRules, FactoryType } from "@/game/rules/TechnoRules";
 import { NotifySpawn } from "@/game/trait/interface/NotifySpawn";
@@ -39,9 +39,13 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
     }
     [NotifyTick.onTick](gameState: any): void {
         for (const combatant of gameState.getCombatants()) {
-            for (const queue of combatant.production.getAllQueues()) {
-                this.trimPhobosOwnedGroupQueue(queue, combatant);
-                this.tickQueue(queue, combatant, gameState);
+            const queues = combatant.production.getAllQueues();
+            // A read-only, pass-local witness for incoming B57's unique
+            // record guard. No mutable state or checkpoint field is added.
+            const pendingAtPassStart = isSelectedPhobosBuildLimitGroup(this.rules, combatant)
+                ? queues.flatMap(queue => queue.getAll()) : [];
+            for (const queue of queues) {
+                this.tickQueue(queue, combatant, gameState, pendingAtPassStart);
             }
         }
     }
@@ -163,9 +167,20 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
             aircraftQueue.maxSize = Math.max(0, helipadCapacity - currentAircraft);
         });
     }
-     private tickQueue(queue: ProductionQueue, player: any, gameState: any): void {
+    private tickQueue(
+        queue: ProductionQueue, player: any, gameState: any,
+        pendingAtPassStart: readonly { rules: any }[] = queue.getAll(),
+    ): void {
         if (player.production?.productionEnabled === false || player.productionEnabled === false) {
             return;
+        }
+        // Exactly one group policy owns each queue's pre-payment/Ready
+        // boundary. Private FactoryTrait delivery recheck remains Vehicle-only.
+        if (queue.type === QueueType.Vehicles) {
+            player.production?.recheckPhobosBuildLimitGroups?.(queue);
+        }
+        else if (queue.type === QueueType.Infantry || queue.type === QueueType.Structures) {
+            this.trimPhobosOwnedGroupQueue(queue, player, pendingAtPassStart);
         }
         if (queue.status !== QueueStatus.Active)
             return;
@@ -250,19 +265,20 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
             queue.notifyUpdated();
         }
     }
-    /** Native group cameo checks can trim reservations. Mirror this on
-     * deterministic simulation ticks, never from the UI availability query.
-     * The normal tail-removal operation preserves the paid head if any
-     * quantity survives; otherwise refund the removed record once. */
-    private trimPhobosOwnedGroupQueue(queue:ProductionQueue,player:any):void {
-        if(this.rules.phobosEdition!=="0.4.0.2"||!queue.currentSize||
-            player.production?.productionEnabled===false||player.productionEnabled===false)return;
-        for(const item of queue.getAll()){
-            const excess=phobosOwnedGroupQueueExcess(item.rules,player,this.rules,queue);
-            if(!excess)continue;
-            const refund=excess===item.quantity?item.creditsSpent:0;
-            queue.pop(item.rules,excess);
-            player.credits+=refund;
+    /** Incoming ordinary unique-record trim. As in B57, pop from the
+     * tail before refunding: onUpdate observers see the old bank, and a
+     * surviving partly paid head retains its actual progress. */
+    private trimPhobosOwnedGroupQueue(
+        queue: ProductionQueue, player: any, pendingAtPassStart: readonly { rules: any }[],
+    ): void {
+        if (!isSelectedPhobosBuildLimitGroup(this.rules, player) || !queue.currentSize) return;
+        for (const item of queue.getAll()) {
+            if (!queue.getAll().includes(item)) continue;
+            const excess = player.production.getPhobosOwnedGroupQueueExcess?.(item.rules, queue, pendingAtPassStart) ?? 0;
+            if (!excess) continue;
+            const refund = excess === item.quantity ? item.creditsSpent : 0;
+            queue.pop(item.rules, excess);
+            player.credits += refund;
         }
     }
     private ensurePrerequisites(player: any): void {

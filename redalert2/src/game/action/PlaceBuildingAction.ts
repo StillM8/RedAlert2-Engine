@@ -69,13 +69,14 @@ export class PlaceBuildingAction extends Action {
             const queue = player.production.getQueueForObject(buildingRules);
             if (queue.status === QueueStatus.Ready && queue.getFirst().rules === buildingRules) {
                 const worker = this.game.getConstructionWorker(player);
+                const paidPlacement = player.isAi === false;
                 if (player.production.isAvailableForProduction(buildingRules as any) &&
-                    worker.canPlaceAt(buildingRules.name, tile, { normalizedTile: true })) {
+                    worker.canPlaceAt(buildingRules.name, tile, { normalizedTile: true, paidPlacement })) {
                     // Capture the paid ticket before placement can change live house pricing.
                     const paidPrice = queue.getFirst().creditsEach;
                     const upgrade = isBuildingUpgrade(buildingRules);
                     const built = upgrade ? worker.installUpgrade(buildingRules.name, tile, paidPrice)
-                        : worker.placeAt(buildingRules.name, tile, true)[0];
+                        : worker.placeAt(buildingRules.name, tile, true, paidPlacement)[0];
                     if (!built) return undefined;
                     if (!upgrade && paidPrice !== undefined) built.purchaseValue = paidPrice;
                     player.addUnitsBuilt(buildingRules as any, 1);

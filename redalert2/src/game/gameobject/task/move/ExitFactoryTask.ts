@@ -1,3 +1,13 @@
+import {PAID_VEHICLE_TAIL_EXIT_TASK} from "../PaidVehicleTailExitType";
+import {capturePaidVehicleTailIdentity,validatePaidVehicleTail,type PaidVehicleTailReleaseReceipt} from "../PaidVehicleTailExitCheckpoint";
+import {PAID_INFANTRY_TAIL_EXIT_TASK} from "../PaidInfantryTailExitType";
+import {capturePaidInfantryTailIdentity,supportedPaidInfantryTailPath,validatePaidInfantryTail,type PaidInfantryTailReleaseReceipt} from "../PaidInfantryTailExitCheckpoint";
+import {PAID_VEHICLE_EXIT_TASK} from "../PaidVehicleExitType";
+import {capturePaidVehicleExitIdentity,supportedPaidVehicleExitPath,supportedPaidVehicleTailPath,validatePaidVehicleExit} from "../PaidVehicleExitCheckpoint";
+import {PAID_INFANTRY_EXIT_TASK} from "../PaidInfantryExitType";
+import {capturePaidInfantryExitIdentity,supportedPaidInfantryExitPath,validatePaidInfantryExit} from "../PaidInfantryExitCheckpoint";
+import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
+import {TaskStatus} from "../system/TaskStatus";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { MoveState } from "@/game/gameobject/trait/MoveTrait";
 import { FactoryType } from "@/game/rules/TechnoRules";
@@ -10,7 +20,10 @@ export class ExitFactoryTask extends MoveTask {
     private rallyPoint: any;
     private rampBlockersPushed: boolean = false;
     private checkRampTiles?: any[];
-    constructor(game: any, factory: any, targetTile: any, rallyPoint: any) {
+    private paidVehicleRampWasEmpty=false;
+    private paidVehicleTailRelease?:PaidVehicleTailReleaseReceipt;
+    private paidInfantryTailRelease?:PaidInfantryTailReleaseReceipt;
+    constructor(game: any, factory: any, targetTile: any, rallyPoint: any,private readonly paidActor?:any,private readonly paidPrice?:number,private readonly paidVehicle=false) {
         super(game, targetTile, false, {
             ignoredBlockers: [factory],
             closeEnoughTiles: 0,
@@ -21,6 +34,170 @@ export class ExitFactoryTask extends MoveTask {
         this.rallyPoint = rallyPoint;
         this.preventOpportunityFire = true;
         this.cancellable = false;
+    }
+    static forPaidInfantryDelivery(game:any,factory:any,targetTile:any,rallyPoint:any,actor:any,price:number):ExitFactoryTask{
+        return new ExitFactoryTask(game,factory,targetTile,rallyPoint,actor,price);
+    }
+    static forPaidVehicleDelivery(game:any,factory:any,targetTile:any,rallyPoint:any,actor:any,price:number):ExitFactoryTask{
+        return new ExitFactoryTask(game,factory,targetTile,rallyPoint,actor,price,true);
+    }
+    /** The authentic marked paid vehicle exit remains fail-closed when it
+     * has not cleared its ramp check or is otherwise unqualified.
+     * Unmarked retry/free/other tasks do not acquire this provenance. */
+    isUnsupportedPaidVehicleExit():boolean{
+        return this.constructor===ExitFactoryTask&&this.paidVehicle===true&&!!this.paidActor?.isVehicle?.()&&
+            this.paidActor.isSpawned&&!this.capturePaidVehicleExitCheckpoint()&&!this.capturePaidVehicleTailCheckpoint();
+    }
+    capturePaidVehicleExitCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidActor,host=this.factory;
+        if(this.constructor!==ExitFactoryTask||!this.paidVehicle||this.paidVehicleTailRelease!==undefined||!actor?.unitOrderTrait?.isIsolatedTask?.(this)||
+            this.status!==TaskStatus.Running||this.rallyPoint!==undefined||this.checkRampTiles!==undefined||
+            this.rampBlockersPushed!==true||this.paidVehicleRampWasEmpty!==true)return undefined;
+        const identity=capturePaidVehicleExitIdentity(this.game,actor,host,this.paidPrice);
+        if(!identity)return undefined;
+        const path=this.captureBoundOrdinaryPath(super.getDeterministicState(),actor);
+        if(path.plainMoveState===undefined)return undefined;
+        const state={...path,type:PAID_VEHICLE_EXIT_TASK,version:1,...identity,
+            rampWasEmpty:true,rampBlockersPushed:true,checkRampTiles:null};
+        return supportedPaidVehicleExitPath(state,actor,host)?state:undefined;
+    }
+    static fromPaidVehicleExit(payload:any,context:TaskStateContext):ExitFactoryTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor)throw Error("Invalid paid vehicle exit actor or host");
+        validatePaidVehicleExit(payload,context,actor,host);
+        const target=context.resolveTile?.(payload.targetTile.rx,payload.targetTile.ry);
+        const task=ExitFactoryTask.forPaidVehicleDelivery(context.game,host,target,undefined,actor,payload.price);
+        // The actual empty first ramp pass already completed in the action
+        // replay. Do not re-run its scatter or construct a new route.
+        task.paidVehicleRampWasEmpty=true;task.rampBlockersPushed=true;
+        const movement={...payload,type:"move"};
+        task.restoreDeterministicState(movement,context);
+        task.restorePlainCheckpoint(movement,context);
+        return task;
+    }
+    capturePaidVehicleTailCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidActor,host=this.factory;
+        if(!this.paidVehicle||this.constructor!==ExitFactoryTask||!actor?.unitOrderTrait?.isIsolatedTask?.(this)||
+            this.status!==TaskStatus.Running||this.rallyPoint!==undefined||this.checkRampTiles!==undefined||this.rampBlockersPushed!==true||this.paidVehicleRampWasEmpty!==true)return undefined;
+        const identity=capturePaidVehicleTailIdentity(this.game,actor,host,this.paidPrice,this.paidVehicleTailRelease);
+        if(!identity)return undefined;
+        const path=this.captureBoundOrdinaryPath(super.getDeterministicState(),actor);
+        if(path.plainMoveState===undefined)return undefined;
+        const state={...path,type:PAID_VEHICLE_TAIL_EXIT_TASK,version:1,...identity,
+            rampWasEmpty:true,rampBlockersPushed:true,checkRampTiles:null};
+        return supportedPaidVehicleTailPath(state,actor,host)?state:undefined;
+    }
+    /** Called only at the real FactoryTrait release, *before* its member
+     * and deliveryRally clear. Remember provenance in this concrete task. */
+    recordPaidVehicleTailRelease(factory:any,actor:any,world:any):void{
+        if(this.paidVehicleTailRelease||world!==this.game||factory!==this.factory||actor!==this.paidActor)return;
+        const held=this.capturePaidVehicleTailCheckpoint() as any;
+        if(held?.phase!=="held-outside"||held.delivery?.member!==actor.id)return;
+        this.paidVehicleTailRelease=Object.freeze({version:1,factory:factory.id,member:actor.id,
+            price:this.paidPrice!,tick:world.currentTick,rally:Object.freeze({...held.delivery.rally})});
+    }
+    /** The recorded release belongs to the existing real replay task, not
+     * to an independently supplied descriptor. This avoids depending on
+     * path aliases which MoveTrait may already have restored. */
+    matchesPaidVehicleTailReceipt(actor:any,host:any,price:number,receipt:unknown):boolean{
+        return this.constructor===ExitFactoryTask&&this.paidVehicle&&this.paidVehicleRampWasEmpty===true&&this.rampBlockersPushed===true&&this.checkRampTiles===undefined&&this.paidActor===actor&&this.factory===host&&this.paidPrice===price&&
+            JSON.stringify(this.paidVehicleTailRelease??null)===JSON.stringify(receipt);
+    }
+    static fromPaidVehicleTail(payload:any,context:TaskStateContext):ExitFactoryTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor||
+            !actor.unitOrderTrait?.getCurrentTask?.()?.matchesPaidVehicleTailReceipt?.(actor,host,payload.price,payload.releaseReceipt))
+            throw Error("Invalid paid vehicle tail actor, host or live receipt");
+        validatePaidVehicleTail(payload,context,actor,host);
+        const target=context.resolveTile?.(payload.targetTile.rx,payload.targetTile.ry);
+        const task=ExitFactoryTask.forPaidVehicleDelivery(context.game,host,target,undefined,actor,payload.price);
+        task.paidVehicleRampWasEmpty=true;task.rampBlockersPushed=true;
+        if(payload.releaseReceipt)task.paidVehicleTailRelease=Object.freeze({...payload.releaseReceipt,rally:Object.freeze({...payload.releaseReceipt.rally})});
+        // Restore only the actor's remaining bound movement. The existing
+        // real factory remains Delivering or Idle; no member is reattached.
+        const movement={...payload,type:"move"};
+        task.restoreDeterministicState(movement,context);
+        task.restorePlainCheckpoint(movement,context);
+        return task;
+    }
+    /** The real concrete paid foot tail may be held outside or already
+     * released. Any other actual post-clear state still fails closed. */
+    isUnsupportedPostClearPaidExit():boolean {
+        const actor=this.paidActor,host=this.factory;
+        return !!actor?.isInfantry?.()&&actor.isSpawned&&!!host?.factoryTrait&&
+            !host.factoryTrait.unitIsInsideFactory(actor,host,this.game)&&!this.capturePaidInfantryTailCheckpoint();
+    }
+    capturePaidInfantryTailCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidActor,host=this.factory;
+        if(this.paidVehicle||this.constructor!==ExitFactoryTask||!actor?.unitOrderTrait?.isIsolatedTask?.(this)||
+            this.status!==TaskStatus.Running||this.rallyPoint!==undefined||this.checkRampTiles!==undefined||this.rampBlockersPushed)return undefined;
+        const identity=capturePaidInfantryTailIdentity(this.game,actor,host,this.paidPrice,this.paidInfantryTailRelease);
+        if(!identity)return undefined;
+        const path=this.captureBoundOrdinaryPath(super.getDeterministicState(),actor);
+        if(path.plainMoveState===undefined)return undefined;
+        const state={...path,type:PAID_INFANTRY_TAIL_EXIT_TASK,version:1,...identity};
+        return supportedPaidInfantryTailPath(state,actor,host)?state:undefined;
+    }
+    /** Called only at the real FactoryTrait release, *before* its member
+     * and deliveryRally clear. Remember provenance in this concrete task. */
+    recordPaidInfantryTailRelease(factory:any,actor:any,world:any):void{
+        if(this.paidInfantryTailRelease||world!==this.game||factory!==this.factory||actor!==this.paidActor)return;
+        const held=this.capturePaidInfantryTailCheckpoint() as any;
+        if(held?.phase!=="held-outside"||held.delivery?.member!==actor.id)return;
+        this.paidInfantryTailRelease=Object.freeze({version:1,factory:factory.id,member:actor.id,
+            price:this.paidPrice!,tick:world.currentTick,rally:Object.freeze({...held.delivery.rally})});
+    }
+    /** The recorded release belongs to the existing real replay task, not
+     * to an independently supplied descriptor. This avoids depending on
+     * path aliases which MoveTrait may already have restored. */
+    matchesPaidInfantryTailReceipt(actor:any,host:any,price:number,receipt:unknown):boolean{
+        return this.constructor===ExitFactoryTask&&!this.paidVehicle&&this.paidActor===actor&&this.factory===host&&this.paidPrice===price&&
+            JSON.stringify(this.paidInfantryTailRelease??null)===JSON.stringify(receipt);
+    }
+    static fromPaidInfantryTail(payload:any,context:TaskStateContext):ExitFactoryTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor||
+            !actor.unitOrderTrait?.getCurrentTask?.()?.matchesPaidInfantryTailReceipt?.(actor,host,payload.price,payload.releaseReceipt))
+            throw Error("Invalid paid infantry tail actor, host or live receipt");
+        validatePaidInfantryTail(payload,context,actor,host);
+        const target=context.resolveTile?.(payload.targetTile.rx,payload.targetTile.ry);
+        const task=ExitFactoryTask.forPaidInfantryDelivery(context.game,host,target,undefined,actor,payload.price);
+        if(payload.releaseReceipt)task.paidInfantryTailRelease=Object.freeze({...payload.releaseReceipt,rally:Object.freeze({...payload.releaseReceipt.rally})});
+        // Restore only the actor's remaining bound movement. The existing
+        // real factory remains Delivering or Idle; no member is reattached.
+        const movement={...payload,type:"move"};
+        task.restoreDeterministicState(movement,context);
+        task.restorePlainCheckpoint(movement,context);
+        return task;
+    }
+    /** Only the genuine pre-clear paid foot delivery, not a free clone,
+     * arbitrary subclass, custom rally, vehicle ramp or retry. */
+    capturePaidInfantryExitCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidActor,host=this.factory;
+        if(this.paidVehicle||this.paidInfantryTailRelease!==undefined||this.constructor!==ExitFactoryTask||!actor?.unitOrderTrait?.isIsolatedTask?.(this)||
+            this.rallyPoint!==undefined||this.checkRampTiles!==undefined||this.rampBlockersPushed||
+            (this.status!==TaskStatus.NotStarted&&this.status!==TaskStatus.Running))return undefined;
+        const identity=capturePaidInfantryExitIdentity(this.game,actor,host,this.paidPrice);
+        if(!identity)return undefined;
+        const base=super.getDeterministicState();
+        const path=this.status===TaskStatus.NotStarted?base:this.captureBoundOrdinaryPath(base,actor);
+        if(this.status===TaskStatus.Running&&path.plainMoveState===undefined)return undefined;
+        const state={...path,type:PAID_INFANTRY_EXIT_TASK,version:1,...identity};
+        return supportedPaidInfantryExitPath(state,actor,host)?state:undefined;
+    }
+    getDeterministicState():Record<string,unknown>{return this.capturePaidInfantryExitCheckpoint()??this.capturePaidInfantryTailCheckpoint()??this.capturePaidVehicleExitCheckpoint()??this.capturePaidVehicleTailCheckpoint()??super.getDeterministicState();}
+    static fromPaidInfantryExit(payload:any,context:TaskStateContext):ExitFactoryTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor)throw Error("Invalid paid infantry exit actor or host");
+        validatePaidInfantryExit(payload,context,actor,host);
+        const target=context.resolveTile?.(payload.targetTile.rx,payload.targetTile.ry);
+        const task=ExitFactoryTask.forPaidInfantryDelivery(context.game,host,target,undefined,actor,payload.price);
+        if(payload.status===TaskStatus.Running){
+            const movement={...payload,type:"move"};
+            task.restoreDeterministicState(movement,context);
+            task.restorePlainCheckpoint(movement,context);
+        }
+        return task;
     }
     onStart(unit: any): void {
         super.onStart(unit);
@@ -72,6 +249,12 @@ export class ExitFactoryTask extends MoveTask {
                 }
             }
             if (!this.rampBlockersPushed) {
+                // Provenance from the actual first ramp observation, not an
+                // inference made later after blockers may already have been
+                // scattered. Narrow one-cell fixture has no checked ramp tiles.
+                if(this.paidVehicle&&this.checkRampTiles.length===0&&
+                    capturePaidVehicleExitIdentity(this.game,this.paidActor,this.factory,this.paidPrice))
+                    this.paidVehicleRampWasEmpty=true;
                 this.rampBlockersPushed = true;
                 return false;
             }
@@ -93,3 +276,11 @@ export class ExitFactoryTask extends MoveTask {
         return super.onTick(unit);
     }
 }
+
+registerTaskStateFactory(PAID_INFANTRY_EXIT_TASK,ExitFactoryTask.fromPaidInfantryExit);
+
+registerTaskStateFactory(PAID_VEHICLE_EXIT_TASK,ExitFactoryTask.fromPaidVehicleExit);
+
+registerTaskStateFactory(PAID_INFANTRY_TAIL_EXIT_TASK,ExitFactoryTask.fromPaidInfantryTail);
+
+registerTaskStateFactory(PAID_VEHICLE_TAIL_EXIT_TASK,ExitFactoryTask.fromPaidVehicleTail);

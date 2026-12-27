@@ -1,5 +1,6 @@
 import { TileCollection, TileDirection, Tile } from "@/game/map/TileCollection";
 import { SpeedType } from "@/game/type/SpeedType";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Graph, GraphNode } from "@/util/Graph";
 import { PathFinder } from "@/game/map/pathFinder/PathFinder";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
@@ -13,6 +14,7 @@ import { getFoundationBlockingCells } from "@/game/art/Foundation";
 import { isLaserFenceActive, isLaserFenceArt } from "@/extensions/ares/AresLaserFences";
 interface GameObject {
     tile: Tile;
+    zone?: ZoneType;
     onBridge?: boolean;
     isTerrain(): boolean;
     isOverlay(): boolean;
@@ -103,6 +105,12 @@ function calculateHeuristic(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeDat
 export class Terrain {
     private passabilityGraphs = new Map<string, Graph<NodeData>>();
     private invalidatedTiles = new Map<string, Set<Tile>>();
+    private gateFriendshipCheck?: (gate: GameObject, mover: GameObject) => boolean;
+    /** Gate obstacles depend on the live owner/alliance relation, not the
+     * shared terrain passability graph (which has no player identity). */
+    setGateFriendshipCheck(check: (gate: GameObject, mover: GameObject) => boolean): void {
+        this.gateFriendshipCheck = check;
+    }
     constructor(private tiles: TileCollection, private theaterType: any, private mapBounds: MapBounds, private tileOccupation: TileOccupation, private rules: Rules) {
         this.tileOccupation.onChange.subscribe(this.handleTileOccupationUpdate);
         this.mapBounds.onLocalResize.subscribe(this.handleMapBoundsResize);
@@ -462,6 +470,8 @@ export class Terrain {
         return speedModifier;
     }
     private isBlockerObject(obj: GameObject, tile: Tile, bridgeLevel: boolean, speedType: SpeedType, isInfantry: boolean): boolean {
+        if (obj.isTerrain() && obj.rules.phobosIsPassable &&
+            [SpeedType.Track, SpeedType.Foot].includes(speedType)) return false;
         if (obj.isTerrain() && isInfantry &&
             obj.rules.getOccupationBits(this.theaterType) !== OccupationBits.All) {
             return false;
@@ -513,6 +523,11 @@ export class Terrain {
         for (const obj of this.tileOccupation.getGroundObjectsOnTile(pathNode.tile)) {
             if (obj === unit)
                 continue;
+            if (obj.isTerrain() && obj.rules.phobosIsPassable &&
+                [SpeedType.Track, SpeedType.Foot].includes(speedType)) continue;
+            if (obj.isBuilding() && obj.rules.gate &&
+                (unit.isVehicle() || unit.isInfantry()) && unit.zone === ZoneType.Ground &&
+                this.gateFriendshipCheck?.(obj, unit)) continue;
             const isStaticBlocker = this.isBlockerObject(obj, pathNode.tile, !!pathNode.onBridge, speedType, isInfantry);
             let shouldInclude = false;
             if (isStaticBlocker) {

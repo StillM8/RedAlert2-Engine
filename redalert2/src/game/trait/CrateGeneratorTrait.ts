@@ -1,3 +1,5 @@
+import { sameOrigin, sameGeneratedCrateGeometry, type CrateOrigin, type GeneratedCrateRow, type GeneratedCrateState } from "@/game/state/GeneratedCrateCheckpoint";
+import type { WorldObjectState } from "@/game/state/WorldStateSnapshot";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { CratePickupEvent } from "@/game/event/CratePickupEvent";
@@ -33,9 +35,10 @@ interface CrateInfo {
     ticksLeft: number;
 }
 export class CrateGeneratorTrait implements NotifyTick {
-    readonly deterministicStateKey = "CrateGeneratorTrait";
+    readonly deterministicStateKey = "generated-crates-v2";
     private randomCrateSpawn: boolean;
     private crates: CrateInfo[] = [];
+    private readonly generatedOrigins = new WeakMap<object, CrateOrigin>();
     private availEdgeTiles: any[] = [];
     private allTiles: any[] = [];
     private mapEdgeIsWater: boolean = false;
@@ -95,50 +98,52 @@ export class CrateGeneratorTrait implements NotifyTick {
             gameState.gameOpts.humanPlayers.filter((player: any) => player.countryId !== OBS_COUNTRY_ID).length;
     }
     getHash(): number {
-        return fnv32aStrings(["CrateGeneratorTrait", ...this.crates.flatMap(({obj, powerup, ticksLeft}) =>
-            [obj.id, powerup.type, JSON.stringify(powerup.data ?? null), ticksLeft])]);
+        return fnv32aStrings([
+            "CrateGeneratorTrait",
+            ...this.crates.flatMap(crate => [
+                crate.obj.id, crate.powerup.type, crate.powerup.data === undefined ? "absent" : "present",
+                crate.powerup.data ?? "", crate.ticksLeft,
+            ]),
+        ]);
     }
-    // Append-only object IDs define processing order, including simultaneous expiry.
-    // ticksLeft is the remaining fractional lifetime at the snapshot's tick boundary.
-    captureState() {
-        return { version: 2, crates: this.crates.map(({obj, powerup, ticksLeft}) =>
-            ({ objectId: obj.id, powerupType: powerup.type, data: powerup.data ?? null, ticksLeft })) };
+    getGeneratedOrigin(object: object): CrateOrigin | undefined {
+        return this.generatedOrigins.get(object);
     }
-    /** Strict replay-backed restore: resolve and validate every row before touching any world state.
-     *  Reuse the proven live award (including action 108's special Money data), never spawn or draw RNG. */
-    prepareRestore(state: any, game: any, markers: Map<number, any>, resolve: (id: number) => any): () => void {
-        if (state?.version !== 2 || !Array.isArray(state.crates)) {
-            throw Error("Unsupported crate registry: replay to the checkpoint and save again (requires registry v2)");
-        }
-        const live = new Map(this.crates.map(c => [c.obj.id, c]));
-        if (state.crates.length !== markers.size || state.crates.length !== live.size) {
-            throw Error("Invalid crate registry: generated overlay membership differs; replay to checkpoint");
-        }
-        const next: CrateInfo[] = [];
-        let last = -1;
-        for (const row of state.crates) {
-            if (!row || !Number.isSafeInteger(row.objectId) || row.objectId <= last ||
-                !Number.isSafeInteger(row.powerupType) || !(row.data === null || typeof row.data === "string") ||
-                !Number.isFinite(row.ticksLeft) || row.ticksLeft < 0 || row.ticksLeft > Number.MAX_SAFE_INTEGER) {
-                throw Error("Invalid crate registry row or order");
-            }
-            last = row.objectId;
-            const saved = markers.get(row.objectId), crate = live.get(row.objectId), obj = crate?.obj;
+    captureState(): GeneratedCrateState {
+        return { version: 2, crates: this.crates.map(({obj, ticksLeft}) => ({
+            objectId: obj.id, ...this.generatedOrigins.get(obj)!, ticksLeft,
+        })) };
+    }
+    prepareGeneratedCrates(rows: GeneratedCrateRow[], game: any, records: Map<number, WorldObjectState>, checkpointTick: number,
+        captureReplayObject: (obj: any) => WorldObjectState): () => void {
+        // Replay populates the roster before the snapshot loads. In particular,
+        // deleting BOTH the saved object marker and its row must not turn it
+        // into ordinary map scenery. Preserve generator membership and order.
+        if (rows.length !== this.crates.length) throw Error("Generated crate roster mismatch");
+        const next = rows.map((row, i) => {
+            const { obj, ticksLeft } = this.crates[i];
+            // This exact replay-known object ages once per turn. The saved
+            // timer may be fractional, but may not invent time or round it.
+            if (row.ticksLeft !== ticksLeft + (game.currentTick - checkpointTick))
+                throw Error("Generated crate fractional expiry mismatch");
+            const saved = records.get(row.objectId);
+            const origin = this.generatedOrigins.get(obj);
+            if (!saved || obj.id !== row.objectId || !origin || !sameOrigin(origin, row) ||
+                !obj.isOverlay() || !obj.isSpawned || obj.isDisposed || obj.isDestroyed || obj.isCrashing ||
+                obj !== game.world.getObjectById(row.objectId) || obj.rules.crate !== true ||
+                obj.name !== saved.name || !sameGeneratedCrateGeometry(saved, captureReplayObject(obj)) ||
+                obj.overlayId !== saved.core.overlayId || obj.value !== 0 ||
+                game.rules.getOverlayId(obj.name) !== obj.overlayId || game.rules.getOverlay(obj.name) !== obj.rules ||
+                (obj.name !== game.rules.crateRules.crateImg && obj.name !== game.rules.crateRules.waterCrateImg))
+                throw Error("Generated crate replay origin, position or overlay rules mismatch");
             const rule = game.rules.powerups.powerups.find((p: any) => p.type === row.powerupType);
-            const rules = game.rules.crateRules;
-            if (!saved?.spawned || saved.type !== ObjectType.Overlay || !saved.position || !obj ||
-                resolve(row.objectId) !== obj || game.world.getObjectById(row.objectId) !== obj ||
-                !obj.isSpawned || obj.generatedCrate !== true || obj.type !== ObjectType.Overlay || !obj.rules.crate ||
-                obj.name !== saved.name || (saved.name !== rules.crateImg && saved.name !== rules.waterCrateImg) ||
-                obj.overlayId !== game.rules.getOverlayId(saved.name) || obj.tile.rx !== saved.position.rx ||
-                obj.tile.ry !== saved.position.ry || (obj.owner?.playerListIndex ?? null) !== saved.ownerIndex ||
-                row.ticksLeft > 120 * rules.crateRegen * GameSpeed.BASE_TICKS_PER_SECOND ||
-                !rule || crate!.powerup.type !== row.powerupType || (crate!.powerup.data ?? null) !== row.data ||
-                ((rule.data ?? null) !== row.data && !(row.powerupType === PowerupType.Money && row.data === "5000"))) {
-                throw Error("Invalid crate registry reference or award; replay to the same checkpoint");
-            }
-            next.push({obj, powerup: crate!.powerup, ticksLeft: row.ticksLeft});
-        }
+            if (!rule || ((rule.data ?? null) !== row.powerupData &&
+                !(row.powerupType === PowerupType.Money && row.powerupData === "5000")))
+                throw Error("Generated crate powerup rules mismatch");
+            // Retain the genuine replay-created rule (including the scripted
+            // Money override); snapshot data must agree but cannot mint it.
+            return { obj, powerup: this.crates[i].powerup, ticksLeft: row.ticksLeft };
+        });
         return () => { this.crates = next; };
     }
     [NotifyTick.onTick](gameState: any): void {
@@ -180,7 +185,7 @@ export class CrateGeneratorTrait implements NotifyTick {
             const crateObject = gameState.createObject(ObjectType.Overlay, crateImage);
             crateObject.overlayId = gameState.rules.getOverlayId(crateImage);
             crateObject.value = 0;
-            crateObject.generatedCrate = true;
+            this.generatedOrigins.set(crateObject, Object.freeze({ powerupType: powerup.type, powerupData: powerup.data ?? null }));
             gameState.spawnObject(crateObject, tile);
             const ticksLeft = 60 * crateRules.crateRegen * GameSpeed.BASE_TICKS_PER_SECOND *
                 (0.5 + 1.5 * gameState.generateRandom());

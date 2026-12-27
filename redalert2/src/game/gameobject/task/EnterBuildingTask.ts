@@ -5,10 +5,10 @@ import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
 export class EnterBuildingTask extends Task {
     protected game: any;
     public target: any;
-    private aborted: boolean = false;
-    private movePerformed: boolean = false;
+    protected aborted: boolean = false;
+    protected movePerformed: boolean = false;
     public preventOpportunityFire: boolean = false;
-    private lastOutsideTile: any;
+    protected lastOutsideTile: any;
     constructor(game: any, target: any) {
         super();
         this.game = game;

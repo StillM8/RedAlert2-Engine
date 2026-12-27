@@ -1,3 +1,4 @@
+import { selectedOwnGrinderAllows } from "@/extensions/phobos/GrinderEligibility";
 import { EnterTunnelTask } from "@/game/gameobject/task/EnterTunnelTask";
 import { Order } from "@/game/order/Order";
 import { OrderType } from "@/game/order/OrderType";
@@ -158,7 +159,8 @@ export class OccupyOrder extends Order {
         if(building.tunnelTrait)return building.tunnelTrait.canEnter(unit);
         if (this.isSabotageAttempt(unit,building)) return canAresSabotage(unit, building, this.game);
         if (this.isUnitRecycle(unit, building)) {
-            return unit.rules.movementZone !== MovementZone.Fly &&
+            return selectedOwnGrinderAllows(building,unit,this.game) &&
+                unit.rules.movementZone !== MovementZone.Fly &&
                 unit.rules.locomotor !== LocomotorType.Chrono &&
                 this.game.sellTrait.computeRefundValue(unit) > 0;
         }
@@ -190,7 +192,7 @@ export class OccupyOrder extends Order {
             })];
         }
         if (this.isUnitRecycle(unit, building)) {
-            return [new EnterRecyclerTask(this.game, building)];
+            return selectedOwnGrinderAllows(building,unit,this.game)?[new EnterRecyclerTask(this.game, building)]:[];
         }
         if (this.isBunkerEntry(unit, building)) {
             return [new EnterBunkerTask(this.game, building)];
@@ -204,7 +206,7 @@ export class OccupyOrder extends Order {
         if (building.garrisonTrait) {
             return building.garrisonTrait.canAssaultOccupants?.(unit, this.game)
                 ? [new AssaultGarrisonTask(this.game, building)]
-                : [new GarrisonBuildingTask(this.game, building)];
+                : [GarrisonBuildingTask.forPlayerOrder(this.game,building)];
         }
         return [new InfiltrateBuildingTask(this.game, building)];
     }

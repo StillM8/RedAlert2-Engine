@@ -235,6 +235,20 @@ function parseOptionalNumber(value: string | undefined): number | undefined {
     return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/** SelfHealing.Max and its rank overrides are fractions and also accept
+ * a conventional decimal percentage in the pinned Antares double reader.
+ * Only this Max family opts in. Preserve the existing strict finite-number
+ * fallback for malformed data rather than accepting native partial tokens. */
+function parseOptionalSelfHealingMax(value: string | undefined): number | undefined {
+    if (value?.endsWith("%")) {
+        const numeric = value.slice(0, -1).trim();
+        if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(numeric)) return undefined;
+        const amount = Number(numeric);
+        return Number.isFinite(amount) ? amount / 100 : undefined;
+    }
+    return parseOptionalNumber(value);
+}
+
 function parseBool(value: string | undefined, defaultValue = false): boolean {
     if (value === undefined) return defaultValue;
     const normalized = value.trim().toLocaleLowerCase("en-US");
@@ -260,21 +274,25 @@ function parseCommaList(value: AresUnitIniValue | undefined): string[] {
 }
 
 /**
- * Antares' `Promotable<T>` reads a shared base flag first and then the
- * per-rank overrides. For example, `CrushDamage.%s` reads `CrushDamage`
- * plus `CrushDamage.Rookie` and so on. The self-heal family below follows
- * its own documented shared-key precedence.
+ * Pinned Antares `Promotable<T>::Read` reads a shared base flag first and
+ * then the per-rank overrides. For SelfHealing this conflicts with the Ares
+ * manual's statement about common-key precedence; keep the source-pinned
+ * and tested rank overrides. The base flag is the key with `%s` removed and a
+ * trailing dot stripped, so `SelfHealing.%sAmount` reads `SelfHealing.Amount`
+ * plus `SelfHealing.RookieAmount` / `VeteranAmount` / `EliteAmount`, while
+ * `CrushDamage.%s` reads `CrushDamage` plus `CrushDamage.Rookie` and so on.
  */
 function parsePromotable(
     section: AresUnitSectionLike,
     pattern: string,
     defaultValue: number,
+    readValue = parseOptionalNumber,
 ): AresPromotableValue {
     const baseKey = pattern.replace("%s", "").replace(/\.$/, "");
-    const base = parseOptionalNumber(firstScalar(findEntry(section, baseKey)));
-    const rookie = parseOptionalNumber(firstScalar(findEntry(section, pattern.replace("%s", "Rookie"))));
-    const veteran = parseOptionalNumber(firstScalar(findEntry(section, pattern.replace("%s", "Veteran"))));
-    const elite = parseOptionalNumber(firstScalar(findEntry(section, pattern.replace("%s", "Elite"))));
+    const base = readValue(firstScalar(findEntry(section, baseKey)));
+    const rookie = readValue(firstScalar(findEntry(section, pattern.replace("%s", "Rookie"))));
+    const veteran = readValue(firstScalar(findEntry(section, pattern.replace("%s", "Veteran"))));
+    const elite = readValue(firstScalar(findEntry(section, pattern.replace("%s", "Elite"))));
     const shared = base ?? defaultValue;
     return {
         rookie: rookie ?? shared,
@@ -298,34 +316,11 @@ export function selectAresPromotableValue(
 }
 
 export function parseAresSelfHealingRules(section: AresUnitSectionLike): AresSelfHealingRules {
-    const read = (key: string) => firstScalar(findEntry(section, "SelfHealing." + key));
-    const nonnegative = (value?: string) => {
-        const n = parseOptionalNumber(value);
-        return n !== undefined && n >= 0 ? n : undefined;
-    };
-    const whole = (value?: string) => {
-        const n = nonnegative(value);
-        return n !== undefined && Number.isSafeInteger(n) ? n : undefined;
-    };
-    const fraction = (value?: string) => {
-        const text = value?.trim();
-        if (!text) return undefined;
-        const percent = text.endsWith("%");
-        const n = nonnegative(percent ? text.slice(0, -1) : text);
-        return n === undefined ? undefined : Math.min(1, percent ? n / 100 : n);
-    };
-    // Ares documents an explicit shared Amount/Max as overriding the rank
-    // tags. Otherwise each rank has its own independent default.
-    const ranks = (suffix: string, decode: typeof nonnegative, fallback: number) => {
-        const shared = decode(read(suffix));
-        const at = (rank: string) => shared ?? decode(read(rank + suffix)) ?? fallback;
-        return { rookie: at("Rookie"), veteran: at("Veteran"), elite: at("Elite") };
-    };
     return {
-        rate: nonnegative(read("Rate")),
-        amount: ranks("Amount", whole, ARES_DEFAULT_SELF_HEALING_AMOUNT),
-        max: ranks("Max", fraction, ARES_DEFAULT_SELF_HEALING_MAX),
-        combatDelay: whole(read("CombatDelay")) ?? 0,
+        rate: parseOptionalNumber(firstScalar(findEntry(section, "SelfHealing.Rate"))),
+        amount: parsePromotable(section, "SelfHealing.%sAmount", ARES_DEFAULT_SELF_HEALING_AMOUNT),
+        max: parsePromotable(section, "SelfHealing.%sMax", ARES_DEFAULT_SELF_HEALING_MAX, parseOptionalSelfHealingMax),
+        combatDelay: parseNumber(firstScalar(findEntry(section, "SelfHealing.CombatDelay")), 0),
     };
 }
 

@@ -1,3 +1,4 @@
+import { collectPowerPlantModifiers, enhancedOutput } from "@/extensions/phobos/PowerPlantEnhancer";
 import { PowerLowEvent } from '../../event/PowerLowEvent';
 import { PowerRestoreEvent } from '../../event/PowerRestoreEvent';
 import { PowerChangeEvent } from '../../event/PowerChangeEvent';
@@ -179,11 +180,13 @@ export class PowerTrait {
                 object.garrisonTrait?.units.length)
                 ? object.rules.occupantsPowerBonus * object.garrisonTrait.units.length
                 : 0;
+            const modifiers = collectPowerPlantModifiers(this.player, world);
+            const output = (value: number) => this.getEffectivePowerOutput(object, enhancedOutput(object, value, modifiers));
             let powerDelta = 0;
             if (action === 'add') {
                 const powerValue = this.computePowerOutput(object, power, occupantBonus);
                 this.powerByObject.set(object, powerValue);
-                powerDelta = this.getEffectivePowerOutput(object, powerValue);
+                powerDelta = output(powerValue);
             }
             else if (action === 'update' || action === 'remove') {
                 const oldPowerValue = this.powerByObject.get(object);
@@ -193,12 +196,12 @@ export class PowerTrait {
                 if (action === 'update') {
                     const newPowerValue = this.computePowerOutput(object, power, occupantBonus);
                     this.powerByObject.set(object, newPowerValue);
-                    powerDelta = this.getEffectivePowerOutput(object, newPowerValue) -
-                        this.getEffectivePowerOutput(object, oldPowerValue);
+                    powerDelta = output(newPowerValue) -
+                        output(oldPowerValue);
                 }
                 else {
                     this.powerByObject.delete(object);
-                    powerDelta = -this.getEffectivePowerOutput(object, oldPowerValue);
+                    powerDelta = -output(oldPowerValue);
                 }
             }
             this.power += powerDelta;
@@ -266,10 +269,11 @@ export class PowerTrait {
             upgradeOutput += this.getEffectivePowerOutput(host,this.computePowerOutput(host,extra.output,0));
             upgradeDrain += extra.drain;
         }
+        const modifiers = collectPowerPlantModifiers(this.player, world);
         const effectivePower = [...this.powerByObject.entries()]
-            .reduce((total, [object, nominal]) => total + this.getEffectivePowerOutput(object, nominal), 0) + upgradeOutput;
-        // EMP only changes the output of physical generators. Auxiliary power
-        // from live Batteries must survive the per-frame generator rebuild.
+            .reduce((total, [object, nominal]) => total + this.getEffectivePowerOutput(object, enhancedOutput(object, nominal, modifiers)), 0) + upgradeOutput;
+        // Auxiliary positive Battery output is not a physical generator and
+        // must survive the per-frame EMP/enhancer recomputation, once only.
         const batteryOutput = this.activeAresBatteries ? this.ownedBatteries()
             .filter(weapon => weapon.aresBatteryActive)
             .reduce((sum, weapon) => {
@@ -333,8 +337,8 @@ export class PowerTrait {
             auxiliaryPower: this.auxiliaryPower,
             ...(this.upgradeDrain ? {upgradeDrain:this.upgradeDrain} : {}),
             activeAresBatteries: this.activeAresBatteries,
-            // The extension snapshot restores weapon timers after this ledger.
-            // Rebind its per-weapon contribution latches without applying power twice.
+            // Restore the per-weapon contribution latches before extension
+            // timer restoration, without applying the same power twice.
             ...(activeBatteryNames.length && activeBatteryNames.length === this.activeAresBatteries ?
                 { activeBatteryNames } : {}),
             batteryKeepOnline: Object.fromEntries([...this.batteryKeepOnline.entries()].sort(([a], [b]) => a.localeCompare(b))),

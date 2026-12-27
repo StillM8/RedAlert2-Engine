@@ -51,13 +51,13 @@ try{
         assert.equal(r.settled.credits,640);assert.equal(r.settled.couriers.length,1);
         const unit=r.settled.couriers[0];assert.equal(unit.id,birth.id);assert.equal(unit.owner,"Blue");assert(unit.spawned&&!unit.dead&&unit.hp===100&&unit.task===null);
         assert.notDeepEqual(unit.at,birth.at);assert.equal(r.settled.fresh.delivering,null);if(old)assert.equal(r.settled.old.delivering,null);
-        console.log(JSON.stringify({opts,selected:r.settled.primary,paidReady:r.firstPaidReady.tick,credits:r.settled.credits,birthTick:birth.tick,bornAt:birth.at,source:birth.facility.id,sourceStatus:birth.facility.status,heldTicks:r.heldPaidTicks}));
+        console.log(JSON.stringify({opts,...r}));
     }
     const r=await page.evaluate(()=>(window as any).rebindUnfinishedFactory()),birth=r.first.delivered.paidBirths[0];
     assert.equal(r.pre.fresh.status,BuildStatus.BuildUp);assert.deepEqual(r.pre.queue,{status:QueueStatus.Ready,size:1,spent:120,progress:1});
     assert.equal(r.pre.credits,640);assert.deepEqual(r.pre.couriers,[]);assert.equal(birth.facility.status,BuildStatus.Ready);
     assert(r.first.heldPaidTicks>300&&r.first.heldPaidConsistent);assert.deepEqual(r.first.settled.paidBirths,[birth]);assert.equal(r.first.settled.credits,640);
     assert.equal(r.first.settled.couriers.length,1);assert.equal(r.first.settled.couriers[0].id,birth.id);assert(r.equal&&r.compared>400);
-    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({rebind:r}));assert.deepEqual(errors,[]);
     console.log("11 offline Chromium authored unfinished-factory scenarios passed, including "+r.compared+" strict continuation hashes; no page errors, sockets or external requests");
 }finally{await browser.close();}

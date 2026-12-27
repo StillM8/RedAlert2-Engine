@@ -87,6 +87,7 @@ export interface AresBountyPlayer {
     country?: { givesBounty?: boolean };
     credits: number;
     getOwnedObjectsByType?(type: ObjectType, includeLimbo?: boolean): Array<{ name?: string; rules?: { name?: string } }>;
+    getOwnedObjectById?(id: any): unknown;
     /** The house's allies, by house index. */
     allies?: number[];
     /** The house's own index, used to look the victim up in the ally list. */
@@ -94,7 +95,11 @@ export interface AresBountyPlayer {
 }
 
 export interface AresBountyObject {
+    id?: number;
     owner?: AresBountyPlayer;
+    isSpawned?: boolean;
+    isDestroyed?: boolean;
+    isDisposed?: boolean;
     rules?: {
         aresBounty?: AresBountyTechnoRules;
         name?: string;
@@ -111,6 +116,10 @@ export interface AresBountyObject {
 }
 
 interface BountyGame {
+    world?: {
+        hasObjectId?(id: number): boolean;
+        getObjectById?(id: number): unknown;
+    };
     rules?: {
         general?: { bountyEnablers?: string[] };
         audioVisual?: { bountyDisplay?: boolean };
@@ -154,6 +163,21 @@ function hasBountyEnabler(player: AresBountyPlayer, game: BountyGame): boolean {
     });
 }
 
+/** At destruction Ares reads the actual attacker's current Owner. A
+ * delayed impact still carries its launch-side player for ordinary scoring,
+ * damage and replay; only the bounty transaction follows a verified live
+ * source. Retain the existing credited player for stale/unresolved sources. */
+function resolveAresBountyPayee(game: BountyGame, source: AresBountyObject,
+    creditedPlayer: AresBountyPlayer): AresBountyPlayer {
+    const id = source.id;
+    const owner = source.owner;
+    return typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && source.isTechno?.() === true &&
+        source.isSpawned === true && !source.isDestroyed && !source.isDisposed &&
+        game.world?.hasObjectId?.(id) === true && game.world?.getObjectById?.(id) === source &&
+        owner?.getOwnedObjectById?.(id) === source
+        ? owner : creditedPlayer;
+}
+
 /**
  * Resolve an eligible bounty without mutating credits. Keeping resolution
  * separate lets the simulation apply the award and publish the presentation
@@ -166,11 +190,12 @@ function hasBountyEnabler(player: AresBountyPlayer, game: BountyGame): boolean {
  */
 export function resolveAresBountyAward(game: BountyGame, killer: any, target: AresBountyObject): AresBountyAward | undefined {
     const source = killer?.obj as AresBountyObject | undefined;
-    const player = killer?.player as AresBountyPlayer | undefined;
-    if (!source || !player || !target?.isTechno?.()) {
+    const creditedPlayer = killer?.player as AresBountyPlayer | undefined;
+    if (!source || !creditedPlayer || !target?.isTechno?.()) {
         return undefined;
     }
 
+    const player = resolveAresBountyPayee(game, source, creditedPlayer);
     const hunterRules = source.rules?.aresBounty;
     if (!hunterRules?.enabled || !hasBountyEnabler(player, game)) {
         return undefined;
@@ -180,7 +205,7 @@ export function resolveAresBountyAward(game: BountyGame, killer: any, target: Ar
     if (!victimOwner || victimOwner === player || victimOwner.country?.givesBounty === false) {
         return undefined;
     }
-    if (game.areFriendly?.(source, { owner: victimOwner }) ?? false) {
+    if (game.areFriendly?.({ owner: player }, { owner: victimOwner }) ?? false) {
         return undefined;
     }
 

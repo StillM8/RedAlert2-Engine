@@ -1,3 +1,4 @@
+import { selectedOwnGrinderAllows, usesSelectedGrinderEligibility, isConventionalGroundGrinderUnit } from "@/extensions/phobos/GrinderEligibility";
 import { Building, BuildStatus } from "@/game/gameobject/Building";
 import { LocomotorType } from "@/game/type/LocomotorType";
 import { MovementZone } from "@/game/type/MovementZone";
@@ -13,7 +14,8 @@ export class EnterRecyclerTask extends EnterBuildingTask {
             e.rules.canBeReversed === true;
     }
     isAllowed(e: any): boolean {
-        return (e.rules.movementZone !== MovementZone.Fly &&
+        return (selectedOwnGrinderAllows(this.target,e,this.game) &&
+            e.rules.movementZone !== MovementZone.Fly &&
             e.rules.locomotor !== LocomotorType.Chrono &&
             !e.rules.engineer &&
             (this.game.sellTrait.computeRefundValue(e) > 0 || this.isReverseEngineering(e)) &&
@@ -23,7 +25,10 @@ export class EnterRecyclerTask extends EnterBuildingTask {
             this.target.buildStatus === BuildStatus.Ready &&
             e.owner === this.target.owner);
     }
-    onEnter(e: any): void {
+    onEnter(e: any): void | false {
+        // EnterBuildingTask dispatches EnterObject before this callback; a
+        // synchronous owner/entry change must not grant stale refund or plans.
+        if(usesSelectedGrinderEligibility(this.target,this.game)&&isConventionalGroundGrinderUnit(e)&&!this.isAllowed(e))return false;
         if (this.isReverseEngineering(e)) {
             // The grinder's owner receives the technology, owns events 79/80,
             // and is the audience for the first-unlock EVA cue.

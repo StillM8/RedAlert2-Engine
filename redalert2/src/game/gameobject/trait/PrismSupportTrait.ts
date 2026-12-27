@@ -404,7 +404,14 @@ export class PrismSupportTrait implements NotifyTick, DeterministicStateOwner<Pr
 
     private distance(first: any, second: any, game: any): number {
         if (game?.map?.tileOccupation) {
-            return new RangeHelper(game.map.tileOccupation).distance3(first, second);
+            const leptons = new RangeHelper(game.map.tileOccupation).distance3(first, second);
+            // #169 B05: the ordinary global prism compares tile ranges, as its
+            // initial network admission does. Preserve existing Ares/stock routes.
+            if (game.rules?.npatchEdition === "extended-169" &&
+                first.rules?.prismForwarding?.implicitGlobalType && second.rules?.prismForwarding?.implicitGlobalType) {
+                return leptons / Coords.LEPTONS_PER_TILE;
+            }
+            return leptons;
         }
         return Math.hypot(
             first.position.worldPosition.x - second.position.worldPosition.x,

@@ -240,7 +240,13 @@ export class ReturnOreTask extends Task {
         if (typeof override === "number" && Number.isFinite(override)) {
             return override;
         }
-        return this.game.rules.general.harvesterTooFarDistance;
+        // The Ares default is type-dependent: a Chrono harvester uses
+        // ChronoHarvTooFarDistance, not the ordinary miner's threshold.
+        // This is the reserve/selection distance only; keep the separate
+        // existing teleport permission check in chronoMinerCanTeleport.
+        return unit.rules.teleporter
+            ? this.game.rules.general.chronoHarvTooFarDistance
+            : this.game.rules.general.harvesterTooFarDistance;
     }
     private isReachableRefinery(refinery: any, unit: any, islandIdMap: any): boolean {
         const dockingTile = this.findRefineryDockingTile(refinery);

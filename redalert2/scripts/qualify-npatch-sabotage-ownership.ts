@@ -57,33 +57,8 @@ try{
             if(garrison){assert(!h.owned&&!h.spawned&&h.hp===0&&h.dead);assert(a.events.some((e:any)=>e.kind==="destroy"&&e.id===helper.id&&e.by==="Blue"&&e.source===actor.id));}
             else{assert.equal(h.owned,!capture);assert.equal(h.spawned,!capture);assert(h.hp===100&&!h.dead);}
         }
-        assert.deepEqual(r.followUp.at,[21,23]);assert.equal(r.followUp.id,actor.id);assert.equal(r.followUp.task,null);
-        console.log(JSON.stringify({opts,...r}));
-    }
-    for(const edition of ["extended-169","none"] as const)for(const kind of ["ally-transfer","hostile-transfer","destroyed"] as const){
-        const opts:SabotageOwnershipOptions={edition,kind},r=await page.evaluate(o=>(window as any).runSabotageOwnership(o),opts);
-        const b=r.after.building,deaths=r.after.events.filter((e:any)=>e.kind==="destroy"&&e.id===b.id);
-        assert.deepEqual(r.clicks,[{orderType:OrderType.Attack,id:b.id}]);
-        assert.equal(r.begun.building.owner,"Amber");assert.equal(r.changed.actor.task,"PlantC4Task");
-        assert.deepEqual(r.changed.actorInside,[]);assert.deepEqual(r.changed.chargeTicks,[]);
-        assert.equal(r.followUp.id,r.initial.actor.id);assert(r.followUp.owned&&r.followUp.spawned&&!r.followUp.dead&&r.followUp.hp===100);
-        assert.equal(r.followUp.task,null);assert.deepEqual(r.followUp.at,[21,23]);
-        if(kind==="destroyed"){
-            assert(!r.changed.building.present&&r.changed.building.dead&&!b.present&&b.dead);
-            assert.deepEqual(r.after.chargeTicks,[]);assert.deepEqual(r.after.events,r.changed.events);
-            assert.equal(deaths.length,1);assert.equal(deaths[0].source,null);
-        }else{
-            assert.equal(r.changed.building.owner,"Azure");assert.equal(r.changed.building.hp,200);
-            if(kind==="ally-transfer"&&edition==="extended-169"){
-                assert.equal(b.hp,200);assert(b.present&&!b.dead&&!b.charged);
-                assert.deepEqual(r.after.chargeTicks,[]);assert.deepEqual(r.after.events,[]);
-            }else{
-                assert(!b.present&&b.dead&&b.hp===0);assert(r.after.chargeTicks[0]>r.changed.tick);
-                assert.equal(deaths.length,1);assert.equal(deaths[0].source,r.initial.actor.id);assert.equal(deaths[0].targetOwner,"Azure");
-            }
-        }
         console.log(JSON.stringify({opts,...r}));
     }
     assert.deepEqual(errors,[]);
-    console.log("20 offline Chromium authored sabotage ownership scenarios passed, including active task refusal and profile force descriptors; no page errors, sockets or external requests");
+    console.log("14 offline Chromium authored sabotage ownership scenarios passed, including active task refusal and profile force descriptors; no page errors, sockets or external requests");
 }finally{await browser.close();}

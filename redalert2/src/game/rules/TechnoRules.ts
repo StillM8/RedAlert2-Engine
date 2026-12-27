@@ -1,5 +1,8 @@
-import { parseAresSecretLabProductionRules, type AresSecretLabProductionRules } from "@/extensions/ares/AresSecretLabProduction";
+import { readPhobosAggregateBuildLimitGroup, readPhobosBuildLimitGroupFactor, type PhobosAggregateBuildLimitGroup } from "@/extensions/phobos/BuildLimitGroup";
+import { readGrinderEligibility, type GrinderEligibility } from "@/extensions/phobos/GrinderEligibility";
+import { readGroundDockRepair, type GroundDockRepair } from "@/extensions/phobos/GroundDockRepair";
 import {readOrganicProtectionEffect,type OrganicProtectionEffect} from "@/extensions/phobos/OrganicProtectionRules";
+import { parseAresSecretLabProductionRules, type AresSecretLabProductionRules } from "@/extensions/ares/AresSecretLabProduction";
 import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
 import { parseAresTypeEditingRules, type AresTypeEditingRules } from "@/extensions/ares/AresAntaresTypeRules";
 import { readMindControlRangeLimit } from "@/extensions/phobos/MindControlRange";
@@ -84,6 +87,7 @@ interface House {
 function normalizeHouseName(name: string): string {
     return name.trim().toLocaleLowerCase("en-US");
 }
+import { readPowerPlantEnhancer } from "@/extensions/phobos/PowerPlantEnhancer";
 export enum BuildCat {
     Combat = 0,
     Tech = 1,
@@ -230,6 +234,8 @@ export class TechnoRules extends ObjectRules {
     declare powersUpBuilding: string;
     declare powersUpToLevel: number;
     /** FactoryPlant is a stock building flag; Ares alters its category cost bonuses per produced type. */
+    /** Optional Phobos per-provider restrictions; resolved IDs after all techno definitions load. */
+    declare phobosFactoryPlantTypes?: { allow: string[]; deny: string[] };
     declare factoryPlantBonuses?: { Infantry: number; Units: number; Aircraft: number; Buildings: number; Defenses: number };
     declare phobosShieldType?: string;
     declare phobosMindControlRangeLimit:number;
@@ -241,8 +247,11 @@ export class TechnoRules extends ObjectRules {
     declare noBuildAreaOnBuildup: boolean;
     /** Phobos building factory contribution to MultipleFactory rate only. */
     declare phobosExcludeFromMultipleFactoryBonus: boolean;
+    declare phobosPowerPlantEnhancer?: import("@/extensions/phobos/PowerPlantEnhancer").PowerPlantEnhancer;
     declare baseNormal: boolean;
     declare buildLimit: number;
+    declare phobosBuildLimitGroup?: PhobosAggregateBuildLimitGroup;
+    declare phobosBuildLimitGroupFactor?: number;
     declare airRangeBonus: number;
     declare guardRange: number;
     declare defaultToGuardArea: boolean;
@@ -256,6 +265,7 @@ export class TechnoRules extends ObjectRules {
     declare slavesNumber: number;
     declare slaved: boolean;
     declare unitRepair: boolean;
+    declare phobosGroundDockRepair?: GroundDockRepair;
     declare unitReload: boolean;
     declare unitSell: boolean;
     declare isBaseDefense: boolean;
@@ -271,6 +281,7 @@ export class TechnoRules extends ObjectRules {
     declare orePurifier: boolean;
     declare cloning: boolean;
     declare grinding: boolean;
+    declare phobosGrinderEligibility?: GrinderEligibility;
     declare nukeSilo: boolean;
     /**
      * The building is a Silo: it converts the house's stored tiberium into
@@ -810,7 +821,11 @@ export class TechnoRules extends ObjectRules {
         this.powersUpBuilding = ["<none>","none"].includes(parent.toLowerCase()) ? "" : parent;
         this.powersUpToLevel = this.ini.getNumber("PowersUpToLevel", -1);
         this.factoryPlantBonuses = undefined;
+        this.phobosFactoryPlantTypes = undefined;
         if (this.type === ObjectType.Building && this.ini.getBool("FactoryPlant")) {
+            const names=(key:string)=>[...new Set<string>(this.ini.getArray(key).map((name:string)=>name.trim().toUpperCase()).filter(Boolean))];
+            const allow=names("FactoryPlant.AllowTypes"),deny=names("FactoryPlant.DisallowTypes");
+            if(allow.length||deny.length)this.phobosFactoryPlantTypes={allow,deny};
             const bonus = (key: string) => {
                 const value = this.ini.getNumber(key + "CostBonus", 1);
                 return Number.isFinite(value) ? Math.max(0, value) : 1;
@@ -826,8 +841,11 @@ export class TechnoRules extends ObjectRules {
         this.adjacentDisallowed = this.ini.getArray("Adjacent.Disallowed").map(name => name.trim().toLowerCase()).filter(Boolean);
         this.noBuildAreaOnBuildup = this.ini.getBool("NoBuildAreaOnBuildup");
         this.phobosExcludeFromMultipleFactoryBonus = this.type === ObjectType.Building && this.ini.getBool("ExcludeFromMultipleFactoryBonus");
+        this.phobosPowerPlantEnhancer = this.type === ObjectType.Building ? readPowerPlantEnhancer(this.ini) : undefined;
         this.baseNormal = this.ini.getBool("BaseNormal", true);
         this.buildLimit = this.ini.getNumber("BuildLimit", Number.POSITIVE_INFINITY);
+        this.phobosBuildLimitGroup = this.type === ObjectType.Vehicle ? readPhobosAggregateBuildLimitGroup(this.ini) : undefined;
+        this.phobosBuildLimitGroupFactor = this.type === ObjectType.Vehicle ? readPhobosBuildLimitGroupFactor(this.ini) : undefined;
         this.airRangeBonus = this.ini.getNumber("AirRangeBonus");
         this.guardRange = this.ini.getNumber("GuardRange");
         this.defaultToGuardArea = this.ini.getBool("DefaultToGuardArea");
@@ -853,6 +871,7 @@ export class TechnoRules extends ObjectRules {
         this.orePurifier = this.ini.getBool("OrePurifier");
         this.cloning = this.ini.getBool("Cloning");
         this.grinding = this.ini.getBool("Grinding");
+        this.phobosGrinderEligibility=this.type===ObjectType.Building&&this.grinding?readGrinderEligibility(this.ini):undefined;
         this.nukeSilo = this.ini.getBool("NukeSilo");
         this.silos = this.ini.getBool("Silos");
         this.repairable = this.ini.getBool("Repairable", this.type === ObjectType.Building);
@@ -872,6 +891,8 @@ export class TechnoRules extends ObjectRules {
         this.weaponsFactory = this.ini.getBool("WeaponsFactory");
         this.helipad = this.ini.getBool("Helipad");
         this.hospital = this.ini.getBool("Hospital");
+        this.phobosGroundDockRepair = this.type===ObjectType.Building&&this.unitRepair&&!this.unitReload&&!this.hospital
+            ? readGroundDockRepair(this.ini) : undefined;
         this.landTargeting = this.ini.getEnumNumeric("LandTargeting", LandTargeting, LandTargeting.LandOk);
         this.navalTargeting = this.ini.getEnumNumeric("NavalTargeting", NavalTargeting, NavalTargeting.UnderwaterNever);
         this.tooBigToFitUnderBridge = this.ini.getBool("TooBigToFitUnderBridge", this.type === ObjectType.Building);

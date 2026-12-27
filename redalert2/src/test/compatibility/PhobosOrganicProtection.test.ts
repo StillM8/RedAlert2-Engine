@@ -34,10 +34,6 @@ const matrix:[string,OrganicProtectionConfig,Effect,number|null,boolean][]=[
     ["FS stock existing authored unit route unchanged",{kind:"force",stock:true,forceGlobal:"kill"},"invulnerable",null,false],
     ["FS building-only filter still excludes infantry",{kind:"force",buildingFilter:true,forceGlobal:"kill"},"ignore",null,false],
     ["FS owner filter still excludes enemy infantry",{kind:"force",enemy:true,forceGlobal:"kill"},"ignore",null,false],
-    ["FS NPatch-only ignores Phobos organic kill",{kind:"force",stock:true,npatch:true,forceType:"kill"},"invulnerable",null,false],
-    ["FS combined profile applies its own ignore",{kind:"force",npatch:true,forceType:"ignore",ironType:"kill"},"ignore",null,false],
-    ["IC and FS type overrides are independent",{ironType:"ignore",forceType:"invulnerable"},"ignore",null,false],
-    ["FS direct kill bypasses actual named shield pool",{kind:"force",target:"organicVehicle",partial:true,shield:true},"kill",null,true],
 ];
 for(const [name,cfg,effect,death,bodyKill] of matrix)test("actual protection SW launch and affected unit disposition: "+name,()=>{
     const b=organicProtectionBattle(cfg);

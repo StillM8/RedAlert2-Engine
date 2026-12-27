@@ -57,7 +57,7 @@ function transportHost(entries: Record<string, string>, passengers = 4, sizeLimi
     };
     host.transportTrait = {
         units: [] as any[],
-        unitFitsInside: (unit: any) => {
+        unitFitsHoldCapacity: (unit: any) => {
             const occupied = host.transportTrait.units.reduce((sum: number, entry: any) => sum + entry.rules.size, 0);
             return unit.rules.size <= sizeLimit && occupied + unit.rules.size <= passengers;
         },
@@ -153,7 +153,7 @@ describe("Ares InitialPayload", () => {
             owner: { objects: [] },
             isInfantry: () => true,
             isBuilding: () => false,
-            transportTrait: { units: [], unitFitsInside: () => true },
+            transportTrait: { units: [], unitFitsHoldCapacity: () => true },
         };
         const created: any[] = [];
         const world = worldWith([makeRules("E2", ObjectType.Infantry)], created);

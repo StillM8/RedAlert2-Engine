@@ -350,6 +350,18 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
         return this.tasks.length===1&&this.tasks[0]===task&&this.orders.length===0&&
             !this.waypointPath&&!this.currentWaypoint;
     }
+    /** Inspect actual object identity, not a descriptor that may omit a
+     * non-restorable target. Only queried by a narrow active entry codec. */
+    hasTaskOrOrderTarget(target:unknown):boolean {
+        if(this.orders.some(order=>(order as any).target?.obj===target))return true;
+        const pending=[...this.tasks];
+        while(pending.length){
+            const task=pending.pop();
+            if((task as any)?.target===target)return true;
+            if(task?.children)pending.push(...task.children);
+        }
+        return false;
+    }
     cancelAllTasks(): void {
         this.tasks.forEach(task => task.cancel());
     }

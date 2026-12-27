@@ -63,6 +63,9 @@ export class AudioVisualRules {
     /** Retail/Ares default Tunnel locomotor dig animation and sound. */
     public dig: string = '';
     public digSound: string = '';
+    /** Ares restores the per-building gate opening/closing defaults. */
+    public gateDown: string = '';
+    public gateUp: string = '';
     private weaponNullifyAnim: string = '';
     private weatherConClouds: string[] = [];
     private weatherConBoltExplosion: string = '';
@@ -142,6 +145,8 @@ export class AudioVisualRules {
         this.bombParachute = npatchEdition === "extended-169" ? generalIni?.getString("BombParachute")?.trim() || undefined : undefined;
         this.moveFlash = str("MoveFlash", "RING");
         this.warpOut = str("WarpOut", "WARPOUT");
+        this.gateDown = str("GateDown");
+        this.gateUp = str("GateUp");
         this.warpAway = str("WarpAway", "WARPAWAY");
         this.dig = str("Dig", "DIG");
         this.digSound = str("DigSound");

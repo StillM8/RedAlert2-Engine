@@ -33,9 +33,17 @@ export class TerrainRules extends ObjectRules {
     public strength!: number;
     public radarInvisible!: boolean;
     public temperateOccupationBits!: number;
-    constructor(type: ObjectType, ini: any, index: number = -1, generalRules?: any) {
+    /** Selected 0.4.0.2 TerrainType options; neither changes the base terrain image. */
+    public readonly phobosIsPassable: boolean;
+    public readonly phobosCanBeBuiltOn: boolean;
+    constructor(type: ObjectType, ini: any, index: number = -1, generalRules?: any, phobosEdition: string = "none") {
         super(type, ini, index, generalRules);
         this.parse();
+        // Pinned Phobos boolean parser accepts Y/T/1 prefixes. Both
+        // Valueable<bool> defaults are false (not later global fallbacks).
+        const enabled = (key: string) => /^[YT1]/i.test(ini.getString(key).trim());
+        this.phobosIsPassable = phobosEdition === "0.4.0.2" && enabled("IsPassable");
+        this.phobosCanBeBuiltOn = phobosEdition === "0.4.0.2" && enabled("CanBeBuiltOn");
     }
     protected parse(): void {
         super.parse();
@@ -59,6 +67,7 @@ export class TerrainRules extends ObjectRules {
             : this.snowOccupationBits;
     }
     public getOccupiedSubCells(theaterType: TheaterType): number[] {
+        if (this.phobosIsPassable) return [];
         const bits = this.getOccupationBits(theaterType);
         const allSubCells = [0, 1, 2, 3, 4];
         if (bits === OccupationBits.All) {

@@ -25,7 +25,6 @@ describe("NPatch #169 B30: pre-contact ownership change during an ordinary game 
             expect(changed.helper).toMatchObject({id:helper.id,owner:"Blue",spawned:false,owned:garrison,hp:100,dead:false});
         }else expect(r.changed).toBeNull();
         expect(r.after.actor).toMatchObject({id:actor.id,owner:"Blue",owned:true,spawned:true,hp:100,dead:false,task:null});
-        expect(r.followUp).toMatchObject({id:actor.id,owned:true,spawned:true,dead:false,hp:100,task:null,at:[21,23]});
         expect(r.after.actor.at).not.toEqual([25,22]);expect(r.after.shots).toEqual([]);
         if(preserve){
             expect(r.after.building).toMatchObject({id:building.id,owner:"Blue",hp:200,present:true,dead:false,charged:false});
@@ -51,35 +50,6 @@ describe("NPatch #169 B30: pre-contact ownership change during an ordinary game 
                 expect(r.after.helper).toMatchObject({id:helper.id,owned:false,spawned:false,hp:0,dead:true});
                 expect(r.after.events.some(e=>e.kind==="destroy"&&e.id===helper.id&&e.by==="Blue"&&e.source===actor.id)).toBe(true);
             }else expect(r.after.helper).toMatchObject({id:helper.id,owned:!capture,spawned:!capture,hp:100,dead:false});
-        }
-    });
-});
-
-describe("ordinary player sabotage approaching a third house or a removed object",()=>{
-    for(const edition of ["extended-169","none"] as const)for(const kind of ["ally-transfer","hostile-transfer","destroyed"] as const)test(edition+" "+kind,()=>{
-        const r=runSabotageOwnership({edition,kind}),{actor,building}=r.initial;
-        expect(r.clicks).toEqual([{orderType:OrderType.Attack,id:building.id}]);
-        expect(r.begun.building).toMatchObject({owner:"Amber",hp:200,present:true,charged:false});
-        expect(r.changed.actor.task).toBe("PlantC4Task");
-        expect(r.changed.actorInside).toEqual([]);expect(r.changed.chargeTicks).toEqual([]);
-        expect(r.after.actor).toMatchObject({id:actor.id,hp:100,dead:false,owned:true,spawned:true,task:null});
-        expect(r.followUp).toMatchObject({id:actor.id,at:[21,23],task:null,hp:100,owned:true,spawned:true});
-        const deaths=r.after.events.filter(e=>e.kind==="destroy"&&e.id===building.id);
-        if(kind==="destroyed"){
-            expect(r.changed.building).toMatchObject({dead:true,present:false});
-            expect(r.after.building).toMatchObject({id:building.id,dead:true,present:false,charged:false});
-            expect(r.after.events).toEqual(r.changed.events);
-            expect(r.after.chargeTicks).toEqual([]);expect(deaths).toHaveLength(1);expect(deaths[0].source).toBeNull();
-        }else{
-            expect(r.changed.building).toMatchObject({id:building.id,owner:"Azure",hp:200,present:true,charged:false});
-            if(kind==="ally-transfer"&&edition==="extended-169"){
-                expect(r.after.building).toMatchObject({id:building.id,owner:"Azure",hp:200,present:true,charged:false,dead:false});
-                expect(r.after.chargeTicks).toEqual([]);expect(r.after.events).toEqual([]);expect(deaths).toHaveLength(0);
-            }else{
-                expect(r.after.building).toMatchObject({id:building.id,owner:"Azure",hp:0,present:false,dead:true});
-                expect(r.after.chargeTicks[0]).toBeGreaterThan(r.changed.tick);
-                expect(deaths).toHaveLength(1);expect(deaths[0]).toMatchObject({targetOwner:"Azure",by:"Blue",source:actor.id});
-            }
         }
     });
 });

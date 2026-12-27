@@ -1,3 +1,7 @@
+import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
+import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
+import {preflightPaidInfantryExitProduction} from "@/game/state/PaidInfantryExitPreflight";
+import {preflightOrdinaryApproachMovement} from "@/game/state/OrdinaryApproachMovementPreflight";
 import { ActionType } from "@/game/action/ActionType";
 import { SelectUnitsAction } from "@/game/action/SelectUnitsAction";
 import { OrderUnitsAction } from "@/game/action/OrderUnitsAction";
@@ -285,6 +289,15 @@ export class SoloPlayTurnManager {
 
     private finishResume(): void {
         try {
+            // Independently replayed campaign permission and active paid exit
+            // production/movement authority must agree before either envelope
+            // can mutate state, including the new tick-zero resume frontier.
+            preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
+            if(this.resumeWorldState!==undefined){
+                preflightOrdinaryApproachMovement(this.game,this.resumeExtensionState);
+                preflightPaidInfantryExitProduction(this.game,this.resumeExtensionState);
+                preflightPaidVehicleExitProduction(this.game,this.resumeExtensionState);
+            }
             if (this.zeroTickCampaignSnapshot) {
                 // Preflight both structural envelopes before either restorer
                 // mutates state. Existing strict semantic checks still run.

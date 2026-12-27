@@ -104,3 +104,27 @@ Authored campaign tests issue ordinary movement orders, verify a step away from 
 `ReceivedDamage.Minimum/Maximum` specify signed per-hit bounds **after** shield armor and AbsorbPercent. The four warhead settings `Shield.ReceivedDamage.Minimum/Maximum/MinMultiplier/MaxMultiplier` first replace each type bound if declared and then scale it with 32-bit saturation and truncation. Unlike warhead absorption/pass-through overrides, these bounds are not conditional on Shield.AffectTypes. The clamped amount decides whether a hit breaks a live shield. On a break, the original pre-limit absorbed amount determines residual body damage; raising the minimum must never invent overflow. Negative clamped results repair a damaged shield. A malformed inverted range leaves the original hit unchanged rather than relying on undefined native clamp behavior. References: [shield damage routine](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/New/Entity/ShieldClass.cpp#L200-L261) and [safe integer scaling](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Utilities/GeneralUtils.cpp).
 
 Ten of eleven authored order cases failed before implementation. At 50% shield armor, a 40-damage round against a 30-HP shield capped at 15 leaves 15 shield, then breaks it on the next round with 10 body damage from the original 20-point shield impact. The browser gate verifies both real impacts. Ordinary repair, signed bounds and scale, independent filter precedence, uncapped, malformed, zero cap, passthrough and absorbed overkill controls are covered. This qualifies finite conventional hits reaching the existing shield path, not every immune/zero-Verses splash, distance rounding case or special projectile path. Run `bun test src/test/compatibility/PhobosShieldLimits.test.ts` and the existing `scripts/check-phobos-shield-orders.ts` from `redalert2/`.
+
+### Power plant enhancer
+
+[Per-house conventional generation and actual paid factory work](PHOBOS_POWER_PLANT_ENHANCER.md): the explicitly selected Phobos edition combines each owner's standalone enhancers, recomputes their named generators and publishes both houses' budgets on capture. The authored mission buys, places, sells, captures and destroys real map objects. This entry is not evidence of complete extended power, native behavior or installed-mod support.
+
+### Per-provider factory plant prices
+
+[Selected restricted provider, actual purchase ticket and tooltip](PHOBOS_FACTORY_PLANT_FILTER.md) qualifies allow and deny precedence, mixed ordinary/restricted category factors, the Ares product modifier, and NPatch #169 organic vehicle separation. Real unit purchases, construction, sale/capture and cold continuation verify the retained paid price. Aircraft and defense quotes alone do not certify their delivery or native parity.
+
+### Ordinary ground repair docks
+
+[Ground repair-dock customization](PHOBOS_GROUND_DOCK_REPAIR.md) qualifies explicitly selected rate/step/fraction/fee behavior via actual purchases, damaged conventional vehicles, dock and automatic exit. The Phobos fee is based on listed cost rather than a discounted paid ticket; the enabled minimum and explicit no-cost case are tested. No aircraft, hospital, IFV, shared building repair, active snapshot or native parity claim.
+
+### Own-house ordinary grinder eligibility
+
+[Own-house owner and allow/deny filters](PHOBOS_GRINDER_FILTER.md) qualify selected actual paid infantry/vehicle entry, cursor, refund and Ares reverse-plan preservation, final stale task retreat and actual owner transition. Allied admission and other special grinder properties, active task checkpoint and native parity remain unqualified.
+
+### Initial campaign construction-yard repack option
+
+[Selected static campaign redeploy setting](PHOBOS_CAMPAIGN_REDEPLOY.md) qualifies map/rules Basic precedence, the pinned nullable Boolean parser, unchanged real noncampaign options, paid and damaged repeated redeploy, and settled-yard cold continuation. Action 510 and active morph checkpoints remain separate unqualified behavior.
+
+### Campaign action 510 and replay-owned redeploy permission
+
+[Selected campaign runtime MCV toggle](PHOBOS_CAMPAIGN_ACTION510.md) qualifies owner-independent signed action operands, separate event 510 comparison, actual paid yard pack/move/redeploy, immutable initial launch option, hash-sensitive mutable state and independently replayed paired checkpoint validation. Missing and coherent forged states reject before restoration. Native noncampaign action510 and active morph checkpoints remain unqualified.

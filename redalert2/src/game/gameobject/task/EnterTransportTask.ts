@@ -32,6 +32,7 @@ export class EnterTransportTask extends Task {
     private state: EnterTransportState;
     private queueingNode?: QueueingNode;
     private checkpointActor?:any;
+    private wasFirstAtEntry=false;
     constructor(game: any, target: any,private readonly playerOrder=false) {
         super();
         this.game = game;
@@ -45,7 +46,7 @@ export class EnterTransportTask extends Task {
      * conventional ground vehicle, before the actual MoveInsideTask finishes. */
     capturePlayerGroundBoardingCheckpoint():Record<string,unknown>|undefined{
         const actor=this.checkpointActor,host=this.target;
-        if(!this.playerOrder||this.status!==TaskStatus.Running||this.state!==EnterTransportState.MoveToTransport||
+        if(!this.playerOrder||!this.wasFirstAtEntry||this.status!==TaskStatus.Running||this.state!==EnterTransportState.MoveToTransport||
             !this.movePerformed||this.queueingNode!==undefined||this.initialTargetTile!==host.tile||
             !actor?.unitOrderTrait?.isIsolatedTask?.(this)||!supportsPlayerGroundBoarding(this.game,actor,host)||
             this.children.length!==1||this.children[0].constructor!==MoveInsideTask)return undefined;
@@ -64,6 +65,7 @@ export class EnterTransportTask extends Task {
         validatePlayerBoardingParent(payload,context,actor,host);
         const task=EnterTransportTask.forPlayerOrder(context.game,host);
         task.checkpointActor=actor;
+        task.wasFirstAtEntry=true;
         task.initialTargetTile=host.tile;
         task.state=EnterTransportState.MoveToTransport;
         task.movePerformed=true;
@@ -94,6 +96,7 @@ export class EnterTransportTask extends Task {
             this.state = EnterTransportState.MoveToQueueingTile;
         }
         else {
+            this.wasFirstAtEntry = this.playerOrder;
             this.state = EnterTransportState.MoveToTransport;
         }
     }

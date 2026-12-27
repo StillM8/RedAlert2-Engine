@@ -119,13 +119,13 @@ describe("Antares BuildingType extension parsing", () => {
 
     test("parses the gate sounds, passability and decoy flag", () => {
         const parsed = parseAresBuildingExtensions(section({
-            "GateUpSound": "GateOpen",
-            "GateDownSound": "GateClose",
+            "GateUpSound": "GateClose",
+            "GateDownSound": "GateOpen",
             "IsPassable": "yes",
             "Fake": "yes",
         }));
-        expect(parsed.gateUpSound).toBe("GateOpen");
-        expect(parsed.gateDownSound).toBe("GateClose");
+        expect(parsed.gateUpSound).toBe("GateClose");
+        expect(parsed.gateDownSound).toBe("GateOpen");
         expect(parsed.isPassable).toBe(true);
         expect(parsed.fake).toBe(true);
     });

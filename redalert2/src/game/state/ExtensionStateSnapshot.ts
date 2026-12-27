@@ -1,3 +1,6 @@
+import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
+import {preflightPaidVehicleExitProduction} from "./PaidVehicleExitPreflight";
+import {preflightPaidInfantryExitProduction} from "./PaidInfantryExitPreflight";
 import { parsePendingSoloCampaignSelections, validatePendingSoloCampaignSelections, type PendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { MovementZone } from "@/game/type/MovementZone";
 import { SpeedType } from "@/game/type/SpeedType";
@@ -113,6 +116,7 @@ export interface ExtensionStateSnapshot {
     /** World radar tick cadence and active lightning-outage bindings. */
     radarState?: RadarTraitState;
     triggerState?: unknown;
+    phobosCampaignRedeploy?: CampaignRedeploySnapshot;
     /** Explicit future input; only SoloPlayTurnManager restores the queue. */
     pendingSoloCampaignSelections?: PendingSoloCampaignSelections;
     objectTechLevelState?: ObjectTechLevelOverrideState;
@@ -566,6 +570,7 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
         new CountdownTimer().restoreState(candidate.countdownTimerState);
     }
     if (candidate.radarState !== undefined) validateRadarTraitState(candidate.radarState);
+    if(candidate.phobosCampaignRedeploy!==undefined)parseCampaignRedeploySnapshot(candidate.phobosCampaignRedeploy);
     return candidate;
 }
 
@@ -618,6 +623,7 @@ export function captureExtensionState(game: any): ExtensionStateSnapshot {
         ...(superWeaponEffectsState !== undefined ? { superWeaponEffectsState } : {}),
         ...(radarState !== undefined ? { radarState } : {}),
         triggerState: game?.triggers?.captureState?.(),
+        ...(game?.phobosCampaignRedeploy ? {phobosCampaignRedeploy:game.phobosCampaignRedeploy.snapshot()} : {}),
         ...(objectTechLevelState !== undefined ? { objectTechLevelState } : {}),
         ...(countdownTimerState !== undefined ? { countdownTimerState } : {}),
         players,
@@ -672,8 +678,12 @@ export function restoreExtensionState(
     options: ExtensionStateRestoreOptions = {},
 ): void {
     const parsed = parseSnapshot(snapshot);
+    preflightCampaignRedeploy(game?.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,options.strict===true);
     const pendingSelections=parsePendingSoloCampaignSelections(parsed.pendingSoloCampaignSelections);
     const strict = options.strict === true;
+    if(strict&&game?.phobosCampaignRedeploy)game.triggers?.validateCampaignRedeployTriggers?.(parsed.triggerState);
+    preflightPaidInfantryExitProduction(game,parsed,strict);
+    preflightPaidVehicleExitProduction(game,parsed,strict);
     if (pendingSelections) {
         if (!strict || (options.pendingSelectionPolicy !== "solo-resume" && options.pendingSelectionPolicy !== "viewer"))
             throw Error("Pending solo campaign selections require an explicit solo resume or viewer inspection");

@@ -1,9 +1,10 @@
+import {PHOBOS_ACTION_TOGGLE_MCV_REDEPLOY} from "@/extensions/phobos/CampaignRedeployState";
 import { isPhobosVariableEvent, isPhobosVariableAction } from "@/extensions/phobos/MissionVariables";
 import { TriggerEventType } from './TriggerEventType';
 import { TriggerActionType } from './TriggerActionType';
 import { IniSection } from '@/data/IniSection';
 export class TriggerReader {
-    constructor(private readonly phobosIntegerVariables = false) {}
+    constructor(private readonly phobosIntegerVariables = false, private readonly phobosCampaignActions = false) {}
     read(triggers: IniSection, events: IniSection, actions: IniSection, tags: Array<any>) {
         const triggerList = this.readTriggers(triggers);
         const { events: eventMap, unknownEventTypes, incompleteTriggers } = this.readEvents(events);
@@ -186,7 +187,8 @@ export class TriggerReader {
                             incompleteActions.add(triggerId.toLocaleLowerCase("en-US"));
                             console.warn(`Invalid action type for trigger id "${triggerId}". Skipping.`);
                         }
-                        else if (TriggerActionType[type] !== undefined || (this.phobosIntegerVariables && isPhobosVariableAction(type))) {
+                        else if (TriggerActionType[type] !== undefined || (this.phobosIntegerVariables && isPhobosVariableAction(type)) ||
+                            (this.phobosIntegerVariables && this.phobosCampaignActions && type===PHOBOS_ACTION_TOGGLE_MCV_REDEPLOY)) {
                             const action = {
                                 triggerId,
                                 index: i,

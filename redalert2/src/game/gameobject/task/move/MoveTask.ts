@@ -1268,6 +1268,23 @@ export class MoveTask extends Task {
         }
         if (unit.moveTrait.moveState === MoveState.Moving) {
             const locomotor = unit.moveTrait.locomotor;
+            // A previously reserved gate cell is not a continuing permission
+            // after ownership/alliance changes. Recheck just the still-ahead
+            // reserved ground segment before locomotion advances it. Do not
+            // reposition an actor already on the gate; it can leave normally.
+            if (unit.zone === ZoneType.Ground && (unit.isVehicle() || unit.isInfantry()) &&
+                unit.rules.movementZone !== MovementZone.Fly && !this.locomotorUsesDirectPath(unit, locomotor) &&
+                unit.moveTrait.reservedPathNodes.some(node =>
+                    node.tile !== unit.tile && map.getGroundObjectsOnTile(node.tile).some(gate =>
+                        gate.isBuilding() && gate.rules.gate && gate.isSpawned && !gate.isDestroyed && !gate.isDisposed &&
+                        !this.game.areFriendly(gate, unit)))) {
+                unit.moveTrait.unreservePathNodes();
+                unit.moveTrait.currentWaypoint = undefined;
+                unit.moveTrait.moveState = MoveState.PlanMove;
+                unit.moveTrait.velocity.set(0, 0, 0);
+                this.needsPathUpdate = true;
+                return false;
+            }
             const { distance, done, isTeleport } = locomotor.tick(unit, this.currentWaypointLeptons, this.destinationLeptons, (this.isCancelling() || !this.path!.length) && !this.cancelRepositionPending);
             if (isTeleport) {
                 unit.traits.filter(NotifyTeleport).forEach((trait) => {

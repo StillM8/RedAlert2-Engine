@@ -17,6 +17,8 @@ export interface PrismForwardingGlobalRules {
 }
 
 export interface PrismForwardingRules {
+    /** Built-in General.PrismType only, with no explicit Ares forwarding configuration. */
+    implicitGlobalType?: true;
     mode: PrismForwardingMode;
     targets: string[];
     maxFeeds: number;
@@ -113,6 +115,11 @@ function modeFromIni(value: string, fallback: PrismForwardingMode): PrismForward
     }
 }
 
+const explicitForwardingKeys = ["PrismForwarding", ...[
+    "Targets", "MaxFeeds", "MaxChainLength", "MaxNetworkSize", "SupportModifier", "DamageAdd", "MyHeight",
+    "ToAllies", "BreakSupport", "ChargeDelay", "Intensity", "SupportWeapon", "EliteSupportWeapon",
+].map(key => "PrismForwarding." + key)];
+
 export function parsePrismForwardingRules(
     ini: IniReader,
     buildingName: string | undefined,
@@ -135,12 +142,16 @@ export function parsePrismForwardingRules(
         targetKeys.add(key);
         targets.push(target);
     }
+    // IniReader.has also sees inherited keys, when that extension is enabled.
+    const implicitGlobalType = fallbackMode === PrismForwardingMode.Both &&
+        !explicitForwardingKeys.some(key => ini.has(key));
     const supportWeapon = weaponReference(ini.getString("PrismForwarding.SupportWeapon", ""));
     const eliteWeapon = weaponReference(ini.getString(
         "PrismForwarding.EliteSupportWeapon",
         supportWeapon ?? "",
     ));
     return {
+        ...(implicitGlobalType ? {implicitGlobalType:true as const} : {}),
         mode,
         targets: targets.length || !ini.has("PrismForwarding.Targets") ? targets : [],
         maxFeeds: limit(ini.getNumber("PrismForwarding.MaxFeeds", globalRules.supportMax), globalRules.supportMax),

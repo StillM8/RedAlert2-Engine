@@ -1,3 +1,4 @@
+import { canClearPhobosTerrainForPaidPlacement } from "@/extensions/phobos/TerrainAccess";
 import { grantAresPermanentFactoryPlans } from "@/extensions/ares/AresFactoryPlans";
 import { isBuildingUpgrade, type AresBuildingUpgradeTrait } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import { rectIntersect } from '@/util/geometry';
@@ -17,6 +18,8 @@ interface PlacementOptions {
     normalizedTile?: boolean;
     ignoreObjects?: any[];
     ignoreAdjacent?: boolean;
+    /** Selected ordinary paid placement only, never deploy or initial spawn. */
+    paidPlacement?: boolean;
 }
 interface PlacementPreviewTile {
     rx: number;
@@ -107,6 +110,7 @@ interface GameMap {
     getGroundObjectsOnTile(tile: Tile): any[];
 }
 interface Rules {
+    readonly phobosEdition?: string;
     getBuilding(name: string): any;
     getLandRules(landType: any): {
         isBuildable(): boolean;
@@ -223,7 +227,7 @@ export class ConstructionWorker {
         return host;
     }
     getPlacementPreview(buildingName: string, targetTile: Tile, options: PlacementOptions = {}): PlacementPreviewTile[] {
-        const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, } = options;
+        const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, paidPlacement = false } = options;
         const buildingRules = this.rules.getBuilding(buildingName);
         if (isBuildingUpgrade(buildingRules)) {
             return [{rx:targetTile.rx,ry:targetTile.ry,buildable:!!this.getUpgradeHost(buildingRules,targetTile)}];
@@ -255,7 +259,7 @@ export class ConstructionWorker {
                 previewTiles.push({
                     rx: tileCoords.x,
                     ry: tileCoords.y,
-                    buildable: canPlace && this.isTileBuildable(tile, buildingRules, ignoreObjects),
+                    buildable: canPlace && this.isTileBuildable(tile, buildingRules, ignoreObjects, paidPlacement),
                 });
             }
         }
@@ -268,7 +272,7 @@ export class ConstructionWorker {
         return previewTiles;
     }
     canPlaceAt(buildingName: string, targetTile: Tile, options: PlacementOptions = {}): boolean {
-        const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, } = options;
+        const { normalizedTile = false, ignoreObjects, ignoreAdjacent = false, paidPlacement = false } = options;
         const buildingRules = this.rules.getBuilding(buildingName);
         if (isBuildingUpgrade(buildingRules)) return !!this.getUpgradeHost(buildingRules,targetTile);
         if (buildingRules.laserFence) return false;
@@ -292,19 +296,23 @@ export class ConstructionWorker {
         for (const cell of getFoundationCells(foundation)) {
             const tileCoords = { x: placementTile.rx + cell.x, y: placementTile.ry + cell.y };
             const tile = this.map.tiles.getByMapCoords(tileCoords.x, tileCoords.y);
-            if (!tile || !this.isTileBuildable(tile, buildingRules, ignoreObjects)) {
+            if (!tile || !this.isTileBuildable(tile, buildingRules, ignoreObjects, paidPlacement)) {
                 return false;
             }
         }
         return true;
     }
-    placeAt(buildingName: string, targetTile: Tile, isNormalized: boolean = false): Building[] {
+    placeAt(buildingName: string, targetTile: Tile, isNormalized: boolean = false, paidPlacement: boolean = false): Building[] {
         const placedBuildings: Building[] = [];
         const buildingRules = this.rules.getBuilding(buildingName);
         if (buildingRules.laserFence || isBuildingUpgrade(buildingRules)) return placedBuildings;
         const placementTile = isNormalized
             ? targetTile
             : this.normalizePlacementTile(buildingName, targetTile);
+        // No scenery can disappear on partial or stale placement. This
+        // checked route is explicitly requested only by the paid action.
+        if (paidPlacement && this.rules.phobosEdition === "0.4.0.2" &&
+            !this.canPlaceAt(buildingName, placementTile, { normalizedTile: true, paidPlacement })) return placedBuildings;
         if (buildingRules.wall) {
             const wallPlacements: [
                 Tile,
@@ -324,13 +332,25 @@ export class ConstructionWorker {
             const building = this.executePlacement(placementTile, buildingRules);
             placedBuildings.push(building);
             const occupiedTiles = this.map.tileOccupation.calculateTilesForGameObject(placementTile, building);
+            const consumedTerrain = new Set<any>();
             for (const tile of occupiedTiles) {
+                if (paidPlacement) {
+                    for (const obj of this.map.getGroundObjectsOnTile(tile)) {
+                        if (canClearPhobosTerrainForPaidPlacement(buildingRules, obj)) consumedTerrain.add(obj);
+                    }
+                }
                 const smudge = this.map
                     .getObjectsOnTile(tile)
                     .find((obj) => obj.isSmudge());
                 if (smudge) {
                     this.game.unspawnObject(smudge);
                 }
+            }
+            // Native placement removes eligible TerrainClass without a
+            // combat kill. Preserve other objects, ownership, and scoring.
+            for (const terrain of consumedTerrain) {
+                this.game.unspawnObject(terrain);
+                terrain.dispose();
             }
         }
         return placedBuildings;
@@ -412,7 +432,7 @@ export class ConstructionWorker {
         }
         return connectingTiles;
     }
-    private isTileBuildable(tile: Tile, buildingRules: any, ignoreObjects?: any[]): boolean {
+    private isTileBuildable(tile: Tile, buildingRules: any, ignoreObjects?: any[], paidPlacement: boolean = false): boolean {
         if (!this.map.isWithinBounds(tile)) {
             return false;
         }
@@ -429,6 +449,8 @@ export class ConstructionWorker {
             if (isLaserFenceArt(obj) && isLaserFenceActive(obj))
                 return true;
             if (obj.isSmudge())
+                return false;
+            if (paidPlacement && canClearPhobosTerrainForPaidPlacement(buildingRules, obj))
                 return false;
             return true;
         });

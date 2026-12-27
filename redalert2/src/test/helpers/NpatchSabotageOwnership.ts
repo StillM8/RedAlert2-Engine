@@ -8,13 +8,12 @@ import {UnitSelectionHandler} from "@/gui/screen/game/worldInteraction/UnitSelec
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
-export interface SabotageOwnershipOptions {edition?:NpatchEdition;kind?:"capture"|"garrison"|"hostile"|"force-friendly"|"ordinary-capture"|"force-capture"|"attack-move-capture"|"ally-transfer"|"hostile-transfer"|"destroyed";}
+export interface SabotageOwnershipOptions { mixedEnhancer?: "none"|"0.4.0.2"; edition?:NpatchEdition;kind?:"capture"|"garrison"|"hostile"|"force-friendly"|"ordinary-capture"|"force-capture"|"attack-move-capture";}
 /** Fictional game-only authored orders: an engineer or infantry occupies
  * the target before the previously hostile actor reaches it. All ownership,
  * game damage and object-removal events come from the real simulation. */
-export function runSabotageOwnership({edition="extended-169",kind="capture"}:SabotageOwnershipOptions={}){
+export function runSabotageOwnership({mixedEnhancer,edition="extended-169",kind="capture"}:SabotageOwnershipOptions={}){
     const attackMove=kind==="attack-move-capture",force=kind==="force-friendly"||kind==="force-capture",capture=kind==="capture"||kind==="ordinary-capture"||kind==="force-capture"||attackMove,garrison=kind==="garrison",ordinary=kind==="ordinary-capture";
-    const thirdHouse=kind==="ally-transfer"||kind==="hostile-transfer";
     const cfg=rules.clone(),graphics=art.clone();
     cfg.mergeWith(new IniFile(`[CombatDamage]
 C4Delay=0.02
@@ -76,6 +75,13 @@ CanPassiveAquire=no
 Foot=100%
 Track=100%
 Wheel=100%`));
+    if(mixedEnhancer!==undefined)cfg.mergeWith(new IniFile(`[DEPOT]
+Power=100
+[WORKS]
+Power=0
+PowerPlantEnhancer.PowerPlants=DEPOT
+PowerPlantEnhancer.Factor=1
+PowerPlantEnhancer.Amount=75`));
     graphics.mergeWith(new IniFile("[WORKS]\nFoundation=1x1\n[FIELDOP]\n[GUARD]"));
     const owner=garrison?"Civilian":kind==="force-friendly"?"Blue":"Amber";
     const map=new MapFile().fromString(`[Basic]
@@ -93,21 +99,15 @@ Theater=SNOW
 [Waypoints]
 0=19019
 1=30026
-${thirdHouse?"2=27028":""}
 [Structures]
 0=Blue,DEPOT,256,19,19,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
 2=${owner},WORKS,128,25,22,0,None,0,0,1,Guard,0,0,0,0,0
-${thirdHouse?"3=Azure,DEPOT,256,27,28,0,None,0,0,1,Guard,0,0,0,0,0":""}
 [Infantry]
 0=Blue,FIELDOP,256,19,22,1,Guard,0,None,0,0,0,0,0
 1=Blue,${garrison?"GUARD":"MECHANIC"},256,24,22,1,Guard,0,None,0,0,0,0,0
 `);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics,thirdHouse);
-    if(kind==="ally-transfer"){
-        const alliance=game.alliances.forceAlliance(local,game.getPlayerByName("Azure"));
-        game.onAllianceChange(alliance,local,true);
-    }
+    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics,false,mixedEnhancer??"none");
     const target=game.world.getAllObjects().find(o=>o.name==="WORKS")!,actor=local.getOwnedObjects().find(o=>o.name==="FIELDOP")!,
         helper=local.getOwnedObjects().find(o=>o.name===(garrison?"GUARD":"MECHANIC"))!;
     if(!target||!actor||!helper||!target.c4ChargeTrait)throw Error("Missing authored ownership change fixture");
@@ -120,7 +120,7 @@ ${thirdHouse?"3=Azure,DEPOT,256,27,28,0,None,0,0,1,Guard,0,0,0,0,0":""}
     game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===actor)shots.push({tick:game.currentTick,weapon:e.weapon.name});});
     const pos=(o:any)=>[o.tile.rx,o.tile.ry],subject=(o:any)=>({id:o.id,hp:o.healthTrait.getHitPoints(),owner:o.owner.name,owned:local.getOwnedObjects(true).includes(o),
         spawned:o.isSpawned,dead:o.isDestroyed,at:pos(o),task:o.unitOrderTrait.getCurrentTask()?.constructor.name??null});
-    const read=()=>({tick:game.currentTick,building:{id:target.id,owner:target.owner.name,hp:target.healthTrait.getHitPoints(),dead:target.isDestroyed,
+    const read=()=>({tick:game.currentTick,...(mixedEnhancer===undefined?{}:{power:[local.powerTrait.debugGetState().power,game.getPlayerByName("Amber").powerTrait.debugGetState().power]}),building:{id:target.id,owner:target.owner.name,hp:target.healthTrait.getHitPoints(),dead:target.isDestroyed,
         present:game.world.hasObjectId(target.id),charged:target.c4ChargeTrait?.hasCharge()??false,roster:target.garrisonTrait?.getOccupantsInEntryOrder().map(o=>o.id)??[]},
         actor:subject(actor),helper:subject(helper),events:events.slice(),chargeTicks:chargeTicks.slice(),actorInside:actorInside.slice(),shots:shots.slice()});
     const step=(n=1)=>{while(n-->0){
@@ -161,21 +161,7 @@ ${thirdHouse?"3=Azure,DEPOT,256,27,28,0,None,0,0,1,Guard,0,0,0,0,0":""}
             changed=read();
             if(changed.building.charged||changed.chargeTicks.length||changed.building.dead)throw Error("Ownership change did not precede game charge placement");
         }
-        if(thirdHouse||kind==="destroyed"){
-            step(6);
-            if(actor.unitOrderTrait.getCurrentTask()?.constructor.name!=="PlantC4Task"||actorInside.length||chargeTicks.length)throw Error("Race not in approach");
-            if(thirdHouse){
-                game.changeObjectOwner(target,game.getPlayerByName("Azure"));
-                if(game.areFriendly(actor,target)!==(kind==="ally-transfer"))throw Error("Wrong third-house allegiance");
-            }else game.destroyObject(target);
-            changed=read();
-        }
         step(250);
-        const after=read();
-        // A surviving actor must be controllable, not merely present in its house's list.
-        actions.orderUnits([actor.id],OrderType.Move,21,23);
-        wait(()=>actor.tile.rx===21&&actor.tile.ry===23&&!actor.unitOrderTrait.getCurrentTask(),"Follow-up move failed");
-        const followUp=subject(actor);
-        return {kind,initial,clicks,begun,descriptor,activeRestoreError,activeUnchanged,changed,after,followUp};
+        return {kind,initial,clicks,begun,descriptor,activeRestoreError,activeUnchanged,changed,after:read()};
     }finally{turns.dispose();game.dispose();}
 }

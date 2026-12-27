@@ -1,0 +1,15 @@
+# Phobos v0.4.0.2: own-house ordinary grinder admission
+
+The pinned [manual](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/docs/Fixed-or-Improved-Logics.md#customizable--new-grinder-properties), [building eligibility](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/Building/Body.cpp), and [command and final entry hooks](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/Building/Hooks.Grinding.cpp) define Grind owner and type admission. The bounded explicit Phobos profile supports Grinding.AllowOwner (default true), Grinding.AllowTypes and Grinding.DisallowTypes on ordinary own-house land grinders and conventional land infantry/vehicles. Nonempty resolved allow lists limit entry to listed types; deny prevails. A disabled owner value denies even an otherwise listed unit. Unknown/non-victim entries do not resolve to a unit. Empty lists and malformed Boolean values retain defaults.
+
+A valid target can report a denied NoOccupy cursor rather than cease being an appropriate candidate. The normal Occupy order and the actual EnterRecyclerTask contact share the selected predicate. Following the existing EnterObject notification the callback revalidates before refund or Ares plan grant in case a synchronous ownership transition invalidates the entry. Paid values, existing normal refund percentages, already eligible Ares reverse-engineering, and ordinary stock/NPatch order behavior are unchanged.
+
+The authored campaign buys a $200 infantry or $240 vehicle with ordinary production. Unmodified B32 admitted excluded, denied and owner-forbidden units, consumed them and refunded $100/$120; an excluded reverse-engineering victim also granted the actual plan and events. Selected denied inputs now preserve wallet/unit, with no entry, sale, recycle or reverse events. Eligible orders still consume the real paid unit and refund exactly once. Directly injecting a deliberately stale contact task bypasses the cursor in the fixture only; denied subjects physically reach the footprint then retreat without consumption, proving the final guard. A timed real map ChangeHouse action transfers the grinder during approach; a separate controlled EnterObject subscriber changes ownership synchronously at entry, before the recycle callback. In both cases no sale, refund or reverse plan follows. The latter already emitted its triggering entry event by definition.
+
+Scope excludes allied or enemy grinder admission, refund destination/native repair or recycling economics, InfantryAbsorb/UnitAbsorb/native power rules, aircraft, water/naval, hospital, combined cloning, sound, fictional animation/weapon extras, active grinder task cold restore, native DLL, original installed content and multiplayer. These authored tests do not certify those cases.
+
+From redalert2:
+```sh
+bun test src/test/compatibility/PhobosGrinderFilter.test.ts
+RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-phobos-grinder-filter.ts
+```

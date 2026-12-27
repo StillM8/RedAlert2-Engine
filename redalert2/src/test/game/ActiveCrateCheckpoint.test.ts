@@ -20,7 +20,7 @@ function run(scenario:Scenario, rewind:boolean) {
             assert.equal(w.tick,19);
             assert.equal(state.version,2);
             assert.deepEqual(state.crates.map((c:any)=>c.powerupType),[3,3,3,3,2]);
-            assert.deepEqual(w.objects.filter(o=>o.core.generatedCrate).map(o=>o.id),state.crates.map((c:any)=>c.objectId));
+            assert.deepEqual(w.objects.filter(o=>o.core.generatedCrateOrigin).map(o=>o.id),state.crates.map((c:any)=>c.objectId));
             if(!rewind)return;
             for(let i=0;i<4;++i)tick();
             assert.equal(holder.captureState().crates[0].ticksLeft,state.crates[0].ticksLeft-4);
@@ -29,21 +29,21 @@ function run(scenario:Scenario, rewind:boolean) {
             if(scenario==="ordinary"){
                 const before=captureWorldState(game),hash=game.getHash();
                 for(const damage of ["v1","missing","extra-registry","duplicate-row","reverse","bad-id","missing-row","missing-marker","invalid-marker","unknown-kind","override","clock","shape","location"]){
-                    const bad=structuredClone(w),entry=bad.traits.find(t=>t.key==="CrateGeneratorTrait")!,registry=entry.state as any,row=registry.crates[0];
+                    const bad=structuredClone(w),registry=bad.generatedCrates!,row=registry.crates[0];
                     const record=bad.objects.find(o=>o.id===row.objectId)!;
                     bad.players[0].credits+=17; // must not commit before reporting a crate error
                     switch(damage){
                         case "v1":registry.version=1;break;
-                        case "missing":bad.traits=bad.traits.filter(t=>t!==entry);break;
-                        case "extra-registry":bad.traits.push(entry);break;
+                        case "missing":delete bad.generatedCrates;break;
+                        case "extra-registry":bad.traits.push({key:"CrateGeneratorTrait",state:registry});break;
                         case "duplicate-row":registry.crates[1]=row;break;
                         case "reverse":registry.crates.reverse();break;
                         case "bad-id":row.objectId=123456;break;
                         case "missing-row":registry.crates.pop();break;
-                        case "missing-marker":delete record.core.generatedCrate;break;
-                        case "invalid-marker":record.core.generatedCrate=false;break;
+                        case "missing-marker":delete record.core.generatedCrateOrigin;break;
+                        case "invalid-marker":record.core.generatedCrateOrigin=false;break;
                         case "unknown-kind":row.powerupType=100;break;
-                        case "override":row.data="5000";break;
+                        case "override":row.powerupData="5000";break;
                         case "clock":row.ticksLeft=Infinity;break;
                         case "shape":row.ticksLeft=-1;break;
                         case "location":record.position!.rx++;break;
@@ -91,14 +91,14 @@ describe("active generated crate world checkpoints",()=>{
             const w=captureWorldState(game), holder=game.crateGeneratorTrait;
             assert.equal(w.objects.find(o=>o.id===obj.id)!.core.generatedCrate,undefined);
             assert.deepEqual(holder.captureState().crates,[]);
-            w.traits=w.traits.filter(t=>t.key!=="CrateGeneratorTrait"); // legacy without pending crates
+            delete w.generatedCrates; // legacy without pending crates
             restoreWorldState(game,w,{strict:true});
             assert.equal(holder.peekInsideCrate(obj),undefined);assert.deepEqual(holder.captureState().crates,[]);
         }});
     });
     test("the award is distinguishable before a unit reaches the overlay",()=>{
         const a=run("ordinary",false).at19,b=run("special",false).at19;
-        assert.deepEqual([a.state.crates[0].data,b.state.crates[0].data],["460","5000"]);
+        assert.deepEqual([a.state.crates[0].powerupData,b.state.crates[0].powerupData],["460","5000"]);
         assert.notEqual(a.hash,b.hash);
     },30000);
 });

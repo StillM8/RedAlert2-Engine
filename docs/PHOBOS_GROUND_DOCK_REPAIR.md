@@ -1,0 +1,15 @@
+# Phobos v0.4.0.2: ordinary ground repair dock customization
+
+Pinned references: [manual](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/docs/Fixed-or-Improved-Logics.md#unit-repair-customization), [repair mission and per-pulse cost hook](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/Building/Hooks.cpp), [rule reads](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/BuildingType/Body.cpp).
+
+This intentionally bounded contract applies to explicitly selected Phobos, authored UnitRepair=yes conventional ground repair docks with ordinary vehicles, excluding UnitReload and Hospital. Units.RepairRate overrides the repair mission timer, Units.RepairStep overrides the amount healed, Units.RepairPercent multiplies the declared type cost / (declared type strength / step), and Units.UseRepairCost=no makes repair free. The paid ticket's discounted purchase value is not the authored Phobos fee basis. An enabled fee is at least 1, even at explicit zero percent. A final short pulse clamps health, not the pinned whole-step calculation. A pulse with less than its fee available is refused without a negative wallet; the native executable's opaque sub-fee behavior is not qualified. Invalid numeric or Boolean inputs leave that individual property's existing defaults. No authored valid override means unchanged ordinary engine repair.
+
+The real authored campaign buys a $240 list vehicle for $120 from a normal factory with a discount provider; a controlled fictional projectile reduces its 300 HP to 200; the player sends the actual Dock order to the occupied dock tile [20,23]. Under the exact previous B32 runtime all authored options were ignored: first heal +10 HP for $2 and 19 engine ticks between pulses, identical to stock. The selected rate .01/step25/percent .6/UseCost=yes produces +25 HP for $12 every 10 engine ticks, with 4 pulses then full health and normal exit from the dock. Explicit cost-disabled repair completes with zero credits after the purchase. Explicit percent zero charges 1 per pulse. A physically different unconfigured repair dock in the same selected campaign retains the ordinary timing and wallet. Stock, NPatch-only, combined profiles, discounted versus full-price tickets, malformed options, sub-fee balance and nondivisible last step are separately checked.
+
+No active repair snapshot codec or cold continuation claim. No repair of aircraft, hospitals, organic or non-ground vehicles, mixed dock rosters, IFV repair, building repair, allied payment, exact native timer and fractional rounding, real installed games or multiplayer. Existing selected/stock behavior outside the explicit conventional dock path is preserved. The browser gate uses real game actions in an authored offline fixture, not native UI or retail assets.
+
+From redalert2:
+```sh
+bun test src/test/compatibility/PhobosGroundDockRepair.test.ts
+RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-phobos-ground-dock-repair.ts
+```

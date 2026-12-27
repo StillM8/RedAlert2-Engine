@@ -1,0 +1,15 @@
+# Phobos v0.4.0.2: power plant enhancers
+
+The three PowerPlantEnhancer keys on a standalone building apply only with the explicitly selected Phobos edition. When several live buildings owned by a house enhance the same generator type, factors multiply and flat amounts sum. The generator's existing output (already adjusted for the generator's health) is scaled, rounded once, then receives the flat bonus. Each named generator is computed separately. A generator owned by the other house uses its own house's enhancers. Input or output outside the bounded, portable numeric contract does not introduce NaN or infinity into the house ledger.
+
+[Pinned manual](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/docs/New-or-Enhanced-Logics.md#power-plant-enhancer);
+[house membership and activation](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/House/Hooks.cpp);
+[per-generator arithmetic](https://github.com/Phobos-developers/Phobos/blob/ed7fe84ac4f6b4d9cef0edc6e32ec5eb45f3a01c/src/Ext/BuildingType/Body.cpp).
+
+The authored mission starts with a 101-power generator, an unrelated 21-power generator and a 150-drain factory. Multiplying 101 by 1.5 and adding 7 gives 159 from the named plant, 180 total. The selected house thus spends 69 on a worker in 30 turns and delivers it on turn 220. The identical stock or NPatch-only ruleset supplies only 122, spends 34, and delivers on turn 436. The player can buy and place an amplifier, train a worker, sell the amplifier, and capture an enemy amplifier. A cold serialized checkpoint during active training reconstructs the budget, loss, handover, payment, unit and trajectory of the simulation hash. Subscribers to the ordinary appearance, removal and ownership-change events already see the revised budgets; there is no one-tick stale value. Ordinary projectile destruction removes the bonus too. No new snapshot counter or object list: membership and the adjustment to each generator are derived from the house roster and existing power ledger.
+
+Scope: conventional on-map, positive-power buildings and standalone decimal factors/integer amounts, with positive, negative, zero, malformed, two-type/two-copy, multiple-target and health-scaling controls. The source-level qualifier is **not** a stock/native Phobos comparison. Exact native fractional edge rounding, malformed lexical forms, percentage spellings, exceptional/overflow arithmetic, build-stage timing, powered/EMP/temporal/limbo transitions, installed upgrades, auxiliary battery/drain interaction, authentic mod artwork or campaign, original save and stock-client multiplayer remain unqualified. A browser run exercises actual game rules, orders, queue, HP and save path via authored offline controls, not retail menu navigation.
+
+From redalert2 run:
+- `bun test src/test/compatibility/PhobosPowerPlantEnhancer.test.ts src/test/compatibility/ExtensionProfileHashMarkers.test.ts`
+- `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-phobos-power-plant.ts`

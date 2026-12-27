@@ -56,7 +56,7 @@ export class RepairOrder extends Order {
     }
     process() {
         const target = this.target.obj;
-        return [new RepairBuildingTask(this.game, target)];
+        return [RepairBuildingTask.forPlayerOrder(this.game,target)];
     }
     onAdd(tasks: any[], isQueued: boolean): boolean {
         if (!isQueued) {

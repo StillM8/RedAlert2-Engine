@@ -1,5 +1,6 @@
 import { blocksNpatchRadarDemolition } from "@/extensions/npatch/RadarDemolition";
 import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
+import { isPhobosPassableTerrainMove } from "@/extensions/phobos/TerrainAccess";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -216,7 +217,11 @@ export class DefaultActionHandler {
                 return this.forceMoveAction;
             }
         }
+        const moveOverTerrain = !keyboardEvent?.ctrlKey && isPhobosPassableTerrainMove(sourceObject, hoveredObject);
         for (const action of this.defaultActions) {
+            // Phobos' normal hover returns Move rather than Attack over
+            // passable terrain. Explicit force-fire above stays untouched.
+            if (moveOverTerrain && !(action instanceof MoveOrder)) continue;
             // This is deliberately a UI/input gate rather than an AttackOrder
             // validity rule. AI, trigger, retaliation and opportunity-fire
             // code may continue creating/processing attacks normally.

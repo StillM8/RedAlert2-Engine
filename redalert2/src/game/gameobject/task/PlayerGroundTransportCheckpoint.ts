@@ -34,12 +34,18 @@ export function supportsPlayerGroundBoarding(game:any,actor:any,host:any):boolea
 }
 
 export function supportedPlayerBoardingInside(child:any,actor:any,host:any):boolean{
+    return supportedExplicitInsidePath(child,actor,host,PLAYER_BOARDING_INSIDE_TASK,true);
+}
+
+/** Shared shape only for explicitly whitelisted concrete inside parents,
+ * not a registry or permission to classify arbitrary movement subclasses. */
+export function supportedExplicitInsidePath(child:any,actor:any,host:any,type:string,blocking:boolean):boolean{
     const opt=child?.options,move=actor.moveTrait.captureState();
     const safeLayer=(v:any)=>["unset","absent","null",false].includes(v);
-    if(!child||child.type!==PLAYER_BOARDING_INSIDE_TASK||child.version!==1||
+    if(!child||child.type!==type||child.version!==1||
         child.actor!==actor.id||child.host!==host.id||child.toBridge!==false||
         child.targetTile?.rx!==host.tile.rx||child.targetTile?.ry!==host.tile.ry||
-        child.cancellable!==true||child.blocking!==true||child.waitingForChildrenToFinish!==false||
+        child.cancellable!==true||child.blocking!==blocking||child.waitingForChildrenToFinish!==false||
         child.preventOpportunityFire!==false||child.preventLanding!==true||child.isAttackMove!==false||
         !Array.isArray(child.children)||child.children.length||!opt||opt.closeEnoughTiles!==0||
         opt.allowOutOfBoundsTarget!==false||opt.forceMove!==false||opt.strictCloseEnough!==false||

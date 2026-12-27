@@ -170,9 +170,9 @@ export class VeteranTrait implements NotifyTargetDestroy {
             // #169 B55: price the victim against its own house, and each
             // recipient against its own house. Never borrow the victim's
             // plant roster for the recipient. Evaluate at the kill, not spawn.
-            targetPrice = resolveAresFactoryPlantCost(target.rules, target.owner, "extended-169", targetPrice);
+            targetPrice = resolveAresFactoryPlantCost(target.rules, target.owner, "extended-169", undefined, targetPrice);
             const nominalPrice = getEffectiveCost(this.gameObject.rules);
-            const ownerPrice = resolveAresFactoryPlantCost(this.gameObject.rules, this.gameObject.owner, "extended-169", nominalPrice);
+            const ownerPrice = resolveAresFactoryPlantCost(this.gameObject.rules, this.gameObject.owner, "extended-169", undefined, nominalPrice);
             if (ownerPrice !== nominalPrice) {
                 const ratio = (this.gameObject.rules as any).aresGeneralVeteranRatio ?? this.veteranRules.veteranRatio;
                 const ownerThreshold = ownerPrice * ratio + 1;

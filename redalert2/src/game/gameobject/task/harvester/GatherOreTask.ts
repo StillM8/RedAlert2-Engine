@@ -1,6 +1,6 @@
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
-import { HarvesterTrait, HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
+import { HarvesterTrait, HarvesterStatus, canAresHarvestWithoutRefinery } from "@/game/gameobject/trait/HarvesterTrait";
 import { LandType } from "@/game/type/LandType";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { TiberiumTrait } from "@/game/gameobject/trait/TiberiumTrait";
@@ -173,7 +173,7 @@ export class GatherOreTask extends Task {
             }
         }
         const hasRefinery = [...unit.owner.buildings].some((building: any) => building.rules.refinery);
-        if (!hasRefinery && !this.explicitOrder) {
+        if (!hasRefinery && !this.explicitOrder && !canAresHarvestWithoutRefinery(unit)) {
             return true;
         }
         this.children.push(new WaitMinutesTask(1 / 60));

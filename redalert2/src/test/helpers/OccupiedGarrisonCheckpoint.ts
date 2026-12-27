@@ -8,7 +8,7 @@ import {startBranchingCampaign} from "./BranchingCampaign";
 
 /** Independently authored ordinary urban building. Two real infantry with
  * distinct OccupyWeapons establish the first armed entrant's weapon. */
-export function occupiedGarrisonCheckpoint(neutral=true,resume?:Replay,elite=false) {
+export function occupiedGarrisonCheckpoint(neutral=true,resume?:Replay,elite=false,mixedCrate?:"ordinary"|"special") {
     const rules=new IniFile(`[General]
 VeteranCap=2
 [BuildingTypes]
@@ -118,7 +118,24 @@ PreventScatter=yes
 Foot=100%
 Track=100%
 Wheel=100%`);
-    const b=startBranchingCampaign(resume,undefined,1,s=>s.replace("0=Guard,DEPOT,256,22,22","0=Guard,DEPOT,256,28,26")
+    if(mixedCrate)rules.mergeWith(new IniFile(`[CrateRules]
+CrateMaximum=8
+CrateMinimum=0
+CrateRegen=20
+CrateImg=TileOverlay0
+WaterCrateImg=TileOverlay0
+RandomCrateMoney=0
+[TileOverlay0]
+Crate=yes
+Land=Clear
+[Powerups]
+Money=100,<none>,no,460`));
+    const addCrate=(map:string)=>!mixedCrate?map:map.replace("[Waypoints]","[Waypoints]\n2=26024")
+        .replace("[Tags]","[Tags]\nCRATEMIX=0,Authored cash,CRATEMIX")
+        .replace("[Triggers]","[Triggers]\nCRATEMIX=Lead,<none>,Authored cash,0,1,1,1,0")
+        .replace("[Events]","[Events]\nCRATEMIX=1,13,0,1")
+        .replace("[Actions]",`[Actions]\nCRATEMIX=1,108,0,${mixedCrate==="special"?0:6},0,0,0,0,C`);
+    const b=startBranchingCampaign(resume,undefined,1,s=>addCrate(s).replace("0=Guard,DEPOT,256,22,22","0=Guard,DEPOT,256,28,26")
         .replace("[Structures]",`[Structures]\n1=Lead,DEPOT,256,18,18,0,None,0,0,1,Guard,0,0,0,0,0\n2=${neutral?"Civilian":"Lead"},SHELTER,256,24,22,0,None,0,0,1,Guard,0,0,0,0,0\n3=Lead,WATCH,256,19,21,0,None,0,0,1,Guard,0,0,0,0,0`)
         .replace(/\[Infantry\]\n[^]*?(?=\[VariableNames\])/,`[Infantry]\n0=Lead,SENTRY,256,22,22,1,Guard,0,None,${elite?2:0},0,0,0\n1=Lead,RIVAL,256,24,24,1,Guard,0,None,0,0,0,0\n`)
         +"\n[Units]\n0=Guard,TARGET,256,27,22,64,Guard,None,0,-1,0,0,0,-1,None,None,None,0",

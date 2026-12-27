@@ -1,8 +1,16 @@
+import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
+import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
+import {preflightPaidVehicleExit} from "./PaidVehicleExitPreflight";
+import {preflightPaidInfantryExit} from "./PaidInfantryExitPreflight";
+import {preflightPlayerNeutralCapture} from "./PlayerNeutralCapturePreflight";
+import {preflightPlayerEngineerRepair} from "./PlayerEngineerRepairPreflight";
+import {preflightPlayerGroundGarrison} from "./PlayerGroundGarrisonPreflight";
+import {preflightPlayerGroundBoarding} from "./PlayerGroundBoardingPreflight";
+import { prepareGeneratedCrateRestore, validateGeneratedCrates, type GeneratedCrateState } from "./GeneratedCrateCheckpoint";
 import { Coords } from "@/game/Coords";
 import { roundToDecimals } from "@/util/math";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
-import {preflightPlayerGroundBoarding} from "./PlayerGroundBoardingPreflight";
 import { selectGarrisonOccupyWeapon,isOrdinaryGarrisonWeaponHost } from "@/game/gameobject/trait/GarrisonOccupyWeapon";
 import type { PreparedOccupiedGarrisonWeapon } from "@/game/gameobject/trait/ArmedTrait";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
@@ -110,6 +118,8 @@ export interface WorldStateSnapshot {
     selection?: WorldSelectionState;
     teamState?: unknown;
     secretLabState?: unknown;
+    generatedCrates?: GeneratedCrateState;
+    phobosCampaignRedeploy?: CampaignRedeploySnapshot;
     traits: WorldTraitOwnerState[];
 }
 
@@ -295,13 +305,15 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
         name,
         ownerIndex: owner,
         spawned,
-        core: { ...captureObjectCore(object), ...(object.generatedCrate === true ? { generatedCrate: true } : {}) },
+        core: captureObjectCore(object),
         traits: objectTraits
             .filter((trait: any) => getRuntimeAttachKey(trait) === undefined)
             .map(captureTraitState)
             .filter((entry: WorldTraitState | undefined): entry is WorldTraitState => !!entry),
         ...(attachedTraits.length ? { attachedTraits } : {}),
     };
+    const crateOrigin = game?.crateGeneratorTrait?.getGeneratedOrigin?.(object);
+    if (crateOrigin) record.core.generatedCrateOrigin = { ...crateOrigin };
     const landing=spawned?captureAirportLandingDescent(object):undefined;
     if(landing) record.core.airportLandingDescent=landing;
     if (spawned && object?.position) {
@@ -402,8 +414,7 @@ function captureSelection(selection: any, resolveId: (object: any) => number): W
 // also enable unrelated, potentially overlapping serializers.
 function captureWorldTraits(game: any): WorldTraitOwnerState[] {
     const shroud = captureTraitState(game?.mapShroudTrait);
-    const crates = captureTraitState(game?.crateGeneratorTrait);
-    return [shroud, crates].filter((entry): entry is WorldTraitState => entry !== undefined);
+    return shroud ? [shroud] : [];
 }
 
 function parseObjectState(value: unknown, label: string): WorldObjectState {
@@ -509,6 +520,12 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
         }
         ids.add(parsed.id);
     }
+    // The incoming boolean/generic-trait representation is not authority for
+    // our canonical immutable generator origin. Reject it even if its old
+    // companion registry was omitted; never downgrade a marked row to static.
+    if ([...candidate.objects, ...candidate.limboObjects].some(o => o.core.generatedCrate !== undefined))
+        throw Error("Invalid generated crate checkpoint: obsolete boolean provenance");
+    validateGeneratedCrates(candidate);
     const seenPlayerIndexes = new Set<number>();
     for (const player of candidate.players) {
         if (!player || !Number.isSafeInteger(player.index) || player.index < 0 ||
@@ -524,6 +541,10 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
         }
         seenPlayerIndexes.add(player.index);
     }
+    // A present canonical registry, even empty, retains the actual per-player
+    // pickup counters. Truly old unmarked/no-registry snapshots may omit them.
+    if (candidate.generatedCrates !== undefined && candidate.players.some(p => p.cratesPickedUp === undefined))
+        throw Error("Invalid generated crate checkpoint: missing pickup counters");
     // Tunnel occupants are owned limbo objects; their only containment roster
     // is the corresponding house/type queue. Validate the two representations
     // before any restore mutations, without affecting ordinary transport state.
@@ -570,6 +591,7 @@ function parseWorldState(value: unknown): WorldStateSnapshot {
             throw new Error("Invalid world state: team state");
         }
     }
+    if(candidate.phobosCampaignRedeploy!==undefined)parseCampaignRedeploySnapshot(candidate.phobosCampaignRedeploy);
     if (candidate.secretLabState !== undefined) {
         const secretLabState = candidate.secretLabState as { version?: unknown };
         if (secretLabState.version !== 1) {
@@ -843,6 +865,8 @@ export function captureWorldState(game: any): WorldStateSnapshot {
         ...(game?.aresSecretLabService?.captureState
             ? { secretLabState: game.aresSecretLabService.captureState() }
             : {}),
+        ...(game?.crateGeneratorTrait?.captureState ? { generatedCrates: game.crateGeneratorTrait.captureState() } : {}),
+        ...(game.phobosCampaignRedeploy ? {phobosCampaignRedeploy:game.phobosCampaignRedeploy.snapshot()} : {}),
         traits: captureWorldTraits(game),
     };
 }
@@ -1004,40 +1028,6 @@ function prepareOccupiedGarrisonWeapons(parsed:WorldStateSnapshot,resolveObject:
     return prepared;
 }
 
-// World checkpoints restore against a replayed world. Static crate-looking map overlays
-// never enter this registry. Missing provenance must not silently create a collectible.
-function prepareCrates(parsed: WorldStateSnapshot, game: any, resolve: (id: number) => any) {
-    const registry = parsed.traits.filter(t => t?.key === "CrateGeneratorTrait");
-    if (parsed.limboObjects.some(o => o.core.generatedCrate !== undefined)) {
-        throw Error("Invalid generated crate in limbo collection");
-    }
-    const marked = new Map<number, WorldObjectState>();
-    for (const saved of parsed.objects) {
-        const marker = saved.core.generatedCrate;
-        if (marker !== undefined && (marker !== true || saved.type !== ObjectType.Overlay || !saved.spawned || saved.limbo)) {
-            throw Error("Invalid generated crate marker");
-        }
-        if (saved.type !== ObjectType.Overlay) continue;
-        const live = resolve(saved.id);
-        if ((marker === true) !== (live?.generatedCrate === true)) {
-            throw Error("Crate provenance mismatch: replay to the saved tick and save again");
-        }
-        if (!live && (saved.name === game.rules?.crateRules?.crateImg || saved.name === game.rules?.crateRules?.waterCrateImg)) {
-            throw Error("Crate overlay origin unknown: replay to the saved tick");
-        }
-        if (marker) marked.set(saved.id, saved);
-    }
-    if (!registry.length && !marked.size && !game.crateGeneratorTrait?.captureState?.().crates?.length) return;
-    if (registry.length !== 1 || !game.crateGeneratorTrait?.prepareRestore) {
-        throw Error("Missing or duplicate active crate registry: replay to the saved tick and save again");
-    }
-    if (parsed.players.some(p => p.cratesPickedUp === undefined)) {
-        throw Error("Missing pickup counters in crate checkpoint");
-    }
-    return game.crateGeneratorTrait.prepareRestore(registry[0].state, game, marked, resolve);
-}
-
-
 /** Independent saved slot, rules and exact cell validation, before mutating
  * any object or player. Reject markers on unqualified phases or forged pad
  * identities, even if the actor happens to hold a legitimate dock currently. */
@@ -1106,6 +1096,7 @@ function preflightAirportLandingDescents(parsed:WorldStateSnapshot,resolveObject
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const parsed = parseWorldState(state);
     const strict = options.strict === true;
+    const redeploy=preflightCampaignRedeploy(game.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,strict);
     if ([...parsed.objects,...parsed.limboObjects].some(o=>o.core.npatchGarrisonFiringPending===true) ||
         game?.world?.getAllObjects?.().some((o:any)=>o.isProjectile?.() && o.npatchGarrisonFiring))
         throw Error("Cannot restore active #169 garrison projectile: fire-time state not qualified");
@@ -1141,11 +1132,17 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return { player, entry };
     });
-    const applyCrates = prepareCrates(parsed, game, resolveObject);
+    const restoreGeneratedCrates = prepareGeneratedCrateRestore(game, parsed, obj => captureObject(obj, game, true), objectKey);
     preflightAirportLandingDescents(parsed,resolveObject,strict);
     preflightTunnelRestore(parsed,game,players,strict);
     const occupiedGarrisonWeapons=prepareOccupiedGarrisonWeapons(parsed,resolveObject,strict);
     preflightPlayerGroundBoarding(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightPlayerGroundGarrison(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightPlayerEngineerRepair(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightPlayerNeutralCapture(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightSelfHealingTimers(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightPaidInfantryExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
+    preflightPaidVehicleExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
     );
@@ -1338,7 +1335,6 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     if (parsed.traits.length) {
         const used = new Set<any>();
         for (const entry of parsed.traits) {
-            if (entry.key === "CrateGeneratorTrait") continue; // preflighted separately
             const trait = findTrait(game, entry.key, used);
             if (!trait) {
                 if (strict) throw new Error(`Cannot restore world state: world trait ${entry.key} is unresolved`);
@@ -1357,7 +1353,8 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
             trait[method](entry.state, traitContext);
         }
     }
-    applyCrates?.();
+    restoreGeneratedCrates?.();
+    if(redeploy!==undefined)game.phobosCampaignRedeploy?.restoreEnabled(redeploy);
     game.currentTick = parsed.tick;
     game.currentTime = parsed.currentTime;
     game.status = parsed.status;

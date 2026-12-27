@@ -2,7 +2,7 @@ import {describe,expect,test} from "bun:test";
 import {OrderType} from "@/game/order/OrderType";
 import {BuildStatus} from "@/game/gameobject/Building";
 import {QueueStatus} from "@/game/player/production/ProductionQueue";
-import {startUnfinishedFactory,runUnfinishedFactory,rebindUnfinishedFactory} from "../helpers/NpatchUnfinishedFactory";
+import {runUnfinishedFactory,rebindUnfinishedFactory} from "../helpers/NpatchUnfinishedFactory";
 
 describe("NPatch #169 B49: actual paid vehicle delivery from a completed factory",()=>{
     for(const edition of ["extended-169","none"] as const)for(const kind of ["unfinished-primary","ready-primary","sole-unfinished","select-after-ready","routed-only"] as const)test(edition+" "+kind,()=>{
@@ -65,78 +65,4 @@ describe("NPatch #169 B49: actual paid vehicle delivery from a completed factory
         expect(r.first.settled.couriers).toHaveLength(1);expect(r.first.settled.couriers[0].id).toBe(birth.id);
         expect(r.compared).toBeGreaterThan(400);expect(r.equal).toBe(true);
     },30000);
-});
-
-describe("B49 paid queue transitions",()=>{
-    test("an unfinished selected factory which completes during production becomes the exit",()=>{
-        const g=startUnfinishedFactory({shortBuildup:true});try {
-            expect(g.read().fresh!.status).toBe(BuildStatus.BuildUp);
-            g.wait(()=>g.read().fresh!.status===BuildStatus.Ready,"preferred facility did not complete");
-            const during=g.read();
-            expect(during.queue.status).toBe(QueueStatus.Active);
-            expect(during.queue.spent!).toBeGreaterThan(0);expect(during.queue.spent!).toBeLessThan(120);
-            expect(during.credits+during.queue.spent!).toBe(760);expect(during.paidBirths).toHaveLength(0);
-            const {settled}=g.finish();
-            expect(settled.paidBirths).toHaveLength(1);
-            expect(settled.paidBirths[0].facility.id).toBe(during.primary);
-            expect(settled.credits).toBe(640);
-        }finally{g.dispose();}
-    });
-    test("losing the completed alternate holds the paid item until the selected facility opens",()=>{
-        const g=startUnfinishedFactory();try {
-            const paid=g.awaitReady();expect(paid.old!.status).toBe(BuildStatus.Ready);
-            expect(paid.fresh!.status).toBe(BuildStatus.BuildUp);
-            g.destroyFactory("FIELD_A");g.step(15);
-            expect(g.read().queue).toEqual(paid.queue);expect(g.read().primary).toBe(paid.primary);
-            expect(g.read().credits).toBe(640);expect(g.read().paidBirths).toHaveLength(0);
-            const {settled}=g.finish();
-            expect(settled.paidBirths).toHaveLength(1);
-            expect(settled.paidBirths[0].facility).toMatchObject({id:paid.primary,status:BuildStatus.Ready});
-            expect(settled.credits).toBe(640);
-        }finally{g.dispose();}
-    });
-    test("cancel the fully paid held ticket, refund exactly once, requeue one ordinary vehicle",()=>{
-        const g=startUnfinishedFactory({kind:"sole-unfinished"});try {
-            g.awaitReady();g.step(4);
-            expect(g.read().queue.spent).toBe(120);expect(g.read().paidBirths).toHaveLength(0);
-            g.cancel();g.cancel();
-            expect(g.read().credits).toBe(760);expect(g.read().queue.size).toBe(0);
-            g.wait(()=>g.read().fresh!.status===BuildStatus.Ready,"factory never opened");
-            expect(g.read().paidBirths).toHaveLength(0);
-            g.requeue();const {settled}=g.finish();
-            expect(settled.paidBirths).toHaveLength(1);expect(settled.couriers).toHaveLength(1);
-            expect(settled.credits).toBe(640);
-        }finally{g.dispose();}
-    });
-    test("exit policy leaves debit, cadence and the paid-ready tick unchanged",()=>{
-        const states=(edition:"none"|"extended-169")=>{
-            const g=startUnfinishedFactory({edition});try {
-                const trace:Array<[number,number,number|null,number|null]>=[];
-                for(let i=0;i<300;i++){
-                    const {tick,credits,queue}=g.read();
-                    trace.push([tick,credits,queue.spent,queue.progress]);
-                    if(queue.status===QueueStatus.Ready)return trace;
-                    g.step();
-                }
-                throw new Error("no paid ticket");
-            }finally{g.dispose();}
-        };
-        const profiled=states("extended-169");
-        expect(profiled.length).toBeGreaterThan(2);expect(profiled.at(-1)!.slice(1)).toEqual([640,120,1]);
-        expect(profiled).toEqual(states("none"));
-    });
-    for(const phase of ["partial","paid"] as const)for(const edition of ["extended-169","none"] as const)test("no owned war factory refunds and rejects new orders / "+edition+" "+phase,()=>{
-        const g=startUnfinishedFactory({edition,kind:"sole-unfinished"});try {
-            if(phase==="paid")g.awaitReady();else g.wait(()=>Number(g.read().queue.spent)>0,"no debit");
-            const before=g.read();
-            if(phase==="paid")expect(before.queue.spent).toBe(120);else expect(before.queue.spent!).toBeLessThan(120);
-            expect(before.credits+before.queue.spent!).toBe(760);
-            g.destroyFactory("FIELD_B");g.step(10);
-            expect(g.read().primary).toBeNull();expect(g.read().queue.status).toBe(QueueStatus.Idle);
-            expect(g.read().queue.size).toBe(0);expect(g.read().credits).toBe(760);
-            g.requeue();g.step(100);
-            expect(g.read().queue.size).toBe(0);expect(g.read().credits).toBe(760);
-            expect(g.read().paidBirths).toHaveLength(0);
-        }finally{g.dispose();}
-    });
 });

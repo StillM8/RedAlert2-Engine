@@ -874,6 +874,33 @@ export class TriggerManager {
             }));
     }
 
+    /** Strict checkpoints may not rewrite the independently replayed lifecycle of
+     * authored campaign permission actions. This projection deliberately does
+     * not govern unrelated trigger instances or noncampaign profiles. */
+    validateCampaignRedeployTriggers(saved:unknown):void {
+        const definitions=(this.context?.map?.getTriggers?.() ?? []).filter((t:any)=>
+            t.actions?.some((a:any)=>a.type===510));
+        if(!definitions.length)return;
+        const ids=new Set<string>(definitions.map((t:any)=>keyOf(t.id)));
+        const tags=new Set<string>(definitions.map((t:any)=>tagIdOf(firstTagForTrigger(t))).filter(Boolean));
+        const reject=():never=>{throw Error("Phobos campaign redeploy trigger lifecycle mismatch");};
+        const selected=(xs:any,within:Set<string>)=>{
+            if(!Array.isArray(xs))return reject();
+            return xs.filter(x=>within.has(x)).sort(compareText);
+        };
+        function projection(s:any){
+            if(!s||!Array.isArray(s.instances))return reject();
+            return [s.instances.filter((r:any)=>r&&ids.has(r.id)).sort((a:any,b:any)=>compareText(a.id,b.id)),
+                selected(s.retired?.triggers??[],ids),selected(s.retired?.tags??[],tags),
+                selected(s.pendingTagDestructions??[],tags)];
+        }
+        // JSON object field order is not a checkpoint invariant; sequence,
+        // duplicates and every replay-known per-instance value are.
+        const encode=(value:any)=>JSON.stringify(value,(_k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?
+            Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+        if(encode(projection(saved))!==encode(projection(this.captureState())))reject();
+    }
+
     captureState(): TriggerManagerState {
         const retired = this.retiredState();
         const pendingOwnerChanges = this.pendingOwnerChangeProof();

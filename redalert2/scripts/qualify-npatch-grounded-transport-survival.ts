@@ -17,7 +17,8 @@ try{
         {chance:0},{chance:100},{fly:true,chance:100},{crashable:false},{deathWeapon:true},{blocked:true}];
     for(const cfg of cases){
         const r:ReturnType<typeof runGroundedTransport>=await page.evaluate(c=>(window as any).runGroundedTransport(c),cfg);
-        const survive=cfg.chance===100||Object.keys(cfg).length===0;
+        const ordinaryGroundEscape=(cfg.edition??"extended-169")==="extended-169"&&cfg.chance===undefined&&!cfg.explode&&!cfg.blocked;
+        const survive=cfg.chance===100||ordinaryGroundEscape;
         assert.equal(r.boarded.host.zone,0);assert.equal(r.boarded.host.alt,0);assert.equal(r.boarded.hold.length,2);
         assert(r.boarded.riders.every(x=>!x.dead&&!x.spawned&&x.limbo&&!x.inMap));
         assert.equal(r.death.host.dead,true);assert.deepEqual(r.death.hold,[]);assert.deepEqual(r.after.hold,[]);
@@ -29,7 +30,12 @@ try{
         if(cfg.blocked){assert.equal(r.blockers.length,8);assert(r.escapeTiles.every(rows=>rows.every(x=>!x.passable||x.occupants.length)));}
         if(survive){
             assert.deepEqual(r.after.owned,[true,true]);assert(r.after.riders.every(x=>!x.dead&&x.spawned&&!x.limbo&&x.inMap&&x.canonical));
-            assert.deepEqual(r.events.filter(e=>e.kind==="spawn").map(e=>e.id),r.boarded.hold);
+            const spawns=r.events.filter(e=>e.kind==="spawn");assert.deepEqual(spawns.map(e=>e.id),r.boarded.hold);
+            if(ordinaryGroundEscape){
+                assert.equal(r.death.host.zone,0);assert.equal(r.death.host.alt,0);
+                assert(spawns.every(e=>e.tick===r.death.tick-1&&e.host.zone===0&&e.host.alt===0));
+                assert.deepEqual(r.after.riders.map(x=>[x.id,x.owner,x.hp]),r.boarded.riders.map(x=>[x.id,x.owner,x.hp]));
+            }
             assert.deepEqual(r.events.filter(e=>e.kind==="leave").map(e=>e.id),[r.boarded.host.id]);
             assert.deepEqual(r.events.filter(e=>e.kind==="death").map(e=>[e.id,e.killer]),[[r.boarded.host.id,r.before.fire]]);
         }else{

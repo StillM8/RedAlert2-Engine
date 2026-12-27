@@ -1,3 +1,4 @@
+import { selectedGroundDockRepair, repairDockVehicle } from "@/extensions/phobos/GroundDockRepair";
 import { fnv32aStrings } from "@/util/math";
 import { UnitRepairFinishEvent } from '@/game/event/UnitRepairFinishEvent';
 import { UnitRepairStartEvent } from '@/game/event/UnitRepairStartEvent';
@@ -52,14 +53,16 @@ export class UnitRepairTrait {
         }
         if (this.cooldownTicks <= 0) {
             const repairRules = world.rules.general.repair;
-            const repairRate = gameObject.rules.unitReload ? repairRules.reloadRate : repairRules.uRepairRate;
+            const docked=gameObject.dockTrait.getDockedUnits();
+            const selected=selectedGroundDockRepair(gameObject,world,docked);
+            const repairRate = selected?.rate ?? (gameObject.rules.unitReload ? repairRules.reloadRate : repairRules.uRepairRate);
             this.cooldownTicks += GameSpeed.BASE_TICKS_PER_SECOND * repairRate * 60;
             let repairSuccessful = false;
             for (const unit of gameObject.dockTrait.getDockedUnits()) {
                 if (unit.zone === ZoneType.Air)
                     continue;
                 if (unit.healthTrait.health < 100 && world.areFriendly(unit, gameObject)) {
-                    if (this.tickRepair(unit, world, gameObject)) {
+                    if (selected ? repairDockVehicle(unit, world, gameObject, selected) : this.tickRepair(unit, world, gameObject)) {
                         repairSuccessful = true;
                     }
                     if (repairSuccessful &&

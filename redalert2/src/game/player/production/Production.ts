@@ -1,4 +1,7 @@
-import { phobosOwnedBuildLimitReached } from "@/extensions/phobos/BuildLimitGroup";
+import {
+    isOrdinaryPhobosGroupVehicle, isOrdinaryPhobosOwnedGroupMember, isSelectedPhobosBuildLimitGroup,
+    phobosOwnedBuildLimitReached, phobosOwnedGroupQueueExcess,
+} from "@/extensions/phobos/BuildLimitGroup";
 import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import {
     QueueType,
@@ -11,6 +14,10 @@ import { BuildCat, FactoryType } from '../../rules/TechnoRules';
 import { BuildStatus } from "@/game/gameobject/Building";
 import { FactoryStatus } from "@/game/gameobject/trait/FactoryTrait";
 import { ObjectType } from '@/engine/type/ObjectType';
+import { LocomotorType } from '@/game/type/LocomotorType';
+import { MovementZone } from '@/game/type/MovementZone';
+import { SpeedType } from '@/game/type/SpeedType';
+import { isCampaignGameOpts } from '@/game/gameopts/GameOpts';
 import { EventDispatcher } from '@/util/event';
 import { SideType } from '@/game/SideType';
 import { evaluateAresPrerequisiteRules, isFactoryOwnerAllowed } from '@/extensions/ares/AresPrerequisites';
@@ -64,6 +71,11 @@ interface ProductionRestorePlan {
     primaryFactories: Map<FactoryType, any>;
 }
 
+interface PhobosResolvedAggregateGroup {
+    readonly limit: number;
+    readonly factor: number;
+    readonly members: ReadonlyMap<any, number>;
+}
 export class Production {
     private player: any;
     private maxTechLevel: number;
@@ -84,6 +96,10 @@ export class Production {
     /** TechnoType names unlocked by reverse-engineering. */
     private reverseEngineeredPlans: Set<string>;
     private theater?: string;
+    // Static derived rules only, lazily resolved. Never part of a save or
+    // lockstep state: the effective type definitions are immutable per match.
+    private phobosGroupTypes?: Map<string, any | null>;
+    private phobosResolvedGroups?: Map<any, PhobosResolvedAggregateGroup | null>;
     static factory(player: any, rules: any, gameOpts: any, availableObjects: any[], theater?: string, productionEnabled: boolean = true, techLevel?: number): Production {
         const production = new Production(player, techLevel ?? rules.mpDialogSettings.techLevel, gameOpts, rules, availableObjects, theater, productionEnabled);
         const maxQueueSize = rules.general.maximumQueuedObjects + 1;
@@ -253,13 +269,278 @@ export class Production {
         }
         return undefined;
     }
+    /**
+     * #169 F04, section 2 feature 4: independent ordinary paid AI
+     * BuildLimit policy. Only the scoped Drive land-vehicle, ordinary
+     * Walk/Foot infantry, ordinary generator/refinery/defense and listed
+     * ordinary airport-bound aircraft routes are selected;
+     * a special factory/ownership/clone/deploy plan retains its old gate.
+     * Return undefined for every unrelated route, not a global exemption.
+     * The same result is used for eligibility and Add/AddNext quantity,
+     * including an already paid queue checked again by ProductionTrait.
+     */
+    getNpatchAiOrdinaryBuildLimitBudget(object: any, queuedQuantity: number = 0): number | undefined {
+        if (this.rules?.npatchEdition !== "extended-169" || this.player?.isAi !== true ||
+            (this.rules.phobosEdition !== undefined && this.rules.phobosEdition !== "none") ||
+            isCampaignGameOpts(this.gameOpts) || this.player?.mapHouse ||
+            (!this.isNpatchOrdinaryPaidLandType(object) && !this.isNpatchOrdinaryPaidBuildingType(object) &&
+                !this.isNpatchOrdinaryPaidAircraftType(object)) ||
+            !Number.isFinite(object.buildLimit) ||
+            object.naval || object.consideredAircraft ||
+            this.usesAresFactoryRouting(object) || object.factoryOwners?.length || object.factoryOwnersForbidden?.length ||
+            object.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none") ||
+            object.clonedAt?.length || object.clonedAs || object.aresAntaresType?.convert ||
+            (object.ini?.getBool("IsSimpleDeployer", false) === true &&
+                object.ini?.getBool("TrueConversion", false) === true) ||
+            this.hasReverseEngineeredPlan(object) || this.hasSecretLabPlan(object) ||
+            this.getBuildLimitFamily(object).length !== 1 ||
+            [...(this.player.buildings ?? [])].some(building => building.rules?.aresBuilding?.cloningFacility ||
+                building.rules?.cloning)) return undefined;
+
+        const limit = object.buildLimit;
+        // Zero's native special semantics are unpinned. Retain the
+        // concrete admission veto and don't advertise an impossible
+        // order to the selected AI's own production decisions.
+        if (limit === 0) return 0;
+        if (!this.rules.general?.npatchEnableAIBuildLimitation) {
+            return Number.POSITIVE_INFINITY;
+        }
+        const builtCount = limit < 0
+            ? this.player.getLimitedUnitsBuilt(object.name)
+            : this.player.getBuildLimitCount?.(object) ??
+                (this.player.getOwnedObjectsByType?.(object.type, true) ?? [])
+                    .filter((owned: any) => owned.name === object.name).length;
+        return Math.max(0, Math.abs(limit) - (builtCount + queuedQuantity));
+    }
+    private isNpatchOrdinaryPaidLandType(object: any): boolean {
+        // B38 ordinary Drive vehicles retain exactly their previous class,
+        // locomotor and movement-zone criteria. Infantry is a distinct,
+        // deliberately narrow B39 branch, not an all-mobile exemption.
+        if (object?.type === ObjectType.Vehicle) {
+            return object.locomotor === LocomotorType.Vehicle &&
+                [MovementZone.Normal, MovementZone.Crusher, MovementZone.CrusherAll, MovementZone.Destroyer].includes(object.movementZone);
+        }
+        if (object?.type !== ObjectType.Infantry || object.locomotor !== LocomotorType.Infantry ||
+            object.speedType !== SpeedType.Foot || object.movementZone !== MovementZone.Infantry) return false;
+        // These are authored special infantry routes. Retain their original
+        // cap rather than inferring ordinary paid output from locomotion.
+        // CanC4 is a target property (default true), not source C4 ability.
+        return !(object.deployer || object.deployFire || object.deploysInto || object.undeploysInto ||
+            object.occupier || object.assaulter || object.engineer || object.agent || object.infiltrate ||
+            object.ivan || object.c4 || object.saboteur || object.vehicleThief || object.canDisguise ||
+            object.permaDisguise || object.disguiseWhenStill || object.teleporter || object.civilian ||
+            object.fraidycat || object.isCow || object.isDesolator || object.slaved || object.balloonHover ||
+            object.passengers || object.operatorAny || object.operator?.length);
+    }
+    private isNpatchOrdinaryPaidBuildingType(object: any): boolean {
+        // B40: only the three ordinary authored roles documented by #169's
+        // AI production warning. This is not an arbitrary building exemption.
+        // SlavesNumber defaults to five; Enslaves/Slaved is the actual special route.
+        if (object?.type !== ObjectType.Building || object.factory !== FactoryType.None ||
+            object.constructionYard || object.undeploysInto || object.deploysInto ||
+            isBuildingUpgrade(object) || object.upgradeSlots || object.freeUnit || object.secretLab ||
+            object.cloning || object.grinding || object.factoryPlantBonuses ||
+            object.bunker || object.canBeOccupied || object.occupantsPowerBonus ||
+            object.enslaves || object.slaved ||
+            object.orePurifier || object.silos || object.produceCashStartup || object.produceCashAmount ||
+            object.unitRepair || object.unitReload || object.unitSell || object.hospital ||
+            object.superWeapon || object.superWeapon2 || object.superWeapons?.length || object.nukeSilo ||
+            object.waterBound || object.underwater || object.wall || object.gapGenerator || object.radar ||
+            object.phobosPowerPlantEnhancer || object.phobosFactoryPlantTypes) return false;
+        // Preserve explicitly authored F12 and Antares planning routes,
+        // rather than changing their existing positive-count clamp/precedence.
+        // The Antares BuildingType payload exists for every building, so
+        // test its actual active special fields, not the payload's presence.
+        const ext = object.aresBuilding;
+        if (this.rules.npatchBasePlanningCounts?.has(object.name) ||
+            ext?.aiBuildCounts?.length || ext?.aiExtraCounts?.length ||
+            ext?.cloningFacility || ext?.factoryExplicitOnly || ext?.tunnel ||
+            ext?.fake || ext?.isPassable || ext?.academy?.isAcademy ||
+            ext?.aiBaseNormal !== undefined || ext?.aiInnerBase !== undefined) return false;
+        return (object.buildCat === BuildCat.Power && object.power > 0 &&
+                !object.refinery && !object.isBaseDefense) ||
+            (object.buildCat === BuildCat.Resource && object.refinery && object.power <= 0 &&
+                !object.isBaseDefense) ||
+            (object.buildCat === BuildCat.Combat && object.isBaseDefense && object.power <= 0 &&
+                !object.refinery);
+    }
+    private isNpatchOrdinaryPaidAircraftType(object: any): boolean {
+        // B41: exactly ordinary listed pad aircraft. PadAircraft uses the
+        // same resolved ID test as ProductionTrait's physical capacity.
+        // Do not change its queue maximum, docking or full-pad requests.
+        if (object?.type !== ObjectType.Aircraft || object.locomotor !== LocomotorType.Aircraft ||
+            object.speedType !== SpeedType.Winged || object.movementZone !== MovementZone.Fly ||
+            !object.airportBound || !object.landable ||
+            !this.rules.general?.padAircraft?.includes(object.name) || !object.dock?.length ||
+            object.carryall || object.spawned || object.spawns || object.missileSpawn ||
+            object.balloonHover || object.passengers || object.operatorAny || object.operator?.length ||
+            object.deployer || object.deployFire || object.deploysInto || object.undeploysInto ||
+            object.teleporter || object.slaved || object.canDisguise || object.poweredUnit ||
+            object.aresCustomMissile || object.aresChronoPrison || object.aresAttachEffect ||
+            object.ares?.poweredBy?.providers?.length || object.builtAt?.length) return false;
+        // A mismatched/custom airport route remains under the previous cap.
+        // Require named ordinary physical providers, not a free pad: the
+        // existing dock ownership/capacity check remains authoritative even
+        // when every dock is occupied.
+        const airports = [...(this.player.buildings ?? [])].filter(building =>
+            building.helipadTrait || building.factoryTrait?.type === FactoryType.AircraftType);
+        return airports.length > 0 && airports.every(building =>
+            building.helipadTrait && building.factoryTrait?.type === FactoryType.AircraftType &&
+            building.dockTrait && building.rules?.numberOfDocks > 0 &&
+            !building.rules?.naval && !building.rules?.aresBuilding?.factoryExplicitOnly &&
+            object.dock.includes(building.name));
+    }
+    /**
+     * Pinned Phobos single aggregate branch, selected ordinary human land
+     * production only. Explicit mixed NPatch, special routes, ambiguous or
+     * unsupported definitions keep their previous policy. A listed type
+     * contributes its factor without inheriting the author's group cap.
+     */
+    private getPhobosAggregateGroup(object: any): PhobosResolvedAggregateGroup | undefined {
+        if (!isSelectedPhobosBuildLimitGroup(this.rules, this.player) ||
+            !object?.phobosBuildLimitGroup) return undefined;
+        const group = this.resolvePhobosAggregateGroup(object);
+        if (!group) return undefined;
+        const primary = this.getPrimaryFactory(FactoryType.UnitType);
+        if (!primary || primary.owner !== this.player || primary.rules?.naval || primary.isDestroyed || primary.isDisposed ||
+            primary.factoryTrait?.type !== FactoryType.UnitType || primary.factoryTrait?.isCloningVats ||
+            [...(this.player.buildings ?? [])].some(building => building.rules?.aresBuilding?.cloningFacility || building.rules?.cloning)) return undefined;
+        for (const member of group.members.keys()) {
+            if (this.usesAresFactoryRouting(member) || this.hasReverseEngineeredPlan(member) || this.hasSecretLabPlan(member)) return undefined;
+        }
+        return group;
+    }
+    private resolvePhobosAggregateGroup(object: any): PhobosResolvedAggregateGroup | undefined {
+        this.phobosResolvedGroups ??= new Map();
+        if (this.phobosResolvedGroups.has(object)) return this.phobosResolvedGroups.get(object) ?? undefined;
+        const build = (): PhobosResolvedAggregateGroup | undefined => {
+            const raw = object.phobosBuildLimitGroup;
+            if (!isOrdinaryPhobosGroupVehicle(object)) return undefined;
+            if (!this.phobosGroupTypes) {
+                this.phobosGroupTypes = new Map();
+                // Case-insensitive canonical type IDs must be unambiguous
+                // even if an author reuses one in a different techno category.
+                for (const types of [this.rules.vehicleRules, this.rules.buildingRules, this.rules.infantryRules, this.rules.aircraftRules]) {
+                    for (const candidate of types?.values() ?? []) {
+                        const name = String(candidate.name).toUpperCase();
+                        this.phobosGroupTypes.set(name, this.phobosGroupTypes.has(name) ? null : candidate);
+                    }
+                }
+            }
+            const members = new Map<any, number>();
+            for (const name of raw.memberNames) {
+                const member = this.phobosGroupTypes.get(name);
+                if (!member || !isOrdinaryPhobosGroupVehicle(member) || this.getBuildLimitFamily(member).length !== 1 ||
+                    member.phobosBuildLimitGroupFactor === undefined) return undefined;
+                members.set(member, member.phobosBuildLimitGroupFactor);
+            }
+            const factor = members.get(object);
+            return factor === undefined ? undefined : { limit: raw.limit, factor, members };
+        };
+        const group = build();
+        this.phobosResolvedGroups.set(object, group ?? null);
+        return group;
+    }
+    private getPhobosAggregateWeight(group: PhobosResolvedAggregateGroup, includeQueue: boolean): number {
+        let weight = 0;
+        for (const unit of this.player.getOwnedObjectsByType(ObjectType.Vehicle, true)) {
+            const factor = group.members.get(unit.rules);
+            if (factor !== undefined && unit.owner === this.player && !unit.isDestroyed && !unit.isDisposed) weight += factor;
+        }
+        if (includeQueue) {
+            // The native factory's active object already counts as owned and
+            // is subtracted from QueuedNum. Here unmaterialized tickets are
+            // not world objects; actual materialized deliveries shift the
+            // queue, so count each real ticket exactly once at turn boundaries.
+            for (const item of this.getQueue(QueueType.Vehicles).getAll()) {
+                weight += (group.members.get(item.rules) ?? 0) * item.quantity;
+            }
+        }
+        return Number.isSafeInteger(weight) ? weight : Number.POSITIVE_INFINITY;
+    }
+    /** Existing owned constraint and admission reservation are distinct:
+     * availability/rechecks never reject a ticket by counting itself twice. */
+    getPhobosBuildLimitGroupBudget(object: any, includeQueue: boolean = true): number | undefined {
+        const group = this.getPhobosAggregateGroup(object);
+        if (!group) return undefined;
+        return Math.max(0, Math.floor((group.limit - this.getPhobosAggregateWeight(group, includeQueue)) / group.factor));
+    }
+    /**
+     * Ownership can fill a group after a ticket was admitted. Trim excess
+     * unmaterialized tickets from the tail before payment or Ready delivery.
+     * This never removes a real object. Refund only the actual spent amount
+     * when the paid front itself is canceled (the ordinary queue semantics).
+     * Tail-first stable order intentionally makes no native cameo-timing claim.
+     */
+    recheckPhobosBuildLimitGroups(queue: ProductionQueue): void {
+        if (!isSelectedPhobosBuildLimitGroup(this.rules, this.player) ||
+            queue.type !== QueueType.Vehicles || !queue.currentSize) return;
+        const checked = new Set<any>();
+        for (const item of queue.getAll().reverse()) {
+            const object = item.rules;
+            if (checked.has(object)) continue;
+            checked.add(object);
+            const group = this.getPhobosAggregateGroup(object);
+            if (!group) continue;
+            const excess = this.getPhobosAggregateWeight(group, true) - group.limit;
+            if (excess <= 0) continue;
+            const quantity = queue.find(object).reduce((sum, entry) => sum + entry.quantity, 0);
+            const remove = Math.min(quantity, Math.ceil(excess / group.factor));
+            if (remove <= 0) continue;
+            const first = queue.getFirst();
+            const spent = first?.creditsSpent ?? 0;
+            queue.pop(object, remove);
+            if (first && !queue.getAll().includes(first)) this.player.credits += spent;
+        }
+    }
+    /** The public incoming owned-now and unique-record behavior is
+     * separate from the private Vehicle aggregate. Building members may be
+     * unbuildable; only a candidate must have an ordinary paid queue route. */
+    private isPhobosOwnedGroupMemberRoute(object: any): boolean {
+        return this.getBuildLimitFamily(object).length === 1 &&
+            !this.usesAresFactoryRouting(object) && !this.hasReverseEngineeredPlan(object) &&
+            !this.hasSecretLabPlan(object);
+    }
+    private isPhobosOwnedGroupCandidate(object: any): boolean {
+        if (!isSelectedPhobosBuildLimitGroup(this.rules, this.player) ||
+            !object?.ini?.getString("BuildLimitGroup.Types").trim() ||
+            !isOrdinaryPhobosOwnedGroupMember(object)) return false;
+        const queueType = this.getQueueTypeForObject(object);
+        if (queueType !== QueueType.Infantry && queueType !== QueueType.Structures) return false;
+        const factoryType = this.getFactoryTypeForQueueType(queueType);
+        const primary = this.getPrimaryFactory(factoryType);
+        return !!primary && primary.owner === this.player && !primary.rules?.naval &&
+            !primary.isDestroyed && !primary.isDisposed &&
+            primary.factoryTrait?.type === factoryType && !primary.factoryTrait?.isCloningVats &&
+            !primary.rules?.aresBuilding?.factoryExplicitOnly &&
+            ![...(this.player.buildings ?? [])].some(building =>
+                building.rules?.aresBuilding?.cloningFacility || building.rules?.cloning);
+    }
+    /** Only the incoming Infantry/Structures candidate category can reach
+     * this path. An undefined private Vehicle budget is never a fallback. */
+    private hasReachedPhobosOwnedGroupLimit(object: any): boolean {
+        return this.isPhobosOwnedGroupCandidate(object) &&
+            phobosOwnedBuildLimitReached(object, this.player, this.rules,
+                member => this.isPhobosOwnedGroupMemberRoute(member));
+    }
+    getPhobosOwnedGroupQueueExcess(
+        object: any, queue: ProductionQueue, pendingAtPassStart: readonly { rules: any }[],
+    ): number {
+        if (!this.isPhobosOwnedGroupCandidate(object) ||
+            queue.type !== this.getQueueTypeForObject(object)) return 0;
+        return phobosOwnedGroupQueueExcess(object, this.player, this.rules, queue, pendingAtPassStart,
+            member => this.isPhobosOwnedGroupMemberRoute(member));
+    }
     private hasReachedBuildLimit(object: any): boolean {
+        const groupBudget = this.getPhobosBuildLimitGroupBudget(object, false);
+        if (groupBudget !== undefined && groupBudget <= 0) return true;
+        const selectedBudget = this.getNpatchAiOrdinaryBuildLimitBudget(object);
+        if (selectedBudget !== undefined) return selectedBudget <= 0;
         const limit = object?.buildLimit;
         if (!Number.isFinite(limit)) return false;
         if (limit === 0) {
-            // The serial paid-order path already rejects zero in every
-            // edition. Under strict #169 AI limitation, do not advertise
-            // that impossible option to the planner either.
+            // Incoming strict #169 fallback: the serial paid-order path
+            // already rejects zero, including outside the selected F04 route.
             return !this.player.isAi || (this.rules?.npatchEdition === "extended-169" &&
                 this.rules.general?.npatchEnableAIBuildLimitation === true);
         }
@@ -271,7 +552,7 @@ export class Production {
         return count >= Math.abs(limit);
     }
     isAvailableForProduction(object: any): boolean {
-        if (phobosOwnedBuildLimitReached(object,this.player,this.rules)) return false;
+        if (this.hasReachedPhobosOwnedGroupLimit(object)) return false;
         if (isBuildingUpgrade(object) && ![...(this.player.buildings ?? [])].some(host=>
             host.owner === this.player && host.aresUpgradeTrait?.canInstall(object))) return false;
         if (!this.productionEnabled) {
@@ -924,6 +1205,8 @@ export class Production {
         };
     }
     dispose() {
+        this.phobosGroupTypes = undefined;
+        this.phobosResolvedGroups = undefined;
         this.queues.clear();
         this.revealedFactoryObjectIds.clear();
         this.stolenTech.clear();

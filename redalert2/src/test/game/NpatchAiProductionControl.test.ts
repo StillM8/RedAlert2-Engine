@@ -17,7 +17,7 @@ describe("#169 F04 ordinary AI paid production",()=>{
     });
     for(const opts of [{parallel:"yes",limitation:"yes"},{parallel:"no",limitation:"yes"},{parallel:"yes",limitation:"no"},{edition:"none" as const,parallel:"yes",limitation:"yes"}])test(`AI zero cap availability agrees with strict request: ${JSON.stringify(opts)}`,()=>{
         const g=start({...opts,limit:0});try{
-            const strict=opts.limitation==="yes"&&opts.edition!=="none";
+            const strict=opts.edition!=="none"; // Proven selected ordinary zero-cap route is hidden under either switch; stock unchanged.
             const before=g.read();expect(before.ai).toBe(true);
             expect(before.available.includes("COURIER")).toBe(!strict);
             g.purchase(2);g.step(100);
@@ -66,6 +66,12 @@ describe("#169 F04 ordinary AI paid production",()=>{
             expect(g.read().ai).toBe(false);expect(g.read().available).not.toContain("COURIER");
             const before=g.read();g.purchase();g.step(100);
             expect(g.read().birth).toHaveLength(0);expect(g.read().credits).toBe(before.credits);
+        }finally{g.dispose();}
+    });
+    test("outside scoped ordinary paid building policy, default-off zero planner and rejected paid production remain distinct",()=>{
+        const g=start({parallel:"yes",limitation:"no",missingPrereq:true,factories:2});try{
+            const before=g.read();expect(before.ai).toBe(true);expect(before.available).toContain("ZEROARM");expect(before.available).not.toContain("COURIER");
+            g.purchase();g.step(400);expect(g.read().birth).toEqual([]);expect(g.read().credits).toBe(before.credits);
         }finally{g.dispose();}
     });
     test("no valid AI build despite two flags: missing defensive and vehicle prerequisites",()=>{

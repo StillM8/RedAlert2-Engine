@@ -1,4 +1,5 @@
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
+import type {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
 import { ConstructionWorker } from "./ConstructionWorker";
 import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
 import type { CampaignSession } from "./gameopts/GameOpts";
@@ -170,6 +171,7 @@ export class Game {
     /** Explicit solo simulation boundary; authored campaign maps can also
      * be launched through multiplayer and must retain their old contract. */
     public soloCampaignSelection = false;
+    public phobosCampaignRedeploy?: PhobosCampaignRedeployState;
     public campaignSession?: CampaignSession;
     public campaignOutcome?: CampaignGameResult;
     public campaignResult?: CampaignGameResult;
@@ -2041,6 +2043,7 @@ export class Game {
             this.aresMakeInfantryService.getHash(),
             this.aresSecretLabService?.getHash?.() ?? 0,
             this.triggers?.getHash?.() ?? 0,
+            ...(this.phobosCampaignRedeploy ? [this.phobosCampaignRedeploy.getHash()] : []),
             this.teamRuntime?.getHash?.() ?? 0,
             this.rules?.getObjectTechLevelOverrideHash?.() ?? 0,
             ...this.traits.getAll().map((trait: any) => trait.getHash?.() ?? 0),
@@ -2056,6 +2059,7 @@ export class Game {
             alliances: this.alliances.debugGetState(),
             laserFences: this.aresLaserFenceRuntime.captureState(),
             objectTechLevels: this.rules?.captureObjectTechLevelOverrideState?.(),
+            ...(this.phobosCampaignRedeploy ? {phobosCampaignRedeploy:this.phobosCampaignRedeploy.snapshot()} : {}),
             traits: this.traits.getAll().reduce((acc: any, trait: any) => {
                 const state = trait.debugGetState?.();
                 if (state !== undefined) {

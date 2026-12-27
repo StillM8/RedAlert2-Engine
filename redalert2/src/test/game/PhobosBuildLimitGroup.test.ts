@@ -1,5 +1,5 @@
 import { expect,test } from "bun:test";
-import {buildLimitGroupSkirmish,groupCases} from "@/test/helpers/PhobosBuildLimitGroup";
+import {buildLimitGroupSkirmish,groupCases} from "@/test/helpers/PhobosOwnedBuildLimitGroup";
 for(const mode of groupCases)test("authored Phobos build limit group "+mode,()=>{
     const r=buildLimitGroupSkirmish(mode);
     const limited=!["stock","omitted","duplicate","queue-mode","extra-max"].includes(mode),blockedAfterCapture=["ordinary","one-way","candidate-weight"].includes(mode);

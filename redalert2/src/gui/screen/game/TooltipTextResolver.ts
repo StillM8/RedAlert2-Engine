@@ -1,3 +1,4 @@
+import { hasAresFakeDisclosure } from "@/extensions/ares/AresFakeBuildingPresentation";
 function resolveUiNameText(uiName: string | undefined, strings: any): string | undefined {
     let resolved: string | undefined;
     if (uiName !== undefined && uiName !== '') {
@@ -27,7 +28,7 @@ function resolveHoverTooltipText(hover: any, strings: any, debugMode = false, lo
 
 /**
  * Antares `EnemyUIName`: enemies see this name instead of the real one.
- * Allies and observers always see the real name.
+ * Allies, observers and houses with the documented building reveal see the real name.
  */
 function resolveAresEnemyUiName(entity: any, localPlayer?: any, alliances?: any): string | undefined {
     const gameObject = entity?.gameObject ?? entity;
@@ -43,7 +44,7 @@ function resolveAresEnemyUiName(entity: any, localPlayer?: any, alliances?: any)
         return undefined;
     }
     const allied = alliances?.areAllied?.(owner, localPlayer) === true;
-    return allied ? undefined : enemyUiName;
+    return allied || hasAresFakeDisclosure(gameObject, localPlayer) ? undefined : enemyUiName;
 }
 function resolveSidebarItemTooltipText(item: any, sidebarModel: any, strings: any): string | undefined {
     if (!item?.target?.rules) {

@@ -147,9 +147,46 @@
       "evidence": {
         "test": "redalert2/src/test/game/NpatchAiProductionControl.test.ts",
         "notes": "NPatchExtended169AiProductionControl.md",
-        "scope": "Edition-gated readers, strict opt-in zero-cap AI eligibility, retained serial positive/negative paid caps, no valid prerequisites, mixed Phobos speed and completed-factory controls.",
+        "scope": "Edition-gated readers, strict opt-in zero-cap AI eligibility, retained serial positive/negative paid caps, no valid prerequisites, mixed Phobos speed and completed-factory controls. The separately qualified private ordinary land/infantry/building/listed airport aircraft route changes selected signed budgets and live paid queue admission; outside that scope retain the incoming strict-zero fallback and serial caps. DisableAIParallelProduction parsed only; native parallel copies/scheduler unimplemented. Combined rerun pending.",
         "limitation": "Partial only: native default-off multi-factory duplicate jobs, alternate scheduler and over-limit counters not implemented; native comparison unqualified."
-      }
+      },
+      "partialEvidence": {
+        "status": "partial ordinary paid land-vehicle EnableAIBuildLimitation only; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidLandVehicle.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-land-limit.ts",
+        "notes": "NPatchExtended169AIPaidLandLimit.md",
+        "scope": "Exact NPatch-only AI ordinary paid Drive land vehicles signed positive/current and negative/history caps, independent flag false/omitted versus true, consistent Add/AddNext quantity and later queue eligibility, zero concrete hard veto and stock/mixed/human/special-route controls including preserved explicit F01 conversion-source cap.",
+        "limitation": "DisableAIParallelProduction still not read; single paid queue model observed only, native free cloning implementation and default clone behavior not qualified. Building and other mobile class policies, native cost/timing, unusual ownership/overlap, native parity and crossplay remain unqualified."
+      },
+      "infantryPartialEvidence": {
+        "status": "partial ordinary paid Walk/Foot/Infantry-zone AI limit budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidInfantry.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-infantry-limit.ts",
+        "notes": "NPatchExtended169AIPaidInfantryLimit.md",
+        "scope": "Same selected independent budget for narrow ordinary paid AI infantry; omitted/false versus true, signed limits, actual paid loss/repeat, encoded batch quantity and completion, concrete zero veto, retained human/stock/mixed/Antares/routed/deploy/occupier/non-scope movement caps.",
+        "limitation": "Existing conservative special-infantry and mixed profile exclusions, no settled garrison compatibility claim, no native AI parallel clone implementation/default behavior, buildings/naval/air/other routes/native parity unqualified."
+      },
+      "buildingPartialEvidence": {
+        "status": "partial ordinary paid AI generator, refinery without FreeUnit, and base-defense budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidBuilding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-building-limit.ts",
+        "notes": "NPatchExtended169AIPaidBuildingLimit.md",
+        "scope": "Exact selected NPatch-only AI ordinary Power positive generator, Resource refinery without FreeUnit, Combat base defense; signed limits, actual paid construction/Ready placement, loss/repeat/history, zero hard veto, existing one-slot tickets, physical/funds/no-factory and independent role behavior; preplaced, human/stock/mixed, F12/Ares/free-unit and special-role controls.",
+        "limitation": "No broad building or native parallel-copy/default cloning claim. Special factories/upgrades/providers/plan/role/FreeUnit overlap, other building categories and mobile routes, native interoperability remain unqualified."
+      },
+      "aircraftPartialEvidence": {
+        "status": "partial ordinary listed airport-bound paid AI AircraftType budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidAircraft.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-aircraft-limit.ts",
+        "notes": "NPatchExtended169AIPaidAircraftLimit.md",
+        "scope": "Exact NPatch-only AI ordinary listed PadAircraft, AircraftType Fly/Winged/Fly-zone, landable airport-bound and actual matching ordinary named docks. Signed caps, actual paid docked products/loss/replacement/history, serialized queue and unchanged physical max, zero hard veto, stock/human/mixed and special aircraft/funds controls.",
+        "limitation": "No native parallel-copy/default cloning, unlisted/custom/mismatched airport and special aircraft behavior, naval automatic production, wider remaining classes or native interoperability claim."
+      },
+      "combinedNote": "Earlier source-pinned partial evidence and incoming reader/zero controls preserved. Full F04 and native default-off duplicate scheduler unqualified."
     },
     {
       "id": "F05",
@@ -627,7 +664,13 @@
       "item": "Layered prism support percentage",
       "acceptance": "Merge two later General layers omitting PrismSupportModifier; assert multiplier unchanged.",
       "area": "rules",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrismPercentage.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prism-percentage.ts",
+        "notes": "NPatchExtended169PrismPercentage.md",
+        "limitation": "Ordinary same-owner default General.PrismType with actual layered modifier, support event, post-impact HP and zero/exact-edge/stock/Ares controls. Exact native behavior, cross-edition networks and active save parity unqualified."
+      }
     },
     {
       "id": "B06",
@@ -762,6 +805,13 @@
       "area": "production",
       "status": "scoped-test-candidate",
       "evidence": {
+        "test": "redalert2/src/test/game/NpatchB16AlternateFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-crowded-alternate.ts",
+        "notes": "NPatchExtended169CrowdedAlternateFactory.md",
+        "scope": "Actual paid ticket under crowded factory-exit routing; edition comparisons. Evidence only, v31 unchanged.",
+        "limitation": "No native stock timing, full alternate-factory or broad compatibility claim."
+      },
+      "incomingPriorEvidence": {
         "test": "redalert2/src/test/game/NpatchAlternateFactory.test.ts",
         "notes": "NPatchExtended169AlternateFactory.md",
         "scope": "Evidence-only ordinary paid land vehicle alternate completed matching factory with different type ID when primary busy/blocked, real primary switch, same-ID control, actual debit/one birth/exit; wrong category, naval, ownership and BuiltAt controls.",
@@ -938,13 +988,22 @@
       "area": "transport",
       "status": "scoped-test-candidate",
       "evidence": {
+        "test": "redalert2/src/test/game/NpatchB29CrashPassengers.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-crash-passengers.ts",
+        "notes": "NPatchExtended169CrashPassengers.md",
+        "primaryReference": "extended-169 section 3 bug 29",
+        "scope": "Exact #169 landable considered-aircraft JumpJet vehicle default passenger survival on ground and actual falling ground impact; Explodes=yes veto, stock and explicit Ares chance precedence, real owned rider IDs/HP/movement and house score.",
+        "limitation": "Ordinary flat-ground only, no native binary differential, bridge/water/blocked/complex holds/active crash save or crossplay qualification."
+      },
+      "incomingPriorEvidence": {
         "test": "redalert2/src/test/game/NpatchGroundedTransportSurvival.test.ts",
         "browser": "redalert2/scripts/qualify-npatch-grounded-transport-survival.ts",
         "notes": "NPatchExtended169GroundedTransportSurvival.md",
         "scope": "Actual already landed flat ground crashable considered-aircraft Jumpjet helicopter carrying two genuine infantry, ordinary attributable lethal shot, no Explodes/DeathWeapon/Ares override. Both canonical riders evacuate, original owner/world/map restored, one carrier loss, no-space with eight actual blockers kills both; stock, airborne crash-to-land, exploding/noncrashable, explicit Ares0/100 controls.",
         "candidateRevision": "3b6ca84ff832492bf63f4de2185b1888a85e819d",
         "limitation": "Explicit #169 already-landed ordinary nonexploding helicopter only; airborne crash-on-land semantics, bridge/varied terrain, other classes/cargo, active checkpoint and native unqualified."
-      }
+      },
+      "combinedNote": "Earlier divergent authored behavior retained separately; exact combined source-pinned selection and both independent scenario families must be requalified."
     },
     {
       "id": "B30",
@@ -954,6 +1013,14 @@
       "area": "orders",
       "status": "scoped-test-candidate",
       "evidence": {
+        "test": "redalert2/src/test/game/NpatchSabotageOwnership.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sabotage-ownership.ts",
+        "notes": "NPatchExtended169SabotageOwnership.md",
+        "scope": "Actual ordinary fictional game sabotage/targeted attack-move, actual pre-contact engineer capture or neutral garrison ownership change, friendly building/occupant preserved, hostile and original explicit force including capture race controls, ordinary direct attack/stock and bounded bridge/descriptor controls.",
+        "candidateRevision": "716955752064a0263efc06d33a040dcf1e86681c",
+        "limitation": "Already placed game effects, other sabotage systems, active task restore (explicit refusal unchanged), native/full saves and stock-client crossplay unqualified."
+      },
+      "incomingPriorEvidence": {
         "test": "redalert2/src/test/game/NpatchSabotageOwnership.test.ts",
         "browser": "redalert2/scripts/qualify-npatch-sabotage-ownership.ts",
         "notes": "NPatchExtended169SabotageOwnership.md",
@@ -1175,7 +1242,15 @@
         "scope": "Actual airborne lethal infantry hit releases selected badge, encoded selection and control group; click/toggle/recall/decode and post-impact stale click rejected while wounded, stock and vehicle controls retain behavior.",
         "candidateRevision": "da023af7fffb829045e854a2e97a705bfdf11343",
         "limitation": "Ground death animation, native picking, mid-crash restore, original retail art and stock-client comparison unqualified."
-      }
+      },
+      "privatePriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchB46DyingSelection.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-dying-selection.ts",
+        "notes": "NPatchExtended169DyingSelection.md",
+        "scope": "Evidence only: player-facing commandable selection, actual point/box/hover and selection routing through lethal airborne-infantry death vs nonlethal and force-selected controls.",
+        "limitation": "Raw flag in active crashing objects is not a public selectable result. No render-pixel, selected-group checkpoint, native behavior or broader parity claim."
+      },
+      "combinedNote": "Earlier divergent authored behavior retained separately; exact combined source-pinned selection and both independent scenario families must be requalified."
     },
     {
       "id": "B47",
@@ -1201,6 +1276,14 @@
       "area": "production",
       "status": "scoped-test-candidate",
       "evidence": {
+        "test": "redalert2/src/test/game/NpatchUnfinishedFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unfinished-factory.ts",
+        "notes": "NPatchExtended169UnfinishedFactory.md",
+        "scope": "Actual paid placement/buildup, player primary self-click, ordinary land vehicle ticket through completed permitted alternate preserving primary, fully paid Ready hold without alternate, actual completion/one paid birth and exit, BuiltAt/stock and after-ready controls, strict paid ticket rebind.",
+        "candidateRevision": "102ed492b072c35055a1c2548c5efc2619edf636",
+        "limitation": "Exact native alternate selection, other production categories, full active task checkpoint, original animation and stock-client crossplay unqualified."
+      },
+      "incomingPriorEvidence": {
         "test": "redalert2/src/test/game/NpatchUnfinishedFactory.test.ts",
         "browser": "redalert2/scripts/qualify-npatch-unfinished-factory.ts",
         "notes": "NPatchExtended169UnfinishedFactory.md",
@@ -1583,6 +1666,13 @@
       "area": "campaign",
       "status": "scoped-test-candidate",
       "evidence": {
+        "test": "redalert2/src/test/game/NpatchB76CampaignIsolation.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-campaign-superweapon.ts",
+        "notes": "NPatchExtended169CampaignSuperweapon.md",
+        "scope": "Evidence only: authored real campaign-launch setup and actual map reveal remain available with saved skirmish preference disabled; skirmish off/on and return-to-off controls.",
+        "limitation": "No NPatch runtime change or new NPatch fingerprint, retail/native binary/crossplay comparison, or broad campaign compatibility claim."
+      },
+      "incomingPriorEvidence": {
         "test": "redalert2/src/test/game/NpatchCampaignShellIsolation.test.ts",
         "notes": "NPatchExtended169CampaignShellIsolation.md"
       }
@@ -1800,14 +1890,16 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 74,
+    "scoped-test-candidate": 78,
     "shared-route-unqualified": 0,
-    "unqualified": 50
+    "unqualified": 46
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67"
+  "candidateRevision": "cbd4f6bfe9ab08a8ab37db2538ce57cdc54fcbdc",
+  "privateCandidateRevision": "1e1128ba100b068aab886f3e7a5aad6067db905d",
+  "reconciliationStatus": "Combined source-only candidate preserves historically scoped evidence from both exact prior trees. New combined validation required; counts not native/full compatibility."
 }

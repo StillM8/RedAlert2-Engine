@@ -57,7 +57,7 @@ export class SellTrait {
         return refundValue;
     }
     computePurchaseValue(target: any, player: any): number {
-        return resolveAresFactoryPlantCost(target, player, this.game?.rules?.npatchEdition);
+        return resolveAresFactoryPlantCost(target, player, this.game?.rules?.npatchEdition, this.game?.rules?.phobosEdition);
     }
     dispose(): void {
         this.game = undefined;

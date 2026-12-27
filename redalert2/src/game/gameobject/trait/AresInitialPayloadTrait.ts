@@ -53,7 +53,7 @@ export class AresInitialPayloadTrait implements NotifySpawn {
                     }
                 }
                 else if (isTransport) {
-                    if (!host.transportTrait.unitFitsInside(payload)) {
+                    if (!host.transportTrait.unitFitsHoldCapacity(payload)) {
                         this.discardUnspawned(payload);
                         break;
                     }

@@ -1,23 +1,23 @@
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { TriggerSoundFxEvent } from "@/game/event/TriggerSoundFxEvent";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 
 /**
  * Antares gate support.
  *
  * A gate is a building that opens while a friendly unit walks through it and
- * slams shut again afterwards. Antares plays `GateUpSound` when the gate
- * opens and `GateDownSound` when it closes.
+ * closes afterwards. The Ares/Tiberian Sun convention is DOWN = opening
+ * and UP = closing.
  *
- * The engine models a gate building as one that never blocks movement (see
- * `Terrain.isBlockerObject`), so the trait only owns the open/closed state
- * and the two sounds.
+ * Passage is resolved by Terrain using the actual moving unit and its current
+ * relation to the owner. This trait owns the derived occupancy state and sounds.
  */
 export interface AresGateState {
     /** True while the gate is open. */
     open: boolean;
-    /** The sound to play when the gate opens, if any. */
-    upSound?: string;
     /** The sound to play when the gate closes, if any. */
+    upSound?: string;
+    /** The sound to play when the gate opens, if any. */
     downSound?: string;
 }
 
@@ -39,7 +39,7 @@ export function resolveAresGateState(friendlyOccupants: number): boolean {
 export class AresGateTrait implements NotifyTick {
     private building: any;
     private open: boolean = false;
-    constructor(building: any) {
+    constructor(building: any, private readonly audioVisual?: {gateUp?: string; gateDown?: string}) {
         this.building = building;
     }
     isOpen(): boolean {
@@ -49,8 +49,8 @@ export class AresGateTrait implements NotifyTick {
         const rules = this.building?.rules?.aresBuilding;
         return {
             open: this.open,
-            upSound: rules?.gateUpSound,
-            downSound: rules?.gateDownSound,
+            upSound: rules?.gateUpSound ?? this.audioVisual?.gateUp,
+            downSound: rules?.gateDownSound ?? this.audioVisual?.gateDown,
         };
     }
     [NotifyTick.onTick](gameObject: any, world: any): void {
@@ -68,12 +68,12 @@ export class AresGateTrait implements NotifyTick {
     /**
      * Play the sound for the gate's new state.
      *
-     * Antares plays the gate-up sound when the gate opens and the gate-down
-     * sound when it closes.
+     * Use the documented down/open, up/close direction, with each individual
+     * per-building entry falling back to its AudioVisual default.
      */
     private playGateSound(building: any, world: any, open: boolean): void {
-        const rules = building.rules?.aresBuilding;
-        const sound = open ? rules?.gateUpSound : rules?.gateDownSound;
+        const state = this.getState();
+        const sound = open ? state.downSound : state.upSound;
         if (!sound) {
             return;
         }
@@ -89,7 +89,10 @@ export class AresGateTrait implements NotifyTick {
         }
         let count = 0;
         for (const object of occupancy.getObjectsOnTile(building.tile) ?? []) {
-            if (!object?.isTechno?.() || object.isBuilding?.()) {
+            // Path reservations also appear in tile occupation. Only a
+            // live friendly ground unit actually on this cell opens the gate.
+            if (!(object?.isVehicle?.() || object?.isInfantry?.()) || object.tile !== building.tile ||
+                object.zone !== ZoneType.Ground || !object.isSpawned || object.isDestroyed || object.isDisposed) {
                 continue;
             }
             if (world.areFriendly?.(building, object)) {

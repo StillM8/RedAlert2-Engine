@@ -24,38 +24,40 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         vfs.addArchive(fileArchive,"base",{layer:ResourceLayer.Expansion});e.vfs=vfs;e.iniSourceLoader=new IniSourceLoader(vfs,()=>Engine.getPhobosInheritance(),()=>Engine.getPhobosInclude());
         Engine.theaterSettings.set(EngineType.YurisRevenge,[]);
         const crc=(prefix:Uint8Array[],markers:string[])=>{const c=new Crc32();for(const value of prefix)append.call(c,value);for(const value of [...markers,Engine.getVersion()])append.call(c,binaryStringToUint8Array(value));return c.get();};
-        const np="|npatch-v46:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1",group="|owned-build-limit-group-v1",groupQueue="|owned-build-limit-queue-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
+        const np="|npatch-v47:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
-            [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,group,groupQueue,vars]],
-            [["phobos-0.4.0.2","phobos-include"],[inc,ph,group,groupQueue,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,group,groupQueue,vars]],
-            [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,group,groupQueue,vars]],
+            [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,vars]],
+            [["phobos-0.4.0.2","phobos-include"],[inc,ph,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,vars]],
+            [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,vars]],
         ];
-        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|active-generated-crate-checkpoint-v2","|transport-destroy-queue-v1","|trigger-reference-case-v1","|player-ground-transport-approach-v1","|self-healing-cadence-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
+        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(markers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
             // Hold the shared revision fixed to isolate each extension delta.
-            expect(hash===crc(prefix,markers.filter(m=>m!==group))).toBe(!markers.includes(group));
-            expect(hash===crc(prefix,markers.filter(m=>m!==groupQueue))).toBe(!markers.includes(groupQueue));
-            expect(hash===crc(prefix,markers.map(m=>m===ph?ph.replace(":organic-protection-v1", ""):m))).toBe(!markers.includes(ph));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v45:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v44:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v43:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v42:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v41:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v40:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v39:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v37:extended-169":m))).toBe(!markers.includes(np));
-            expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v36:extended-169":m))).toBe(!markers.includes(np));
+            for(const marker of ["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1"])expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!==marker)));
+            for(let revision=29;revision<=46;revision++)expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v"+revision+":extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?"|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v1":m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?"|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1":m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.flatMap(m=>m===ph?["|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1","|owned-build-limit-group-v1","|owned-build-limit-queue-v1"]: [m]))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":build-limit-group-v2",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v35:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v34:extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":terrain-access-v1",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v33:extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":campaign-action510-v2",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v32:extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":campaign-redeploy-v1",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v31:extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":own-grinder-filter-v1",""):m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":ground-dock-repair-v1",""):m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":factory-plant-filter-v1",""):m))).toBe(!markers.includes(ph));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":power-plant-enhancer-v1",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v30:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v29:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v28:extended-169":m))).toBe(!markers.includes(np));
+            expect(hash===crc(prefix,markers.map(m=>m===ph?m.replace(":organic-protection-disposition-v1",""):m))).toBe(!markers.includes(ph));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v27:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v26:extended-169":m))).toBe(!markers.includes(np));
             expect(hash===crc(prefix,markers.map(m=>m===np?"|npatch-v25:extended-169":m))).toBe(!markers.includes(np));
@@ -84,32 +86,26 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|gunner-empty-rearm-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|settled-garrison-primary-checkpoint-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|money-crate-additive-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|active-generated-crate-checkpoint-v2")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|transport-destroy-queue-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|trigger-reference-case-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|player-ground-transport-approach-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|self-healing-cadence-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|attached-animation-regeneration-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|positive-superweapon-recharge-frames-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|powered-charge-drain-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|campaign-shell-isolation-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-tag-identity-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-infantry-subcell-tag-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|campaign-selection-action-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|pending-campaign-owner-proof-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-campaign-trigger-house-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|authored-campaign-map-house-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|pending-campaign-infantry-death-proof-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|pending-solo-campaign-selection-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|assigned-airport-descent-checkpoint-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|solo-campaign-ordinary-action-identity-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|organic-parasite-rocking-cadence-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|solo-campaign-outcome-identity-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|solo-campaign-automatic-defeat-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|ares-independent-armor-flags-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|ares-independent-armor-mode-runtime-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|building-survivor-side-v1")));
-            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|grounded-technician-pilot-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|player-ground-garrison-approach-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|generated-crate-origin-v2")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|map-fake-discovery-v1:chrono-harvester-reservation-v1")));
+            for(const partial of ["|map-fake-discovery-v1","|chrono-harvester-reservation-v1"]) expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|map-fake-discovery-v1:chrono-harvester-reservation-v1"?partial:m)));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|player-engineer-repair-approach-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|map-gate-passage-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|player-neutral-capture-approach-v2")));
+            expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|player-neutral-capture-approach-v2"?"|player-neutral-capture-approach-v1":m)));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|self-healing-pulse-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|paid-infantry-default-exit-v3")));
+            expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|paid-infantry-default-exit-v3"?"|paid-infantry-default-exit-v1":m)));
+            expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|paid-infantry-default-exit-v3"?"|paid-infantry-default-exit-v2":m)));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|self-healing-percent-cap-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|paid-vehicle-default-moving-exit-v2")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|initial-payload-entry-filter-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|paid-infantry-default-postclear-exit-v2")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|ares-bounty-impact-owner-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|paid-vehicle-default-postclear-exit-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|ares-harvester-no-refinery-v1")));
             return hash;});
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);

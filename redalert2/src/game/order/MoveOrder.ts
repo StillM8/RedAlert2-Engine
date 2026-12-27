@@ -1,3 +1,4 @@
+import { isPhobosPassableTerrainMove } from "@/extensions/phobos/TerrainAccess";
 import { Order } from "@/game/order/Order";
 import { OrderType } from "@/game/order/OrderType";
 import { PointerType } from "@/engine/type/PointerType";
@@ -82,9 +83,12 @@ export class MoveOrder extends Order {
             return isMini ? PointerType.NoActionMini :
                 resolveAresCursorPointerTypeOr(this.sourceObject.rules?.aresAntaresType?.cursor?.noMove, PointerType.NoMove);
         }
-        let canMove = this.isAllowed();
+        const allowed = this.isAllowed();
+        const passableTerrain = isPhobosPassableTerrainMove(this.sourceObject, this.target.obj);
+        let canMove = allowed;
         if (!canMove ||
             this.forceMove ||
+            passableTerrain ||
             this.sourceObject.isBuilding() ||
             this.game.mapShroudTrait
                 .getPlayerShroud(this.sourceObject.owner)
@@ -109,6 +113,9 @@ export class MoveOrder extends Order {
                         !this.game.areFriendly(this.target.obj, this.sourceObject));
             }
         }
+        // The selected terrain cursor still cannot bypass an ordinary
+        // order eligibility veto (e.g. disabled movement or shroud).
+        if (passableTerrain && !allowed) canMove = false;
         if (isMini) {
             return canMove ? PointerType.MoveMini : PointerType.NoActionMini;
         }
@@ -126,14 +133,14 @@ export class MoveOrder extends Order {
         if (this.sourceObject.isBuilding() &&
             (!this.sourceObject.rules.undeploysInto ||
                 (this.sourceObject.rules.constructionYard &&
-                    !this.game.gameOpts.mcvRepacks)) &&
+                    !(this.game.phobosCampaignRedeploy?.enabled??this.game.gameOpts.mcvRepacks))) &&
             !this.sourceObject.rallyTrait?.getRallyPoint()) {
             return false;
         }
         if (this.forceMove) {
             return true;
         }
-        if (!this.target.obj) {
+        if (!this.target.obj || isPhobosPassableTerrainMove(this.sourceObject, this.target.obj)) {
             return true;
         }
         if ((this.target.obj.isOverlay() || this.target.obj.isBuilding()) &&

@@ -1,3 +1,5 @@
+import {PHOBOS_ACTION_TOGGLE_MCV_REDEPLOY} from "@/extensions/phobos/CampaignRedeployState";
+import {PhobosCampaignRedeployExecutor} from "./executor/PhobosCampaignRedeployExecutor";
 import { isPhobosVariableAction } from "@/extensions/phobos/MissionVariables";
 import { PhobosIntegerExecutor } from "./executor/PhobosIntegerExecutor";
 import { TriggerActionType } from "@/data/map/trigger/TriggerActionType";
@@ -142,6 +144,7 @@ import {
 } from "@/game/trigger/executor/RetailTriggerSuperWeaponExecutors";
 export class TriggerExecutorFactory {
     create(e: any, t: any) {
+        if(e.type===PHOBOS_ACTION_TOGGLE_MCV_REDEPLOY)return new PhobosCampaignRedeployExecutor(e,t);
         if (isPhobosVariableAction(e.type)) return new PhobosIntegerExecutor(e,t);
         switch (e.type) {
             case TriggerActionType.NoAction:

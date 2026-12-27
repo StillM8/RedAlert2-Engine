@@ -1,11 +1,10 @@
 import { fnv32aStrings } from "@/util/math";
-import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifyDamage } from './interface/NotifyDamage';
-import { GameSpeed } from '@/game/GameSpeed';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
+import { VeteranAbility } from '@/game/gameobject/unit/VeteranAbility';
 import {
     parseAresSelfHealingRules, selectAresPromotableValue,
     type AresSelfHealingRules,
@@ -16,8 +15,27 @@ import {
  * frames per second, so a minute is 900 frames. Antares converts every
  * "minutes" style duration into frames with this factor.
  */
-export const ARES_FRAMES_PER_MINUTE = GameSpeed.BASE_TICKS_PER_SECOND * 60;
+export const ARES_FRAMES_PER_MINUTE = 900;
 const retailDefaults = parseAresSelfHealingRules({ entries: new Map() });
+
+export const SELF_HEALING_STATE_KEY = "self-healing";
+export interface SelfHealingCombatState { version: 2; combatTicks: number }
+
+/** v1 stored an incompatible, wound-relative pulse cooldown. A v2 row is
+ * combat elapsed state only; exact replay provenance is checked before
+ * the world restore's ordinary object-trait application. */
+export function validateSelfHealingCombatState(value: unknown): SelfHealingCombatState {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw Error("Invalid self-healing combat timer state");
+    }
+    const state = value as Partial<SelfHealingCombatState>;
+    if (Object.keys(value).length !== 2 || !Object.prototype.hasOwnProperty.call(value,"version") ||
+        !Object.prototype.hasOwnProperty.call(value,"combatTicks") || state.version !== 2 ||
+        !Number.isSafeInteger(state.combatTicks) || (state.combatTicks as number) < 0) {
+        throw Error("Invalid self-healing combat timer v2 state");
+    }
+    return state as SelfHealingCombatState;
+}
 
 /**
  * Self-healing, extended with the Antares 3.0p1 `SelfHealing.*` family.
@@ -26,10 +44,11 @@ const retailDefaults = parseAresSelfHealingRules({ entries: new Map() });
  *
  *  - The unit heals only when it is out of combat; `SelfHealing.CombatDelay`
  *    is the number of frames that must pass after the last damaging hit
- *    before healing resumes. A delay of 0 heals immediately.
+ *    before healing is eligible again. A delay of 0 does not suppress pulses.
  *  - `SelfHealing.Rate` is the healing rate in the same unit as the retail
  *    `RepairRate`: the number of minutes between two healing steps. When it
- *    is not authored the global `RepairRate` applies.
+ *    is not authored the global `RepairRate` applies. Pulses are shared
+ *    simulation-frame multiples of that interval, not time since a wound.
  *  - `SelfHealing.<Rank>Amount` is the number of hit points restored per
  *    step, and `SelfHealing.<Rank>Max` is the fraction of the unit's maximum
  *    health it may recover to. Both may differ per veterancy rank.
@@ -40,29 +59,32 @@ const retailDefaults = parseAresSelfHealingRules({ entries: new Map() });
  * full) is what happens when no Antares key is authored.
  */
 export class SelfHealingTrait {
+    /** A dormant trait installed at creation for a trainable type with a
+     * rank-granted ability. Explicit SelfHealing=yes remains unconditional. */
     constructor(private readonly requiresVeteranAbility = false) {}
-    private cooldownTicks: number = 0;
     /**
      * Frames the unit must stay out of combat before it may heal again.
      * Counted down on every tick, exactly like Antares' combat timer.
      */
     private combatTicks: number = 0;
-    readonly deterministicStateKey: string = "self-healing";
-    captureState() {
-        return { version: 1, cooldownTicks: this.cooldownTicks, combatTicks: this.combatTicks };
+    readonly deterministicStateKey = SELF_HEALING_STATE_KEY;
+    captureState(): SelfHealingCombatState {
+        // An elapsed fractional malformed authoring may leave a negative
+        // residual in the existing tick logic; that is no longer active.
+        // Positive fractional authored timers are deliberately unsupported
+        // by the bounded integer checkpoint proof, not silently rounded.
+        return { version: 2, combatTicks: Math.max(0,this.combatTicks) };
     }
     restoreState(value: unknown): void {
-        const s = value as ReturnType<SelfHealingTrait["captureState"]> | null;
-        if (!s || s.version !== 1 || !Number.isSafeInteger(s.cooldownTicks) || s.cooldownTicks < 0 ||
-            !Number.isSafeInteger(s.combatTicks) || s.combatTicks < 0) {
-            throw new Error("Invalid self-healing timers");
-        }
-        this.cooldownTicks = s.cooldownTicks;
-        this.combatTicks = s.combatTicks;
+        this.combatTicks = validateSelfHealingCombatState(value).combatTicks;
     }
     getHash(): number {
-        if (!this.cooldownTicks && !this.combatTicks) return 0;
-        return fnv32aStrings(["self-healing", this.cooldownTicks, this.combatTicks]);
+        const remaining = this.captureState().combatTicks;
+        return remaining ? fnv32aStrings([SELF_HEALING_STATE_KEY, 2, remaining]) : 0;
+    }
+    /** Current eligible type/rank authoring, not a value supplied by a save. */
+    getCombatDelayForCheckpoint(gameObject: GameObject): number | undefined {
+        return this.resolveRules(gameObject)?.combatDelay;
     }
     [NotifyDamage.onDamage](gameObject: GameObject, world: World): void {
         const rules = this.resolveRules(gameObject);
@@ -83,21 +105,17 @@ export class SelfHealingTrait {
         }
         const healthTrait = gameObject.healthTrait;
         if (!healthTrait || healthTrait.health >= 100) {
-            this.cooldownTicks = 0;
             return;
         }
         // Still in combat: no healing at all until the delay has elapsed.
         if (this.combatTicks > 0) {
             return;
         }
-        if (this.cooldownTicks <= 0) {
-            const interval = this.computeCooldownTicks(world, rules);
-            if (!interval) return; // no usable cadence; never turn a disabled rate into free healing
-            this.cooldownTicks = interval - 1;
+        // Antares GetSelfHealAmount samples the global simulation frame.
+        // Missing a pulse because full or still in combat does not shift
+        // the schedule or accumulate a credit for a skipped heal.
+        if (world.currentTick % this.computePulseInterval(world, rules) === 0) {
             this.heal(gameObject, world, rules);
-        }
-        else {
-            this.cooldownTicks--;
         }
     }
     /**
@@ -105,13 +123,12 @@ export class SelfHealingTrait {
      * rate is in minutes just like the retail `RepairRate`. The engine ticks
      * at 15 ticks per second, so a minute is 60 * 15 ticks.
      */
-    private computeCooldownTicks(world: World, rules: AresSelfHealingRules): number {
+    private computePulseInterval(world: World, rules: AresSelfHealingRules): number {
         const rate = rules.rate !== undefined
             ? rules.rate
             : world.rules.general.repair.repairRate;
-        if (!Number.isFinite(rate) || rate <= 0) return 0;
-        const minutes = rate;
-        return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(ARES_FRAMES_PER_MINUTE * minutes)));
+        const minutes = Number.isFinite(rate) && rate > 0 ? rate : 0;
+        return Math.max(1, Math.floor(ARES_FRAMES_PER_MINUTE * minutes));
     }
     private heal(gameObject: GameObject, world: World, rules: AresSelfHealingRules): void {
         const healthTrait = gameObject.healthTrait;
@@ -125,7 +142,7 @@ export class SelfHealingTrait {
             return;
         }
         const percent = selectAresPromotableValue(rules.max, rank);
-        const cap = Math.min(maxHitPoints, Math.max(0, Math.floor(percent * maxHitPoints)));
+        const cap = Math.min(maxHitPoints, Math.max(1, Math.floor(percent * maxHitPoints) + 1));
         const current = healthTrait.getHitPoints();
         if (current >= cap) {
             return;
@@ -140,10 +157,12 @@ export class SelfHealingTrait {
         return VeteranLevel.None;
     }
     private resolveRules(gameObject: GameObject): AresSelfHealingRules | undefined {
-        if (this.requiresVeteranAbility && !(gameObject as any).veteranTrait?.hasVeteranAbility(VeteranAbility.SELF_HEAL)) return undefined;
+        if (this.requiresVeteranAbility && !(gameObject as any).veteranTrait?.hasVeteranAbility(VeteranAbility.SELF_HEAL)) {
+            return undefined;
+        }
         const rules = (gameObject.rules as any)?.aresUnit?.selfHealing as AresSelfHealingRules | undefined;
-        // Vanilla SelfHealing=yes has no Ares section at all; use the same
-        // documented amount, full-health cap and General.RepairRate fallback.
+        // Stock type-level or earned SELF_HEAL uses the documented default
+        // amount, full cap and General.RepairRate if no Ares fields exist.
         return rules ?? retailDefaults;
     }
 }

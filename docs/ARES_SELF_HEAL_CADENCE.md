@@ -1,5 +1,8 @@
 # Self-healing cadence and checkpoints
 
+> Historical incoming standalone evidence: the originally qualified local cooldown and floor cap below conflict with the subsequently reconciled source-pinned global cadence, +1 quantized cap, rank overrides and percentage semantics. Combined candidate retains the earned ability and stock fallback controls, uses a combat-only v2 timer with strict actual same-tick ground proof, and requalifies all nine scenarios separately in AresSelfHealingCadenceIncomingRequalified.test.ts. The old unrecorded direct hit is an unsupported cold boundary; the actual authored map hit has its own cold qualification. See ARES_SELF_HEALING_PULSES.md and ARES_SELF_HEALING_MAX_PERCENT.md. No native timing claim.
+
+
 **Scope:** local, independently authored infantry in a headless GameFactory campaign. This is not a Mental Omega mission qualification. The MO 3.3.6 requirement report counts four occurrences of `SelfHealing.Rate` across infantry, buildings and vehicles. The [Ares 3.0 self-heal manual](https://ares-developers.github.io/Ares-docs/new/selfheal.html) defines the rate in minutes, the fallback to General.RepairRate, rank-specific amounts/caps, shared overrides and interruption by damage.
 
 On baseline `0c28da9`, a 50-HP infantry with plain `SelfHealing=yes`, no extension keys, and `[General]RepairRate=.01` stayed at 40 HP throughout ten ticks after taking 10 damage. Its type had no optional Ares rules container. With a positive type-level rate, the next step was also one tick late; the timer counters were neither fingerprinted nor captured.

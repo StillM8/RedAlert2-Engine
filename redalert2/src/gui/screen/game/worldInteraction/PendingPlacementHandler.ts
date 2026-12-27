@@ -16,7 +16,7 @@ export class PendingPlacementHandler {
             const gridModel = this.gridModels.get(placement);
             if (gridModel) {
                 gridModel.tiles = this.constructionWorker.getPlacementPreview(placement.rules.name, placement.tile, {
-                    normalizedTile: true,
+                    normalizedTile: true, paidPlacement: true,
                 });
             }
         }
@@ -45,7 +45,7 @@ export class PendingPlacementHandler {
     private addGrid(placement: any): void {
         const gridModel = {
             tiles: this.constructionWorker.getPlacementPreview(placement.rules.name, placement.tile, {
-                normalizedTile: true,
+                normalizedTile: true, paidPlacement: true,
             }),
             visible: true,
             rangeIndicator: undefined,

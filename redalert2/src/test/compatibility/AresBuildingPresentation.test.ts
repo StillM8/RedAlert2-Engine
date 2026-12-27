@@ -7,7 +7,7 @@ import { SoundHandler } from "@/gui/screen/game/SoundHandler";
 import { EventType } from "@/game/event/EventType";
 import { DockTrait } from "@/game/gameobject/trait/DockTrait";
 import { RepairOrder } from "@/game/order/RepairOrder";
-import { AresFakeBuildingTrait } from "@/game/gameobject/trait/AresFakeBuildingTrait";
+import { resolveAresFakeStatusLabel } from "@/extensions/ares/AresFakeBuildingPresentation";
 import { AresProduceCashEvent } from "@/game/event/AresProduceCashEvent";
 import { OilDerrickTrait } from "@/game/gameobject/trait/OilDerrickTrait";
 
@@ -168,61 +168,20 @@ describe("Antares DockUnloadCell and DockUnloadFacing", () => {
     });
 });
 
-describe("Antares Fake", () => {
-    test("removes the decoy once an enemy house discovers it", () => {
-        const rules = buildingRules({ "Fake": "yes" });
-        const unspawned: any[] = [];
-        const building = {
-            rules,
-            owner: { isNeutral: false },
-            isDestroyed: false,
-            isDisposed: false,
-            isSpawned: true,
-            isBuilding: () => true,
-            dispose: () => undefined,
-        };
-        const world = {
-            events: {
-                subscribe: () => () => undefined,
-            },
-            unspawnObject: (object: any) => unspawned.push(object),
-        };
-        const trait = new AresFakeBuildingTrait(building as any, world as any);
-        // The trait reacts to the discovery event through the event bus.
-        const handler = (trait as any).handleDiscovery.bind(trait);
-        handler({
-            type: EventType.ObjectDiscovered,
-            target: building,
-            player: { isNeutral: false },
-        });
-        expect(unspawned).toEqual([building]);
-    });
-
-    test("keeps the decoy when its own house looks at it", () => {
-        const rules = buildingRules({ "Fake": "yes" });
-        const unspawned: any[] = [];
-        const owner = { isNeutral: false };
-        const building = {
-            rules,
-            owner,
-            isDestroyed: false,
-            isDisposed: false,
-            isSpawned: true,
-            isBuilding: () => true,
-            dispose: () => undefined,
-        };
-        const world = {
-            events: { subscribe: () => () => undefined },
-            unspawnObject: (object: any) => unspawned.push(object),
-            areFriendly: () => true,
-        };
-        const trait = new AresFakeBuildingTrait(building as any, world as any);
-        (trait as any).handleDiscovery({
-            type: EventType.ObjectDiscovered,
-            target: building,
-            player: owner,
-        });
-        expect(unspawned).toEqual([]);
+describe("Ares Fake selection status", () => {
+    test("uses only documented player visibility and house reveal registry", () => {
+        const owner={}, ally={}, outsider={production:{hasRevealedFactory:()=>false}},
+            revealed={production:{hasRevealedFactory:(id:number)=>id===41}};
+        const alliances={areAllied:(a:any,b:any)=>a===owner&&b===ally};
+        const building = {id:41, owner, isBuilding:()=>true,isSpawned:true,isDisposed:false,isDestroyed:false,
+            rules:buildingRules({"Fake":"yes","SpyEffect.Custom":"yes","SpyEffect.RevealProduction":"yes"})};
+        expect(resolveAresFakeStatusLabel(building,owner,alliances)).toBe("TXT_FAKE");
+        expect(resolveAresFakeStatusLabel(building,ally,alliances)).toBe("TXT_FAKE");
+        expect(resolveAresFakeStatusLabel(building,revealed,alliances)).toBe("TXT_FAKE");
+        expect(resolveAresFakeStatusLabel(building,outsider,alliances)).toBeUndefined();
+        expect(resolveAresFakeStatusLabel(building,{isObserver:true},alliances)).toBeUndefined();
+        expect(resolveAresFakeStatusLabel({...building,isDisposed:true},owner,alliances)).toBeUndefined();
+        expect(resolveAresFakeStatusLabel({...building,rules:buildingRules({})},owner,alliances)).toBeUndefined();
     });
 });
 

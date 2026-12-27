@@ -178,12 +178,13 @@ export class MapFile extends IniFile {
         this.readOverlays();
         this.readSmudges();
         this.readLighting();
-        this.readTagsAndTriggers();
+        if(this.phobosTriggerEdition==="none")this.readTagsAndTriggers();
         this.readCellTags(this.iniFormat);
         this.readVariableNames();
         this.startingLocations = this.readStartingLocations(this.waypoints);
         this.specialFlags = new SpecialFlags().read(this.getOrCreateSection("SpecialFlags"));
         this.readCampaignMetadata();
+        if(this.phobosTriggerEdition!=="none")this.readTagsAndTriggers();
         return this;
     }
     fromJson(i: any) {
@@ -314,15 +315,20 @@ export class MapFile extends IniFile {
             (this.ionLighting.forceTint = true);
     }
     private phobosTriggerEdition: PhobosEdition = "none";
+    private phobosCampaignMode?:boolean;
+    private allowsPhobosCampaignActions():boolean {
+        return this.phobosTriggerEdition==="0.4.0.2"&&(this.phobosCampaignMode??!!this.isCampaign);
+    }
     static fromProfileFile(file: VirtualFile, edition: PhobosEdition, inheritance=false): MapFile {
         const map = new MapFile().setPhobosInheritance(edition!=="none" && inheritance);
         map.configurePhobosTriggerEdition(edition);
         return map.fromVirtualFile(file);
     }
-    configurePhobosTriggerEdition(edition: PhobosEdition): void {
-        if (edition === this.phobosTriggerEdition) return;
-        this.phobosTriggerEdition = edition;
-        if (this.triggers) this.readTagsAndTriggers();
+    configurePhobosTriggerEdition(edition: PhobosEdition,campaignMode?:boolean): void {
+        const editionChanged=edition!==this.phobosTriggerEdition,before=this.allowsPhobosCampaignActions();
+        this.phobosTriggerEdition=edition;
+        this.phobosCampaignMode=campaignMode;
+        if(this.triggers&&(editionChanged||before!==this.allowsPhobosCampaignActions()))this.readTagsAndTriggers();
     }
     readTagsAndTriggers() {
         const tagsSection = this.getOrCreateSection("Tags");
@@ -330,7 +336,7 @@ export class MapFile extends IniFile {
         const triggersSection = this.getOrCreateSection("Triggers");
         const eventsSection = this.getOrCreateSection("Events");
         const actionsSection = this.getOrCreateSection("Actions");
-        const { triggers, unknownEventTypes, unknownActionTypes, incompleteEventTriggerIds, incompleteActionTriggerIds } = new TriggerReader(this.phobosTriggerEdition === "0.4.0.2").read(triggersSection, eventsSection, actionsSection, this.tags);
+        const { triggers, unknownEventTypes, unknownActionTypes, incompleteEventTriggerIds, incompleteActionTriggerIds } = new TriggerReader(this.phobosTriggerEdition === "0.4.0.2",this.allowsPhobosCampaignActions()).read(triggersSection, eventsSection, actionsSection, this.tags);
         this.triggers = triggers;
         this.unknownEventTypes = unknownEventTypes;
         this.unknownActionTypes = unknownActionTypes;

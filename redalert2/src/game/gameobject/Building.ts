@@ -49,7 +49,6 @@ import { AresSpyEffectTrait } from "@/extensions/ares/AresSpyBehavior";
 import { PrismSupportTrait } from "@/game/gameobject/trait/PrismSupportTrait";
 import { canPrismAttack, canPrismForward } from "@/extensions/ares/AresPrismForwarding";
 import { resolveAresBuildingBuildupTime } from "@/extensions/ares/AresBuildingExtensions";
-import { AresFakeBuildingTrait } from "@/game/gameobject/trait/AresFakeBuildingTrait";
 import { AresGateTrait } from "@/game/gameobject/trait/AresGateTrait";
 import { AresTunnelTrait } from "@/game/gameobject/trait/AresTunnelTrait";
 import { AresSelfHealGrantTrait } from "@/game/gameobject/trait/AresSelfHealGrantTrait";
@@ -249,14 +248,10 @@ export class Building extends Techno {
             building.wallTrait = new WallTrait();
             building.traits.add(building.wallTrait);
         }
-        // Antares `Fake`: a decoy building that vanishes once an enemy sees it.
-        if (rules.aresBuilding?.fake) {
-            building.traits.add(new AresFakeBuildingTrait(building as any, gameRules as any));
-        }
         // Antares gate sounds: a gate building opens and closes while a
         // friendly unit walks through it.
         if (rules.gate) {
-            building.traits.add(new AresGateTrait(building as any));
+            building.traits.add(new AresGateTrait(building as any, gameRules.audioVisual));
         }
         // Antares `Tunnel`: the building is an entrance to a tunnel network.
         const tunnelType=resolveAresTunnelType(rules,gameRules);

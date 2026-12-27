@@ -1,3 +1,4 @@
+import type { TechnoRules } from "@/game/rules/TechnoRules";
 import { parseAresTunnelTypes, type AresTunnelType } from "@/extensions/ares/AresTunnelTypes";
 import { readNpatchBasePlanningCounts } from "@/extensions/npatch/BasePlanningCount";
 import { readNpatchSpecialWeights } from "@/extensions/npatch/AiSpecialTargetValue";
@@ -665,6 +666,29 @@ export class Rules {
         this.readSuperWeapons();
         this.buildWeaponsList();
         this.resolveAresFakeOf();
+        if(this.phobosEdition==="0.4.0.2")this.resolvePhobosFactoryPlantTypes();
+        if(this.phobosEdition==="0.4.0.2")this.resolvePhobosGrinderEligibility();
+    }
+    private resolvePhobosGrinderEligibility():void {
+        const names=new Set([...this.infantryRules.keys(),...this.vehicleRules.keys()].map(name=>name.toUpperCase()));
+        for(const building of this.buildingRules.values()){
+            const rules=building as TechnoRules,filter=rules.phobosGrinderEligibility;
+            if(!filter)continue;
+            filter.allow=filter.allow.filter(name=>names.has(name));
+            filter.deny=filter.deny.filter(name=>names.has(name));
+            if(filter.allowOwner&&!filter.allow.length&&!filter.deny.length)rules.phobosGrinderEligibility=undefined;
+        }
+    }
+    private resolvePhobosFactoryPlantTypes(): void {
+        const names = new Set([...this.buildingRules.keys(),...this.infantryRules.keys(),
+            ...this.vehicleRules.keys(),...this.aircraftRules.keys()].map(name=>name.toUpperCase()));
+        for(const building of this.buildingRules.values()){
+            const filter=(building as TechnoRules).phobosFactoryPlantTypes;
+            if(!filter)continue;
+            filter.allow=filter.allow.filter(name=>names.has(name));
+            filter.deny=filter.deny.filter(name=>names.has(name));
+            if(!filter.allow.length&&!filter.deny.length)(building as TechnoRules).phobosFactoryPlantTypes=undefined;
+        }
     }
     /**
      * Antares' `FakeOf`: a type that names another type whose price stands
@@ -805,6 +829,7 @@ export class Rules {
                     this.sideRegistry,
                     this.aresParticleSystemRules,
                     this.aresParticleTypeRules,
+                    this.phobosEdition,
                 );
                 rulesMap.set(typeName, rules as any);
             }
@@ -851,6 +876,7 @@ export class Rules {
             this.sideRegistry,
             this.aresParticleSystemRules,
             this.aresParticleTypeRules,
+            this.phobosEdition,
         );
         this.allObjectRules.get(type)?.set(name, rules as any);
         return true;

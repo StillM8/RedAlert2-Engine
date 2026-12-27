@@ -29,7 +29,23 @@ test("#169 actual grounded crashable nonexploding helicopter loses only carrier 
     expect(r.crash).toBeUndefined();expect(r.escapeTiles.every(rows=>rows.some(x=>x.passable&&!x.occupants.length))).toBe(true);
     survived(r);console.log("grounded survivor lifecycle",JSON.stringify({start:r.before.tick,death:r.death.tick,events:r.events.map(x=>[x.kind,x.id,x.tick]),ledger:r.after.ledger}));
 });
-for(const cfg of [{edition:"none"},{fly:true},{fly:true,edition:"none"},{explode:true},{fly:true,explode:true},{chance:0},{crashable:false},{deathWeapon:true},{blocked:true}] as GroundedTransportOptions[])test("legacy/excluded and blocked transport death control "+JSON.stringify(cfg),()=>{
+for(const cfg of [{fly:true},{crashable:false},{deathWeapon:true}] as GroundedTransportOptions[])test("#169 selected ordinary nonexploding helicopter survives actual terminal ground, source-pinned B29 "+JSON.stringify(cfg),()=>{
+    const r=runGroundedTransport(cfg);boarded(r);
+    if(cfg.fly){
+        expect(r.before.host.zone).toBe(ZoneType.Air);expect(r.before.host.alt).toBeGreaterThan(0);
+        expect(r.crash?.host.crashing).toBe(true);expect(r.crash?.host.alt).toBeGreaterThan(0);
+        expect(r.crash?.hold).toEqual(r.boarded.hold);expect(r.events.filter(e=>e.kind==="crash")).toHaveLength(1);
+        expect(r.death.host.crashing).toBe(true);
+    }else{
+        expect(r.before.host.zone).toBe(ZoneType.Ground);expect(r.before.host.alt).toBe(0);expect(r.crash).toBeUndefined();
+    }
+    expect(r.death.host.zone).toBe(ZoneType.Ground);expect(r.death.host.alt).toBe(0);
+    survived(r);
+    const spawns=r.events.filter(e=>e.kind==="spawn");
+    expect(spawns.every(e=>e.tick===r.death.tick-1&&e.host.zone===ZoneType.Ground&&e.host.alt===0)).toBe(true);
+    expect(r.after.riders.map(x=>[x.id,x.owner,x.hp])).toEqual(r.boarded.riders.map(x=>[x.id,x.owner,x.hp]));
+});
+for(const cfg of [{edition:"none"},{fly:true,edition:"none"},{explode:true},{fly:true,explode:true},{chance:0},{blocked:true}] as GroundedTransportOptions[])test("legacy/excluded and blocked transport death control "+JSON.stringify(cfg),()=>{
     const r=runGroundedTransport(cfg);boarded(r);
     if(cfg.fly){
         expect(r.before.host.zone).toBe(ZoneType.Air);expect(r.before.host.alt).toBeGreaterThan(0);
@@ -52,6 +68,6 @@ test("explicit Ares 100% chance remains overriding including its actual airborne
     expect(airborne.after.riders.every(x=>x.spawned&&!x.dead&&!x.limbo)).toBe(true);
     expect(airborne.after.ledger).toEqual({blueKilled:0,blueLost:1,amberKilled:1,amberLost:0});
 });
-test("seeded real landed rescue and blocked failure reproduce exact hashes and events",()=>{
-    for(const cfg of [{},{blocked:true}])expect(runGroundedTransport(cfg)).toEqual(runGroundedTransport(cfg));
+test("seeded real landed and falling rescue and blocked failure reproduce exact hashes and events",()=>{
+    for(const cfg of [{},{fly:true},{crashable:false},{deathWeapon:true},{blocked:true}])expect(runGroundedTransport(cfg)).toEqual(runGroundedTransport(cfg));
 });

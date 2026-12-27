@@ -1,3 +1,5 @@
+import {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
+import { resolvePhobosCampaignRedeploy } from "@/extensions/phobos/CampaignRedeploy";
 import { PhobosInnateEffects } from "@/extensions/phobos/InnateEffects";
 import { PhobosMissionVariables, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
@@ -87,7 +89,6 @@ interface CampaignPlayerOptions {
 export class GameFactory {
     static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none"): Game {
         const mapFile = gameOptions as any;
-        mapFile.configurePhobosTriggerEdition?.(phobosEdition);
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
         // Old replays and map-only campaign callers may bypass the menu adapter.
@@ -96,9 +97,15 @@ export class GameFactory {
         if (campaignMode && gameOpts.superWeapons !== true) {
             gameOpts = { ...gameOpts, superWeapons: true };
         }
+        mapFile.configurePhobosTriggerEdition?.(phobosEdition,campaignMode);
         const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules);
         for (const additionalRule of additionalRules) {
             mergeAresBountyRuleLayer(mergedRules, additionalRule);
+        }
+        if(campaignMode&&phobosEdition==="0.4.0.2"){
+            // Scenario initialization sets only the campaign option. Copy the
+            // caller's launch settings, preserving reusable lobby/replay data.
+            gameOpts={...gameOpts,mcvRepacks:resolvePhobosCampaignRedeploy(mapFile,mergedRules)};
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
@@ -133,11 +140,15 @@ export class GameFactory {
         const botFactory: BotFactory = new BotFactory(botConfig);
         const botManager: BotManager = BotManager.factory(actionFactory, botFactory, debugBotIndex, actionLogger);
         const game: Game = new Game(world, gameMap, rules, art, ai, randomSeed1, randomSeed2, gameOpts, gameModeType, playerList, unitSelection, alliances, tickCounter, objectFactory, botManager);
+        // Terrain has no house-specific graph; gate passage is evaluated
+        // with the current owner/alliance at each ground-obstacle check.
+        gameMap.terrain.setGateFriendshipCheck((gate, mover) => game.areFriendly(gate, mover));
         if (phobosEdition === "0.4.0.2") {
             game.triggers.phobosVariables = new PhobosMissionVariables([baseRules, modRules, ...additionalRules], mapFile);
         }
         game.configureCampaign(mapFile, campaignSession, campaignMode);
         game.soloCampaignSelection = campaignMode && isSinglePlayer;
+        if(game.campaignMode&&phobosEdition==="0.4.0.2")game.phobosCampaignRedeploy=new PhobosCampaignRedeployState(!!gameOpts.mcvRepacks);
         new ActionFactoryReg().register(actionFactory, game, undefined);
         this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);
         const productionTrait: ProductionTrait = game.traits.get(ProductionTrait) as ProductionTrait;

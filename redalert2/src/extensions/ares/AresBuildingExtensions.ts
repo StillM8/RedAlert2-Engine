@@ -74,9 +74,9 @@ export interface AresBuildingExtensions {
     cloningFacility: boolean;
     /** This factory only builds the types that explicitly list it. */
     factoryExplicitOnly: boolean;
-    /** Sound played when a gate opens. */
+    /** Sound played when a gate closes (the up direction). */
     gateUpSound?: string;
-    /** Sound played when a gate closes. */
+    /** Sound played when a gate opens (the down direction). */
     gateDownSound?: string;
     /** The building does not block movement. */
     isPassable: boolean;

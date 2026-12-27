@@ -46,7 +46,7 @@ export function preflightPlayerGroundBoarding(
             descriptor.type!==PLAYER_BOARDING_TASK||descriptor.actor!==id)
             throw Error("Invalid player ground boarding exact replay source "+id);
         const host=resolveObject(descriptor.host),savedHost=byId.get(descriptor.host);
-        if(!host||!savedHost||actor.owner!==host.owner||saved.ownerIndex!==savedHost.ownerIndex)
+        if(!host||!savedHost||!parsed.objects.includes(saved)||!parsed.objects.includes(savedHost)||actor.owner!==host.owner||saved.ownerIndex!==savedHost.ownerIndex)
             throw Error("Invalid player ground boarding host or owner "+id);
         const liveActor=liveRecord(actor),liveHost=liveRecord(host);
         if(!sameBody(saved,liveActor)||!sameBody(savedHost,liveHost)||
@@ -61,13 +61,15 @@ export function preflightPlayerGroundBoarding(
         // ordinary container may also list the still-spawned rider.
         for(const record of records){
             const object=resolveObject(record.id);
-            if(!object||object===host)continue;
-            // Only inspect actual holder keys for references to this rider;
-            // do not impose new completeness checks on unrelated objects.
-            const states=(trait:any)=>trait?record.traits.filter(t=>t.key===objectKey(trait)).map(t=>t.state as any):[];
-            if(states(object.transportTrait).some(t=>t?.heldUnitIds?.includes?.(id)||t?.loadQueueUnitIds?.includes?.(id))||
-                states(object.garrisonTrait).some(t=>t?.occupantObjectIds?.includes?.(id))||
-                states(object.carryallTrait).some(t=>t?.cargoId===id))
+            if(object===host)continue;
+            // Constructor keys in a bundled renderer can differ from source
+            // names. Use the actual registered key for existing holders and
+            // the format's canonical keys for spawned-on-restore records.
+            const has=(key:string,trait:any,check:(s:any)=>boolean)=>record.traits.some(t=>
+                (t.key===key||(trait&&t.key===objectKey(trait)))&&check(t.state));
+            if(has("TransportTrait",object?.transportTrait,t=>t?.heldUnitIds?.includes?.(id)||t?.loadQueueUnitIds?.includes?.(id))||
+                has("GarrisonTrait",object?.garrisonTrait,t=>t?.occupantObjectIds?.includes?.(id))||
+                has("ares-carryall-hold",object?.carryallTrait,t=>t?.cargoId===id))
                 throw Error("Invalid player ground boarding rider has another holder "+id);
         }
     }

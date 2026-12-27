@@ -87,7 +87,7 @@ export class PlacementMode {
             this.placementGridModel.visible = false;
             return;
         }
-        const preview = this.constructionWorker.getPlacementPreview(buildingName, tile);
+        const preview = this.constructionWorker.getPlacementPreview(buildingName, tile, { paidPlacement: true });
         this.placementGridModel.tiles = preview;
         this.placementGridModel.visible = true;
         if (this.defenseMode) {
@@ -108,7 +108,7 @@ export class PlacementMode {
             return false;
         }
         if (this.player.production.isAvailableForProduction(this.currentBuilding)) {
-            if (!this.constructionWorker.canPlaceAt(this.currentBuilding.name, tile)) {
+            if (!this.constructionWorker.canPlaceAt(this.currentBuilding.name, tile, { paidPlacement: true })) {
                 this.eva.play('EVA_CannotDeployHere');
                 return false;
             }

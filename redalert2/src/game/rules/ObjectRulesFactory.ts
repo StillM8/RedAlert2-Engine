@@ -10,7 +10,7 @@ import type { AresSideRegistry } from '@/extensions/ares/AresSides';
 import type { AresParticleSystemRules, AresParticleTypeRules } from '@/extensions/ares/AresParticleSystems';
 import { registerAresPassengerRules } from '@/extensions/ares/AresPassengers';
 export class ObjectRulesFactory {
-    create(type: ObjectType, ini: any, generalRules: any, index: number = -1, armorRegistry?: ArmorRegistry, sideRegistry?: AresSideRegistry, particleSystemRules?: ReadonlyMap<string, AresParticleSystemRules>, particleTypeRules?: ReadonlyMap<string, AresParticleTypeRules>) {
+    create(type: ObjectType, ini: any, generalRules: any, index: number = -1, armorRegistry?: ArmorRegistry, sideRegistry?: AresSideRegistry, particleSystemRules?: ReadonlyMap<string, AresParticleSystemRules>, particleTypeRules?: ReadonlyMap<string, AresParticleTypeRules>, phobosEdition: string = "none") {
         switch (type) {
             case ObjectType.Aircraft:
             case ObjectType.Building:
@@ -29,7 +29,7 @@ export class ObjectRulesFactory {
             case ObjectType.Overlay:
                 return new OverlayRules(type, ini, index, generalRules, armorRegistry);
             case ObjectType.Terrain:
-                return new TerrainRules(type, ini, index, generalRules);
+                return new TerrainRules(type, ini, index, generalRules, phobosEdition);
             case ObjectType.Smudge:
                 return new SmudgeRules(type, ini, index, generalRules);
             case ObjectType.VoxelAnim:

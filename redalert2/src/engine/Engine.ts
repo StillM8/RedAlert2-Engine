@@ -626,16 +626,10 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|settled-garrison-primary-checkpoint-v1"));
         // Money crates change the wallet even with stock rules and no named mod.
         crc.append(stringUtils.binaryStringToUint8Array("|money-crate-additive-v1"));
-        // Generated overlays now carry the pending award and exact lifetime in replay-backed checkpoints.
-        crc.append(stringUtils.binaryStringToUint8Array("|active-generated-crate-checkpoint-v2"));
         // A destroyed transport releases all pending approaches, including non-first riders.
         crc.append(stringUtils.binaryStringToUint8Array("|transport-destroy-queue-v1"));
         // Authored trigger references use the same case-folding as the loader.
         crc.append(stringUtils.binaryStringToUint8Array("|trigger-reference-case-v1"));
-        // Exact replay-known stationary first player ground boarding can resume its approach.
-        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
-        // Self-healing intervals and combat delay now affect deterministic checkpoints.
-        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-cadence-v1"));
         // Attached animation regeneration uses the signed deterministic damage path.
         crc.append(stringUtils.binaryStringToUint8Array("|attached-animation-regeneration-v1"));
         // Positive authored recharge minutes become whole simulation frames.
@@ -677,16 +671,33 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|building-survivor-side-v1"));
         // Explicit Ares pilot rules also opt in outside the Ares profile.
         crc.append(stringUtils.binaryStringToUint8Array("|grounded-technician-pilot-v1"));
+        // Exact action-replay catch-up during explicit first ground boarding.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-garrison-approach-v1"));
+        // Generated collectible payout and exact expiry affect all simulation profiles.
+        crc.append(stringUtils.binaryStringToUint8Array("|generated-crate-origin-v2"));
+        // Map-authored fake lifetime and teleporter reservation policy both change shared simulations.
+        crc.append(stringUtils.binaryStringToUint8Array("|map-fake-discovery-v1:chrono-harvester-reservation-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-engineer-repair-approach-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|map-gate-passage-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-neutral-capture-approach-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-pulse-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-infantry-default-exit-v3"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-percent-cap-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-vehicle-default-moving-exit-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|initial-payload-entry-filter-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-infantry-default-postclear-exit-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-bounty-impact-owner-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-vehicle-default-postclear-exit-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-harvester-no-refinery-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-combat-checkpoint-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ordinary-approach-movement-witness-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
-        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v46:" + this.getNpatchEdition()));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v47:" + this.getNpatchEdition()));
         if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
         if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
-        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-v1"));
-        // Phobos 0.4.0.2 single owned production-group admission changes gameplay.
-        if (this.getPhobosEdition() === "0.4.0.2") crc.append(stringUtils.binaryStringToUint8Array("|owned-build-limit-group-v1"));
-        // Deterministic single-record group reservation trim and payment refund.
-        if (this.getPhobosEdition() === "0.4.0.2") crc.append(stringUtils.binaryStringToUint8Array("|owned-build-limit-queue-v1"));
+        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
