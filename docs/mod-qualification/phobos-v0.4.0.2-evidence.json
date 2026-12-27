@@ -201,6 +201,23 @@
       "observable": "Actual completed building and docked vehicle Sale event routes seller-only symbolic SellSound and EVA.Sold with resolved fallback, stock and blocked controls silent; pair credits and world hashes identical. Seven offline Chromium cases, no audio loaded or played.",
       "limits": "Authored ordinary completed sales only; native sound bank/playback timing, invalid/explicitly unset IDs and observers/native parity not established.",
       "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 1022,
+      "revision": "e6ba1bb253ffe7826c2702961ceb26e724e7198f",
+      "document": "docs/PHOBOS_BUILD_LIMIT_GROUP.md",
+      "tests": [
+        "redalert2/src/test/game/PhobosBuildLimitGroup.test.ts",
+        "redalert2/scripts/qualify-phobos-build-limit-group.ts"
+      ],
+      "runtime": [
+        "redalert2/src/extensions/phobos/BuildLimitGroup.ts",
+        "redalert2/src/game/player/production/Production.ts"
+      ],
+      "observable": "Actual paid production admission follows single positive owned group total, weighted members and candidate factor. Genuine engineer capture transfers owned cap, and untagged one-way member stays independently buildable. Ten offline Chromium cases include stock, omission, individual BuildLimit and explicit unsupported duplicate/queue/extra cap controls.",
+      "limits": "Single total with unique positive ordinary members and candidate, without alternate deploy/upgrade forms, queue exceptions/quantity trimming, any-match, per-type arrays or extra limits. Native limbo counting, AI, timing and installed mod parity unqualified.",
+      "status": "verified-partial"
     }
   ],
   "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
