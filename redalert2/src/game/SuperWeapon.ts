@@ -66,7 +66,7 @@ export class SuperWeapon {
         this.status = SuperWeaponStatus.Charging;
         this.isGift = false;
         this.shotsFired = owner?.superWeaponsTrait?.getAresShotsFired?.(name, owner) ?? 0;
-        this.rechargeTicks = 60 * rules.rechargeTime * GameSpeed.BASE_TICKS_PER_SECOND;
+        this.rechargeTicks = rechargeFrameBudget(rules.rechargeTime);
         this.chargeTicks = this.rechargeTicks;
         // Antares grants a newly acquired SW.InitialReady superweapon its
         // first ready state without waiting through RechargeTime.  Re-grant
@@ -272,6 +272,23 @@ export class SuperWeapon {
         const events = world?.events ?? this.events;
         events?.dispatch(new AresSuperWeaponDeactivateEvent(this.name, this.rules, this.owner));
     }
+}
+
+/** Convert authored game minutes once, at acquisition. The countdown, hashes
+ * and save codec require whole simulation frames. Keep a positive duration
+ * at least one frame; do not turn a tiny delay into unlimited instant casts.
+ */
+function rechargeFrameBudget(minutes: number): number {
+    // Do not reinterpret zero, negatives or non-finite legacy values as a grant.
+    const rawFrames = 60 * minutes * GameSpeed.BASE_TICKS_PER_SECOND;
+    if (!(minutes > 0) || !Number.isFinite(minutes)) return rawFrames;
+    const frames = Math.min(Number.MAX_SAFE_INTEGER, rawFrames);
+    // A decimal intended to land exactly on a frame may be a float just below
+    // it. Snap only floating-point noise; ordinary fractions truncate.
+    const nearest = Math.round(frames);
+    const rounded = Math.abs(frames - nearest) <= Math.min(1e-7, Number.EPSILON * frames)
+        ? nearest : Math.floor(frames);
+    return Math.max(1, rounded);
 }
 
 function setAresSuperWeaponActiveForWeapon(weapon: SuperWeapon, active: boolean, world?: any): void {

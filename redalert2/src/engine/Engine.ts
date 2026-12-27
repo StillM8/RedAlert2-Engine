@@ -624,6 +624,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|self-healing-cadence-v1"));
         // Attached animation regeneration uses the signed deterministic damage path.
         crc.append(stringUtils.binaryStringToUint8Array("|attached-animation-regeneration-v1"));
+        // Positive authored recharge minutes become whole simulation frames.
+        crc.append(stringUtils.binaryStringToUint8Array("|positive-superweapon-recharge-frames-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v32:" + this.getNpatchEdition()));

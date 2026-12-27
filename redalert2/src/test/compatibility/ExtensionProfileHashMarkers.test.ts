@@ -31,7 +31,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             [["phobos-0.4.0.2","phobos-include"],[inc,ph,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,vars]],
             [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,vars]],
         ];
-        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|active-generated-crate-checkpoint-v2","|transport-destroy-queue-v1","|trigger-reference-case-v1","|player-ground-transport-approach-v1","|self-healing-cadence-v1","|attached-animation-regeneration-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
+        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|active-generated-crate-checkpoint-v2","|transport-destroy-queue-v1","|trigger-reference-case-v1","|player-ground-transport-approach-v1","|self-healing-cadence-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1",...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(markers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
@@ -75,6 +75,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|player-ground-transport-approach-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|self-healing-cadence-v1")));
             expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|attached-animation-regeneration-v1")));
+            expect(hash).not.toBe(crc(prefix,markers.filter(m=>m!=="|positive-superweapon-recharge-frames-v1")));
             return hash;});
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
