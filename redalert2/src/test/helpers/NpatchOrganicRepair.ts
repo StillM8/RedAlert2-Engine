@@ -11,11 +11,11 @@ import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;damagedGarage?:boolean;repairSpread?:number;}
+export interface OrganicRepairOptions {edition?:NpatchEdition;ordinary?:boolean;mode?:number;aresMode?:boolean;damagedGarage?:boolean;repairSpread?:number;airport?:boolean;airportOwner?:"Blue"|"Azure"|"Amber";repairEngineer?:boolean;}
 /** Real paid authored vehicles and infantry, actual loading, and direct
  * player repair orders. Targets start with authored map damage and identical
  * armor; neither their health nor the selected IFV slot is assigned by tests. */
-export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false,damagedGarage=false,repairSpread=0}:OrganicRepairOptions={}){
+export function startOrganicRepair({edition="extended-169",ordinary=false,mode=1,aresMode=false,damagedGarage=false,repairSpread=0,airport=false,airportOwner="Blue",repairEngineer=true}:OrganicRepairOptions={}){
     const cfg=rules.clone(),graphics=art.clone(),hostName=ordinary?"MENDER":"FIELDVAN";
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.15
@@ -55,7 +55,7 @@ Owner=Indigo,Ochre
 Speed=6
 Sight=5
 Size=1
-Engineer=yes
+Engineer=${repairEngineer?"yes":"no"}
 IFVMode=${mode}
 MovementZone=Infantry
 Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
@@ -161,6 +161,47 @@ AA=no
 Track=100%
 Wheel=100%
 Foot=100%`));
+    if(airport)cfg.mergeWith(new IniFile(`[MultiplayerDialogSettings]
+AlliesAllowed=yes
+[General]
+FlightLevel=256
+[BuildingTypes]
+3=PAD
+4=ALT
+[PAD]
+Strength=500
+Owner=Indigo,Ochre
+Sight=20
+Helipad=yes
+NumberOfDocks=1
+[ALT]
+Strength=500
+Owner=Indigo,Ochre
+Sight=20
+Helipad=yes
+NumberOfDocks=1
+[AircraftTypes]
+0=FIGHTER
+[FIGHTER]
+Strength=200
+Armor=steel
+Owner=Indigo,Ochre
+Sight=12
+Speed=16
+ROT=15
+Landable=yes
+AirportBound=yes
+Fighter=yes
+Dock=PAD,ALT
+MovementZone=Fly
+Locomotor={4A582746-9839-11d1-B709-00A024DDAFD1}
+SpeedType=Winged
+MoveToShroud=yes
+IsSelectableCombatant=yes
+CanPassiveAquire=no
+[Clear]
+Winged=100%`));
+    if(airport)graphics.mergeWith(new IniFile("[FIGHTER]\nVoxel=yes\n[PAD]\nFoundation=1x1\nDockingOffset0=0,0,0\n[ALT]\nFoundation=1x1\nDockingOffset0=0,0,0"));
     graphics.mergeWith(new IniFile("[GARAGE]\nFoundation=3x2\n[BARRACK]\nFoundation=2x2\n[FIELDVAN]\nVoxel=yes\n[MENDER]\nVoxel=yes\n[HUSK]\nVoxel=yes\n[PLATE]\nVoxel=yes\n[RIDER]"));
     const map=new MapFile().fromString(`[Basic]
 Name=Authored organic direct IFV repair
@@ -177,18 +218,22 @@ Theater=SNOW
 [Waypoints]
 0=19019
 1=30026
+${airportOwner==="Azure"?"2=24026":""}
 [Structures]
 0=Blue,DEPOT,256,18,19,0,None,0,0,1,Guard,0,0,0,0,0
 1=Blue,GARAGE,${damagedGarage?128:256},23,19,0,None,0,0,1,Guard,0,0,0,0,0
 2=Blue,BARRACK,256,20,22,0,None,0,0,1,Guard,0,0,0,0,0
 3=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
+${airport?`4=${airportOwner},PAD,256,22,26,0,None,0,0,1,Guard,0,0,0,0,0\n5=${airportOwner},ALT,256,27,23,0,None,0,0,1,Guard,0,0,0,0,0`:""}
+${airportOwner==="Azure"?"6=Azure,DEPOT,256,24,27,0,None,0,0,1,Guard,0,0,0,0,0":""}
 [Units]
 0=Blue,HUSK,128,26,24,0,Guard,None,0,0,0,0,0,0
 1=Blue,PLATE,128,28,21,0,Guard,None,0,0,0,0,0,0
 2=Blue,HUSK,128,27,26,0,Guard,None,0,0,0,0,0,0
 3=Amber,HUSK,256,29,25,0,Guard,None,0,0,0,0,0,0
+${airport?`[Aircraft]\n0=${airportOwner},FIGHTER,128,22,25,0,None,None,0,0,0,Guard,None,0`:""}
 `);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics);
+    const {game,local,actions,turns,factory,queue}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics,airportOwner==="Azure");
     const unit=(name:string)=>local.getOwnedObjects(true).find(o=>o.name===name);
     const garage=unit("GARAGE")!,husks=local.getOwnedObjects(true).filter(o=>o.name==="HUSK").sort((a,b)=>a.id-b.id),husk=husks[0],forcedHusk=husks[1],plate=unit("PLATE")!,enemy=game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="HUSK")!;
     const produced:{name:string;id:number;value:number;tick:number}[]=[],shots:{name:string;tick:number}[]=[],impacts:{wh:string;at:number[];tick:number}[]=[];
@@ -253,7 +298,7 @@ Theater=SNOW
             }
             return {initial,defaultMode,booked,organic,forced,normal,unloaded,standardAttack,produced};
         };
-        return {game,actions,step,wait,garage,plate,host,shots,impacts,produced,initial,booked,exercise,beginTrace,getTrace,dispose(){turns.dispose();game.dispose();}};
+        return {game,actions,turns,factory,queue,step,wait,garage,plate,host,shots,impacts,produced,initial,booked,exercise,beginTrace,getTrace,unit,dispose(){turns.dispose();game.dispose();}};
     }catch(e){turns.dispose();game.dispose();throw e;}
 }
 

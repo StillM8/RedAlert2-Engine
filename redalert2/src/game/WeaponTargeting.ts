@@ -1,3 +1,4 @@
+import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { penetratesShield, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
 import type { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
@@ -19,6 +20,10 @@ interface GameObject {
         natural?: boolean;
         unnatural?: boolean;
         spawned?: boolean;
+        missileSpawn?: boolean;
+        airportBound?: boolean;
+        fighter?: boolean;
+        landable?: boolean;
         organic?: boolean;
         naval?: boolean;
         speedType?: SpeedType;
@@ -29,6 +34,7 @@ interface GameObject {
     stance?: StanceType;
     tileElevation?: number;
     phobosShieldTrait?: PhobosShieldTrait;
+    traits?: { find<T>(trait: new (...args: any[]) => T): T | undefined };
     healthTrait?: {
         health: number;
     };
@@ -43,7 +49,8 @@ interface GameObject {
     parasiteableTrait?: {
         isInfested(): boolean;
     };
-    gunnerTrait?: unknown;
+    gunnerTrait?: { getIfvMode?(): {mode:number} | undefined };
+    primaryWeapon?: {rules?:WeaponRules};
     transportTrait?: { units: readonly unknown[] };
     mindControllableTrait?: any;
     mindControllerTrait?: { canCapturePhobos?(target: any, edition: string | undefined): boolean };
@@ -130,7 +137,8 @@ export class WeaponTargeting {
                 alliances?.areFriendly(target, this.gameObject) &&
                 target.healthTrait && (target.healthTrait.health < 100 || (target.phobosShieldTrait?.needsRepair() &&
                     !penetratesShield(this.warheadRules, target.phobosShieldTrait.definition))) &&
-                this.gameObject.isAircraft() === target.isAircraft()));
+                (this.gameObject.isAircraft() === target.isAircraft() ||
+                    this.canRepairNpatchDockedFighter(target, alliances))));
         }
         else {
             if (this.gameObject.rules.attackCursorOnFriendlies || this.warheadRules.bombDisarm) {
@@ -176,6 +184,25 @@ export class WeaponTargeting {
         }
         this.targetChecks.push((target, context) => this.canTargetZone(target, context));
         if(this.phobosEffectFilter)this.targetChecks.push(target=>this.canApplyPhobosEffectFilter(target));
+    }
+    /** #169 B36: occupied repair IFVs may service a real fighter at its
+     * airfield. Merely being on the ground or reserving a pad is insufficient;
+     * all ordinary negative-damage, eligibility and projectile checks remain. */
+    private canRepairNpatchDockedFighter(target: GameObject, game?: AllianceSystem): boolean {
+        if (game?.rules?.npatchEdition !== "extended-169" ||
+            !this.gameObject.isVehicle() || !this.gameObject.gunnerTrait ||
+            !this.gameObject.transportTrait?.units.length ||
+            !target.isAircraft() || target.zone !== ZoneType.Ground ||
+            !target.rules.fighter || !target.rules.airportBound || !target.rules.landable ||
+            target.rules.missileSpawn || target.rules.spawned) return false;
+        const passenger = this.gameObject.transportTrait.units[0] as
+            {rules?:{engineer?:boolean;ifvMode?:number}} | undefined;
+        if (!passenger?.rules?.engineer || !Number.isInteger(passenger.rules.ifvMode) ||
+            this.gameObject.gunnerTrait.getIfvMode?.()?.mode !== passenger.rules.ifvMode ||
+            this.gameObject.primaryWeapon?.rules !== this.weaponRules) return false;
+        const dock = target.traits?.find(DockableTrait)?.dock;
+        return !!dock?.helipadTrait && dock.isSpawned && !dock.isDestroyed && !dock.isDisposed &&
+            dock.owner === target.owner && dock.dockTrait?.occupiesDockTile(target) === true;
     }
     canApplyPhobosMindControlCapacity(target?: GameObject, game?: {rules?: {phobosEdition?: string}}): boolean {
         return !this.warheadRules.mindControl || !!this.warheadRules.mindControlPermanent ||
