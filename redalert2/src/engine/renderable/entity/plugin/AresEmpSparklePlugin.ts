@@ -35,7 +35,10 @@ export class AresEmpSparklePlugin {
             this.endSparkle();
             return;
         }
-        const isUnderEmp = this.empTrait?.isActive?.() === true;
+        // The EMP counter can already be running during construction or
+        // unloading without actual paralysis. The documented sparkle
+        // follows the applied deactivation, not that pending counter.
+        const isUnderEmp = this.empTrait?.isDeactivated?.() === true;
         if (isUnderEmp === this.wasUnderEmp) {
             return;
         }

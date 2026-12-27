@@ -183,8 +183,9 @@ export function resolveAresEmpSparkleAnimation(
 ): string | undefined {
     const authored = typeSparkles?.trim();
     if (authored) {
-        return authored;
+        // An explicit opt-out is authoritative, not a missing type value.
+        return /^none$/i.test(authored) ? undefined : authored;
     }
     const fallback = globalSparkles?.trim();
-    return fallback ? fallback : undefined;
+    return fallback && !/^none$/i.test(fallback) ? fallback : undefined;
 }

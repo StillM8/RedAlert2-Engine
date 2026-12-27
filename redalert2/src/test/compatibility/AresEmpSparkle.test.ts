@@ -28,6 +28,12 @@ describe("Ares EMP sparkle", () => {
         expect(resolveAresEmpSparkleAnimation("  ", "  ")).toBeUndefined();
     });
 
+    test("explicit none opts out instead of looking up art or falling through to the general setting", () => {
+        expect(resolveAresEmpSparkleAnimation(" nOnE ", "GLOBAL")).toBeUndefined();
+        expect(resolveAresEmpSparkleAnimation(undefined, " NONE ")).toBeUndefined();
+        expect(resolveAresEmpSparkleAnimation("MYSPA", "none")).toBe("MYSPA");
+    });
+
     test("the authored case is kept, because the animation name is a file name", () => {
         expect(resolveAresEmpSparkleAnimation("MySparkle", undefined)).toBe("MySparkle");
     });
