@@ -878,7 +878,7 @@
         "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
         "notes": "NPatchExtended169RadarDemolition.md",
         "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
-        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
+        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
         "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
       }
     },
@@ -894,7 +894,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
+        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -943,7 +943,15 @@
       "item": "Organic naval repair admission",
       "acceptance": "Check squid/dolphin class restrictions on shipyard repair.",
       "area": "repair",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNavalRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-naval-repair.ts",
+        "notes": "NPatchExtended169OrganicNavalRepair.md",
+        "scope": "Actual implicit/explicit naval organic Water/Float Ship repair by dedicated UnitRepair shipyard refused before berth reservation, no fallback MoveTask/paid healing; actual submerged control and ordinary move after refusal; stock, conventional mechanical naval and ordinary organic land paid repairs, nonrepair naval named dock unchanged.",
+        "candidateRevision": "3b5b6852545620ba50a2ac8d3f705c34837b3097",
+        "limitation": "Explicit #169 dedicated organic naval repair only; arbitrary amphibious/mixed repair/reload/helipad, retail footprint, active docking checkpoint and native behavior remain unqualified."
+      }
     },
     {
       "id": "B32",
@@ -1015,7 +1023,7 @@
         "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
         "notes": "NPatchExtended169DockedFighterRepair.md",
         "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
-        "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028",
+        "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9",
         "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
       }
     },
@@ -1434,7 +1442,15 @@
       "item": "Verses small percentages",
       "acceptance": "Exercise force-fire, retaliate and autonomous acquire separately at 0/1/2%; no conflation.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/ArmorVersesModes.test.ts",
+        "browser": "redalert2/scripts/qualify-armor-verses-modes.ts",
+        "notes": "ArmorVersesIndependentFlags.md",
+        "scope": "Evidence-only 24 actual ordinary standard steel array 0/1/2/3% × force-fire/retaliation/passive acquisition × stock/#169; exact HP and real event/hash samples byte-identical baseline/candidate. Shared Ares named custom armor flag ordering fix separately measured and fingerprinted.",
+        "candidateRevision": "859aad9196140c006d7739fe7bb952dfbde7d7c0",
+        "limitation": "No NPatch runtime change for B67; custom armor/manual permutations separate bounded Ares evidence, complex multiweapon acquisition, unknown inherited aliases, arbitrary checkpoints and native not qualified."
+      }
     },
     {
       "id": "B68",
@@ -1733,14 +1749,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 69,
+    "scoped-test-candidate": 71,
     "shared-route-unqualified": 0,
-    "unqualified": 55
+    "unqualified": 53
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "638ecd51a75110c76c900a76da0296e971288028"
+  "candidateRevision": "4d7ac56351780425d51b40d4359c5ea0dae505e9"
 }
