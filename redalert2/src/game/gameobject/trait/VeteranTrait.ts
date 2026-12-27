@@ -3,7 +3,6 @@ import { fnv32aStrings } from '@/util/math';
 import { NotifyTargetDestroy } from '@/game/trait/interface/NotifyTargetDestroy';
 import { UnitPromoteEvent } from '@/game/event/UnitPromoteEvent';
 import { VeteranAbility } from '@/game/gameobject/unit/VeteranAbility';
-import { SelfHealingTrait } from './SelfHealingTrait';
 import { CloakableTrait } from './CloakableTrait';
 import { ArmedTrait } from './ArmedTrait';
 import { SensorsTrait } from './SensorsTrait';
@@ -255,11 +254,6 @@ export class VeteranTrait implements NotifyTargetDestroy {
         this.gameObject.armedTrait?.toggleEliteWeapons?.(this.veteranLevel === VeteranLevel.Elite);
     }
     private handlePromotion(gameObject: GameObject, gameManager: GameManager, propagatePassengers = true, silent = false, flash = true): void {
-        if (this.hasVeteranAbility(VeteranAbility.SELF_HEAL)) {
-            if (!gameObject.traits.find(SelfHealingTrait)) {
-                gameManager.addObjectTrait(gameObject, new SelfHealingTrait());
-            }
-        }
         if (this.hasVeteranAbility(VeteranAbility.CLOAK)) {
             if (!gameObject.cloakableTrait) {
                 gameObject.cloakableTrait = new CloakableTrait(

@@ -1,3 +1,4 @@
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { Building } from "@/game/gameobject/Building";
 import { Terrain } from "@/game/gameobject/Terrain";
@@ -233,6 +234,12 @@ export class ObjectFactory {
             gameObject.traits.add(gameObject.aresVeteranAbilityTrait);
             if (gameObject.rules.selfHealing) {
                 gameObject.traits.add(new SelfHealingTrait());
+            } else if (gameObject.rules.trainable && (
+                gameObject.rules.veteranAbilities?.has(VeteranAbility.SELF_HEAL) ||
+                gameObject.rules.eliteAbilities?.has(VeteranAbility.SELF_HEAL))) {
+                // Factory-install the dormant ability so a cold checkpoint can
+                // restore rank and active timers without replaying a promotion.
+                gameObject.traits.add(new SelfHealingTrait(true));
             }
             gameObject.invulnerableTrait = new InvulnerableTrait();
             gameObject.traits.add(gameObject.invulnerableTrait);

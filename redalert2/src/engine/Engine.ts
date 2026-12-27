@@ -620,6 +620,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|trigger-reference-case-v1"));
         // Exact replay-known stationary first player ground boarding can resume its approach.
         crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
+        // Self-healing intervals and combat delay now affect deterministic checkpoints.
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-cadence-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v31:" + this.getNpatchEdition()));

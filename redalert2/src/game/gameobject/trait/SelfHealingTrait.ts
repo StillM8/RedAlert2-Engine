@@ -1,3 +1,5 @@
+import { fnv32aStrings } from "@/util/math";
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifyDamage } from './interface/NotifyDamage';
 import { GameSpeed } from '@/game/GameSpeed';
@@ -5,7 +7,7 @@ import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
 import {
-    selectAresPromotableValue,
+    parseAresSelfHealingRules, selectAresPromotableValue,
     type AresSelfHealingRules,
 } from '@/extensions/ares/AresTechnoUnitRules';
 
@@ -14,7 +16,8 @@ import {
  * frames per second, so a minute is 900 frames. Antares converts every
  * "minutes" style duration into frames with this factor.
  */
-export const ARES_FRAMES_PER_MINUTE = 900;
+export const ARES_FRAMES_PER_MINUTE = GameSpeed.BASE_TICKS_PER_SECOND * 60;
+const retailDefaults = parseAresSelfHealingRules({ entries: new Map() });
 
 /**
  * Self-healing, extended with the Antares 3.0p1 `SelfHealing.*` family.
@@ -37,12 +40,30 @@ export const ARES_FRAMES_PER_MINUTE = 900;
  * full) is what happens when no Antares key is authored.
  */
 export class SelfHealingTrait {
+    constructor(private readonly requiresVeteranAbility = false) {}
     private cooldownTicks: number = 0;
     /**
      * Frames the unit must stay out of combat before it may heal again.
      * Counted down on every tick, exactly like Antares' combat timer.
      */
     private combatTicks: number = 0;
+    readonly deterministicStateKey: string = "self-healing";
+    captureState() {
+        return { version: 1, cooldownTicks: this.cooldownTicks, combatTicks: this.combatTicks };
+    }
+    restoreState(value: unknown): void {
+        const s = value as ReturnType<SelfHealingTrait["captureState"]> | null;
+        if (!s || s.version !== 1 || !Number.isSafeInteger(s.cooldownTicks) || s.cooldownTicks < 0 ||
+            !Number.isSafeInteger(s.combatTicks) || s.combatTicks < 0) {
+            throw new Error("Invalid self-healing timers");
+        }
+        this.cooldownTicks = s.cooldownTicks;
+        this.combatTicks = s.combatTicks;
+    }
+    getHash(): number {
+        if (!this.cooldownTicks && !this.combatTicks) return 0;
+        return fnv32aStrings(["self-healing", this.cooldownTicks, this.combatTicks]);
+    }
     [NotifyDamage.onDamage](gameObject: GameObject, world: World): void {
         const rules = this.resolveRules(gameObject);
         if (!rules) {
@@ -70,7 +91,9 @@ export class SelfHealingTrait {
             return;
         }
         if (this.cooldownTicks <= 0) {
-            this.cooldownTicks = this.computeCooldownTicks(world, rules);
+            const interval = this.computeCooldownTicks(world, rules);
+            if (!interval) return; // no usable cadence; never turn a disabled rate into free healing
+            this.cooldownTicks = interval - 1;
             this.heal(gameObject, world, rules);
         }
         else {
@@ -86,8 +109,9 @@ export class SelfHealingTrait {
         const rate = rules.rate !== undefined
             ? rules.rate
             : world.rules.general.repair.repairRate;
-        const minutes = Number.isFinite(rate) && rate > 0 ? rate : 0;
-        return Math.max(1, Math.floor(GameSpeed.BASE_TICKS_PER_SECOND * minutes * 60));
+        if (!Number.isFinite(rate) || rate <= 0) return 0;
+        const minutes = rate;
+        return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(ARES_FRAMES_PER_MINUTE * minutes)));
     }
     private heal(gameObject: GameObject, world: World, rules: AresSelfHealingRules): void {
         const healthTrait = gameObject.healthTrait;
@@ -101,7 +125,7 @@ export class SelfHealingTrait {
             return;
         }
         const percent = selectAresPromotableValue(rules.max, rank);
-        const cap = Math.min(maxHitPoints, Math.max(1, Math.floor(percent * maxHitPoints) + 1));
+        const cap = Math.min(maxHitPoints, Math.max(0, Math.floor(percent * maxHitPoints)));
         const current = healthTrait.getHitPoints();
         if (current >= cap) {
             return;
@@ -116,10 +140,10 @@ export class SelfHealingTrait {
         return VeteranLevel.None;
     }
     private resolveRules(gameObject: GameObject): AresSelfHealingRules | undefined {
+        if (this.requiresVeteranAbility && !(gameObject as any).veteranTrait?.hasVeteranAbility(VeteranAbility.SELF_HEAL)) return undefined;
         const rules = (gameObject.rules as any)?.aresUnit?.selfHealing as AresSelfHealingRules | undefined;
-        if (!rules) {
-            return undefined;
-        }
-        return rules;
+        // Vanilla SelfHealing=yes has no Ares section at all; use the same
+        // documented amount, full-health cap and General.RepairRate fallback.
+        return rules ?? retailDefaults;
     }
 }
