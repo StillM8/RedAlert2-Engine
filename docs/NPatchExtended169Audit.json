@@ -1213,7 +1213,14 @@
       "item": "Squid-owner defeat release",
       "acceptance": "Release grabbed ship when squid owner's assets are eliminated.",
       "area": "movement",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSquidDefeatRelease.test.ts",
+        "notes": "NPatchExtended169SquidDefeatRelease.md",
+        "scope": "Evidence-only actual three-house short-game defeat after hostile destruction and sole KeepAlive sale, owned limbo parasite destroyed once and naval host clears by same tick end; fresh move reaches water destination, stock and long game controls.",
+        "candidateRevision": "30ee0e52e55b6d9741f1b1558b1636bf163879e5",
+        "limitation": "Existing ordinary dead-parasite route, no production change. Native timing, other independent disable states, active infestation save and retail/client parity unqualified."
+      }
     },
     {
       "id": "B59",
@@ -1301,7 +1308,15 @@
       "item": "Engineer breaks mind control",
       "acceptance": "Capture controlled building and remove prior mind link.",
       "area": "ownership",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEngineerMindBuilding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-engineer-mind-building.ts",
+        "notes": "NPatchExtended169EngineerMindBuilding.md",
+        "scope": "Actual explicit-susceptible #169 temporary building control opt-in; genuine engineer capture detaches temporary link, previous controller death cannot reverse capture; normal release, damage-only and slot reuse, strict independent linked/detached continuation and stock/immune/permanent controls.",
+        "candidateRevision": "b7f45a56b28cb9d760aaf101f4479748f4c51722",
+        "limitation": "Narrow opt-in valid false immunity, successful ordinary engineer capture only. Other factory/garrison/tunnel combinations, native, arbitrary ownership rollback and full save UI unqualified."
+      }
     },
     {
       "id": "B69",
@@ -1576,14 +1591,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 53,
+    "scoped-test-candidate": 55,
     "shared-route-unqualified": 0,
-    "unqualified": 71
+    "unqualified": 69
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "3e5ed9317873e81a048e2c4d2dfea8de7ea31571"
+  "candidateRevision": "0d8c01e823a2317dc427ad1fb9869c47f9f0fbc5"
 }
