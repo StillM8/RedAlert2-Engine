@@ -92,3 +92,42 @@ test("campaign score requires its existing image and palette pair before fallbac
         expect(rendered).toBe(3);
     }finally{await screen.onLeave();run.dispose();(Engine as any).vfs=before;}
 });
+
+test("explicit mission palette is an independent pair and never recolors ordinary stock score art",async()=>{
+    const before=Engine.vfs;
+    const authored=new IniFile(overlay.toString()+"\nCampaignScore.Palette=fixture-campaign.pal\n");
+    const missionRun=startBranchingCampaign(undefined,undefined,1,s=>s,{edition:"none",rulesOverlay:authored});
+    const matchRun=terminalSkirmish(false,true,authored,true);
+    let selected:any,buttons:any[]=[];
+    const screen=new ScoreScreen({get:(key:string)=>key},{render(node:any){
+        const sprite=node.props.children.find((n:any)=>n?.type==="sprite");
+        selected=sprite?{image:sprite.props.image,palette:sprite.props.palette}:null;return [{}];
+    }},undefined,undefined,{catalog:campaignCatalog});
+    screen.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,
+        hideSidebarButtons:noop,setSidebarButtons:(b:any[])=>buttons=b});
+    try{
+        missionRun.select("alternate");missionRun.step(100);
+        while(matchRun.game.status!==2&&matchRun.game.currentTick<100)matchRun.turns.doGameTurn(0);
+        const launch=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"});
+        const enter=async(files:string[],campaign=true)=>{
+            const vfs=new VirtualFileSystem(undefined,{info:noop,warn:noop,error:noop}),archive=new MemArchive();
+            for(const n of files)archive.addFile(VirtualFile.fromBytes(n.endsWith(".pal")?
+                paletteForIndex(2,[12,34,56]):shpScreen(2,2,2),n));
+            vfs.addArchive(archive,"synthetic-score-explicit-pairs.mix");(Engine as any).vfs=vfs;
+            const run=campaign?missionRun:matchRun;
+            await screen.onEnter({game:run.game,localPlayer:run.local,singlePlayer:true,tournament:false,
+                ...(campaign?{campaignLaunch:launch,campaignState:run.game.getCampaignState()}: {})});
+            expect(buttons[0].label).toBe(campaign?"GUI:NextMission":"GUI:Continue");await screen.onLeave();return selected;
+        };
+        const mission=["fixture-mission.shp","fixture-campaign.pal"];
+        const ordinary=["fixture-match.shp","fixture-score.pal"];
+        const fallback=["mpascrnl.shp","mpascrn.pal"];
+        expect(await enter([...mission,...ordinary])).toEqual({image:mission[0],palette:mission[1]});
+        expect(await enter(mission)).toEqual({image:mission[0],palette:mission[1]});
+        expect(await enter([mission[0],...ordinary])).toEqual({image:ordinary[0],palette:ordinary[1]});
+        expect(await enter([mission[0],...fallback])).toEqual({image:fallback[0],palette:fallback[1]});
+        expect(await enter([mission[0]])).toBeNull();
+        expect(await enter([mission[1],...ordinary])).toEqual({image:ordinary[0],palette:ordinary[1]});
+        expect(await enter([...mission,...ordinary],false)).toEqual({image:ordinary[0],palette:ordinary[1]});
+    }finally{await screen.onLeave();missionRun.dispose();matchRun.dispose();(Engine as any).vfs=before;}
+});

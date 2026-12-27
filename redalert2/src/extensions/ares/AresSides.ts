@@ -94,6 +94,7 @@ export interface MultiplayerScorePresentation {
  */
 export interface CampaignScorePresentation {
     background?: string;
+    palette?: string;
     transition?: string;
     underParTheme?: string;
     overParTheme?: string;
@@ -216,7 +217,7 @@ export function resolveSidePresentation(
 /**
  * Resolves Ares' per-side campaign score assets.
  *
- * Antares reads `CampaignScore.Background`, `CampaignScore.Transition` and
+ * Antares reads `CampaignScore.Background`, `CampaignScore.Palette`, `CampaignScore.Transition` and
  * the under-par/over-par themes from the `[Sides]` section.
  */
 export function resolveCampaignScorePresentation(
@@ -224,7 +225,7 @@ export function resolveCampaignScorePresentation(
 ): CampaignScorePresentation | undefined {
     const campaignScore = side?.campaignScore;
     if (!campaignScore) return undefined;
-    if (!campaignScore.background && !campaignScore.transition &&
+    if (!campaignScore.background && !campaignScore.palette && !campaignScore.transition &&
         !campaignScore.underParTheme && !campaignScore.overParTheme) {
         return undefined;
     }

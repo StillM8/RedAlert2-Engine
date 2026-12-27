@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IniSection } from "@/data/IniSection";
+import { resolveCampaignScorePresentation } from "@/extensions/ares/AresSides";
 import {
     parseAresCampaignScoreRules,
     parseAresCountryFileRules,
@@ -55,6 +56,17 @@ describe("Ares side and country extensions", () => {
         expect(rules?.transition).toBe("SCORETR.SHP");
         expect(rules?.underParTheme).toBe("SCORE");
         expect(rules?.overParTheme).toBe("SCORE2");
+    });
+
+    test("campaign score palette is distinct, trimmed, case-insensitive and optional", () => {
+        const section = new IniSection("GDI");
+        section.set("cAMPaignScore.PalETte", "  CAMPAIGN-ONLY.PAL  ");
+        const campaignScore = parseAresCampaignScoreRules(section);
+        expect(campaignScore?.palette).toBe("CAMPAIGN-ONLY.PAL");
+        expect(resolveCampaignScorePresentation({campaignScore} as any)?.palette).toBe("CAMPAIGN-ONLY.PAL");
+        const blank = new IniSection("GDI");
+        blank.set("CampaignScore.Palette", "   ");
+        expect(parseAresCampaignScoreRules(blank)).toBeUndefined();
     });
 
     test("the observer and taunt files are read", () => {

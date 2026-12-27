@@ -15,18 +15,22 @@ try{
     await context.routeWebSocket("**/*",r=>{blocked.push(r.url());r.close();});
     const cases=[["stock","all","match"],["lan","all","match"],["campaign","all","mission"],
         ["campaign","no-mission","match"],["stock","no-match","fallback"],["stock","fallback","fallback"],["stock","none",null],
-        ["campaign","no-palette","fallback"],["campaign","mission-only",null],["stock","no-palette","fallback"]];
+        ["campaign","no-palette","fallback"],["campaign","mission-only",null],["stock","no-palette","fallback"],
+        ["campaign","all","mission","distinct"],["campaign","no-palette","mission","distinct"],
+        ["campaign","all","match","missing"],["campaign","no-palette","fallback","missing"],
+        ["campaign","mission-only",null,"missing"],["campaign","no-mission","match","distinct"],
+        ["stock","all","match","distinct"],["lan","all","match","distinct"]];
     const failures:string[]=[];
-    for(const [kind,mode,expected] of cases){
+    for(const [kind,mode,expected,choice="legacy"] of cases){
         const p=await context.newPage();p.on("pageerror",e=>errors.push(String(e)));
         await p.goto(origin);await p.waitForFunction(()=>typeof(window as any).runCampaignScoreBackground==="function");
         try{
-            const r=await p.evaluate(([k,m])=>(window as any).runCampaignScoreBackground(k,m),[kind,mode]);
+            const r=await p.evaluate(([k,m,p])=>(window as any).runCampaignScoreBackground(k,m,p),[kind,mode,choice]);
             console.log(JSON.stringify({expected,...r}));
             const names:any={match:"authored-match.shp",mission:"authored-mission.shp",fallback:"mpascrnl.shp"};
             assert.equal(r.selected?.image??null,expected?names[expected]:null);
-            assert.equal(r.selected?.palette??null,expected==="fallback"?"mpascrn.pal":expected?"authored-score.pal":null);
-            for(const k of ["match","mission","fallback"])assert.equal(r.pixels.count[k],expected===k?24*16:0);
+            assert.equal(r.selected?.palette??null,expected==="fallback"?"mpascrn.pal":expected==="mission"&&choice==="distinct"?"authored-campaign.pal":expected?"authored-score.pal":null);
+            for(const k of ["match","mission","fallback","wrong"])assert.equal(r.pixels.count[k],expected===k?24*16:0);
             assert.equal(r.pixels.error,0);assert.equal(r.gameCampaign,kind==="campaign");assert.equal(r.text,"Victory!");
             if(kind==="campaign"){
                 assert.deepEqual(r.buttons,["GUI:NextMission"]);assert.equal(r.rootDestination.map,"river.map");assert.equal(r.menuDestination,null);
@@ -35,8 +39,9 @@ try{
             }
             if(kind==="stock")assert.equal(r.roster,"1/1");
             if(kind==="lan")assert.equal(r.roster,"2/0");
+            assert.equal(r.actualMetadata.palette,choice==="legacy"?null:"authored-campaign.pal");
             assert.equal(r.left,kind==="lan"?1:0);assert.equal(r.reports,kind==="lan"?1:0);
-        }catch(e){failures.push(kind+"/"+mode+": "+String(e));console.log(JSON.stringify({kind,mode,error:String(e)}));}
+        }catch(e){failures.push(kind+"/"+mode+"/"+choice+": "+String(e));console.log(JSON.stringify({kind,mode,choice,error:String(e)}));}
         await p.close();
     }
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);assert.deepEqual(failures,[]);

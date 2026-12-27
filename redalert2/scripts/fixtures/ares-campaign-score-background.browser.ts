@@ -3,8 +3,6 @@ import { Engine } from "@/engine/Engine";
 import { GAME_PROFILES } from "@/engine/GameProfile";
 import { MemArchive } from "@/data/vfs/MemArchive";
 import { VirtualFile } from "@/data/vfs/VirtualFile";
-import { Palette } from "@/data/Palette";
-import { ShpFile } from "@/data/ShpFile";
 import { IniFile } from "@/data/IniFile";
 import { ScoreScreen } from "@/gui/screen/mainMenu/score/ScoreScreen";
 import { GameScreen } from "@/gui/screen/game/GameScreen";
@@ -20,16 +18,18 @@ import { createCampaignLaunch } from "@/campaign/CampaignSession";
 import { shpScreen,paletteForIndex } from "@/test/helpers/AuthoredSkirmishBackdrop";
 
 const noop=()=>{};
-const custom="authored-match.shp",customPal="authored-score.pal",mission="authored-mission.shp";
+const custom="authored-match.shp",customPal="authored-score.pal",mission="authored-mission.shp",missionPal="authored-campaign.pal";
 const fallback="mpascrnl.shp",fallbackPal="mpascrn.pal";
-const overlay=new IniFile(`[GDI]
+const overlayText=`[GDI]
 MultiplayerScore.Background=${custom}
 MultiplayerScore.Palette=${customPal}
-CampaignScore.Background=${mission}`);
-const colors={match:[240,16,12],mission:[28,72,228],fallback:[4,224,28]};
+CampaignScore.Background=${mission}`;
+type PaletteChoice="legacy"|"distinct"|"missing";
+const colors={match:[240,16,12],mission:[28,72,228],fallback:[4,224,28],wrong:[160,160,16]};
 const width=32,height=24,plateW=24,plateH=16;
 
-async function actualTerminal(kind:"stock"|"lan"|"campaign"){
+async function actualTerminal(kind:"stock"|"lan"|"campaign",choice:PaletteChoice){
+    const overlay=new IniFile(overlayText+(choice==="legacy"?"":"\nCampaignScore.Palette="+missionPal));
     const campaign=kind==="campaign",solo=kind!=="lan";
     const source=campaign ? startBranchingCampaign(undefined,undefined,1,s=>s,{edition:"none",rulesOverlay:overlay},true,false,true)
         : terminalSkirmish(false,solo,overlay,solo);
@@ -52,48 +52,47 @@ async function actualTerminal(kind:"stock"|"lan"|"campaign"){
     if(!route)throw Error("Terminal score route missing: "+kind);
     return {params:route.params,source,game,local,left,dispose(){game.onEnd.unsubscribe(handle);source.dispose();}};
 }
-async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only"){
+async function authoredAssets(mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only",choice:PaletteChoice){
     const vfs=await Engine.initVfs(undefined,console,GAME_PROFILES.yr);
     const archive=new MemArchive();
-    const images=new Map<string,ShpFile>(),palettes=new Map<string,Palette>();
     function addImage(name:string,index:number){
         const bytes=shpScreen(plateW,plateH,index);archive.addFile(VirtualFile.fromBytes(bytes,name));
-        images.set(name,ShpFile.fromVirtualFile(VirtualFile.fromBytes(bytes,name)));
     }
     function addPalette(name:string,index:number,rgb:readonly [number,number,number]){
         const bytes=paletteForIndex(index,rgb);archive.addFile(VirtualFile.fromBytes(bytes,name));
-        palettes.set(name,Palette.fromVirtualFile(VirtualFile.fromBytes(bytes,name)));
     }
-    // Because both score images use the authored multiplayer palette, add
-    // the two distinct indices to the same wholly synthetic palette.
-    const common=paletteForIndex(2,[60,4,3]);common.set([7,18,57],3*3);
+    // Keep legacy fixtures' two colors in the same authored palette.
+    const common=paletteForIndex(2,[60,4,3]);
+    // With the separate authored key, reusing ordinary palette index 3
+    // produces a conspicuously wrong yellow. The mission palette is blue.
+    common.set(choice==="legacy"?[7,18,57]:[40,40,4],3*3);
     if(mode!=="none"&&mode!=="mission-only"){
         addImage(fallback,4);addPalette(fallbackPal,4,[1,56,7]);
     }
     if(mode==="all"||mode==="no-mission"||mode==="no-match"){
         if(mode!=="no-match")addImage(custom,2);
         archive.addFile(VirtualFile.fromBytes(common,customPal));
-        palettes.set(customPal,Palette.fromVirtualFile(VirtualFile.fromBytes(common,customPal)));
     }
     if(mode==="no-palette")addImage(custom,2);
     if(mode==="all"||mode==="no-match"||mode==="no-palette"||mode==="mission-only")addImage(mission,3);
+    if(choice==="distinct")addPalette(missionPal,3,[7,18,57]);
     vfs.addArchive(archive,"authored-score-art.mix");
-    // Confirm selected assets exist in the real asset graph (renderer
-    // resources are decoded using the same authored bytes).
-    return {vfs,images,palettes,files:archive.listFiles()};
+    // Production Gui passes these lazy collections to JsxRenderer; the
+    // independently authored files are decoded directly from the real VFS.
+    return {vfs,images:Engine.images,palettes:Engine.palettes,files:archive.listFiles()};
 }
 function readPixels(renderer:any){
     const gl=renderer.getContext(),pixels=new Uint8Array(width*height*4);
     gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-    const count:Record<string,number>={match:0,mission:0,fallback:0};
+    const count:Record<string,number>={match:0,mission:0,fallback:0,wrong:0};
     for(let i=0;i<pixels.length;i+=4)for(const [name,rgb] of Object.entries(colors)){
         if(rgb.every((v,j)=>Math.abs(v-pixels[i+j])<=3))count[name]++;
     }
     return {count,error:gl.getError()};
 }
 
-(window as any).runCampaignScoreBackground=async(kind:"stock"|"lan"|"campaign",mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only")=>{
-    const live=await actualTerminal(kind),assets=await authoredAssets(mode);
+(window as any).runCampaignScoreBackground=async(kind:"stock"|"lan"|"campaign",mode:"all"|"no-mission"|"no-match"|"fallback"|"none"|"no-palette"|"mission-only",choice:PaletteChoice="legacy")=>{
+    const live=await actualTerminal(kind,choice),assets=await authoredAssets(mode,choice);
     const descriptor=live.local.country.sideDefinition;
     if(descriptor?.campaignScore?.background!==mission||descriptor?.multiplayerScoreBackground!==custom)
         throw Error("Authored side INI did not reach actual country: "+JSON.stringify(descriptor));
@@ -127,8 +126,8 @@ function readPixels(renderer:any){
         scene.create3DObject();scene.update(0);renderer.render(scene.getScene(),scene.getCamera());
         const pixels=readPixels(renderer),buttons=Array.from(nav.querySelectorAll("button")).map(b=>b.textContent);
         nav.querySelector("button")?.click();await score.onLeave();
-        return {kind,mode,selected,pixels,buttons,text:view.querySelector(".game-result")?.textContent,
+        return {kind,mode,choice,selected,pixels,buttons,text:view.querySelector(".game-result")?.textContent,
             rootDestination:rootDestination??null,menuDestination:menuDestination??null,reports,left:live.left,
-            gameCampaign:live.game.campaignMode,roster:live.game.gameOpts.humanPlayers.length+"/"+live.game.gameOpts.aiPlayers.filter(Boolean).length,files:assets.files,actualMetadata:{background:descriptor.campaignScore.background,match:descriptor.multiplayerScoreBackground}};
+            gameCampaign:live.game.campaignMode,roster:live.game.gameOpts.humanPlayers.length+"/"+live.game.gameOpts.aiPlayers.filter(Boolean).length,files:assets.files,actualMetadata:{background:descriptor.campaignScore.background,match:descriptor.multiplayerScoreBackground,palette:descriptor.campaignScore.palette??null}};
     }finally{scene.destroy();renderer.dispose();live.dispose();}
 };

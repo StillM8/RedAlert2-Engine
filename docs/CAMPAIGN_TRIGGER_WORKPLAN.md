@@ -1206,3 +1206,45 @@ Run from redalert2/:
 `bun test src/test/gui/CampaignScoreBackgroundIsolation.test.ts`
 and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
 No retail assets or audio, native rendering or live transport are used.
+
+### Honor explicitly authored Ares campaign score palette (Batch59)
+
+The [pinned Ares score screen documentation](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/sidescountries/scorescreens.txt) identifies
+`CampaignScore.Palette` as the palette for campaign score artwork, distinct
+from the ordinary multiplayer score palette. The engine's campaign score
+rules parser and presentation descriptor omitted that key. As a result
+even a complete authored mission image and separate palette were drawn
+using the ordinary score palette, and a mission image with its own valid
+palette could incorrectly be rejected when the ordinary palette was absent.
+
+The optional, case-insensitively parsed and trimmed campaign palette now
+flows through the actual side/country descriptor into ScoreScreen. Only
+its campaign background pair uses that explicit palette; ordinary matches
+continue using their own palette. If an explicitly requested campaign
+palette or its image is absent, select an existing complete ordinary
+pair, or no background if there is none. Do not reuse an unrelated palette
+for a missing mission pair. If the key is absent or blank, preserve the
+existing B57/B58 implicit palette behavior. The documented default
+campaign artwork/palette combinations, palette-only default background
+selection, transition/animation art and music remain outside this
+explicit authored-background scope. No simulation or replay format changed.
+
+The expanded browser qualification runs actual authored terminal games
+and production ScoreScreen with the real score table and continuation.
+The sprite uses the production Engine lazy resources over the authored
+in-memory VFS, SHP/palette decoders, JSX sprite renderer and WebGL. The
+ordinary palette's mission-image color index is deliberately yellow when
+separate mission palette metadata exists; only the distinct authored
+mission palette gives the correct 384 blue pixels. New cases cover both
+complete pairs, mission-pair-only admission when the ordinary palette is
+missing, explicitly missing mission palette with complete ordinary
+custom/fallback pairs or no pair, missing mission image, and stock/LAN
+palette isolation. All existing ten Batch57/58 controls stay in the same
+gate. Focused tests additionally exercise the palette-only parser and
+blank-key controls and actual score selection with independent pairs.
+
+Run from redalert2/:
+`bun test src/test/compatibility/AresSideExtensions.test.ts src/test/gui/CampaignScoreBackgroundIsolation.test.ts`
+and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-ares-campaign-score-background.ts`.
+All art is independently authored synthetic data. This is not a full
+retail campaign visual, native/platform or live-network qualification.

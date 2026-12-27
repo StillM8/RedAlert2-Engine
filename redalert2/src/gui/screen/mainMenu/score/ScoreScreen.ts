@@ -458,14 +458,16 @@ export class ScoreScreen extends MainMenuScreen {
         // A side can author both score backgrounds. The campaign image
         // must not override the ordinary skirmish/multiplayer presentation.
         const campaignBackground = campaign ? this.campaignScorePresentation?.background : undefined;
-        // The campaign image uses the same authored score palette. An
-        // image without that palette is not a renderable pair; let the
-        // ordinary complete pairs (or the score table alone) handle it.
+        // An explicitly authored campaign palette belongs to the campaign
+        // image, not the ordinary score image. Preserve the existing
+        // palette choice if omitted, and do not recolor an incomplete
+        // campaign pair with an unrelated ordinary/fallback palette.
+        const campaignPalette = this.campaignScorePresentation?.palette ?? scorePresentation.palette;
         const campaignBackgroundAvailable = campaignBackground
-            ? hasAssetPair(campaignBackground, scorePresentation.palette)
+            ? hasAssetPair(campaignBackground, campaignPalette)
             : false;
         const assets = campaignBackgroundAvailable
-            ? { img: campaignBackground!, pal: scorePresentation.palette }
+            ? { img: campaignBackground!, pal: campaignPalette }
             : customAssetsAvailable
                 ? { img: scorePresentation.image, pal: scorePresentation.palette }
                 : fallbackAssetsAvailable

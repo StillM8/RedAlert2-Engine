@@ -19,6 +19,8 @@ export interface AresSideBaseDefenseRules {
 export interface AresCampaignScoreRules {
     /** `CampaignScore.Background`: the campaign score screen background. */
     background?: string;
+    /** `CampaignScore.Palette`: palette authored for campaign score art. */
+    palette?: string;
     /** `CampaignScore.Transition`: the campaign score screen transition art. */
     transition?: string;
     /** `CampaignScore.UnderParTheme`: the theme used below par. */
@@ -151,13 +153,14 @@ export function parseAresCampaignScoreRules(
 ): AresCampaignScoreRules | undefined {
     if (!section) return undefined;
     const background = readAresString(section, "CampaignScore.Background");
+    const palette = readAresString(section, "CampaignScore.Palette");
     const transition = readAresString(section, "CampaignScore.Transition");
     const underParTheme = readAresString(section, "CampaignScore.UnderParTheme");
     const overParTheme = readAresString(section, "CampaignScore.OverParTheme");
-    if (!background && !transition && !underParTheme && !overParTheme) {
+    if (!background && !palette && !transition && !underParTheme && !overParTheme) {
         return undefined;
     }
-    return { background, transition, underParTheme, overParTheme };
+    return { background, palette, transition, underParTheme, overParTheme };
 }
 
 const COUNTRY_FILE_KEYS = [
