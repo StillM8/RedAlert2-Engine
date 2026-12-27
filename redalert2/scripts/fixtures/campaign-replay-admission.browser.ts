@@ -362,3 +362,86 @@ w.runDeferredIdentity=async()=>{
     result.directLegacy={game:!!screen.game,errors:[...errors]};closeLive(screen);
     return result;
 };
+
+// Checkpoint at the actual first playable boundary, before any input or
+// simulation update. Uses the same scoped asset adapters as runAdmission.
+w.runTickZeroCheckpoint=async()=>{
+    (Engine as any).unloadTheater=noop;
+    (MapSupport as any).check=(map:any,t:any,opts:any)=>validateCampaignMapSupport(map,t,opts.campaignSession);
+    (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
+    (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
+    const mounted=await deferredMount(67);
+    const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("zero-tick",{create:true});
+    manager=new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any));
+    const prefs=new Map<string,string>();
+    const localPrefs={getItem:(k:string)=>prefs.get(k),setItem:(k:string,v:string)=>{prefs.set(k,v);return true;},removeItem:(k:string)=>prefs.delete(k)};
+    const opts=campaignLaunchToGameScreenParams(mounted.launchDef,{playerName:"Guard",timestamp:42000,gameOptions:{gameSpeed:5}});
+    const open=async(mount:Awaited<ReturnType<typeof deferredMount>>,params:any)=>{
+        const screen:any=Object.create(GameScreen.prototype);
+        Object.assign(screen,deferredCommon(mount),{replayManager:manager,toastApi:{push:noop},loadUi:()=>({}),onGameStart:(_local:any,g:any)=>g.start(),localPrefs});
+        await screen.onEnter(params);if(!screen.game)throw Error(JSON.stringify(errors));return screen;
+    };
+    const read=(s:any)=>({...state(s.game),selection:s.game.getUnitSelection().captureState(),
+        records:s.replay.actionRecords.map((r:any)=>[r.tick,r.playerId,r.actionType,[...r.data]])});
+    const live=await open(mounted,opts);
+    const actor=live.game.world.getAllObjects().find((o:any)=>o.name==="MECHANIC"&&o.position.subCell===1);
+    live.game.getUnitSelection().addUnitsToGroup(4,[actor]);
+    const zero=read(live);
+    await live.saveGame(live.game);
+    const entry=(await manager.loadList())[0],saved=await manager.loadReplay(entry);
+    const result:any={zero,identity:saved.modHash,actor:actor.id,meta:{tick:saved.finishedTick,records:saved.actionRecords,
+        pending:(saved.extensionState as any).pendingSoloCampaignSelections??null,selection:(saved.worldState as any).selection,world:!!saved.worldState,extension:!!saved.extensionState}};
+    // Do not keep multiple actual GameScreens alive at once (their screen
+    // lifecycle shares cancellation and debug registrations).
+    live.game.getUnitSelection().selectGroup(4);
+    result.rows=[];
+    for(let i=0;i<8;i++){step(live,1);result.rows.push(read(live));}
+    closeLive(live);
+    const load=async(selected:any)=>{
+        const mount=await deferredMount(67);let routed:any;
+        const loader:any=Object.create(LoadGameScreen.prototype);
+        Object.assign(loader,{selectedSave:selected,replayManager:manager,strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+            messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>routed=p}});
+        errors.length=0;await loader.loadSelectedSave();if(!routed)throw Error(JSON.stringify(errors));
+        return open(mount,routed);
+    };
+    const cold=await load(entry);
+    result.before=read(cold);
+    // This is the same restore loop used by GameScreen.onGameStart, whose
+    // presentation-dependent entry is adapted above.
+    const resume=(screen:any)=>{let turns=0;while(screen.gameTurnMgr.isResuming()&&!screen.gameTurnMgr.getErrorState()&&screen.gameTurnMgr.doGameTurn(0))++turns;return turns;};
+    result.resumeTurns=resume(cold);result.restored=read(cold);
+    await cold.saveGame(cold.game);
+    cold.game.getUnitSelection().selectGroup(4);
+    result.coldRows=[];
+    for(let i=0;i<8;i++){step(cold,1);result.coldRows.push(read(cold));}
+    closeLive(cold);
+    // Exercise the actual replay selector/playback route at zero, including
+    // the prepared content identity on a freshly mounted shell.
+    const viewMount=await deferredMount(67);let replay:any;
+    const selector:any=Object.create(ReplaySelScreen.prototype);
+    Object.assign(selector,{engineVersion:appVersion,engineModHash:viewMount.shell,replayManager:manager,selectedReplay:entry,
+        strings,errorHandler:{handle:(e:any,msg:string)=>errors.push([String(e),msg])},
+        messageBoxApi:{show:(s:string)=>errors.push([s])},rootController:{goToScreen:(_s:any,p:any)=>replay=p.replay}});
+    await selector.loadSelectedReplay();if(!replay)throw Error(JSON.stringify(errors));
+    const viewer:any=Object.create(ReplayScreen.prototype);
+    Object.assign(viewer,deferredCommon(viewMount),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+    await viewer.onEnter({replay});
+    viewer.gameTurnMgr.doGameTurn(0);
+    result.viewer={...state(viewer.game),selection:viewer.game.getUnitSelection().captureState(),finished:viewer.gameTurnMgr.isFinished()};
+    await viewer.onLeave();
+    // Prove strict refusal on parseable, same-identity OPFS saves that previously
+    // skipped the restorers. A different group saved above makes mutation visible.
+    result.rejected=[];
+    for(const field of ["worldState","extensionState"] as const){
+        const altered=new Replay();altered.unserialize(saved.serialize());(altered[field] as any).version=987654;
+        altered.name="malformed-"+field;const id=await manager.saveReplay(altered,true);
+        const item=(await manager.loadList()).find(e=>e.id===id)!;
+        const refused=await load(item),before=read(refused);let error:string|undefined;
+        try{resume(refused);}catch(e){error=String(e);}
+        result.rejected.push({field,error:error??null,errorState:refused.gameTurnMgr.getErrorState(),
+            before,after:read(refused),next:refused.gameTurnMgr.doGameTurn(0)});
+        closeLive(refused);
+    }
+    return result;
+};

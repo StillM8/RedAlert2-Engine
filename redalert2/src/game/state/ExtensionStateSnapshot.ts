@@ -569,6 +569,11 @@ function parseSnapshot(snapshot: unknown): ExtensionStateSnapshot {
     return candidate;
 }
 
+/** Structural preflight, without resolving or mutating a loaded world. */
+export function validateExtensionState(snapshot: unknown): ExtensionStateSnapshot {
+    return parseSnapshot(snapshot);
+}
+
 export function captureExtensionState(game: any): ExtensionStateSnapshot {
     const aresPresentationState = captureAresPresentationState(game);
     const worldSuperWeapons = findWorldSuperWeaponsTrait(game);

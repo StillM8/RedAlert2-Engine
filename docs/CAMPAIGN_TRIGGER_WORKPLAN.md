@@ -817,3 +817,52 @@ history plus separate future input. A fresh page strictly restores it,
 records the exact 8/9 bytes at tick 3, and agrees for 35 ticks through
 arrival. The following save has no pending payload. The browser gate uses
 authored local content and presentation adapters, not a retail mission.
+
+### Strict tick-zero no-input campaign checkpoint (Batch50)
+
+The previous solo turn manager recognized a zero-tick restore boundary only
+when the saved frontier carried pending campaign selections or orders.
+An actual freshly initialized authored campaign saved at tick zero with
+ordinary world/extension snapshots and no pending action did not enter
+catch-up at all: the first live turn advanced straight to tick one. A
+snapshot with world version 987654 was therefore silently ignored instead
+of going through the strict world restorer.
+
+In an explicit canonical local solo campaign, a zero-tick save carrying
+either snapshot now has one restore-only boundary even when its queue is
+empty. Before applying either snapshot, the existing structural parsers
+check both envelopes; the world snapshot must denote tick zero and a
+started game. A snapshot-backed checkpoint cannot contain action history
+at that frontier. Then the existing strict world and extension restorers
+run in their original order and catch-up completes with no simulation
+advance. The next live turn still records tick zero normally. A zero-tick
+record-only legacy replay without any snapshot has no additional turn;
+single-snapshot legacy payloads restore only the provided snapshot.
+The older pending-selection and pending-move codecs and nonzero
+record-only catch-up retain their previous behavior. This is not a
+transactional rollback for arbitrary malformed semantic state: structural
+envelope refusals happen before mutation, and existing semantic
+validators continue to govern the remainder.
+
+The independently authored deferred-YRO campaign browser gate writes an
+actual GameScreen save into OPFS before the first simulation update,
+with a synthetic UI-only control-group assignment through UnitSelection
+as the visible restore probe. LoadGameScreen admits its real prepared
+content identity, a fresh GameScreen constructs its solo turn manager,
+and the same pre-animation catch-up loop as GameScreen.onGameStart
+restores the group without advancing time. A plain live run and the
+resumed run recall the group and record the same tick-zero selection,
+with eight matching future tick hashes and game/trigger state samples.
+ReplaySelScreen/ReplayScreen show the same committed tick-zero state,
+including the group, without a local player or future-input injection.
+Two parseable, same-identity OPFS saves corrupted at the world/extension
+version refuse before either snapshot is applied, leave the fresh world
+unchanged, and the next turn returns false. The viewer already refused
+malformed zero-tick snapshots through its normal terminal restore; tests
+retain that behavior without claiming viewer transactional rollback.
+
+Run `bun test src/test/campaign/CampaignTickZeroSave.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-tick-zero-save.ts`
+from redalert2/. The browser fixture adapts only asset-dependent
+initialization/presentation and explicitly drives the shipping
+turn managers; it does not load retail content or native clients.

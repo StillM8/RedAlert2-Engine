@@ -10,7 +10,8 @@ import { GameStatus } from '@/game/Game';
 import { GameSpeed } from '@/game/GameSpeed';
 import { EventDispatcher } from '@/util/event';
 import type { ActionRecord } from './Replay';
-import { restoreWorldState } from '@/game/state/WorldStateSnapshot';
+import { validateExtensionState } from "@/game/state/ExtensionStateSnapshot";
+import { restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
 
 export interface SoloResumeData {
     records: ActionRecord[];
@@ -33,6 +34,7 @@ export class SoloPlayTurnManager {
     private resumeStateRestorer?: (state: unknown) => void;
     private resumeWorldState?: unknown;
     private resumeWorldStateRestorer?: (state: unknown) => void;
+    private zeroTickCampaignSnapshot = false;
     private pendingResumeSelections?: PendingSoloCampaignSelections;
     public readonly onActionsSent = new EventDispatcher<this, void>();
 
@@ -59,6 +61,14 @@ export class SoloPlayTurnManager {
                     !inputActions.peekAll || !inputActions.push ||
                     resume.records.some(record=>record.tick>=resume.untilTick)))
                 throw Error("Invalid pending solo campaign selection resume boundary");
+            // Ordinary snapshot-backed zero-tick campaigns still have a
+            // restore frontier, even when the live input queue is empty.
+            this.zeroTickCampaignSnapshot = resume.untilTick===0 &&
+                game.campaignMode===true && game.soloCampaignSelection===true &&
+                !!currentPlayer && game.getSoloCampaignHuman?.()===currentPlayer && game.localPlayer===currentPlayer &&
+                (resume.worldState!==undefined || resume.extensionState!==undefined);
+            if (this.zeroTickCampaignSnapshot && resume.records.length)
+                throw Error("Invalid tick-zero campaign snapshot action history");
             this.resumeActionFactory = resume.actionFactory;
             this.resumeExtensionState = resume.extensionState;
             this.resumeStateRestorer = resume.restoreExtensionState;
@@ -82,7 +92,7 @@ export class SoloPlayTurnManager {
 
     isResuming(): boolean {
         return !!this.resumeActionsByTick && (this.game.currentTick < this.resumeUntilTick ||
-            (this.pendingResumeSelections !== undefined && this.game.currentTick === this.resumeUntilTick));
+            ((this.pendingResumeSelections !== undefined || this.zeroTickCampaignSnapshot) && this.game.currentTick === this.resumeUntilTick));
     }
 
     init(): void {
@@ -217,6 +227,16 @@ export class SoloPlayTurnManager {
 
     private finishResume(): void {
         try {
+            if (this.zeroTickCampaignSnapshot) {
+                // Preflight both structural envelopes before either restorer
+                // mutates state. Existing strict semantic checks still run.
+                if (this.resumeWorldState!==undefined) {
+                    const world=validateWorldState(this.resumeWorldState);
+                    if (world.tick!==0 || world.status!==GameStatus.Started)
+                        throw Error("Invalid tick-zero campaign world snapshot boundary");
+                }
+                if (this.resumeExtensionState!==undefined) validateExtensionState(this.resumeExtensionState);
+            }
             if (this.resumeWorldState !== undefined) {
                 if (!this.resumeWorldStateRestorer) {
                     this.errorState = true;
@@ -264,6 +284,7 @@ export class SoloPlayTurnManager {
                 this.inputActions.push(...actions);
                 this.pendingResumeSelections=undefined;
             }
+            this.zeroTickCampaignSnapshot = false;
             this.resumeActionsByTick = undefined;
             this.resumeActionFactory = undefined;
             this.resumeExtensionState = undefined;
