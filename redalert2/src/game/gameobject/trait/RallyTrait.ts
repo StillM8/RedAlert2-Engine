@@ -52,16 +52,28 @@ export class RallyTrait {
     }
     findRallyPointforUnit(unit: GameObject, targetTile: Tile, map: GameMap, checkBuildings: boolean, targetElevation?: number): Tile {
         const bridge = unit.rules.naval ? undefined : map.tileOccupation.getBridgeOnTile(targetTile);
-        const isFlying = unit.rules.movementZone === MovementZone.Fly;
+        return this.findRallyTile(targetTile, map, bridge, unit.rules.speedType, unit.isInfantry(),
+            unit.rules.movementZone === MovementZone.Fly, checkBuildings, targetElevation,
+            (tile, tileBridge) => map.terrain.findObstacles({ tile, onBridge: tileBridge }, unit as any).length > 0) ?? targetTile;
+    }
+    /** The same deterministic rally resolver, but a paid ordinary naval
+     * spawn has no valid fallback when every eligible cell is blocked. */
+    findOrdinaryNavalSpawnTile(targetTile: Tile, map: GameMap, targetElevation: number): Tile | undefined {
+        return this.findRallyTile(targetTile, map, undefined, SpeedType.Float, false, false, false, targetElevation,
+            (tile, tileBridge) => map.terrain.hasOrdinaryNavalSpawnObstacle({ tile, onBridge: tileBridge }));
+    }
+    private findRallyTile(targetTile: Tile, map: GameMap, bridge: ReturnType<GameMap["tileOccupation"]["getBridgeOnTile"]>,
+        speedType: SpeedType, infantry: boolean, flying: boolean, checkBuildings: boolean, targetElevation: number | undefined,
+        hasObstacles: (tile: Tile, bridge: ReturnType<GameMap["tileOccupation"]["getBridgeOnTile"]>) => boolean): Tile | undefined {
         const finder = new RadialTileFinder(map.tiles, map.mapBounds, targetTile, { width: 1, height: 1 }, 0, 5, (tile) => {
             const tileBridge = !bridge || bridge.isHighBridge()
                 ? map.tileOccupation.getBridgeOnTile(tile)
                 : undefined;
-            return (!(isFlying ? [] : map.terrain.findObstacles({ tile, onBridge: tileBridge }, unit as any)).length &&
+            return ((flying || !hasObstacles(tile, tileBridge)) &&
                 (targetElevation === undefined || Math.abs(targetElevation - (tile.z + (tileBridge?.tileElevation ?? 0))) < 4) &&
                 (!checkBuildings || !map.getObjectsOnTile(tile).find(obj => obj.isBuilding() && !obj.isDestroyed)) &&
-                (isFlying || map.terrain.getPassableSpeed(tile, unit.rules.speedType, unit.isInfantry(), !!tileBridge) > 0));
+                (flying || map.terrain.getPassableSpeed(tile, speedType, infantry, !!tileBridge) > 0));
         });
-        return finder.getNextTile() ?? targetTile;
+        return finder.getNextTile();
     }
 }

@@ -1,3 +1,4 @@
+import { ObjectType } from "@/engine/type/ObjectType";
 import {LocomotorType} from "@/game/type/LocomotorType";
 import {MovementZone} from "@/game/type/MovementZone";
 import {SpeedType} from "@/game/type/SpeedType";
@@ -171,7 +172,19 @@ export class FactoryTrait {
                             return;
                     }
                     else {
-                        this.produceGroundUnitAt(building, item, world);
+                        let ordinaryNavalSpawn;
+                        if (this.isOrdinarySurfaceNavalPlacement(building, item.rules, production, routed)) {
+                            const rally = building.rallyTrait?.getRallyPoint();
+                            const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, world.map);
+                            if (!internal) return;
+                            ordinaryNavalSpawn = building.rallyTrait.findOrdinaryNavalSpawnTile(internal, world.map, building.tile.z);
+                            // A failed legal-cell search must not allocate an
+                            // ID, register ownership, consume or refund the
+                            // fully paid ticket, or advance its history. Try
+                            // the very same factory route again next tick.
+                            if (!ordinaryNavalSpawn) return;
+                        }
+                        this.produceGroundUnitAt(building, item, world, ordinaryNavalSpawn);
                     }
                     building.owner.addUnitsBuilt(item.rules, 1);
                     item.creditsSpent = 0;
@@ -271,7 +284,27 @@ export class FactoryTrait {
         return !world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) ||
             (unit.rules.consideredAircraft && unit.position.tileElevation >= building.art.height);
     }
-    produceGroundUnitAt(building: any, item: any, world: any): void {
+    /** The stock surface Float/Water route only. Unqualified submarine,
+     * transport, amphibious/air, special factory/routed and morph output
+     * retain their existing behavior; no AI quota policy changes here. */
+    private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any, routed: boolean): boolean {
+        return this.type === FactoryType.NavalUnitType && !this.isCloningVats &&
+            building.buildStatus === BuildStatus.Ready && building.rules?.factory === FactoryType.NavalUnitType &&
+            building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
+            !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
+            !routed && rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
+            rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
+            !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
+            !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
+            !rules.deployer && !rules.deployFire && !rules.deploysInto && !rules.undeploysInto && !rules.ini?.getBool("IsSimpleDeployer", false) &&
+            !rules.teleporter && !rules.slaved && !rules.harvester && !rules.poweredUnit && !rules.aresAntaresType?.convert &&
+            !rules.aresCustomMissile && !rules.aresChronoPrison && !rules.aresAttachEffect && !rules.ares?.poweredBy?.providers?.length &&
+            !rules.clonedAt?.length && !rules.clonedAs && !rules.builtAt?.length && !rules.factoryOwners?.length && !rules.factoryOwnersForbidden?.length &&
+            !rules.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none") &&
+            !production.hasReverseEngineeredPlan?.(rules) && !production.hasSecretLabPlan?.(rules) &&
+            ![...(building.owner.buildings ?? [])].some((other: any) => other.rules?.aresBuilding?.cloningFacility || other.rules?.cloning);
+    }
+    produceGroundUnitAt(building: any, item: any, world: any, ordinaryNavalSpawn?: any): void {
         const unit = world.createUnitForPlayer(item.rules, building.owner);
         if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;
         if (item.rules.trainable && building.owner.canProduceVeteran(unit.rules)) {
@@ -280,8 +313,8 @@ export class FactoryTrait {
         if (unit.isInfantry()) {
             unit.position.subCell = Infantry.SUB_CELLS[0];
         }
-        let rallyPoint = this.computeInternalRallyPoint(building, this.type, building.rallyTrait.getRallyPoint(), world.map);
-        if (this.type !== FactoryType.UnitType) {
+        let rallyPoint = ordinaryNavalSpawn ?? this.computeInternalRallyPoint(building, this.type, building.rallyTrait.getRallyPoint(), world.map);
+        if (this.type !== FactoryType.UnitType && !ordinaryNavalSpawn) {
             rallyPoint = building.rallyTrait.findRallyPointforUnit(unit, rallyPoint, world.map, false, building.tile.z);
         }
         let spawnTile: any;

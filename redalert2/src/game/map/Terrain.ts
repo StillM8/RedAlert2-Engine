@@ -516,6 +516,20 @@ export class Terrain {
         }
         return true;
     }
+    private unitBlocksPathNode(obj: GameObject, pathNode: PathNode): boolean {
+        const sameLocation = obj.tile === pathNode.tile && obj.onBridge === !!pathNode.onBridge;
+        const inReservedPath = obj.moveTrait.reservedPathNodes.find((node: PathNode) => node.tile === pathNode.tile && !!node.onBridge === !!pathNode.onBridge);
+        return sameLocation || !!inReservedPath;
+    }
+    /** Pre-allocation obstacle query for the ordinary surface Float vehicle
+     * (Water zone, no infantry subcell, ground-gate friendship, or crushing).
+     * This mirrors findObstacles for precisely that mover, with no live
+     * object to omit and no object ID, owner registration or path mutation. */
+    hasOrdinaryNavalSpawnObstacle(pathNode: PathNode): boolean {
+        return this.tileOccupation.getGroundObjectsOnTile(pathNode.tile).some(obj =>
+            this.isBlockerObject(obj, pathNode.tile, !!pathNode.onBridge, SpeedType.Float, false) ||
+            (obj.isUnit() ? this.unitBlocksPathNode(obj, pathNode) : obj.isBuilding() && obj.rules.gate));
+    }
     findObstacles(pathNode: PathNode, unit: GameObject): Obstacle[] {
         const speedType = unit.rules.speedType;
         const isInfantry = unit.isInfantry();
@@ -534,9 +548,7 @@ export class Terrain {
                 shouldInclude = true;
             }
             else if (obj.isUnit()) {
-                const sameLocation = (obj.tile === pathNode.tile && obj.onBridge === !!pathNode.onBridge);
-                const inReservedPath = obj.moveTrait.reservedPathNodes.find((node: PathNode) => node.tile === pathNode.tile && !!node.onBridge === !!pathNode.onBridge);
-                if (sameLocation || inReservedPath) {
+                if (this.unitBlocksPathNode(obj, pathNode)) {
                     shouldInclude = true;
                 }
             }
