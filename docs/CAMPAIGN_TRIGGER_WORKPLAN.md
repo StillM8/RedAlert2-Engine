@@ -1093,3 +1093,42 @@ Run `bun test src/test/network/ReplaySeedTimestamp.test.ts` and
 from redalert2/. Tests use only individually authored map/rules and an adapted
 asset-dependent loading/presentation boundary; no retail/native content,
 live service or audio was used.
+
+### Keep ordinary match score routes outside campaign continuation (Batch56)
+
+GameLoader's campaign metadata is absent for an ordinary skirmish, but
+GameScreen fell back to Game.getCampaignState(), which always returns a
+truthy object of default session values. The end handler then unconditionally
+merged a second campaign-state object. ScoreScreen therefore interpreted
+genuine stock matches as campaign missions. The visible win label was
+correct but Continue navigated to CampaignSelection (screen 23), not the
+original Skirmish menu (screen 1). An actual stock defeat showed Retry and
+Return, and the Retry callback did nothing because no campaign launch existed.
+
+Only a GameFactory-admitted campaign game now sets campaign state in
+GameScreen. Both initial capture and terminal merge use the simulation's
+explicit campaignMode flag, while preserving the original campaign merge,
+result and scenario routing. The underlying simulation's default-state
+getter, score table result rules, score navigation's legitimate campaign
+contracts, terminal commit callback and replay format are unchanged.
+
+The authored-only browser gate starts actual skirmishes through
+SkirmishScreen and RootController, runs GameScreen to real terminal win
+and loss, and passes its actual score route to ScoreScreen with the real
+ScoreTable rendered in an adapted DOM shell. Both outcomes have one
+Continue callback which sends the original Skirmish route and its exact
+params, with no campaign state or fabricated retry. Each automatically
+written record-only OPFS replay and actual viewer match all 326
+simulation frames, including the genuine tick-300 checkpoint. Real
+authored campaign win (alternate river route) and scripted defeat
+(retry beacon) serve as separate controls through the same terminal
+record-only replay and score-screen entry. A separate actual two-human
+non-solo engine match ends through the GameScreen terminal handler with
+an offline LAN transport adapter. It leaves the room once, uses ordinary
+score report polling and continues to the exact supplied fallback route
+without campaign context. No retail content or audio is needed. This is
+not a LAN transport, native/platform or live service qualification.
+
+Run `bun scripts/qualify-skirmish-score-route.ts` with the local Chromium
+path in RA2_CHROMIUM. Focused regression:
+`bun test src/test/campaign/CampaignProgression.test.ts src/test/network/SoloTurnCommitFrontier.test.ts src/test/network/ReplaySeedTimestamp.test.ts src/test/network/CampaignResumePreTurnHash.test.ts`.

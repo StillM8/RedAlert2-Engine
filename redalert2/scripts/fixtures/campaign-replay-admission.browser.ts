@@ -17,7 +17,7 @@ import { BoxedVar } from "../../src/util/BoxedVar";
 import { GameScreen } from "../../src/gui/screen/game/GameScreen";
 import { ReplayScreen } from "../../src/gui/screen/replay/ReplayScreen";
 import { ReplaySelScreen } from "../../src/gui/screen/replay/ReplaySelScreen";
-import { ScreenType } from "../../src/gui/screen/ScreenType";
+import { ScreenType, MainMenuScreenType } from "../../src/gui/screen/ScreenType";
 import { MapFileLoader } from "../../src/gui/screen/game/MapFileLoader";
 import { HudFactory } from "../../src/gui/screen/game/HudFactory";
 import { WorldView } from "../../src/gui/screen/game/WorldView";
@@ -767,7 +767,7 @@ import { GameModes } from "../../src/game/ini/GameModes";
 import { AiDifficulty } from "../../src/game/gameopts/GameOpts";
 import { ActionsApi } from "../../src/game/api/ActionsApi";
 import { solidOverlayPack } from "../../src/test/helpers/AuthoredRelayContent";
-w.runSkirmishSeedReplay=async()=>{
+w.runSkirmishSeedReplay=async(lose=false)=>{
     (Engine as any).unloadTheater=noop;
     // The tile images/art in this authored-only gate cannot support the real
     // renderer's asset validation. The map parser, game admission and replay
@@ -801,7 +801,7 @@ KILL=Spawn1,<none>,Eliminate second house,0,1,1,1,0
 [Events]
 KILL=1,13,0,21
 [Actions]
-KILL=1,119,0,Spawn2,0,0,0,0,0`;
+KILL=1,119,0,${lose?"Spawn1":"Spawn2"},0,0,0,0,0`;
     const mount=()=>deferredMount(67,authored),m=await mount();
     const config=(m:Awaited<ReturnType<typeof mount>>)=>({...deferredCommon(m),gameLoader:{
         clearStaticCaches:noop,load:async(gameId:string,timestamp:number,opts:any,map:any,playerName:any,solo:boolean)=>{
@@ -842,7 +842,24 @@ KILL=1,119,0,Spawn2,0,0,0,0,0`;
     const rows=[];while(live.game.status!==2&&live.game.currentTick<360){step(live,1);rows.push(read(live.game));}
     if(!terminal||!endTask)throw Error("No terminal replay "+JSON.stringify(rows.at(-1)));
     const id=await terminal,entry=(await manager.loadList()).find(e=>e.id===id)!,record=await manager.loadReplay(entry);
-    await endTask;const done=!!route;closeLive(live);
+    await endTask;const done=!!route;
+    // Use the actual score route emitted by GameScreen, retaining real ScoreTable
+    // JSX and sidebar callbacks; adapt only presentation and final navigation.
+    const scoreView=document.createElement("section");document.body.replaceChildren(scoreView);
+    let buttons:any[]=[],destination:any,rootDestination:any;
+    const labels:Record<string,string>={"gui:gameresultvictory":"Victory!","gui:gameresultdefeat":"Defeat!"};
+    const score=new ScoreScreen({get:(k:string)=>labels[k]??k},makeScoreRenderer(scoreView),undefined,undefined,
+        {goToScreen:(screen:any,params:any)=>rootDestination={screen,params}},{catalog:campaignCatalog});
+    score.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,
+        goToScreen:(screen:any,params:any)=>destination={screen,params},setSidebarButtons:(b:any[])=>buttons=b});
+    await score.onEnter(route.params);
+    const resultText=scoreView.querySelector(".game-result")?.textContent??null;
+    if(buttons[0])await buttons[0].onClick();
+    const scoreResult={resultText,buttons:buttons.map(b=>b.label),destination:destination??null,rootDestination:rootDestination??null,
+        expectedReturn:{screen:launched.returnTo.screenType,params:launched.returnTo.params},
+        campaignState:route.params.campaignState??null,campaign:route.params.campaign??null,gameCampaign:live.game.campaignMode,
+        skirmish:MainMenuScreenType.Skirmish};
+    closeLive(live);
     const view=await mount();let replay:any,details:any;
     const selector:any=Object.create(ReplaySelScreen.prototype);
     Object.assign(selector,{engineVersion:appVersion,engineModHash:view.shell,replayManager:manager,selectedReplay:entry,strings,
@@ -857,7 +874,37 @@ KILL=1,119,0,Spawn2,0,0,0,0,0`;
     catch(e){desync=String(e);}
     const viewerTime=viewer.game.startTimestamp,finished=viewer.gameTurnMgr.isFinished(),viewerLocal=viewer.game.localPlayer??null;
     await viewer.onLeave();
-    return {launch:{gameId:launched.gameId,timestamp:launched.timestamp},start,viewerStart,viewerTime,desync,done,finished,viewerLocal,rows,observed,details,
+    return {launch:{gameId:launched.gameId,timestamp:launched.timestamp},start,viewerStart,viewerTime,desync,done,finished,viewerLocal,rows,observed,details,scoreResult,
         entry:{keep:entry.keep,timestamp:record.gameTimestamp,gameId:record.gameId,tick:record.finishedTick,hashes:record.hashCheckpoints,
             history:record.actionRecords.map(r=>[r.tick,r.playerId,r.actionType]),recordOnly:!record.worldState&&!record.extensionState},errors:[...errors]};
+};
+
+
+// An actual two-human non-solo engine game and the shipping end handler.
+// The LAN transport boundary is deliberately not connected in this fixture.
+import { GameTurnManager } from "../../src/game/GameTurnManager";
+w.runNonSoloScoreRoute=async()=>{
+    const source=terminalSkirmish(false,false),game=source.game,local=source.local;
+    const turns=new GameTurnManager(game);
+    const screen:any=Object.create(GameScreen.prototype);
+    let route:any,finish:Promise<void>|undefined,left=0,reports=0;
+    const expectedReturn={screenType:MainMenuScreenType.Home,params:{from:"offline-nonsolo-control"}};
+    Object.assign(screen,{isSinglePlayer:false,isLanGame:true,isTournament:false,returnTo:expectedReturn,
+        gameTurnMgr:turns,gameAnimationLoop:{stop:noop},lanMatchSession:{leaveRoom:()=>left++},
+        controller:{goToScreen:(_screen:any,p:any)=>route=p.route}});
+    const end=()=>{finish=screen.onGameEnd(game,local,undefined,undefined);};
+    game.onEnd.subscribe(end);
+    try{
+        for(let i=0;i<100&&game.status!==2;i++)turns.doGameTurn(0);
+        if(!finish)throw Error("Non-solo game did not finish");await finish;
+        const target=document.createElement("section");document.body.replaceChildren(target);
+        let buttons:any[]=[],destination:any;
+        const score=new ScoreScreen(strings,makeScoreRenderer(target),{getLastGameReport:()=>{reports++;return undefined;}});
+        score.setController({toggleMainVideo:noop,setMainComponent:noop,showSidebarButtons:noop,hideSidebarButtons:noop,
+            goToScreen:(screenType:any,params:any)=>destination={screenType,params},setSidebarButtons:(b:any[])=>buttons=b});
+        await score.onEnter(route.params);if(buttons[0])await buttons[0].onClick();await score.onLeave();
+        return {left,reports,expectedReturn,destination:destination??null,buttons:buttons.map(b=>b.label),
+            state:route.params.campaignState??null,solo:route.params.singlePlayer,gameCampaign:game.campaignMode,
+            status:game.status,defeated:local.defeated,errors:[...errors]};
+    }finally{game.onEnd.unsubscribe(end);source.dispose();}
 };

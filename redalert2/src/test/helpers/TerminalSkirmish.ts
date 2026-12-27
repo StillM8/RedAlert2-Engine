@@ -13,7 +13,7 @@ import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
 import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 
-export function terminalSkirmish(viewer=false){
+export function terminalSkirmish(viewer=false,singlePlayer=true){
     const map=new MapFile().fromString(`[Basic]
 Name=Terminal stock skirmish
 MultiplayerOnly=yes
@@ -45,7 +45,7 @@ KILL=1,119,0,Amber,0,0,0,0,0`);
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const options={gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]};
     const game=GameFactory.create(map as any,terrain as any,cfg,art.clone(),new IniFile(),new IniFile(),[],71,1,
-        options as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none","none");
+        options as any,modes,singlePlayer,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none","none");
     const local=game.getPlayerByName("Blue"),enemy=game.getPlayerByName("Amber");
     game.init(viewer?undefined:local);game.start();
     const replay=new Replay();replay.gameOpts=options;replay.name="Terminal stock skirmish";
