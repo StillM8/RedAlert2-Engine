@@ -441,8 +441,8 @@ new/sidescountries/scorescreens.txt	72	declaration candidate	Side	MultiplayerSco
 new/sidescountries/scorescreens.txt	77	declaration candidate	Side	MultiplayerScore.Bars	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	87	declaration candidate	Side	MultiplayerScore.WinTheme	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	91	declaration candidate	Side	MultiplayerScore.LoseTheme	unclassified	unclassified	-
-new/sidescountries/scorescreens.txt	110	declaration candidate	Side	GraphicalText.Image	unclassified	unclassified	-
-new/sidescountries/scorescreens.txt	115	declaration candidate	Side	GraphicalText.Palette	unclassified	unclassified	-
+new/sidescountries/scorescreens.txt	110	declaration candidate	Side	GraphicalText.Image	unclassified	verified-partial	ARES-GRAPHICAL-TEXT-OUTCOMES
+new/sidescountries/scorescreens.txt	115	declaration candidate	Side	GraphicalText.Palette	unclassified	verified-partial	ARES-GRAPHICAL-TEXT-OUTCOMES
 new/sidescountries/startinmultiplayer.txt	11	declaration candidate	Country	StartInMultiplayer.Types	unclassified	verified-partial	ARES-COUNTRY-START
 new/sidescountries/startinmultiplayer.txt	33	declaration candidate	General	StartInMultiplayerUnitCost	unclassified	verified-partial	ARES-COUNTRY-START
 new/sidescountries/startinmultiplayer.txt	54	declaration candidate	Country	StartInMultiplayer.WithConst	unclassified	verified-partial	ARES-COUNTRY-START

@@ -890,7 +890,15 @@
       "item": "Laser style dispatch",
       "acceptance": "Different laser flags/colors select their intended visual styles.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchLaserStyle.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-laser-style.ts",
+        "notes": "NPatchExtended169LaserStyle.md",
+        "scope": "Actual direct fictional IsLaser visual, explicit valid single inner RGB, no house priority or outer/spread/compound flags. Baseline actual green/blue material/framebuffer red; candidate green/blue exact pixels, same geometry/lifetime and 880 paired gameplay/PRNG/HP/emitted descriptor tick samples. House, stock, omitted/malformed, outer/compound and nonlaser controls unchanged; 11 offline Chromium cases.",
+        "candidateRevision": "f259a51c2aa04c7d213979f2bfff4988ef534880",
+        "limitation": "Only explicit ordinary single-color direct visual. Native inner/outer layering/spread, other beam/compound styles and original artwork/native parity unqualified."
+      }
     },
     {
       "id": "B23",
@@ -1776,7 +1784,15 @@
       "item": "Naval cameo after spy infiltration",
       "acceptance": "Land-factory veteran upgrade must not change ordinary naval icons.",
       "area": "UI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNavalCameoAfterSpy.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-naval-cameo-after-spy.ts",
+        "notes": "NPatchExtended169NavalCameoAfterSpy.md",
+        "scope": "Evidence only: actual hostile land-factory spy at tick529 and genuine CombatantUi event subscriptions; post-spy flags land true/naval false, ordinary paid trainable land/naval ranks 0,1,0,1→1,1,0,1, cameo frames0,3,4,7→1,3,4,7; explicit Ares naval+vehicle grant control genuinely changes naval rank/frame, hostile owner unaffected. Four Chromium scenarios/32 actual paid units, independent synthetic SHP mesh. Existing runtime correct.",
+        "candidateRevision": "8e5bff1ad4f576093c261c77259223a4712fabf6",
+        "limitation": "Trainable ordinary land/naval vehicles and exact country lists only; contradictory untrainable naval lists, naval infantry, considered-aircraft, other rank grants and native/retail art unqualified."
+      }
     },
     {
       "id": "B84",

@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through Batch60 documented campaign default artwork revision 93199061a436995337c595959ce602433bbe319e, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through Batch62 GraphicalText result banner revision fe189fac447c7a217a00ee92f4af67a84f98e94e, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -802,6 +802,34 @@
         ],
         "default_art_revision": "93199061a436995337c595959ce602433bbe319e"
       }
+    },
+    {
+      "id": "ARES-GRAPHICAL-TEXT-OUTCOMES",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:GraphicalText.Image",
+        "Side:GraphicalText.Palette"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/gui/screen/game/GameScreen.ts",
+        "redalert2/src/gui/screen/game/component/GameResultPopup.ts"
+      ],
+      "evidence": "Actual authored campaign and ordinary offline/two-human non-solo terminal wins and losses select correct four campaign versus match popup frames, distinct generated custom/default palettes, actual production lazy VFS, SHP decoder, JSX renderer and WebGL. Baseline offline ordinary used campaign frames, valid short one/three-frame custom sprite clamped into incorrect outcome; corrected classification and complete custom four-plus frame guard preserve actual popup removal and ScoreScreen navigation. Eight baseline reds/eight controls; 16 offline Chromium and 34 focused/169 assertions.",
+      "remaining": "Only actual declared static four-or-more-frame custom pair, valid short custom with complete fallback and separate effective custom/default palette; observer-specific, absent/incomplete default, malformed decoder payload, native remapping, installed art/music/network unqualified.",
+      "candidate_evidence": {
+        "revision": "fe189fac447c7a217a00ee92f4af67a84f98e94e",
+        "document": "docs/AresGraphicalTextResultBanners.md",
+        "tests": [
+          "redalert2/src/test/gui/GameResultPopup.test.ts",
+          "redalert2/scripts/qualify-ares-result-banner.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/gui/screen/game/GameScreen.ts",
+          "redalert2/src/gui/screen/game/component/GameResultPopup.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -825,5 +853,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "93199061a436995337c595959ce602433bbe319e"
+  "candidate_commit": "fe189fac447c7a217a00ee92f4af67a84f98e94e"
 }
