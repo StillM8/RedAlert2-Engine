@@ -1,6 +1,6 @@
 import "../../src/setupThreeGlobal";
 import { startBranchingCampaign as start } from "../../src/test/helpers/BranchingCampaign";
-import { authoredCollisionMap,unit,type Run } from "../../src/test/helpers/CampaignCoincidentInfantry";
+import { authoredCollisionMap,select,unit,type Run } from "../../src/test/helpers/CampaignCoincidentInfantry";
 import { EventType } from "../../src/game/event/EventType";
 import { OrderType } from "../../src/game/order/OrderType";
 import { GameScreen } from "../../src/gui/screen/game/GameScreen";
@@ -42,6 +42,7 @@ w.mountOrdinaryActionIdentity=async()=>{
     newRun();dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("ordinary-identity",{create:true});
     storage=new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any);manager=new ReplayManager(storage);
     w.saved=undefined;w.loaded=undefined;w.failure=undefined;w.toasts=[];document.body.replaceChildren();
+    button("Select courier",()=>select(run!,1));
     button("Move courier",()=>run!.actions.orderUnits([actorId],OrderType.Move,18,22));
     button("Return courier",()=>run!.actions.orderUnits([actorId],OrderType.Move,19,22));
     button("Save mission",async()=>{

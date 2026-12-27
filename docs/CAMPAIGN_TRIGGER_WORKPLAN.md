@@ -777,3 +777,43 @@ presentation boundaries and in-memory imported-file access; actual
 archive parsing, generation, rules, profile hash, game, routes and
 replay/checkpoint state are exercised. Native/retail and actual full
 visual/audio loading remain unqualified.
+
+### Immediate checkpoint after a single selected infantry move (Batch49)
+
+An ordinary solo ActionsApi move queues two actions: SelectUnits (8) and
+OrderUnits (9). Saving before the next simulation turn previously rejected
+that pair as mixed input, even with a single already-selected infantry and
+a valid ground destination. The checkpoint can now carry precisely that
+future move. It neither advances the simulation to save nor writes the
+unexecuted actions into historical records.
+
+The existing pendingSoloCampaignSelections key uses a new strict version 2
+for this case, with exactly tick, canonical playerId, singleton unitIds, rx
+and ry besides the version. A v1-only reader rejects v2; old v1 selection
+snapshots keep their original meaning. Both queued actions must have the
+canonical human as their sender. The live, selectable, owned infantry
+must still be the sole UI selection at the saved frontier. Only a running
+explicit solo campaign, unqueued Move and canonical in-bounds map cell with
+no object, bridge or explicit bridge mode qualify. A lone order that depends
+on previously cached order selection, multiple units/pairs, a pending
+Action16 mixed with the pair, alternate order/target types and waypoints
+remain unsupported. This is not a universal right-click save codec.
+
+A strict solo restore first replays the committed turns and restores its
+world and extension snapshots, validates the selected actor and tile,
+then rebuilds the two live inputs through the ordinary action factory.
+At the next live turn both are recorded once, in order. A strict explicit
+viewer validates the saved frontier without queueing either action. A
+direct extension restore cannot consume future input. Neither action is
+queued if the frontier, actor, tile or metadata are invalid. This does
+not alter normal orders, simulation rules or replay action bytes.
+
+Run `bun test src/test/campaign/CampaignQueuedMoveSave.test.ts` and
+`RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-queued-move.ts`
+from redalert2/. In the synthetic duplicate-Guard mission, the untagged
+courier is selected at tick 0 and a move to (18,22) queued at tick 3.
+The real GameScreen manual save in browser OPFS contains only the tick 0
+history plus separate future input. A fresh page strictly restores it,
+records the exact 8/9 bytes at tick 3, and agrees for 35 ticks through
+arrival. The following save has no pending payload. The browser gate uses
+authored local content and presentation adapters, not a retail mission.

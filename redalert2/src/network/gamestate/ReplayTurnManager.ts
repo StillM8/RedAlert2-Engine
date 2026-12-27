@@ -1,3 +1,4 @@
+import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { ActionRecord, ReplayEventRecord, ReplayEventType, HashCheckpoint } from './Replay';
 import { ChatMessageReplayEvent } from './replay/ChatMessageReplayEvent';
 import { TauntReplayEvent } from './replay/TauntReplayEvent';
@@ -36,6 +37,15 @@ export class ReplayTurnManager {
         extensionStateRestorer?: ReplayExtensionStateRestorer,
         worldStateRestorer?: (state: unknown) => void,
     ) {
+        // A viewer may inspect a saved future move, never execute it as history.
+        // Enforce the same unambiguous committed frontier as solo resume.
+        if (replay.extensionState?.pendingSoloCampaignSelections?.version===2) {
+            const pending=parsePendingSoloCampaignSelections(replay.extensionState.pendingSoloCampaignSelections)!;
+            if (!game.getSoloCampaignHuman?.() || replay.worldState===undefined ||
+                pending.tick!==replay.finishedTick ||
+                replay.actionRecords.some((record:ActionRecord)=>record.tick>=pending.tick))
+                throw Error("Invalid replay viewer pending solo campaign move boundary");
+        }
         this.extensionStateRestorer = extensionStateRestorer ??
             (state => restoreExtensionState(this.game, state, {
                 strict: true,

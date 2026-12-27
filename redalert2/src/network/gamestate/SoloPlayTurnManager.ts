@@ -1,3 +1,8 @@
+import { ActionType } from "@/game/action/ActionType";
+import { SelectUnitsAction } from "@/game/action/SelectUnitsAction";
+import { OrderUnitsAction } from "@/game/action/OrderUnitsAction";
+import { OrderType } from "@/game/order/OrderType";
+import type { Action } from "@/game/action/Action";
 import { parsePendingSoloCampaignSelections, validatePendingSoloCampaignSelections, type PendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { CampaignSelectionAction } from "@/game/action/CampaignSelectionAction";
 import { NoAction } from '@/game/action/NoAction';
@@ -38,7 +43,7 @@ export class SoloPlayTurnManager {
     constructor(
         private readonly game: any,
         private readonly currentPlayer: any,
-        private readonly inputActions: { dequeueAll(): any[]; push?(...actions: CampaignSelectionAction[]): void; peekAll?(): readonly unknown[] },
+        private readonly inputActions: { dequeueAll(): any[]; push?(...actions: Action[]): void; peekAll?(): readonly unknown[] },
         private readonly actionLogger?: { debug(message: string): void },
         private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void; recordPreTurn?(tick: number): void },
         resume?: SoloResumeData
@@ -100,6 +105,22 @@ export class SoloPlayTurnManager {
             if (pending.some(action=>action instanceof CampaignSelectionAction))
                 throw Error("Pending solo campaign selections are not supported in this session");
             return undefined;
+        }
+        if (!this.isResuming() && !this.errorState && pending.length===2) {
+            const [select,move]=pending;
+            if (select instanceof SelectUnitsAction && move instanceof OrderUnitsAction &&
+                select.player===this.currentPlayer && move.player===this.currentPlayer &&
+                select.unitIds.length===1 && move.orderType===OrderType.Move && move.queue===false &&
+                move.target && !move.target.obj && !move.target.getBridge() && !move.target.hasExplicitBridgeMode()) {
+                const {rx,ry}=move.target.tile;
+                const tile=this.game.map.tiles.getByMapCoords(rx,ry);
+                if (!tile || move.target.tile!==tile || !move.target.equals(this.game.createTarget(undefined,tile)))
+                    throw Error("Cannot save a displaced solo campaign move destination");
+                const state=parsePendingSoloCampaignSelections({version:2,tick:this.game.currentTick,
+                    playerId:this.currentPlayer.playerListIndex,unitIds:select.unitIds,rx,ry})!;
+                validatePendingSoloCampaignSelections(this.game,this.currentPlayer,state);
+                return state;
+            }
         }
         if (this.isResuming() || this.errorState || pending.some(action=>!(action instanceof CampaignSelectionAction)))
             throw Error("Cannot save mixed or resuming campaign input; allow the next turn to finish first");
@@ -226,7 +247,18 @@ export class SoloPlayTurnManager {
                 if (!this.inputActions.peekAll || !this.inputActions.push || this.inputActions.peekAll().length)
                     throw Error("Cannot restore pending campaign input over a nonempty action queue");
                 validatePendingSoloCampaignSelections(this.game,this.currentPlayer,this.pendingResumeSelections);
-                const actions=this.pendingResumeSelections.unitIds.map(id=>{
+                const pending=this.pendingResumeSelections;
+                let actions:Action[];
+                if (pending.version===2) {
+                    // Use the same factory (and order selection context) as live input.
+                    const select=this.resumeActionFactory.create(ActionType.SelectUnits);
+                    const move=this.resumeActionFactory.create(ActionType.OrderUnits);
+                    select.player=move.player=this.currentPlayer;
+                    select.unitIds=[...pending.unitIds];
+                    move.orderType=OrderType.Move;
+                    move.target=this.game.createTarget(undefined,this.game.map.tiles.getByMapCoords(pending.rx,pending.ry));
+                    actions=[select,move];
+                } else actions=pending.unitIds.map(id=>{
                     const action=new CampaignSelectionAction(this.game);action.unitId=id;return action;
                 });
                 this.inputActions.push(...actions);
