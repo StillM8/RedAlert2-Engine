@@ -34,7 +34,7 @@ export const campaignCatalog = parseCampaignIni({ battle: [{ fileName: "battlemd
 
 const ops = (...actions: [number, string | number][]) =>
     [actions.length, ...actions.flatMap(([id,p2]) => [id, 0, p2, 0, 0, 0, 0, 0])].join(",");
-function mapText(outcome: 1 | 2 = 1) {
+export function mapText(outcome: 1 | 2 = 1) {
     return `[Basic]
 Name=Relay beacon
 NewINIFormat=4

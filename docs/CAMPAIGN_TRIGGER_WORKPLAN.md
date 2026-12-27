@@ -643,3 +643,64 @@ from the preceding source, final tick 188 and hash 2637606302. All original
 NPatch gate assertions remain in place and the actual local ordinary-action
 guard has not been weakened. This is a test harness, not permission for
 a remote player to act through the shipping solo local UI API.
+
+### Campaign replay raw-map admission
+
+Campaign launch options intentionally start with no raw map CRC, since
+the selected archive member is not read until GameScreen.onEnter. In the
+previous implementation GameScreen only filled that option when Phobos
+map include materialization produced a separate effective CRC. For an
+ordinary authored mission with no includes, GameScreen recorded an empty
+raw CRC and a real ReplayScreen.onEnter refused even the identical map
+with TS:MapMismatch before the loader ran.
+
+Explicit solo non-LAN campaign admission now binds a newly recorded
+mission to the raw loaded VirtualFile CRC, after profile materialization
+and parsing but before passing the options to the game loader. A supplied
+nonempty raw CRC must match the loaded bytes, including on solo resume.
+The optional Phobos effective digest remains independent and is checked
+by its existing dependency-aware materializer. No noncampaign launch,
+catalog choice, action wire format, simulation/profile hash or strict
+checkpoint validator is changed. Legacy saves with unspecified raw CRC
+retain the existing solo-load behavior without assigning historical
+provenance to the newly loaded bytes; their replay-viewer admission
+still refuses an absent/empty CRC. No-authored-house campaign fallback
+is a separate concern: normal MapSupport validation already requires
+an identifiable authored player house, so this change does not enable it.
+
+From redalert2/:
+```
+RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-campaign-replay-admission.ts
+```
+
+The independently authored fixture exercises GameScreen.onEnter, actual
+MapFileLoader backed by a local in-memory archive, actual profile map
+materialization and campaign-specific MapSupport validation, real
+GameFactory construction, SoloPlayTurnManager, actual GameScreen.saveGame
+and browser OPFS ReplayManager. The replay is admitted by the
+ReplaySelScreen selected-replay loading handler from the actual serialized
+header and then enters the actual ReplayScreen.onEnter, which constructs
+its own ReplayTurnManager and strictly restores the final snapshots.
+The rendering/audio-dependent HUD/world construction and game-loader
+asset preparation boundaries use synthetic adapters; this is not a
+full artwork/audio/UI renderer qualification. No retail resources,
+gaming services, external requests or remote sockets are involved.
+
+Stock raw CRC 630032c4 previously recorded as empty, causing actual
+ReplayScreen refusal. It now records exactly 630032c4. A separately
+materialized included map records raw a09ed620 and effective 4b5e6e27.
+Both cases use a real authored Lead human displayed as Guard, with an
+authored enemy also displayed as Guard. The viewer remains without a
+local Player; its own selection does not affect simulation. At tick 3
+it processes exactly two recorded action-16 operands in order, canonical
+player slot 0 and actual targets 3/4, follows the linked return exactly
+once, and agrees with every sampled live tick from 3 through 8 and the
+strict final restore (full game/trigger hashes, ownership, rosters, flags).
+The same saved replay resumes exactly in solo mode. Replacing raw bytes,
+altering a dependency while preserving raw bytes, supplying a mismatched
+launch CRC, or using an altered-map resume are all refused before game
+construction. Viewer admission with empty raw CRC is refused; stock
+legacy solo resumes with absent and empty metadata still work and do not
+retroactively bind a digest. The test gates neither actual retail map
+archives nor deferred content-identity changes that may need separate
+qualification.

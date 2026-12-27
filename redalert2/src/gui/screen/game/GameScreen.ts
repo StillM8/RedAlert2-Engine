@@ -248,6 +248,22 @@ export class GameScreen extends RootScreen {
                 params.resumeReplay ? {digest:params.resumeReplay.gameOpts?.phobosEffectiveMapDigest,rawDigest:params.resumeReplay.gameOpts?.mapDigest} : undefined);
             if(effectiveDigest!==undefined) gameOpts={...gameOpts,phobosEffectiveMapDigest:effectiveDigest,mapDigest:gameOpts.mapDigest || MapDigest.compute(mapFileData)};
             mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
+            if (isSinglePlayer && !isLanGame && (isCampaignLaunch || isCampaignOptions || mapFile.isCampaign)) {
+                // Campaign launch options do not know the selected archive member's
+                // bytes. Bind new recordings to the actual raw map at admission
+                // (also when no Phobos include materialization was needed).
+                const actualDigest = MapDigest.compute(mapFileData);
+                const savedDigest = params.resumeReplay?.gameOpts?.mapDigest;
+                for (const digest of [gameOpts.mapDigest, savedDigest]) {
+                    if (digest !== undefined && digest !== "" && digest !== actualDigest)
+                        throw new Error("Selected campaign map content differs from the recorded match");
+                }
+                // A legacy save with no raw identity did not attest these bytes.
+                // Preserve its old solo-load behavior without claiming provenance
+                // retroactively; ReplayScreen still rejects an unspecified CRC.
+                gameOpts = { ...gameOpts, mapDigest: params.resumeReplay && !savedDigest
+                    ? savedDigest : actualDigest };
+            }
             if (!playerName && mapFile.player) {
                 playerName = mapFile.player;
                 this.playerName = playerName;
