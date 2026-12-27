@@ -1324,7 +1324,15 @@
       "item": "Hidden mind link marker",
       "acceptance": "Mind-control ring does not expose cloaked unit.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchHiddenMindMarker.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-hidden-mind-marker.ts",
+        "notes": "NPatchExtended169HiddenMindMarker.md",
+        "scope": "Actual live reciprocal ordinary subject acquisition while exposed, explicit authored temporary marker, genuinely cloaked subject ring suppressed for all viewers while authorized body visibility persists; actual shot decloak, recloak, controller death/release, stock/absent/none/permanent controls; synthetic SHP real browser scene geometry and cloak-only mutation.",
+        "candidateRevision": "a17e721009c0f11cca026283e9b3916c9c151912",
+        "limitation": "Explicit #169 authored temporary marker only, no native default assets/timing/pixels, custom warhead, already-undetected acquisition, permanent marker cloak or special unit classes."
+      }
     },
     {
       "id": "B65",
