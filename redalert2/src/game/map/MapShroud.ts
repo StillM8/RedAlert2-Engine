@@ -51,6 +51,19 @@ export interface MapShroudState {
     fullInvalidation: boolean;
 }
 
+// The existing lockstep format prefixes every decimal scalar with its UTF-8
+// byte length as LE u32. Tiles are Uint8, so encode each possible spelling
+// once, not every tile on every hash. No cache of mutable shroud state.
+const shroudByteStrings = Array.from({length:256},(_,value)=>{
+    const encoded = new TextEncoder().encode(String(value));
+    return Uint8Array.of(encoded.length,0,0,0,...encoded);
+});
+function hashShroudByteString(hash:number,value:number):number {
+    const bytes=shroudByteStrings[value];
+    for(let i=0;i<bytes.length;i++) hash=Math.imul(hash^bytes[i],0x01000193);
+    return hash;
+}
+
 export class MapShroud {
     private invalidations: Map<number, Invalidation>;
     private temporaryReveals: Map<ShroudCoords, number>;
@@ -178,7 +191,11 @@ export class MapShroud {
         this._onChange.dispatch(this, { type: "full" });
     }
     getHash(): number {
-        return fnv32aStrings(["MapShroud", this.size.width, this.size.height, this.padding, ...this.tiles, this.fullInvalidation ? 1 : 0]);
+        let hash=fnv32aStrings(["MapShroud", this.size.width, this.size.height, this.padding]);
+        for(let i=0;i<this.tiles.length;i++) hash=hashShroudByteString(hash,this.tiles[i]);
+        // Unsigned final value, identical to fnv32aStrings over the full
+        // scalar sequence; Math.imul preserves the low 32 product bits.
+        return hashShroudByteString(hash,this.fullInvalidation?1:0)>>>0;
     }
     getSize(): Size {
         return this.size;
