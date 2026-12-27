@@ -878,7 +878,7 @@
         "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
         "notes": "NPatchExtended169RadarDemolition.md",
         "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
-        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
         "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
       }
     },
@@ -894,7 +894,7 @@
         "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
         "notes": "NPatchExtended169AirborneParasite.md",
         "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
-        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
         "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
       }
     },
@@ -1031,7 +1031,7 @@
         "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
         "notes": "NPatchExtended169DockedFighterRepair.md",
         "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
-        "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
         "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
       }
     },
@@ -1606,7 +1606,15 @@
       "item": "Demolition warning",
       "acceptance": "Owner receives base-attack notification for infantry C4 damage.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDemolitionAlert.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-demolition-alert.ts",
+        "notes": "NPatchExtended169DemolitionAlert.md",
+        "scope": "Actual successful hostile ordinary C4 charge on human owned building alert through existing RadarTrait owner delivery at contact69 (HP1000), second contact128 no repeat and detonation204; actual stock/friendly/cancel/protection/dead/suppression/gun controls. Seven baseline/candidate trace hashes identical across1841 ticks, symbolic warning only.",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
+        "limitation": "Explicit #169 ordinary hostile human-building presentation event only; exotic/neutral/AI, native warning/audio and active demolition checkpoint unqualified."
+      }
     },
     {
       "id": "B82",
@@ -1768,14 +1776,14 @@
   ],
   "counts": {
     "missing-key-reader": 0,
-    "scoped-test-candidate": 73,
+    "scoped-test-candidate": 74,
     "shared-route-unqualified": 0,
-    "unqualified": 51
+    "unqualified": 50
   },
   "nativeComparison": {
     "performed": false,
     "installedExactBinary": false,
     "releaseReady": false
   },
-  "candidateRevision": "186e2457b66430a13b63813f9a654a47da3be89e"
+  "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67"
 }

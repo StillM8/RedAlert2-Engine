@@ -185,6 +185,22 @@
       "observable": "Exact Phobos profile four sidebar tabs, real grants/revocations, hidden special, mixed production progress, readiness and refresh, cold checkpoint/hash. Offline Chromium clicks moved cameos then observed correct recorded activation indices.",
       "limits": "Invalid fallback is engine guard; native invalid-input and original-art/native UI parity, actual mod and public multiplayer not verified.",
       "status": "verified-partial"
+    },
+    {
+      "page": "New-or-Enhanced-Logics.md",
+      "line": 1094,
+      "revision": "adc221650d5a1a23b5ec872b3c09bb0678f4f166",
+      "document": "docs/PHOBOS_SALE_PRESENTATION.md",
+      "tests": [
+        "redalert2/src/test/game/PhobosSalePresentation.test.ts",
+        "redalert2/scripts/qualify-phobos-sale-presentation.ts"
+      ],
+      "runtime": [
+        "redalert2/src/gui/screen/game/SoundHandler.ts"
+      ],
+      "observable": "Actual completed building and docked vehicle Sale event routes seller-only symbolic SellSound and EVA.Sold with resolved fallback, stock and blocked controls silent; pair credits and world hashes identical. Seven offline Chromium cases, no audio loaded or played.",
+      "limits": "Authored ordinary completed sales only; native sound bank/playback timing, invalid/explicitly unset IDs and observers/native parity not established.",
+      "status": "verified-partial"
     }
   ],
   "scopeLimits": "Unlinked topics and tags are not classified as absent; runtime and source/control tests are required."
