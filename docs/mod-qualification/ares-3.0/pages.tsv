@@ -275,7 +275,7 @@ new/reverseengineerlogic.txt	new	feature	d324bed709fc822a278d18dfe8df5ed7c4b80c5
 new/saboteur.txt	new	feature	2eaa018047ec287ad55d1c238936e60478617edf7280751cc1ec0254bfd7751c	no	2	unclassified	verified-partial	ARES-SABOTEUR
 new/scorchflamer.txt	new	feature	a026d7089a11837d9c0fa567b6d33c8465bd3efdd1a8d50b60de9680a4351967	no	2	unclassified	unclassified	-
 new/scripts.txt	new	feature	f9ba214b9564377b3d55208a4d52defcb6eff49bee83d058c4b0a3077e4a8173	no	1	unclassified	unclassified	-
-new/selfheal.txt	new	feature	79d907ad9c7990f85cfb248d062ce4994ceab5c408be1d4250ef3717b717b6a9	no	10	unclassified	unclassified	-
+new/selfheal.txt	new	feature	79d907ad9c7990f85cfb248d062ce4994ceab5c408be1d4250ef3717b717b6a9	no	10	unclassified	verified-partial	ARES-SELF-HEAL
 new/sellunit.txt	new	feature	aabe5dcbe5228d90fe4cea9a4da176fd3987592e9b4abce366f479cc42703227	no	3	unclassified	verified-partial	ARES-DOCK-SALES
 new/sidescountries/defaultcountry.txt	new	feature	c13489c9dcb16fbb424cfc6602797590bac1bd6a593664373ccf62d92e4178b6	no	6	unclassified	unclassified	-
 new/sidescountries/defaultside.txt	new	feature	dfe435ea9c74a1618b6502fc22ad6be175239a99e33b7e40e983cfd0a93f0021	no	14	unclassified	unclassified	-

@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior at eda56f791bf97a397897ac1550576628e5c89877. Baseline remains the original inspected c0e100c. Each row links only specific scope and tests, not the whole manual or native parity. Later local feature candidates were not credited.",
+  "candidate_state": "Bounded authored engine behavior through private Batch33 self-healing revision fe1cdf766b9eb79c2be57ff0e012a39765b6c672, incorporating the prior eda56f7 registry. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -655,6 +655,40 @@
           "redalert2/src/game/player/production/Production.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-SELF-HEAL",
+      "page": "new/selfheal.txt",
+      "keys": [
+        "TechnoType:SelfHealing.Rate",
+        "TechnoType:SelfHealing.Max",
+        "TechnoType:SelfHealing.RookieMax",
+        "TechnoType:SelfHealing.VeteranMax",
+        "TechnoType:SelfHealing.EliteMax",
+        "TechnoType:SelfHealing.Amount",
+        "TechnoType:SelfHealing.RookieAmount",
+        "TechnoType:SelfHealing.VeteranAmount",
+        "TechnoType:SelfHealing.EliteAmount",
+        "TechnoType:SelfHealing.CombatDelay"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Nine authored GameFactory scenarios failed on exact private Batch32, then passed with deterministic HP cadence, actual rank caps/amounts, stock General.RepairRate fallback, combat delay, no-healing controls, and strict per-tick cold state/hash continuation. Related 33/33 passed. Four authored MO Rate occurrences are historical static usage, not owned playthrough.",
+      "remaining": "Building-granted healing, shield interactions, native timing/rank equivalence, full named-mod gameplay and multiplayer remain unqualified.",
+      "candidate_evidence": {
+        "revision": "fe1cdf766b9eb79c2be57ff0e012a39765b6c672",
+        "document": "docs/ARES_SELF_HEAL_CADENCE.md",
+        "tests": [
+          "redalert2/src/test/game/AresSelfHealingCadence.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresTechnoUnitRules.ts",
+          "redalert2/src/game/gameobject/trait/SelfHealingTrait.ts",
+          "redalert2/src/game/gameobject/ObjectFactory.ts",
+          "redalert2/src/game/gameobject/trait/VeteranTrait.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -678,5 +712,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "eda56f791bf97a397897ac1550576628e5c89877"
+  "candidate_commit": "fe1cdf766b9eb79c2be57ff0e012a39765b6c672"
 }
