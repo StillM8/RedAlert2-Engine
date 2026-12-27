@@ -1,3 +1,4 @@
+import { CampaignSelectionAction } from "@/game/action/CampaignSelectionAction";
 import { NoAction } from '@/game/action/NoAction';
 import { GameStatus } from '@/game/Game';
 import { GameSpeed } from '@/game/GameSpeed';
@@ -35,7 +36,7 @@ export class SoloPlayTurnManager {
     constructor(
         private readonly game: any,
         private readonly currentPlayer: any,
-        private readonly inputActions: { dequeueAll(): any[] },
+        private readonly inputActions: { dequeueAll(): any[]; push?(action: CampaignSelectionAction): void },
         private readonly actionLogger?: { debug(message: string): void },
         private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void; recordPreTurn?(tick: number): void },
         resume?: SoloResumeData
@@ -68,6 +69,14 @@ export class SoloPlayTurnManager {
     }
 
     init(): void {
+        if (this.game.campaignMode === true && this.inputActions.push) {
+            this.game.setCampaignSelectionSink?.((unitId: number) => {
+                if (this.isResuming() || this.game.status === GameStatus.Ended) return;
+                const action = new CampaignSelectionAction(this.game);
+                action.unitId = unitId;
+                this.inputActions.push!(action);
+            });
+        }
         this.game.desiredSpeed.onChange.subscribe(this.onGameSpeedChanged);
         this.computeGameTurn(this.game.speed.value);
     }
@@ -203,6 +212,7 @@ export class SoloPlayTurnManager {
     }
 
     dispose(): void {
+        if (this.game.campaignMode === true) this.game.setCampaignSelectionSink?.(undefined);
         this.game.desiredSpeed.onChange.unsubscribe(this.onGameSpeedChanged);
     }
 }

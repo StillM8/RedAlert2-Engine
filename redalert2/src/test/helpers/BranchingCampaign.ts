@@ -116,6 +116,11 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const local = game.getPlayerByHouseName("Lead");
     game.init(local); game.start();
     const replay = new Replay(); replay.gameOpts = options; replay.name = "Relay beacon";
+    if (resume) {
+        replay.actionRecords = [...resume.actionRecords];
+        replay.eventRecords = [...resume.eventRecords];
+        replay.hashCheckpoints = [...resume.hashCheckpoints];
+    }
     const factory = new ActionFactory();
     new ActionFactoryReg().register(factory, game, local.name);
     const queue = new ActionQueue();
@@ -144,11 +149,16 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
         },
         step(n=1) { for (let i=0;i<n && game.status !== GameStatus.Ended;i++)
             turns.doGameTurn(game.currentTick * turns.getTurnMillis()); },
-        checkpoint() {
+        checkpoint(recorded = false) {
             // Unit-level qualification without loading the browser renderer. The Chromium gate
             // separately invokes the shipping GameScreen.saveGame against Browser file storage.
             const save = new Replay(); Object.assign(save, {gameOpts:options, name:replay.name,
                 extensionState:captureExtensionState(game),worldState:captureWorldState(game)});
+            if (recorded) {
+                save.actionRecords = [...replay.actionRecords];
+                save.eventRecords = [...replay.eventRecords];
+                save.hashCheckpoints = [...replay.hashCheckpoints];
+            }
             save.finish(game.currentTick); return save.serialize();
         },
         dispose() { turns.dispose(); game.dispose(); },

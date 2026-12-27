@@ -14,5 +14,6 @@ export enum ActionType {
     ActivateSuperWeapon = 12,
     PingLocation = 13,
     DetonateIvanBombs = 14,
-    DeactivateSuperWeapon = 15
+    DeactivateSuperWeapon = 15,
+    CampaignSelection = 16
 }

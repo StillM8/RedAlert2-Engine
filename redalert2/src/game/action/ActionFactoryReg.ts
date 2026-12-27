@@ -1,3 +1,4 @@
+import { CampaignSelectionAction } from "./CampaignSelectionAction";
 import { OrderActionContext } from './OrderActionContext';
 import { ActionType } from './ActionType';
 import { NoActionFactory } from './factories/NoActionFactory';
@@ -19,6 +20,11 @@ import { DebugActionFactory } from './factories/DebugActionFactory';
 export class ActionFactoryReg {
     register(actionRegistry: any, gameContext: any, playerContext: any): void {
         const orderActionContext = new OrderActionContext();
+        if (gameContext.campaignMode === true) {
+            actionRegistry.registerFactory(ActionType.CampaignSelection, {
+                create: () => new CampaignSelectionAction(gameContext),
+            });
+        }
         actionRegistry.registerFactory(ActionType.NoAction, new NoActionFactory());
         actionRegistry.registerFactory(ActionType.PlaceBuilding, new PlaceBuildingActionFactory(gameContext));
         actionRegistry.registerFactory(ActionType.SellObject, new SellObjectActionFactory(gameContext));

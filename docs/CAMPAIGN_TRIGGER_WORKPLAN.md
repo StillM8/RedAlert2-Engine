@@ -145,9 +145,32 @@ action 56 (local variable set) act on each intended target separately;
 the other infantry and objective are unchanged. A strict cold save before
 the transfer then repeats both selections with matching trigger hashes and
 retirement records. This does not qualify overlapping bridge layers,
-multiple same-tag targets sharing a fingerprint, or restoring a world
-after ownership transfer: the latter independently failed strict restore
-with an unresolved ownership diagnostic and is a separate candidate.
+multiple same-tag targets sharing a fingerprint.
+
+Solo campaign selection now reaches the simulation as a recorded action
+(type 16, exactly one uint32 object ID) through the ordinary command queue.
+Only a valid local, currently selectable, spawned, non-limbo owned object
+can emit the selection event. Existing order-context SelectUnits is unchanged
+and noncampaign factories do not register the new action. The UI selection
+remains local and its hash is no longer part of the campaign simulation
+hash (the multiplayer hash is unchanged). Replay/catch-up ignores viewer/live
+clicks while processing recorded selections at their original turns. Standard
+replay wire parsing is retained; old saves missing authoritative selection
+actions may still diverge and are not repaired by the new action.
+
+The authored co-located infantry test now copies the actual recorded actions,
+events and preturn hashes alongside strict snapshots, as the shipping
+GameScreen checkpoint does. The preceding baseline had no recorded selection
+actions and failed the strict owner roster check after transfer. The
+candidate reproduces both individual transfers after settled cold checkpoints,
+including successive restore, exact owner rosters and trigger tombstones,
+and matching full game hash. It also exercises the real ReplayTurnManager
+with a preturn hash and ignored viewer click. These are realistic headless
+recorded checkpoints using the GameFactory mission, not a full browser
+GameScreen/ReplayScreen acceptance. A snapshot immediately after an ownership
+change can contain pending trigger events and is still strictly rejected;
+the qualified test lets those events settle before saving. The validator
+has not been weakened.
 
 Unknown actions are also recorded on their trigger. Automatic firing and
 explicit forcing both skip an affected trigger, without consuming its tag or

@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
+import { ActionType } from "@/game/action/ActionType";
+import { ActionFactory } from "@/game/action/ActionFactory";
+import { ActionFactoryReg } from "@/game/action/ActionFactoryReg";
+import { CampaignSelectionAction } from "@/game/action/CampaignSelectionAction";
+import { EventType } from "@/game/event/EventType";
 import { UnitSelectionHandler } from "@/gui/screen/game/worldInteraction/UnitSelectionHandler";
 import { Replay } from "@/network/gamestate/Replay";
+import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
 import { startBranchingCampaign as start } from "@/test/helpers/BranchingCampaign";
 
 // Three identical infantry in the same cell: an untagged control and two
@@ -22,14 +28,18 @@ function unit(run: Run, subCell: number) {
     if (!found) throw new Error("missing authored infantry " + subCell);
     return found;
 }
-function choose(run: Run, subCell: number) {
+function select(run: Run, subCell: number) {
     new UnitSelectionHandler(undefined, undefined, run.local, run.game.getUnitSelection(), undefined, 2)
         .selectSingleUnit(unit(run, subCell));
+}
+function choose(run: Run, subCell: number) {
+    select(run, subCell);
     run.step();
 }
 function snapshot(run: Run) {
     return {
         owners: [1, 2, 3].map(n => unit(run, n).owner.houseName),
+        roster: ["Lead","Guard"].map(house => [house, [1,2,3].filter(n => run.game.getPlayerByHouseName(house).getOwnedObjectById(unit(run,n).id) === unit(run,n))]),
         flags: [30, 31].map(n => run.game.triggers.getLocalVariable(n)),
         triggerHash: run.game.triggers.getHash(),
         retired: run.game.triggers.captureState().retired,
@@ -58,4 +68,100 @@ test("each co-located authored infantry selection changes only the intended atta
         expect(snapshot(a)).toMatchObject({ owners:["Lead","Guard","Guard"], flags:[true,true],
             retired:{tags:["ALTTAG","PRIMARYTAG"], triggers:["ALTERNATE","PRIMARY"]} });
     } finally { b?.dispose(); a.dispose(); }
+});
+
+test("recorded checkpoint after selecting and transferring one infantry restores exact ownership and continues", () => {
+    const a = start(undefined, undefined, 1, map);
+    let b: Run | undefined;
+    try {
+        a.step(3);
+        const events: [number,number][] = [];
+        a.game.events.subscribe(EventType.ObjectSelected, (event: any) => events.push([a.game.currentTick,event.target.id]));
+        const before = a.game.getHash(), beforeUi = a.game.getUnitSelection().getHash();
+        select(a,1);
+        expect(a.game.getUnitSelection().getHash()).not.toBe(beforeUi);
+        expect(a.game.getHash()).toBe(before);
+        expect(events).toEqual([]);
+        a.step();
+        choose(a,2);
+        expect(events).toEqual([[3,unit(a,1).id],[4,unit(a,2).id]]);
+        expect(snapshot(a)).toMatchObject({ owners:["Lead","Guard","Lead"], flags:[true,false],
+            retired:{tags:["PRIMARYTAG"], triggers:["PRIMARY"]} });
+        // Ownership changes publish a follow-up trigger event; let one turn
+        // settle that event before capturing the strict checkpoint.
+        a.step(2);
+        const save = new Replay(); save.unserialize(a.checkpoint(true));
+        expect(save.actionRecords.map(r => [r.tick, r.actionType, new DataView(r.data.buffer, r.data.byteOffset, r.data.byteLength).getUint32(0, true)]))
+            .toEqual([[3, ActionType.CampaignSelection,unit(a,1).id],[4, ActionType.CampaignSelection,unit(a,2).id]]);
+        b = start(save, undefined, 1, map);
+        // Live click attempted while resuming must not dispatch or queue.
+        select(b,3);
+        b.step(save.finishedTick);
+        expect(snapshot(b)).toEqual(snapshot(a));
+        expect(b.game.getHash()).toEqual(a.game.getHash());
+        choose(a,3); choose(b,3);
+        expect(snapshot(b)).toEqual(snapshot(a));
+        expect(snapshot(a)).toMatchObject({ owners:["Lead","Guard","Guard"], roster:[["Lead",[1]],["Guard",[2,3]]], flags:[true,true],
+            retired:{tags:["ALTTAG","PRIMARYTAG"], triggers:["ALTERNATE","PRIMARY"]} });
+        a.step(2); b.step(2);
+        const again = new Replay(); again.unserialize(b.checkpoint(true));
+        expect(again.actionRecords.length).toBe(3);
+        const c = start(again, undefined, 1, map);
+        try {
+            c.step(again.finishedTick);
+            expect(snapshot(c)).toEqual(snapshot(a));
+            expect(c.game.getHash()).toEqual(a.game.getHash());
+        } finally { c.dispose(); }
+    } finally { b?.dispose(); a.dispose(); }
+});
+
+test("campaign-only input guard rejects malformed operands, nonexistent objects, nonlocal owners and noncampaign registration", () => {
+    const run = start(undefined, undefined, 1, map);
+    try {
+        const factory = new ActionFactory();
+        const action = new CampaignSelectionAction(run.game);
+        expect(() => action.unserialize(new Uint8Array(3))).toThrow();
+        action.player = run.local;
+        action.unitId = 0xffffffff;
+        action.process();
+        action.unitId = unit(run,2).id;
+        action.player = run.game.getPlayerByHouseName("Guard");
+        action.process();
+        run.game.campaignMode = false;
+        new ActionFactoryReg().register(factory, run.game, run.local.name);
+        expect(() => factory.create(ActionType.CampaignSelection)).toThrow();
+        action.player = run.local;
+        action.process();
+        run.game.campaignMode = true;
+        const attached = unit(run,2);
+        const limbo = attached.limboData;
+        attached.limboData = { testOnly: true };
+        try { action.process(); } finally { attached.limboData = limbo; }
+        run.step();
+        expect(snapshot(run)).toMatchObject({ owners:["Lead","Lead","Lead"], flags:[false,false], retired:undefined });
+    } finally { run.dispose(); }
+});
+
+test("recorded campaign action also plays once at its tick in ReplayTurnManager with preturn hash and no viewer-click mutation", () => {
+    const live = start(undefined, undefined, 1, map);
+    const viewer = start(undefined, undefined, 1, map);
+    let playback: ReplayTurnManager | undefined;
+    try {
+        live.step(3);
+        select(live,2);
+        live.replay.hashCheckpoints.push({ tick:live.game.currentTick, hash:live.game.getHash() });
+        live.step(3);
+        const replay = new Replay(); replay.unserialize(live.checkpoint(true));
+        const factory = new ActionFactory();
+        new ActionFactoryReg().register(factory, viewer.game, viewer.local.name);
+        playback = new ReplayTurnManager(viewer.game, replay, factory);
+        playback.init();
+        const events: [number,number][] = [];
+        viewer.game.events.subscribe(EventType.ObjectSelected, (event:any) => events.push([viewer.game.currentTick,event.target.id]));
+        select(viewer,3);
+        while (!playback.isFinished()) playback.doGameTurn(0);
+        expect(events).toEqual([[3,unit(viewer,2).id]]);
+        expect(snapshot(viewer)).toEqual(snapshot(live));
+        expect(viewer.game.getHash()).toEqual(live.game.getHash());
+    } finally { playback?.dispose(); viewer.dispose(); live.dispose(); }
 });

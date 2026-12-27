@@ -161,6 +161,7 @@ export class Game {
     /** Ares SecretLab payout runtime; rolls from the shared PRNG. */
     public aresSecretLabService = new AresSecretLabService(this);
     public localPlayer: any;
+    private campaignSelectionSink?: (unitId: number) => void;
     public mapShroudTrait: any;
     public crateGeneratorTrait: any;
     public status: GameStatus;
@@ -315,15 +316,10 @@ export class Game {
             }
         });
         this.unitSelection?.setEventSink?.((unit) => {
-            if (this.localPlayer &&
-                unit.owner === this.localPlayer &&
-                unit.isDestroyed !== true &&
-                unit.isDisposed !== true &&
-                unit.isSpawned !== false &&
-                !unit.limboData &&
-                unit.rules?.selectable !== false) {
-                this.events.dispatch(new ObjectSelectedEvent(unit, this.localPlayer));
+            if (this.campaignMode && this.campaignSelectionSink) {
+                if (this.canDispatchObjectSelected(unit)) this.campaignSelectionSink(unit.id);
             }
+            else this.dispatchObjectSelected(unit);
         });
         this.events.subscribe(EventType.TriggerAnim, (event: any) => {
             this.aresMakeInfantryService.handleTriggerAnimation(event);
@@ -494,6 +490,23 @@ export class Game {
             throw new Error(`No construction worker found for player "${player.name}"`);
         }
         return worker;
+    }
+    private canDispatchObjectSelected(unit: any): boolean {
+        return Boolean(this.localPlayer &&
+            unit.owner === this.localPlayer &&
+            unit.isDestroyed !== true &&
+            unit.isDisposed !== true &&
+            unit.isSpawned !== false &&
+            !unit.limboData &&
+            unit.rules?.selectable !== false);
+    }
+    dispatchObjectSelected(unit: any): void {
+        if (this.canDispatchObjectSelected(unit)) {
+            this.events.dispatch(new ObjectSelectedEvent(unit, this.localPlayer));
+        }
+    }
+    setCampaignSelectionSink(sink: ((unitId: number) => void) | undefined): void {
+        this.campaignSelectionSink = sink;
     }
     getUnitSelection() {
         return this.unitSelection;
@@ -1949,7 +1962,10 @@ export class Game {
             ...this.playerList.getAll().map((player: any) => player.getHash()),
             this.alliances.getHash(),
             this.alliances.isFixedAlliance?.() === true ? 1 : 0,
-            this.unitSelection?.getHash?.() ?? 0,
+            // Campaign clicks are now recorded simulation actions; local
+            // selection/group UI may differ during catch-up and playback.
+            // Keep multiplayer's existing selection hash unchanged.
+            this.campaignMode ? 0 : this.unitSelection?.getHash?.() ?? 0,
             // Standalone Ares animation damage keeps its own frame clock and
             // pending-damage accumulators outside the object graph.
             this.aresAnimationDamageRuntime.getHash(),
