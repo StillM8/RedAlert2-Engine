@@ -8,6 +8,8 @@ import { Coords } from '@/game/Coords';
 import { PowerupType } from '@/game/type/PowerupType';
 import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 import { RadarEventType } from '@/game/rules/general/RadarRules';
+import { OrderType } from '@/game/order/OrderType';
+import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { QueueType, QueueStatus } from '@/game/player/production/ProductionQueue';
 import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
@@ -701,7 +703,24 @@ export class SoundHandler {
             this.eva.play(eva);
         }
     }
-    handleOrderPushed(unit: any, orderType: any, feedbackType: any): void {
+    /** #169 B40. Resolve the winning unit's ordinary direct body order, not
+     * whichever selected unit happens to come first. This reads the same
+     * selection as the attack task without changing orders or weapon state. */
+    private directAttackVoice(unit: any, orderType: OrderType, target: any): string | undefined {
+        const rules = unit.rules;
+        if (this.game.rules?.npatchEdition === "extended-169" && orderType === OrderType.Attack &&
+            (rules.voiceSecondaryWeaponAttack || rules.voiceSecondaryEliteWeaponAttack) &&
+            unit.owner === this.player && unit.zone === ZoneType.Ground &&
+            (unit.isVehicle() || unit.isInfantry()) && !rules.isGattling && !rules.weaponCount &&
+            !rules.gunner && !rules.deployFire && !rules.openTopped && !rules.isDesolator &&
+            target?.obj?.isTechno() && unit.secondaryWeapon && unit.primaryWeapon !== unit.secondaryWeapon &&
+            unit.attackTrait?.selectWeaponVersus(unit, target, this.game) === unit.secondaryWeapon) {
+            return (unit.veteranLevel === VeteranLevel.Elite ? rules.voiceSecondaryEliteWeaponAttack : undefined) ||
+                rules.voiceSecondaryWeaponAttack || rules.voiceAttack;
+        }
+        return rules.voiceAttack;
+    }
+    handleOrderPushed(unit: any, orderType: any, feedbackType: any, target?: any): void {
         const now = Date.now();
         if (!this.lastFeedbackTime || now - this.lastFeedbackTime >= 250) {
             let sound: string | undefined;
@@ -709,7 +728,7 @@ export class SoundHandler {
             // cases here never matched, silencing all order acknowledgments).
             switch (feedbackType) {
                 case OrderFeedbackType.Attack:
-                    sound = unit.rules.voiceAttack;
+                    sound = this.directAttackVoice(unit, orderType, target);
                     break;
                 case OrderFeedbackType.Move:
                     sound = unit.rules.voiceMove;

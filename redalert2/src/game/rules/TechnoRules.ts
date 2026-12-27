@@ -648,6 +648,8 @@ export class TechnoRules extends ObjectRules {
     declare voiceSelect?: string;
     declare voiceMove?: string;
     declare voiceAttack?: string;
+    declare voiceSecondaryWeaponAttack?: string;
+    declare voiceSecondaryEliteWeaponAttack?: string;
     declare voiceFeedback?: string;
     declare voiceSpecialAttack?: string;
     declare voiceEnter?: string;
@@ -1360,6 +1362,8 @@ export class TechnoRules extends ObjectRules {
         this.voiceSelect = this.ini.getString("VoiceSelect") || undefined;
         this.voiceMove = this.ini.getString("VoiceMove") || undefined;
         this.voiceAttack = this.ini.getString("VoiceAttack") || undefined;
+        this.voiceSecondaryWeaponAttack = this.ini.getString("VoiceSecondaryWeaponAttack") || undefined;
+        this.voiceSecondaryEliteWeaponAttack = this.ini.getString("VoiceSecondaryEliteWeaponAttack") || undefined;
         this.voiceFeedback = this.ini.getString("VoiceFeedback") || undefined;
         this.voiceSpecialAttack = this.ini.getString("VoiceSpecialAttack") || undefined;
         this.voiceEnter = this.ini.getString("VoiceEnter") || undefined;
