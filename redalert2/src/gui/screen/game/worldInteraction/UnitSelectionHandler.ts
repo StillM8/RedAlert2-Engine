@@ -9,6 +9,7 @@ import { EventDispatcher } from '@/util/event';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
 import { resolveAresSelectionGroupId } from '@/extensions/ares/AresTechnoUnitRules';
 import { FactoryType } from '@/game/rules/TechnoRules';
+import { ObjectType } from '@/engine/type/ObjectType';
 import type { NpatchEdition } from '@/extensions/npatch/Edition';
 
 // Symbols keep implicit categories distinct from any authored GroupAs ID.
@@ -255,6 +256,25 @@ export class UnitSelectionHandler {
         }
         return resolveAresSelectionGroupId(unit);
     }
+    private isNpatchBaseTypeSelectSeed(unit: any): boolean {
+        // #169 B45: a player's ordinary MCV or construction yard must not
+        // expand its own same-type selection. Authored GroupAs is separate.
+        if (this.npatchEdition !== "extended-169" || !this.player ||
+            unit.owner !== this.player || unit.rules?.aresUnit?.other?.groupAs) {
+            return false;
+        }
+        if (unit.isBuilding?.()) {
+            return unit.rules?.constructionYard === true && unit.factoryTrait?.type === FactoryType.BuildingType;
+        }
+        const rules = this.game?.rules;
+        const deploysInto = unit.rules?.deploysInto;
+        if (!unit.isVehicle?.() || !rules?.general?.baseUnit?.includes(unit.name) ||
+            !deploysInto || !rules.hasObject(deploysInto, ObjectType.Building)) {
+            return false;
+        }
+        const yard = rules.getObject(deploysInto, ObjectType.Building);
+        return yard.constructionYard === true && yard.factory === FactoryType.BuildingType;
+    }
     selectByType(): void {
         const owner = this.player ?? this.unitSelection.getSelectedUnits()[0]?.owner;
         if (!owner) {
@@ -262,19 +282,27 @@ export class UnitSelectionHandler {
         }
         // Antares `GroupAs`: the selection group a type belongs to. Types
         // without an authored group use their own ID, exactly like retail.
-        const selectedNames = this.getSelectedUnits().reduce((set, unit) => set.add(this.getTypeSelectionGroup(unit)), new Set<string | symbol>());
+        const selected = this.getSelectedUnits();
+        const selectedNames = selected.reduce((set, unit) => set.add(this.getTypeSelectionGroup(unit)), new Set<string | symbol>());
+        const explicitGroups = new Set(selected.filter(unit => unit.rules?.aresUnit?.other?.groupAs)
+            .map(unit => this.getTypeSelectionGroup(unit)));
+        const baseSeeds = selected.filter(unit => this.isNpatchBaseTypeSelectSeed(unit) &&
+            !explicitGroups.has(this.getTypeSelectionGroup(unit)));
+        const matches = (unit: any) => selectedNames.has(this.getTypeSelectionGroup(unit)) &&
+            (this.unitSelection.isSelected(unit) ||
+                !baseSeeds.some(seed => seed.type === unit.type && seed.name === unit.name));
         let candidates: any[] = [];
         let matching: any[] = [];
         if (!this.shouldSelectByTypeOnMap) {
             candidates = this.getOwnedObjectsOnScreen(owner);
-            matching = candidates.filter((unit) => selectedNames.has(this.getTypeSelectionGroup(unit)));
+            matching = candidates.filter(matches);
             if (matching.every((unit) => this.unitSelection.isSelected(unit))) {
                 this.shouldSelectByTypeOnMap = true;
             }
         }
         if (this.shouldSelectByTypeOnMap) {
             candidates = owner.getOwnedObjects();
-            matching = candidates.filter((unit: any) => selectedNames.has(this.getTypeSelectionGroup(unit)));
+            matching = candidates.filter(matches);
         }
         const queryType = this.shouldSelectByTypeOnMap ? QueryType.OnMap : QueryType.OnScreen;
         if (matching.length) {
