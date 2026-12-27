@@ -904,7 +904,15 @@
       "item": "Repair IFV feedback",
       "acceptance": "Repair order should use the correct feedback sound without selecting the chronal attack sound.",
       "area": "presentation",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIfvRepairVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ifv-repair-voice.ts",
+        "notes": "NPatchExtended169IfvRepairVoice.md",
+        "scope": "Actual paid produced engineer boards IFV, ordinary grounded repair order uses authored per-type or native FV global repair voice symbolic identifier, two actual impacts heal mechanical target 50 to 100; no gameplay change across 90 tick hashes, stock/force/unoccupied/non-engineer/organic controls preserved.",
+        "candidateRevision": "b44b30d4e7d2ef2a2fa218a6e77f2fb55b4d79a1",
+        "limitation": "Grounded ordinary selected primary repair only; no original audio loaded or played. Native timing, exceptional aircraft/transport and other editions not established."
+      }
     },
     {
       "id": "B28",

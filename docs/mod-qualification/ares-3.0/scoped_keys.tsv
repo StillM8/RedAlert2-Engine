@@ -430,7 +430,7 @@ new/sidescountries/defaultside.txt	80	declaration candidate	Side	ParaDrop.Num	un
 new/sidescountries/defaultside.txt	85	declaration candidate	Side	ParaDrop.Aircraft	unclassified	unclassified	-
 new/sidescountries/defaultside.txt	88	declaration candidate	Side	Parachute.Anim	unclassified	unclassified	-
 new/sidescountries/defaultside.txt	105	declaration candidate	Side	HunterSeeker	unclassified	unclassified	-
-new/sidescountries/scorescreens.txt	15	declaration candidate	Side	CampaignScore.Background	unclassified	unclassified	-
+new/sidescountries/scorescreens.txt	15	declaration candidate	Side	CampaignScore.Background	unclassified	verified-partial	ARES-CAMPAIGN-SCORE-BACKGROUND
 new/sidescountries/scorescreens.txt	21	declaration candidate	Side	CampaignScore.Transition	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	28	declaration candidate	Side	CampaignScore.Animation	unclassified	unclassified	-
 new/sidescountries/scorescreens.txt	35	declaration candidate	Side	CampaignScore.Palette	unclassified	unclassified	-

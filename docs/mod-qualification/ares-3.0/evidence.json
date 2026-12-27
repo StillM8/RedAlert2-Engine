@@ -1,7 +1,7 @@
 {
   "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
   "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
-  "candidate_state": "Bounded authored engine behavior through private Batch34 attached regeneration revision 8c033491020e89f3f59973a7ebea6d8c680811c2, incorporating prior self-healing and registry. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "candidate_state": "Bounded authored engine behavior through private Batch57 campaign-only score background revision 8de0dff456f9490eceb5ef106de735f63af478f2, incorporating prior scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
   "evidence": [
     {
       "id": "ARES-BOARDING",
@@ -713,6 +713,31 @@
           "redalert2/src/game/gameobject/trait/AresAttachEffectTrait.ts"
         ]
       }
+    },
+    {
+      "id": "ARES-CAMPAIGN-SCORE-BACKGROUND",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:CampaignScore.Background"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+      ],
+      "evidence": "Exact B56 authored side background metadata parsed by the game factory and actual terminal ScoreScreen rendered using original synthetic SHP/palette. Three baseline failures: ordinary stock and adapted offline non-solo show campaign image, and missing ordinary image incorrectly selects available mission image. Seven exact B57 Chromium cases use production WebGL pixel counts and actual navigation: campaign uses authored mission image, stock/non-solo use ordinary image or existing fallback, no assets selects none. 24 focused tests, 94 assertions.",
+      "remaining": "Only context isolation for CampaignScore.Background image selection; transition/animation, other score keys, native graphics, actual original content and music/themes are not qualified.",
+      "candidate_evidence": {
+        "revision": "8de0dff456f9490eceb5ef106de735f63af478f2",
+        "document": "docs/CAMPAIGN_TRIGGER_WORKPLAN.md",
+        "tests": [
+          "redalert2/src/test/gui/CampaignScoreBackgroundIsolation.test.ts",
+          "redalert2/scripts/qualify-ares-campaign-score-background.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+        ]
+      }
     }
   ],
   "run_evidence": {
@@ -736,5 +761,5 @@
     "assertions": 243,
     "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
   },
-  "candidate_commit": "8c033491020e89f3f59973a7ebea6d8c680811c2"
+  "candidate_commit": "8de0dff456f9490eceb5ef106de735f63af478f2"
 }
