@@ -133,6 +133,16 @@ test("campaign-only input guard rejects malformed operands, nonexistent objects,
         action.player = run.local;
         action.process();
         run.game.campaignMode = true;
+        // Campaign metadata alone is insufficient: a multiplayer-authored
+        // mission must not register or process this solo-only input either.
+        run.game.soloCampaignSelection = false;
+        new ActionFactoryReg().register(factory, run.game, run.local.name);
+        expect(() => factory.create(ActionType.CampaignSelection)).toThrow();
+        action.process();
+        const oldHash = run.game.getHash();
+        select(run,1);
+        expect(run.game.getHash()).not.toBe(oldHash);
+        run.game.soloCampaignSelection = true;
         const attached = unit(run,2);
         const limbo = attached.limboData;
         attached.limboData = { testOnly: true };
@@ -164,4 +174,21 @@ test("recorded campaign action also plays once at its tick in ReplayTurnManager 
         expect(snapshot(viewer)).toEqual(snapshot(live));
         expect(viewer.game.getHash()).toEqual(live.game.getHash());
     } finally { playback?.dispose(); viewer.dispose(); live.dispose(); }
+});
+
+test("GameFactory-created non-solo campaign map retains the old selection hash and does not register action 16", () => {
+    const run = start(undefined, undefined, 1, map, undefined, false);
+    try {
+        expect(run.game.campaignMode).toBe(true);
+        expect(run.game.soloCampaignSelection).toBe(false);
+        const factory = new ActionFactory();
+        new ActionFactoryReg().register(factory, run.game, run.local.name);
+        expect(() => factory.create(ActionType.CampaignSelection)).toThrow();
+        const before = run.game.getHash();
+        select(run,1);
+        expect(run.game.getHash()).not.toBe(before);
+        run.step();
+        expect(run.replay.actionRecords).toEqual([]);
+        expect(snapshot(run)).toMatchObject({ owners:["Lead","Lead","Lead"], flags:[false,false], retired:undefined });
+    } finally { run.dispose(); }
 });

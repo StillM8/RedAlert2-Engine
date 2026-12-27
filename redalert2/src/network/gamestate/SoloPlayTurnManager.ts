@@ -69,7 +69,7 @@ export class SoloPlayTurnManager {
     }
 
     init(): void {
-        if (this.game.campaignMode === true && this.inputActions.push) {
+        if (this.game.campaignMode === true && this.game.soloCampaignSelection === true && this.inputActions.push) {
             this.game.setCampaignSelectionSink?.((unitId: number) => {
                 if (this.isResuming() || this.game.status === GameStatus.Ended) return;
                 const action = new CampaignSelectionAction(this.game);
@@ -212,7 +212,7 @@ export class SoloPlayTurnManager {
     }
 
     dispose(): void {
-        if (this.game.campaignMode === true) this.game.setCampaignSelectionSink?.(undefined);
+        if (this.game.campaignMode === true && this.game.soloCampaignSelection === true) this.game.setCampaignSelectionSink?.(undefined);
         this.game.desiredSpeed.onChange.unsubscribe(this.onGameSpeedChanged);
     }
 }

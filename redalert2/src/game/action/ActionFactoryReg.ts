@@ -20,7 +20,7 @@ import { DebugActionFactory } from './factories/DebugActionFactory';
 export class ActionFactoryReg {
     register(actionRegistry: any, gameContext: any, playerContext: any): void {
         const orderActionContext = new OrderActionContext();
-        if (gameContext.campaignMode === true) {
+        if (gameContext.campaignMode === true && gameContext.soloCampaignSelection === true) {
             actionRegistry.registerFactory(ActionType.CampaignSelection, {
                 create: () => new CampaignSelectionAction(gameContext),
             });

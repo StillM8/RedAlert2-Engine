@@ -99,7 +99,8 @@ VICTORY=${ops([outcome,"Lead"])}
 export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToGameScreenParams(
     createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1,
     transformMap: (source: string) => string = source => source,
-    profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile}) {
+    profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile},
+    isSinglePlayer = true) {
     const options = { ...opts, gameSpeed: 5, credits: 0, unitCount: 0, maxSlots: 2,
         shortGame: false, cratesAppear: false, superWeapons: false, humanPlayers: [], aiPlayers: [] };
     const map = new MapFile();
@@ -111,7 +112,7 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
         isCliffTile: () => false, isHighBridgeBoundaryTile: () => false};
     const scopedArt=profile?.artOverlay?art.clone().mergeWith(profile.artOverlay):art;
     const game = GameFactory.create(map as any, terrain, rules.clone().setPhobosInheritance(inheritance), scopedArt, new IniFile(), profile?.rulesOverlay ?? new IniFile(), [],
-        71, 1, options as any, {getById(){ throw new Error("Campaign does not use skirmish mode"); }} as any, true,
+        71, 1, options as any, {getById(){ throw new Error("Campaign does not use skirmish mode"); }} as any, isSinglePlayer,
         {}, undefined, new BoxedVar(false), new BoxedVar(-1), undefined, "legacy", profile?.npatchEdition ?? "none", profile?.edition ?? "none");
     const local = game.getPlayerByHouseName("Lead");
     game.init(local); game.start();

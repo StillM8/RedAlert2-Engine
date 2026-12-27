@@ -167,6 +167,9 @@ export class Game {
     public status: GameStatus;
     public lastGameEndCheck: number | undefined;
     public campaignMode: boolean = false;
+    /** Explicit solo simulation boundary; authored campaign maps can also
+     * be launched through multiplayer and must retain their old contract. */
+    public soloCampaignSelection = false;
     public campaignSession?: CampaignSession;
     public campaignOutcome?: CampaignGameResult;
     public campaignResult?: CampaignGameResult;
@@ -316,7 +319,7 @@ export class Game {
             }
         });
         this.unitSelection?.setEventSink?.((unit) => {
-            if (this.campaignMode && this.campaignSelectionSink) {
+            if (this.campaignMode && this.soloCampaignSelection && this.campaignSelectionSink) {
                 if (this.canDispatchObjectSelected(unit)) this.campaignSelectionSink(unit.id);
             }
             else this.dispatchObjectSelected(unit);
@@ -1965,7 +1968,7 @@ export class Game {
             // Campaign clicks are now recorded simulation actions; local
             // selection/group UI may differ during catch-up and playback.
             // Keep multiplayer's existing selection hash unchanged.
-            this.campaignMode ? 0 : this.unitSelection?.getHash?.() ?? 0,
+            this.campaignMode && this.soloCampaignSelection ? 0 : this.unitSelection?.getHash?.() ?? 0,
             // Standalone Ares animation damage keeps its own frame clock and
             // pending-damage accumulators outside the object graph.
             this.aresAnimationDamageRuntime.getHash(),

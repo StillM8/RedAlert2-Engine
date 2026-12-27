@@ -57,7 +57,7 @@ export class ReplayTurnManager {
     }
 
     init(): void {
-        if (this.game.campaignMode === true) this.game.setCampaignSelectionSink?.(() => {});
+        if (this.game.campaignMode === true && this.game.soloCampaignSelection === true) this.game.setCampaignSelectionSink?.(() => {});
         this.game.desiredSpeed.onChange.subscribe(this.onGameSpeedChanged);
         this.computeGameTurn(this.game.speed.value);
     }
@@ -183,7 +183,7 @@ export class ReplayTurnManager {
     }
 
     dispose(): void {
-        if (this.game.campaignMode === true) this.game.setCampaignSelectionSink?.(undefined);
+        if (this.game.campaignMode === true && this.game.soloCampaignSelection === true) this.game.setCampaignSelectionSink?.(undefined);
         this.game.desiredSpeed.onChange.unsubscribe(this.onGameSpeedChanged);
     }
 

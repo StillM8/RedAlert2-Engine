@@ -137,6 +137,7 @@ export class GameFactory {
             game.triggers.phobosVariables = new PhobosMissionVariables([baseRules, modRules, ...additionalRules], mapFile);
         }
         game.configureCampaign(mapFile, campaignSession, campaignMode);
+        game.soloCampaignSelection = campaignMode && isSinglePlayer;
         new ActionFactoryReg().register(actionFactory, game, undefined);
         this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);
         const productionTrait: ProductionTrait = game.traits.get(ProductionTrait) as ProductionTrait;

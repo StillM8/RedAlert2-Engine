@@ -19,7 +19,7 @@ export class CampaignSelectionAction extends Action {
         this.unitId = new DataStream(data).readUint32();
     }
     process(): void {
-        if (this.game.campaignMode !== true || this.player !== this.game.localPlayer ||
+        if (this.game.campaignMode !== true || this.game.soloCampaignSelection !== true || this.player !== this.game.localPlayer ||
             !this.game.getWorld().hasObjectId(this.unitId)) return;
         this.game.dispatchObjectSelected(this.game.getObjectById(this.unitId));
     }

@@ -151,7 +151,9 @@ Solo campaign selection now reaches the simulation as a recorded action
 (type 16, exactly one uint32 object ID) through the ordinary command queue.
 Only a valid local, currently selectable, spawned, non-limbo owned object
 can emit the selection event. Existing order-context SelectUnits is unchanged
-and noncampaign factories do not register the new action. The UI selection
+and factories require both campaign metadata and explicit solo creation
+before registering the new action; multiplayer-authored campaign maps
+retain their existing selection hash and action contracts. The UI selection
 remains local and its hash is no longer part of the campaign simulation
 hash (the multiplayer hash is unchanged). Replay/catch-up ignores viewer/live
 clicks while processing recorded selections at their original turns. Standard
