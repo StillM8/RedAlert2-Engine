@@ -1,4 +1,5 @@
 import { ObjectRules } from './ObjectRules';
+import { parseAresApplyDamage } from '@/extensions/ares/AresOrdinaryShotDamage';
 import {
     parseAresChronoPrisonWeapon,
     type AresChronoPrisonWeaponRules,
@@ -28,6 +29,10 @@ export class WeaponRules {
     public burst!: number;
     public cellRangefinding!: boolean;
     public damage!: number;
+    /** Nullable authored ordinary shot opt-out; do not replace raw Damage. */
+    public aresApplyDamage?: boolean;
+    /** Kept separate: this bounded ordinary route never applies to fire particles. */
+    public useFireParticles!: boolean;
     public decloakToFire!: boolean;
     public fireOnce!: boolean;
     public isAlternateColor!: boolean;
@@ -84,6 +89,8 @@ export class WeaponRules {
         this.burst = this.rules.getNumber("Burst", 1);
         this.cellRangefinding = this.rules.getBool("CellRangefinding");
         this.damage = this.rules.getNumber("Damage");
+        this.aresApplyDamage = parseAresApplyDamage(this.rules.getString("ApplyDamage"));
+        this.useFireParticles = this.rules.getBool("UseFireParticles");
         this.decloakToFire = this.rules.getBool("DecloakToFire", true);
         this.fireOnce = this.rules.getBool("FireOnce");
         this.isAlternateColor = this.rules.getBool("IsAlternateColor");

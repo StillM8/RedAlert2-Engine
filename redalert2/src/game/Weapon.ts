@@ -1,3 +1,8 @@
+import { suppressAresOrdinaryShotDamage } from "@/extensions/ares/AresOrdinaryShotDamage";
+import type { WeaponRules as ParsedWeaponRules } from "@/game/rules/WeaponRules";
+import type { ProjectileRules as ParsedProjectileRules } from "@/game/rules/ProjectileRules";
+import type { WarheadRules as ParsedWarheadRules } from "@/game/rules/WarheadRules";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import {captureNpatchGarrisonFiringAttribution,type GarrisonFiringAttribution} from "@/extensions/npatch/GarrisonFireAttribution";
 import { authoredWeaponAmmo, weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { getNpatchRofBurstDelay, usesNpatchAlternateBurstFlh } from "@/extensions/npatch/BurstRof";
@@ -23,7 +28,7 @@ interface GameMap {
     isWithinHardBounds(position: any): boolean;
 }
 interface GameEngine {
-    rules?: { npatchEdition?: NpatchEdition };
+    rules?: { npatchEdition?: NpatchEdition; phobosEdition?: string };
     map: GameMap;
     events: {
         dispatch(event: WeaponFireEvent): void;
@@ -51,6 +56,7 @@ interface GameEngine {
 }
 interface GameObject {
     rules: any;
+    zone?: ZoneType;
     position: {
         getMapPosition(): any;
         moveToLeptons(position: any): void;
@@ -134,6 +140,7 @@ interface Target {
 interface WeaponRules {
     name: string;
     damage?:number;
+    aresApplyDamage?: boolean;
     warhead: string;
     projectile: string;
     spawner?: boolean;
@@ -185,6 +192,8 @@ const ARCING_PROJECTILE_SPEED = 50;
 const AIRCRAFT_BURST_COUNT_HIGH_ROT = 5;
 const AIRCRAFT_BURST_COUNT_MEDIUM = 2;
 const AIRCRAFT_BURST_COUNT_LOW = 1;
+const ordinaryGroundVehicle = (obj: GameObject | undefined) =>
+    !!obj?.isVehicle() && obj.zone === ZoneType.Ground && !obj.rules.naval && !obj.rules.organic;
 export class Weapon {
     static readonly NUKE_PAYLOAD_NAME = "NukePayload";
     public readonly type: WeaponType;
@@ -504,7 +513,24 @@ export class Weapon {
         projectile.baseDamageBonus = shotBonus;
         projectile.prismBeamThicknessOffset = options.beamThicknessOffset ?? 0;
         if (!projectile.isAircraft()) {
-            projectile.baseDamageMultiplier =
+            // Antares decides conventional damage on Fire, not by mutating
+            // Damage on the weapon. In the ordinary direct-shot slice the
+            // existing fire-time multiplier feeds both projected HP on spawn
+            // and actual impact. Keep the emitted projectile, ammo and ROF.
+            const suppressDamage = this.rules.aresApplyDamage === false &&
+                suppressAresOrdinaryShotDamage(
+                    this.rules as ParsedWeaponRules,
+                    this.projectileRules as unknown as ParsedProjectileRules,
+                    this.warhead.rules as unknown as ParsedWarheadRules,
+                    {
+                        ordinaryProfiles: engine.rules?.npatchEdition === "none" && engine.rules?.phobosEdition === "none",
+                        ownPrimaryOrSecondary: (this.type === WeaponType.Primary || this.type === WeaponType.Secondary) &&
+                            !gameObject.openToppedTrait?.isPassengerWeapon?.(this) && !gameObject.rules.gunner,
+                        ordinaryGroundVehiclePair: target.obj !== gameObject &&
+                            ordinaryGroundVehicle(gameObject) && ordinaryGroundVehicle(target.obj),
+                    },
+                );
+            projectile.baseDamageMultiplier = suppressDamage ? 0 :
                 effectiveDamageMultiplier *
                     (gameObject.isUnit() ? gameObject.crateBonuses.firepower : 1);
         }

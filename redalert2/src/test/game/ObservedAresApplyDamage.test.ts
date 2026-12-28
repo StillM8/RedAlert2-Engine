@@ -2,9 +2,9 @@ import {expect,test} from "bun:test";
 import {runApplyDamage,type ApplyDamageProbe} from "../helpers/AresApplyDamage";
 
 // Source-derived ordinary direct projectile expectations from pinned Antares.
-// These unchanged ordinary controls are independently verified on the public base. No native timing
+// Actual ordinary behavior, with unchanged controls held against the public base. No native timing
 // or special wave/particle/warhead behavior is asserted.
-for(const delivery of ["instant","travel"] as const)for(const flag of [undefined,"yes"] as const)test(
+for(const delivery of ["instant","travel"] as const)for(const flag of [undefined,"yes","no"] as const)test(
  `ordinary selected ${delivery} ApplyDamage=${flag??"omitted"}`,()=>{
  const r=runApplyDamage({delivery,flag});
  console.log("APPLY_DAMAGE_WORLD "+delivery+"-"+(flag??"omitted")+" "+JSON.stringify(r));
