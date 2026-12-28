@@ -2527,7 +2527,7 @@ input[type="range"]:focus {
 #ra2web-root .game-res-box.message-box .message-box-content .drop-container {
     border: 2px dashed #353535;
     background-repeat: no-repeat;
-    background-image: url(res/img/download-arrow.png);
+    background-image: url(../res/img/download-arrow.png);
     background-position: 50% 170px;
     -webkit-user-select: none;
     -moz-user-select: none;
