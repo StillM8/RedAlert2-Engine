@@ -83,6 +83,25 @@ function isContentImportSource(value: unknown): value is ContentImportSource {
         && typeof source.dispose === "function";
 }
 
+// Read one bounded Blob slice at a time. A stream chunk has no specified
+// maximum size, so do not rely on the runtime's default chunk boundaries.
+const archiveCrcWindowBytes = 1024 * 1024;
+
+async function archiveCrc32(file: File): Promise<number> {
+    const crc = new Crc32();
+    let offset = 0;
+    do {
+        const end = Math.min(offset + archiveCrcWindowBytes, file.size);
+        const bytes = await file.slice(offset, end).arrayBuffer();
+        if (bytes.byteLength !== end - offset) {
+            throw new DOMException("Incomplete archive checksum window", "NotReadableError");
+        }
+        crc.append(new Uint8Array(bytes));
+        offset = end;
+    } while (offset < file.size);
+    return crc.get();
+}
+
 function isOptionalTauntsNotFoundError(error: any): boolean {
     const expectedName = Engine.rfsSettings.tauntsDir.toLocaleLowerCase("en-US");
     const candidates = [error?.file, error?.fileName, error?.filename]
@@ -760,14 +779,14 @@ export class GameRes {
         ]);
         for (const [mixName, expectedCrcs] of mixesToVerify.entries()) {
             let file: File;
-            let buffer: ArrayBuffer;
+            let calculatedCrc: number;
             try {
                 // The archive is read through the file system, so a served
                 // installation is covered as well as a local one.
                 file = rfs
                     ? await rfs.getRawFile(mixName)
                     : await rfsDir.getRawFile(mixName, true);
-                buffer = await file.arrayBuffer();
+                calculatedCrc = await archiveCrc32(file);
             }
             catch (e: any) {
                 if (e instanceof VfsFileNotFoundError) {
@@ -780,7 +799,6 @@ export class GameRes {
                 }
                 throw e;
             }
-            const calculatedCrc = Crc32.calculateCrc(new Uint8Array(buffer));
             if (!expectedCrcs.includes(calculatedCrc.toString(16).toUpperCase())) {
                 // A mod that ships its own archive is not expected to match
                 // the retail checksum, so the check is skipped for it rather
