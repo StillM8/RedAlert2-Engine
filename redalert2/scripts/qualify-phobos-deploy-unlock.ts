@@ -22,8 +22,8 @@ try{
     const paidOk=(r:any)=>{assert.equal(r.paid,120);assert.equal(r.credits,880);assert.equal(r.hp,300);assert.equal(r.spawned,true);};
     const identity=(a:any,r:any)=>{paidOk(r);assert.equal(r.id,a.id);assert.deepEqual(r.tile,a.tile);};
     for(const [label,cfg] of [
-        ["stock",{min:"1",max:"2",stock:true}],["mixed",{min:"1",max:"2",npatch:true}],["not-simple",{min:"1",max:"2",simple:false}],
-        ["conversion-tag",{min:"1",max:"2",conversion:true}],["unlimited",{min:"1",max:"2",unlimited:true}],["unset",{}],
+        ["stock",{min:"1",max:"2",stock:true,addOnDeploy:"-2"}],["mixed",{min:"1",max:"2",npatch:true,addOnDeploy:"-2"}],["not-simple",{min:"1",max:"2",simple:false,addOnDeploy:"-2"}],
+        ["conversion-tag",{min:"1",max:"2",conversion:true,addOnDeploy:"-2"}],["unlimited",{min:"1",max:"2",unlimited:true,addOnDeploy:"-2"}],["unset",{}],
         ["disabled",{min:"-1",max:"-2"}],["malformed",{min:"3.1",max:"invalid"}],["overflow",{min:"2147483648",max:"-2147483649"}],
         ["inclusive upper",{min:"3",max:"3"}],
     ] as const){
@@ -64,22 +64,22 @@ try{
         assert.equal(end.deployed,!inverted);assert.equal(end.deployEvents.length,inverted?0:1);identity(paid,end);cases.push({label:"min and inverted",inverted,paid,shot,end});
     }
     {
-        await mount({min:"1",max:"2",bunker:true});const paid=await press("Buy vehicle"),entered=await press("Enter bunker"),exited=await press("Leave bunker");
+        await mount({min:"1",max:"2",bunker:true,addOnDeploy:"-2"});const paid=await press("Buy vehicle"),entered=await press("Enter bunker"),exited=await press("Leave bunker");
         assert.equal(entered.bunkerOccupied,true);assert.equal(entered.spawned,false);assert.equal(exited.bunkerOccupied,false);assert.equal(exited.id,paid.id);assert.equal(exited.ammo,3);
         paidOk(exited);assert.deepEqual(exited.denials,[]);assert.deepEqual(exited.deployEvents,[]);cases.push({label:"genuine bunker release",paid,entered,exited});
     }
     {
-        await mount({min:"1",max:"2",actualConversion:true});const paid=await press("Buy vehicle");await page.getByRole("button",{name:"Convert",exact:true}).click();
+        await mount({min:"1",max:"2",actualConversion:true,addOnDeploy:"-2"});const paid=await press("Buy vehicle");await page.getByRole("button",{name:"Convert",exact:true}).click();
         const converted=await page.evaluate(()=>(window as any).deployUnlockConverted());assert.equal(converted.sourcePresent,false);assert.equal(converted.form.name,"ALTFORM");
         assert.notEqual(converted.form.id,paid.id);assert.equal(converted.form.paid,120);assert.equal(converted.form.hp,300);assert.equal(converted.credits,880);assert.deepEqual(converted.denials,[]);
         cases.push({label:"actual Ares conversion",paid,converted});
     }
     for(const stock of [false,true]){
-        await mount({min:"3",stock});const paid=await press("Buy vehicle"),admitted=await press("Queue shot then deploy");
+        await mount({min:"3",stock,addOnDeploy:"+2"});const paid=await press("Buy vehicle"),admitted=await press("Queue shot then deploy");
         assert.ok(admitted.orders.some((o:any)=>o.orderType===9&&o.queued));await wait("shots",1);const end=await wait("idle");
         assert.equal(end.ammo,2);assert.equal(end.deployed,stock);assert.equal(end.deployEvents.length,stock?1:0);assert.equal(end.targetHP,paid.targetHP-9);identity(paid,end);
         cases.push({label:"queued shot before deploy",stock,paid,admitted,end});
-        await mount({max:"2",stock});const secondPaid=await press("Buy vehicle"),shot=await press("Fire once");
+        await mount({max:"2",stock,addOnDeploy:"-2"});const secondPaid=await press("Buy vehicle"),shot=await press("Fire once");
         const before=await step(shot.shots[0].tick+300-4-shot.tick);assert.equal(before.ammo,2);assert.deepEqual(await cursor(),allowed);
         const waiting=await press("Queue deploy");assert.ok(waiting.tasks.includes("WaitTicksTask"));const reloaded=await wait("ammo",3);assert.equal(reloaded.deployed,false);
         const final=await wait("idle");assert.equal(final.ammo,3);assert.equal(final.deployed,stock);assert.equal(final.deployEvents.length,stock?1:0);assert.equal(final.denials.length,stock?0:1);identity(secondPaid,final);
@@ -91,9 +91,38 @@ try{
         assert.equal(selected.denials.length,2);await wait("shots",1);const end=await wait("idle");
         assert.equal(end.targetHP,paid.targetHP-9);assert.equal(end.ammo,2);assert.deepEqual(end.deployEvents,[]);identity(paid,end);cases.push({label:"refused direct preserves already active attack",paid,attacking,direct,selected,end});
     }
-    const strict=await page.evaluate(()=>(window as any).deployUnlockSettled());assert.equal(strict.before.deployed,true);assert.equal(strict.before.ammo,0);assert.deepEqual(strict.before.tasks,[]);
-    assert.ok(strict.restored);assert.deepEqual(strict.blocked,denied);assert.deepEqual(strict.coldBlocked,denied);assert.ok(strict.afterRefusal);
-    assert.equal(strict.hashes.length,320);assert.ok(strict.hashes.every(([a,b]:number[])=>a===b));assert.equal(strict.reload.ammo,1);assert.deepEqual(strict.unlocked,allowed);assert.ok(strict.same);assert.equal(strict.end.deployed,false);
+    {
+        await mount({addOnDeploy:"+2",max:"2"});
+        const paid=await press("Buy vehicle");assert.deepEqual(await cursor(),denied);
+        const no=await press("Targeted deploy");assert.deepEqual(no.deployEvents,[]);identity(paid,no);
+        const shot1=await press("Fire once"),shot2=await press("Fire once");
+        const first=await press("Targeted deploy");assert.equal(first.deployed,true);assert.equal(first.ammo,3);
+        assert.deepEqual(await cursor(false),denied);
+        const stale=await press("Selected deploy");assert.equal(stale.deployed,true);assert.equal(stale.ammo,3);assert.equal(stale.deployEvents.length,1);
+        const shot3=await press("Fire once");assert.equal(shot3.ammo,2);assert.deepEqual(await cursor(false),allowed);
+        const second=await press("Selected deploy");assert.equal(second.ammo,3);assert.equal(second.deployed,false);identity(paid,second);
+        assert.deepEqual([shot1.targetHP,shot2.targetHP,shot3.targetHP],[paid.targetHP-9,paid.targetHP-18,paid.targetHP-27]);
+        assert.deepEqual(second.deployEvents.map((e:any)=>e.type),["deploy","undeploy"]);assert.equal(second.denials.length,2);
+        cases.push({label:"signed +2 with genuine paid B42 threshold feedback",paid,no,shot1,shot2,first,stale,shot3,second});
+    }
+    {
+        await mount({addOnDeploy:"-2"});const paid=await press("Buy vehicle");
+        const first=await press("Selected deploy"),shot=await press("Fire once"),second=await press("Targeted deploy");
+        assert.deepEqual([first.ammo,shot.ammo,second.ammo],[1,0,0]);assert.equal(shot.targetHP,paid.targetHP-9);
+        assert.equal(first.deployed,true);assert.equal(second.deployed,false);assert.deepEqual(second.deployEvents.map((e:any)=>e.type),["deploy","undeploy"]);
+        const reload=await wait("ammo",1);identity(paid,reload);assert.equal(reload.shots.length,1);
+        cases.push({label:"signed -2 with actual shot and ordinary refill",paid,first,shot,second,reload});
+    }
+    const runs=[];
+    for(const signed of [false,true]){
+        const strict=await page.evaluate(selected=>(window as any).deployUnlockSettled(selected),signed);
+        assert.equal(strict.before.deployed,true);assert.equal(strict.before.ammo,0);assert.deepEqual(strict.before.tasks,[]);
+        assert.ok(strict.restored);assert.deepEqual(strict.blocked,denied);assert.deepEqual(strict.coldBlocked,denied);assert.ok(strict.afterRefusal);
+        assert.equal(strict.hashes.length,320);assert.ok(strict.hashes.every(([a,b]:number[])=>a===b));
+        assert.equal(strict.reload.ammo,1);assert.deepEqual(strict.unlocked,allowed);
+        assert.ok(strict.same);assert.equal(strict.end.deployed,false);assert.equal(strict.end.ammo,signed?0:1);
+        runs.push(strict);
+    }
     await page.evaluate(()=>(window as any).closeDeployUnlock());assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({pass:true,worlds:cases.length+2,settledHashes:strict.hashes.length,chromium:browser.version(),cases,strict}));
+    console.log(JSON.stringify({pass:true,worlds:cases.length+4,settledHashes:runs.reduce((n,r)=>n+r.hashes.length,0),chromium:browser.version(),cases,runs}));
 }finally{await browser.close();}

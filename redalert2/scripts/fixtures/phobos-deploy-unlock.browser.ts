@@ -23,11 +23,11 @@ w.deployUnlockStep=(ticks:number)=>{b!.step(ticks);return b!.read();};
 w.deployUnlockWait=(mode:string,value:number)=>{b!.wait(()=>{const r=b!.read();return mode==="ammo"?r.ammo===value:mode==="shots"?r.shots.length===value:!r.tasks.length&&!r.orders.length;},600);return b!.read();};
 w.deployUnlockConverted=()=>converted;
 w.closeDeployUnlock=close;
-w.deployUnlockSettled=()=>{
+w.deployUnlockSettled=(signed=false)=>{
     close();
-    const cfg={min:"1",max:"2"},hot=deployUnlockBattle(cfg);let cold:ReturnType<typeof deployUnlockBattle>|undefined;
+    const cfg=signed?{min:"1",addOnDeploy:"-2"}:{min:"1",max:"2"},hot=deployUnlockBattle(cfg);let cold:ReturnType<typeof deployUnlockBattle>|undefined;
     try{
-        hot.buy();hot.fire();hot.deploy(true);hot.fire();hot.fire();const before=hot.read();
+        hot.buy();if(signed){hot.deploy(true);hot.fire();}else{hot.fire();hot.deploy(true);hot.fire();hot.fire();}const before=hot.read();
         const save=new Replay();save.unserialize(hot.snap());cold=deployUnlockBattle(cfg,save);cold.step(save.finishedTick);
         const same=()=>JSON.stringify(cold!.state())===JSON.stringify(hot.state());
         const restored=same(),blocked=hot.cursor(false),coldBlocked=cold.cursor(false);
