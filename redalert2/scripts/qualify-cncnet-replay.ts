@@ -23,7 +23,7 @@ import {
     type TargetBindings,
 } from '../src/network/cncnet/CnCNetNativeTargetPlan';
 import { compareNativeHouseObservations, nativeSamplePhase, type HouseCandidate } from '../src/network/cncnet/CnCNetNativeHouseParity';
-import { describeOrder, readNativeEvents } from '../src/network/cncnet/CnCNetNativeEvents';
+import { describeOrder, readNativeEvents, type NativeTimeline } from '../src/network/cncnet/CnCNetNativeEvents';
 import {
     readNativeRecording,
     compareNativeSetups,
@@ -221,7 +221,7 @@ async function main(args: string[]) {
     if (args[0] === 'native-production-plan' && args.length === 4) {
         const context=await native(args[1],async source=>({
             kind:'production-context',setup:supported(await readNativeRecording(source)),
-            timeline:supported(await readNativeEvents(source,undefined,'production-orders')),
+            timeline:supported<NativeTimeline>(await readNativeEvents(source,undefined,'production-orders')),
         }));
         const bindings=JSON.parse((await smallFile(args[2],128*1024)).toString('utf8')) as ProductionBindings;
         const map=await smallFile(args[3],32*1024*1024);
