@@ -44,7 +44,8 @@ Place t120, selected Move t140, with separate premature/no-ticket/occupied
 placement and foreign-owner motion controls. Source writer tapes separately
 encode native house3 → canonical Blue1, native BuildingType heap42 →
 named PLANT engine index1, and native generic handle66051 mapped to the
-independently observed actual initial SCOUT. IDs are intentionally distinct.
+independently observed actual initial Blue SCOUT#3 at [22,21]. Blue/Amber
+decoy IDs are #4 and #5; IDs are intentionally distinct.
 The file header is an authored setup with placeholder CRCs, NOT an observed
 native world. Actual project LAN serializer/parser, turn manager, local
 in-memory transport and cold project command replay compare full traces.
@@ -54,6 +55,14 @@ actually different loaded decoy can satisfy a loose numeric role assertion
 because that binder has no fresh world context. The original strict
 production-only gate is intentionally unchanged. The test suite asks
 whether a mixed plan is absent, not whether native gameplay matches.
+The independent local first execution passed 12 tests, 248 assertions.
+Actual Blue scout moved [22,21] → [23,22] → [22,22]; both decoys remained
+unchanged. The complete project action oracle pays $120, holds Ready
+without a building, and places one Blue PLANT#8 at [19,22] t120; the loose Move-only plan keeps the
+same scout observations but has $1000, no paid ticket and no PLANT.
+All 181 observations per normal world match cold project replay, with
+a separate loose-only world and foreign-owner no-op. The exact frozen
+fixture independently rechecks the startup identity before binding.
 
 ## Narrow next step proposal, not yet implemented
 

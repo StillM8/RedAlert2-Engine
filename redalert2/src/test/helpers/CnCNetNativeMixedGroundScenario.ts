@@ -84,6 +84,8 @@ export const fixtureBindings={
  recordedStart:{gameMode:4,uniqueIdCounter:0,seed:77,randomNext1:0,randomNext2:0,randomizerTable:Array(250).fill(0) as number[],gameSpeed:5},
  houses:[{stock:3,engine:1,name:'Blue'},{stock:2,engine:0,name:'Amber'}],
  types:[{nativeRtti:7,nativeHeap:42,name:'PLANT',engineIndex:1,ordinaryLandStructures:true}],
+ // Engine ID 3 observed on the independently authored real B45 startup, never inferred from handle66051.
+ objects:[{nativeRtti:52,nativeHandle:66051,engineId:3,name:'SCOUT',playerName:'Blue',startCell:{x:22,y:21},ordinaryGroundInfantry:true}],
  cells:[{x:19,y:22,ordinaryGround:true},{x:20,y:22,ordinaryGround:true}],
  groundCells:[{x:23,y:22,ordinaryGround:true},{x:22,y:22,ordinaryGround:true},{x:25,y:25,ordinaryGround:true}]
 } as const;
