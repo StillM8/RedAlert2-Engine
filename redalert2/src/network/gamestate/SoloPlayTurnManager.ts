@@ -296,7 +296,7 @@ export class SoloPlayTurnManager {
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
-            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState);
+            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState);
             if(this.resumeWorldState!==undefined){
                 preflightOrdinaryApproachMovement(this.game,this.resumeExtensionState);
                 preflightPaidInfantryExitProduction(this.game,this.resumeExtensionState);

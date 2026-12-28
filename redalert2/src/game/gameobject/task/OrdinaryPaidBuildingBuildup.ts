@@ -30,6 +30,7 @@ interface ReadyTicket {
     readonly quantity: 1;
     readonly progress: 1;
     readonly spent: number;
+    readonly leftover: 0;
     readonly size: number;
     readonly placedTick: number;
 }
@@ -44,7 +45,7 @@ function canonicalActor(game: any, actor: any, owner: any): boolean {
     return actor?.type === ObjectType.Building && actor.isBuilding?.() === true && actor.isSpawned &&
         !actor.isDestroyed && !actor.isDisposed && !actor.limboData && actor.owner === owner &&
         natural(actor.id) && natural(owner?.playerListIndex) &&
-        owner.isAi === false && !owner.isNeutral && !owner.isObserver && !owner.defeated &&
+        owner.isAi === false && !owner.isNeutral && !owner.isObserver && owner.defeated === false &&
         game?.playerList?.getAll?.()[owner.playerListIndex] === owner &&
         game?.world?.hasObjectId?.(actor.id) && game.world.getObjectById(actor.id) === actor &&
         owner.getOwnedObjects?.(true)?.includes(actor) && ordinaryRules(actor.rules) &&
@@ -59,14 +60,14 @@ function canonicalActor(game: any, actor: any, owner: any): boolean {
 export function captureOrdinaryPaidBuildingTicket(game: any, owner: any, queue: ProductionQueue,
     rules: any, upgrade: boolean): ReadyTicket | undefined {
     const ticket = queue.getFirst();
-    if (upgrade || owner?.isAi !== false || owner.isNeutral || owner.isObserver || owner.defeated ||
+    if (upgrade || owner?.isAi !== false || owner.isNeutral || owner.isObserver || owner.defeated !== false ||
         !ordinaryRules(rules) || !natural(game.currentTick) ||
         (queue.type !== QueueType.Structures && queue.type !== QueueType.Armory) ||
         queue.status !== QueueStatus.Ready || !ticket || ticket.rules !== rules || ticket.quantity !== 1 ||
         !natural(ticket.creditsEach) || ticket.creditsEach <= 0 || ticket.progress !== 1 ||
-        ticket.creditsSpent !== ticket.creditsEach || !natural(queue.currentSize) || queue.currentSize < 1) return;
+        ticket.creditsSpent !== ticket.creditsEach || ticket.creditsSpentLeftover !== 0 || !natural(queue.currentSize) || queue.currentSize < 1) return;
     return Object.freeze({ticket, rules, price: ticket.creditsEach, quantity: 1, progress: 1,
-        spent: ticket.creditsSpent, size: queue.currentSize, placedTick: game.currentTick});
+        spent: ticket.creditsSpent, leftover: 0, size: queue.currentSize, placedTick: game.currentTick});
 }
 
 /** The exact ticket must still be the first, fully paid Ready item right
@@ -75,7 +76,8 @@ export function ordinaryPaidBuildingTicketBeforeShift(queue: ProductionQueue, re
     if (!receipt || queue.status !== QueueStatus.Ready || queue.currentSize !== receipt.size) return;
     const item = queue.getFirst();
     if (item !== receipt.ticket || item.rules !== receipt.rules || item.quantity !== receipt.quantity ||
-        item.creditsEach !== receipt.price || item.creditsSpent !== receipt.spent || item.progress !== receipt.progress) return;
+        item.creditsEach !== receipt.price || item.creditsSpent !== receipt.spent ||
+        item.creditsSpentLeftover !== receipt.leftover || item.progress !== receipt.progress) return;
     return receipt;
 }
 
@@ -85,7 +87,7 @@ export function rememberOrdinaryPaidBuilding(game: any, owner: any, queue: Produ
     receipt: ReadyTicket | undefined, placed: readonly any[], tile: any): void {
     const actor = placed[0];
     if (!receipt || placed.length !== 1 || receipt.placedTick !== game.currentTick ||
-        receipt.quantity !== 1 || receipt.progress !== 1 || receipt.spent !== receipt.price ||
+        receipt.quantity !== 1 || receipt.progress !== 1 || receipt.spent !== receipt.price || receipt.leftover !== 0 ||
         queue.currentSize !== receipt.size - 1 || queue.getAll().includes(receipt.ticket) ||
         !canonicalActor(game, actor, owner) || actor.rules !== receipt.rules ||
         actor.purchaseValue !== receipt.price || actor.tile !== tile || pending.has(actor)) return;

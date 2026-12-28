@@ -5,8 +5,8 @@ import { ChatMessageReplayEvent } from './replay/ChatMessageReplayEvent';
 import { TauntReplayEvent } from './replay/TauntReplayEvent';
 import { GameSpeed } from '@/game/GameSpeed';
 import { EventDispatcher } from '@/util/event';
-import { restoreExtensionState } from '@/game/state/ExtensionStateSnapshot';
-import { restoreWorldState } from '@/game/state/WorldStateSnapshot';
+import { restoreExtensionState, validateExtensionState } from '@/game/state/ExtensionStateSnapshot';
+import { restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
 
 export type ReplayExtensionStateRestorer = (state: unknown) => void;
 
@@ -102,7 +102,7 @@ export class ReplayTurnManager {
         const tick = this.game.currentTick;
         const finishedTick = this.replay.finishedTick;
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
-            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.replay.worldState,this.replay.extensionState);
+            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState);
             if (this.replay.worldState !== undefined) {
                 try {
                     this.worldStateRestorer(this.replay.worldState);

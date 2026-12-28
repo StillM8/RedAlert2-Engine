@@ -698,6 +698,9 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-low-power-degrade-v3"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-repair-clock-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-apply-damage-v2"));
+        // A real ordinary paid Building now has a canonical active task graph.
+        // Its active hash differs from old unclassified closure checkpoints.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-building-buildup-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v49:" + this.getNpatchEdition()));

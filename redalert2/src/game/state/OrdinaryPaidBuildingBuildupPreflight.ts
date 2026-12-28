@@ -2,6 +2,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { ORDINARY_PAID_BUILDUP_TASK, ORDINARY_PAID_BUILDUP_READY } from "@/game/gameobject/task/OrdinaryPaidBuildingBuildup";
 import { WaitForBuildUpTask } from "@/game/gameobject/task/WaitForBuildUpTask";
 import type { WorldObjectState, WorldStateSnapshot, WorldTraitState } from "./WorldStateSnapshot";
+import type { ExtensionStateSnapshot } from "./ExtensionStateSnapshot";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const typed = (t: any) => t?.type === ORDINARY_PAID_BUILDUP_TASK || t?.type === ORDINARY_PAID_BUILDUP_READY;
@@ -110,14 +111,28 @@ export function preflightOrdinaryPaidBuildingBuildup(parsed: WorldStateSnapshot,
             !exactRoot(live.row, live.found, witness.actor, witness.task, objectKey) ||
             !same(incoming[0], live.row))
             throw Error("Invalid ordinary paid building buildup replay body or task graph " + id);
-        const owner = witness.actor.owner;
-        const houses = parsed.players.filter(p => p.index === owner.playerListIndex);
-        if (houses.length !== 1 || houses[0].credits !== owner.credits ||
-            houses[0].unitsBuilt?.[String(ObjectType.Building)] !== owner.getUnitsBuilt(ObjectType.Building) ||
-            houses[0].buildLimitState === undefined ||
-            !same(houses[0].buildLimitState, owner.captureBuildLimitState()))
-            throw Error("Invalid ordinary paid building buildup owner economy " + id);
+        validateOwnerEconomy(parsed, witness.actor);
     }
+}
+
+/** All captured type keys must match canonical world capture (0..9).
+ * Numeric aliases such as "02" could otherwise overwrite type 2 later
+ * through restorePlayer's Number(key). The owner must remain undefeated. */
+function validateOwnerEconomy(parsed: WorldStateSnapshot, actor: any): void {
+    const owner = actor.owner;
+    const houses = parsed.players.filter(p => p.index === owner.playerListIndex);
+    const unitsBuilt: Record<string, number> = {};
+    for (let type = 0; type <= 9; type++) {
+        const built = owner.getUnitsBuilt(type);
+        if (typeof built === "number") unitsBuilt[String(type)] = built;
+    }
+    if (houses.length !== 1 || houses[0].credits !== owner.credits ||
+        owner.defeated !== false || houses[0].defeated !== false ||
+        !same(houses[0].unitsBuilt, unitsBuilt) ||
+        houses[0].unitsBuilt?.[String(ObjectType.Building)] !== owner.getUnitsBuilt(ObjectType.Building) ||
+        houses[0].buildLimitState === undefined ||
+        !same(houses[0].buildLimitState, owner.captureBuildLimitState()))
+        throw Error("Invalid ordinary paid building buildup owner economy " + actor.id);
 }
 
 /** Production and BuildLimit history are duplicated in the extension
@@ -129,13 +144,20 @@ export function preflightOrdinaryPaidBuildingBuildupProduction(game: any, snapsh
 
 /** Both ordinary solo cold-load and saved-frontier viewer require the two
  * canonical envelopes for a qualified active task. Pure replay has neither. */
-export function preflightOrdinaryPaidBuildingBuildupResume(game: any, world: unknown, extension: unknown): void {
+export function preflightOrdinaryPaidBuildingBuildupResume(game: any, world: unknown, extension: unknown,
+    validateWorld: (state: unknown) => WorldStateSnapshot,
+    validateExtension: (state: unknown) => ExtensionStateSnapshot): void {
     if (world === undefined && extension === undefined) return;
     const witnesses = active(liveBodies(game));
     if (!witnesses.size) return;
     if (world === undefined || extension === undefined)
         throw Error("Missing ordinary paid building buildup checkpoint envelope");
-    validateProduction(witnesses, extension);
+    // Both existing parsers are structural/read-only. They are passed by the
+    // turn managers to avoid a state-module import cycle; malformed extension
+    // structure with an intact paid ledger must not reach the world restorer.
+    const parsedWorld = validateWorld(world), parsedExtension = validateExtension(extension);
+    for (const witness of witnesses.values()) validateOwnerEconomy(parsedWorld, witness.actor);
+    validateProduction(witnesses, parsedExtension);
 }
 
 function validateProduction(witnesses: Map<number, {actor: any; task: WaitForBuildUpTask}>, snapshot: unknown): void {

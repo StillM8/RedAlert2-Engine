@@ -164,6 +164,8 @@ test("typed world corruption, orphan/duplicate/limbo/attached/opportunity marker
             {name:"wrong child status",mutate:s=>parent(s,live).children[1].status=TaskStatus.Running},
             {name:"wrong child flags",mutate:s=>parent(s,live).children[1].blocking=false},
             {name:"wrong parent flags",mutate:s=>parent(s,live).cancellable=true},
+            {name:"wrong parent version",mutate:s=>parent(s,live).version=0},
+            {name:"wrong completion version",mutate:s=>parent(s,live).children[1].version=0},
             {name:"extra child",mutate:s=>parent(s,live).children.push(clone(child))},
             {name:"child missing",mutate:s=>parent(s,live).children.pop()},
             {name:"standalone child",mutate:s=>order(s,live).tasks=[clone(child)]},
@@ -182,6 +184,9 @@ test("typed world corruption, orphan/duplicate/limbo/attached/opportunity marker
                 f.limbo={selected:false,inTransport:true};f.core.isSpawned=false;f.attachedTraits=[{key:"forged-limbo",context:{},state:{opportunity:{type:"attack",children:[clone(child)]}}}];s.limboObjects.push(f);}},
             {name:"world owner credits",mutate:s=>s.players.find(p=>p.index===live.local.playerListIndex)!.credits++},
             {name:"world owner unitsBuilt",mutate:s=>s.players.find(p=>p.index===live.local.playerListIndex)!.unitsBuilt[String(ObjectType.Building)]++},
+            {name:"world owner numeric alias",mutate:s=>s.players.find(p=>p.index===live.local.playerListIndex)!.unitsBuilt["0"+String(ObjectType.Building)]=99},
+            {name:"world owner defeated",mutate:s=>s.players.find(p=>p.index===live.local.playerListIndex)!.defeated=true},
+            {name:"world owner defeated omitted",mutate:s=>delete (s.players.find(p=>p.index===live.local.playerListIndex)! as any).defeated},
             {name:"world owner build limit",mutate:s=>(s.players.find(p=>p.index===live.local.playerListIndex)!.buildLimitState as any).limitedUnitsBuiltByFamily["hall"]++},
         ];
         for(const x of mutations){
@@ -227,17 +232,37 @@ test("strict direct extension and solo/viewer malformed or missing duplicate led
                 expect(cold.restoreCalls).toEqual({world:0,extension:0});expect(cold.state()).toEqual(before);
             }finally{cold.dispose();}
         }
+        // Both existing structural parsers must run before either envelope.
+        // Valid changed unrelated owner credits would expose a world write
+        // if a bad extension version or collection were rejected too late.
+        const structuralCases:{bad:Replay;error:RegExp}[]=[];
+        for(const mutate of [(r:Replay)=>(r.extensionState as any).version=999,
+            (r:Replay)=>(r.extensionState as any).attachEffects="not-an-array",
+            (r:Replay)=>(r.worldState as any).version=999]){
+            const invalid=cloneReplay(save),other=(invalid.worldState as WorldStateSnapshot).players.find(p=>p.index!==live.local.playerListIndex)!;
+            other.credits++;mutate(invalid);
+            structuralCases.push({bad:invalid,error:/Unsupported extension state snapshot version|Invalid extension state snapshot: collections|Unsupported world state version/});
+            const cold=make(invalid,{limited:true});
+            try{
+                expect(()=>cold.resumeToFrontier()).toThrow(structuralCases.at(-1)!.error);
+                expect(cold.turns.getErrorState()).toBe(true);expect(cold.restoreCalls).toEqual({world:0,extension:0});
+                expect(cold.state()).toEqual(before);expect(clone(captureWorldState(cold.game))).toEqual(world);
+                expect(clone(captureExtensionState(cold.game))).toEqual(ext);
+            }finally{cold.dispose();}
+        }
         const viewerCases=[cloneReplay(save),cloneReplay(save),cloneReplay(save)];
         (viewerCases[0].extensionState as any).players.find((p:any)=>p.playerListIndex===live.local.playerListIndex).productionState.queues[0].maxSize++;
         viewerCases[1].worldState=undefined;viewerCases[2].extensionState=undefined;
-        for(const invalid of viewerCases){
+        const cases=[...viewerCases.map(bad=>({bad,error:/(Invalid ordinary paid building buildup production|Missing ordinary paid building buildup checkpoint envelope)/})),...structuralCases];
+        for(const {bad:invalid,error} of cases){
             const viewer=make(undefined,{limited:true}),calls={world:0,extension:0};
             const playback=new ReplayTurnManager(viewer.game,invalid,viewer.factory,undefined,
                 s=>{calls.extension++;viewer.restoreExtension(s);},s=>{calls.world++;viewer.restoreWorld(s);});
             try{
                 playback.init();while(viewer.game.currentTick<save.finishedTick!)playback.doGameTurn(0);
-                expect(()=>playback.doGameTurn(0)).toThrow(/(Invalid ordinary paid building buildup production|Missing ordinary paid building buildup checkpoint envelope)/);
+                expect(()=>playback.doGameTurn(0)).toThrow(error);
                 expect(calls).toEqual({world:0,extension:0});expect(viewer.state()).toEqual(before);
+                expect(clone(captureWorldState(viewer.game))).toEqual(world);expect(clone(captureExtensionState(viewer.game))).toEqual(ext);
                 expect(playback.isFinished()).toBe(false);expect(viewer.readyEvents).toHaveLength(0);
             }finally{playback.dispose();viewer.dispose();}
         }
