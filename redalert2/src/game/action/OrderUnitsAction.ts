@@ -304,7 +304,7 @@ export class OrderUnitsAction extends Action {
             // invalidity alone is not a recognized refusal; no stored state.
             let phobosOrdinaryFallbackHeld = false;
             const valid = this.orderType === OrderType.Attack && baseOrder instanceof AttackOrder && baseOrder.constructor === AttackOrder
-                ? baseOrder.isValid(() => { phobosOrdinaryFallbackHeld = true; })
+                ? (baseOrder as AttackOrder).isValid(() => { phobosOrdinaryFallbackHeld = true; })
                 : baseOrder.isValid();
             if (valid && baseOrder.isAllowed()) {
                 const order = this.orderFactory.create(this.orderType, selection);
