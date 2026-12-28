@@ -55,6 +55,7 @@ describe("ordinary authored campaign ScriptType 4", () => {
     test("1000-packed destination is invalid under the stock legacy coordinate interpretation", () => held("stock-invalid-cell"));
     test("invalid absolute destination prevents even the otherwise valid preceding waypoint step", () => held("stock-invalid-after-waypoint"));
     test("explicit Phobos alternate coordinate convention remains held", () => held("phobos-held"));
+    test("explicit Phobos profile does not accidentally admit a stock-encoded destination", () => held("phobos-stock-cell-held"));
     test("explicit NPatch profile remains held", () => held("npatch-held"));
 });
 
@@ -62,8 +63,21 @@ type Phase = "before" | "mid" | "arrival";
 function selectAndReachPhase(world: CellMission, phase: Phase) {
     world.select("primary");
     world.step();
-    if (phase === "before") return;
     const entrance = readCellMission(world).vans[0].point;
+    if (phase === "before") {
+        // The delivery's actual spawn events are still pending at tick 1.
+        // Preserve that preexisting held trigger frontier; tick 2 drains it
+        // and queues the real movement task before physical position changes.
+        expect((world.game.triggers.captureState() as any).pendingEventCount).toBeGreaterThan(0);
+        world.step();
+        const settled = readCellMission(world);
+        expect(settled.tick).toBe(2);
+        expect(settled.vans[0].point).toEqual(entrance);
+        expect(settled.vans[0].tasks).toContain("MoveTask");
+        expect((world.game.triggers.captureState() as any).pendingEventCount).toBe(0);
+        expect(settled.objective).toBe(false);
+        return;
+    }
     for (let i = 0; i < 180; i++) {
         world.step();
         const state = readCellMission(world), member = state.vans[0];
@@ -81,6 +95,26 @@ function checkpoint(run: CellMission) {
     save.unserialize(run.checkpoint(true));
     return save;
 }
+
+test("immediate post-reinforcement trigger frontier remains an explicit unsupported strict restore", () => {
+    const live = startCellMission("foot-cell");
+    let cold: CellMission | undefined;
+    try {
+        live.select("primary");
+        live.step();
+        const boundary = readCellMission(live), pending = live.game.triggers.captureState();
+        expect(boundary.tick).toBe(1);
+        expect(boundary.team.scripts).toHaveLength(1);
+        expect(boundary.vans[0].tasks).toEqual([]);
+        expect(pending.pendingEventCount).toBeGreaterThan(0);
+        expect(pending.pendingOwnerChanges).toBeUndefined();
+        expect(pending.pendingScriptedInfantryDeaths).toBeUndefined();
+        const saved = checkpoint(live);
+        cold = startCellMission("foot-cell", saved);
+        expect(() => cold!.step(1)).toThrow(/in-flight trigger events are not restorable without an exact ordered replay proof/);
+        console.log("STOCK_TEAM_CELL_HELD_TRIGGER_FRONTIER", JSON.stringify({boundary, pendingEvents:pending.pendingEventCount}));
+    } finally { cold?.dispose(); live.dispose(); }
+});
 
 for (const phase of ["before", "mid", "arrival"] as const) {
     test("recorded stock foot-cell program cold-resumes at " + phase + " and reaches identical victory", () => {
@@ -149,15 +183,20 @@ test("strict restore cannot replace, omit, advance or redirect the actual replay
         selectAndReachPhase(live, "mid");
         const world = captureWorldState(live.game), ext = captureExtensionState(live.game),
             local = live.local, id = readCellMission(live).vans[0].id;
+        const other = world.objects.find(o => o.id !== id && o.name === "MECHANIC")!.id;
+        expect(other).not.toBe(id);
         const alterations: [string, (s: any) => void][] = [
             ["omit team envelope", s => delete s.teamState],
             ["omit script", s => delete s.teamState.scripts],
             ["omit active instance", s => s.teamState.scripts = []],
             ["advance program cursor", s => s.teamState.scripts[0].pc = 1],
             ["erase last movement order tick", s => s.teamState.scripts[0].lastOrderTick = null],
+            ["replace with earlier valid movement order tick", s => s.teamState.scripts[0].lastOrderTick = 0],
             ["future movement order tick", s => s.teamState.scripts[0].lastOrderTick = s.tick + 1],
             ["change authored goal", s => s.teamState.scripts[0].steps[0].argument++],
             ["replace cell with waypoint command", s => s.teamState.scripts[0].steps[0] = {action:3, argument:2}],
+            ["replace member with existing ordinary infantry", s => s.teamState.scripts[0].members = [other]],
+            ["add otherwise valid second instance", s => s.teamState.scripts.push({...s.teamState.scripts[0], instance:1, members:[other]})],
             ["remove current member task", s => s.objects.find((o: any) => o.id === id).traits.find((t: any) => t.key === "UnitOrderTrait").state.tasks = []],
             ["redirect actual current member task", s => s.objects.find((o: any) => o.id === id).traits.find((t: any) => t.key === "UnitOrderTrait").state.tasks[0].targetTile.rx++],
         ];
@@ -168,10 +207,36 @@ test("strict restore cannot replace, omit, advance or redirect the actual replay
             expect(() => restoreWorldState(live.game, bad, {strict:true,
                 createObject:(type, objectName) => live.game.createObject(type, objectName),
                 spawnObject:(obj,tile) => live.game.restoreSpawnedObject(obj,tile),
-                unspawnObject:obj => live.game.restoreUnspawnedObject(obj)})).toThrow(/stock team cell|Invalid campaign team/);
+                unspawnObject:obj => live.game.restoreUnspawnedObject(obj)})).toThrow(/stock team cell|Invalid campaign team|Invalid team runtime state/);
             expect(captureWorldState(live.game)).toEqual(world);
             expect(captureExtensionState(live.game)).toEqual(ext);
             console.log("STOCK_TEAM_CELL_RESTORE_REJECTION", name);
         }
     } finally { live.dispose(); }
+});
+
+test("strict restore rejects a valid-looking cell program when independent gameplay never recruited a team", () => {
+    const played = startCellMission("foot-cell"), unselected = startCellMission("foot-cell");
+    try {
+        selectAndReachPhase(played, "mid");
+        unselected.step(played.game.currentTick);
+        const before = captureWorldState(unselected.game), ext = captureExtensionState(unselected.game);
+        expect(before.tick).toBe(played.game.currentTick);
+        expect(unselected.game.teamRuntime.captureState().scripts).toBeUndefined();
+        expect(unselected.members()).toHaveLength(0);
+        const tampered = JSON.parse(JSON.stringify(before));
+        const actual = played.game.teamRuntime.captureState().scripts![0];
+        // Everything about the offered program is parseable and authored;
+        // only its absence from independently executed gameplay proves it false.
+        const other = before.objects.find(o => o.name === "MECHANIC")!.id;
+        tampered.teamState.scripts = [{...actual, members:[other]}];
+        tampered.players.find((p: any) => p.index === unselected.local.playerListIndex).credits = 9999;
+        expect(() => restoreWorldState(unselected.game, tampered, {strict:true,
+            createObject:(type, name) => unselected.game.createObject(type, name),
+            spawnObject:(obj,tile) => unselected.game.restoreSpawnedObject(obj,tile),
+            unspawnObject:obj => unselected.game.restoreUnspawnedObject(obj)})).toThrow(/Invalid stock team cell script replay state/);
+        expect(captureWorldState(unselected.game)).toEqual(before);
+        expect(captureExtensionState(unselected.game)).toEqual(ext);
+        console.log("STOCK_TEAM_CELL_RESTORE_REJECTION", "offered program with no independently recruited live team");
+    } finally { unselected.dispose(); played.dispose(); }
 });

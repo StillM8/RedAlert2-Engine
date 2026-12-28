@@ -9,10 +9,10 @@ import { SpeedType } from "@/game/type/SpeedType";
 export const destination = { rx: 24, ry: 23 };
 export const stockCell = 128 * destination.ry + destination.rx;
 export const phobosCell = 1000 * destination.ry + destination.rx;
-export type CellRoute = "stock-cell" | "foot-cell" | "waypoint" | "unsupported-tail" | "stock-invalid-cell" | "stock-invalid-after-waypoint" | "phobos-held" | "npatch-held";
+export type CellRoute = "stock-cell" | "foot-cell" | "waypoint" | "unsupported-tail" | "stock-invalid-cell" | "stock-invalid-after-waypoint" | "phobos-held" | "phobos-stock-cell-held" | "npatch-held";
 function program(route: CellRoute) {
     switch (route) {
-        case "stock-cell": case "foot-cell": case "npatch-held": return [`4,${stockCell}`, "39,8"];
+        case "stock-cell": case "foot-cell": case "npatch-held": case "phobos-stock-cell-held": return [`4,${stockCell}`, "39,8"];
         case "waypoint": return ["3,2", "39,8"];
         case "unsupported-tail": return ["3,2", "999,0", "39,8"];
         case "stock-invalid-after-waypoint": return ["3,2", `4,${phobosCell}`, "39,8"];
@@ -32,7 +32,7 @@ export function mission(route: CellRoute, source: string) {
 }
 export function startCellMission(route: CellRoute, resume?: Replay, viewer = false) {
     const world = startBranchingCampaign(resume, undefined, 1, source => mission(route, source),
-        route === "phobos-held" ? {edition: "0.4.0.2"} :
+        route === "phobos-held" || route === "phobos-stock-cell-held" ? {edition: "0.4.0.2"} :
             route === "npatch-held" ? {edition: "none", npatchEdition: "extended-169"} : undefined,
         true, viewer, false);
     const initialIds = new Set(world.game.world.getAllObjects().map(o => o.id));
