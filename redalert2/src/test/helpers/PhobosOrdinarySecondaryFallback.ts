@@ -26,6 +26,8 @@ export type OrdinarySecondaryConfig = {
     forceAttack?: boolean;
     attackMove?: boolean;
     raisedHard?: boolean;
+    placeBomb?: boolean;
+    ivanFallback?: boolean;
 };
 
 /** A genuine paid, non-special ordinary human ground vehicle. No state,
@@ -131,6 +133,7 @@ Warhead=FALLWH
 Speed=100
 FireOnce=yes
 Ammo=1
+${config.ivanFallback ? "IvanBomb.Delay=300\nIvanBomb.Damage=17\nIvanBomb.Warhead=DAMAGE\nIvanBomb.AttachSound=AuthoredBombCue" : ""}
 [Flash]
 Inviso=yes
 AG=yes
@@ -143,6 +146,7 @@ ${config.allowAA === "yes" ? "[FallbackFlash]\nInviso=yes\nAG=yes\nAA=yes" : ""}
 Verses=100%,100%,100%,100%,100%,100%,100%,0%,100%,100%,100%
 [FALLWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+${config.ivanFallback ? "IvanBomb=yes" : ""}
 ${config.primaryNeedsEffect ? "[AttachEffectTypes]\n0=Marker\n[Marker]\nDuration=8\nGroups=Marked" : ""}
 [Clear]
 Track=100%
@@ -197,7 +201,7 @@ Theater=SNOW
     const soft=enemy.getOwnedObjects().find(o=>o.name==="SOFT")!;
     const queue=local.production.getQueue(QueueType.Vehicles);
     let unit:any;
-    const births:any[]=[], shots:any[]=[], hits:any[]=[];
+    const births:any[]=[], shots:any[]=[], hits:any[]=[], bombAttachments:any[]=[];
     game.events.subscribe(EventType.FactoryProduceUnit,(e:any)=>{
         if(e.target?.owner===local&&e.target?.name==="DUAL"){
             births.push({tick:game.currentTick,id:e.target.id,value:e.target.purchaseValue,paid:e.paid,clone:e.cloningSource?.id??null});
@@ -210,6 +214,9 @@ Theater=SNOW
     game.events.subscribe(EventType.InflictDamage,(e:any)=>{
         if(e.target===hard||e.target===soft)hits.push({tick:game.currentTick,id:e.target.id,attacker:e.attacker?.id??null,bodyDamage:e.damageHitPoints,hp:e.target.healthTrait.getHitPoints()});
     });
+    if(config.ivanFallback)game.events.subscribe(EventType.AresIvanBombAttach,(e:any)=>{
+        if(e.target===hard)bombAttachments.push({tick:game.currentTick,id:e.target.id,sound:e.soundName,owner:e.player?.name??null});
+    });
     const step=(n=1)=>{while(n-->0) turns.doGameTurn(game.currentTick*turns.getTurnMillis());};
     const read=()=>({tick:game.currentTick,credits:local.credits,queue:QueueStatus[queue.status],id:unit?.id??null,
         paid:unit?.purchaseValue??null,ammo:unit?.ammo??null,hp:unit?.healthTrait.getHitPoints()??null,
@@ -218,7 +225,9 @@ Theater=SNOW
         cooldowns:[unit?.primaryWeapon?.getCooldownTicks()??null,unit?.secondaryWeapon?.getCooldownTicks()??null],
         hardHP:hard.healthTrait.getHitPoints(),softHP:soft.healthTrait.getHitPoints(),
         tasks:unit?.unitOrderTrait.getTasks().map((t:any)=>({type:t.constructor.name,weapon:t.getWeapon?.()?.name??null}))??[],
-        shots:[...shots],hits:[...hits],births:[...births],hash:game.getHash()});
+        shots:[...shots],hits:[...hits],births:[...births],hash:game.getHash(),...(config.ivanFallback?{
+            bomb:hard.tntChargeTrait.captureState(),bombAttachments:[...bombAttachments],bombOwner:hard.tntChargeTrait.getChargeOwner()?.name??null,
+        }:{})});
     const wait=(p:()=>boolean,max=1000)=>{for(let n=0;n<max&&!p();n++)step();if(!p())throw Error("ordinary paid dual fixture timeout "+JSON.stringify(read()));};
     const buy=()=>{
         step(5);actions.queueForProduction(QueueType.Vehicles,ObjectType.Vehicle,"DUAL",1);step();
@@ -230,12 +239,13 @@ Theater=SNOW
     const attempt=(name:FallbackTarget)=>{
         const target=name==="hard"?hard:soft,ref=game.createTarget(target,target.tile);
         const before=read(),recordStart=replay.actionRecords.length;
-        const orderType=config.forceAttack?OrderType.ForceAttack:config.attackMove?OrderType.AttackMove:OrderType.Attack;
+        const orderType=config.forceAttack?OrderType.ForceAttack:config.attackMove?OrderType.AttackMove:config.placeBomb?OrderType.PlaceBomb:OrderType.Attack;
         const order=new OrderFactory(game,game.map).create(orderType).set(unit,ref);
         // Read the exact production order's selection context. This is a
         // read-only observation; only the later selected dispatch runs it.
         const selected=(order as any).selectWeaponForOrder(unit);
-        const valid=order.isValid(),allowed=order.isAllowed();
+        let recognizedRefusal=false;
+        const valid=config.ivanFallback?(order as any).isValid(()=>{recognizedRefusal=true;}):order.isValid(),allowed=order.isAllowed();
         const eligibility={selected:selected?.name??null,valid,allowed,pointer:valid&&allowed?PointerType[order.getPointerType(false,[unit])]:null,
             available:unit.attackTrait.getAvailableWeapons(unit,false,false).map((w:any)=>w.name),
             primaryAA:unit.primaryWeapon.projectileRules.isAntiAir,secondaryAA:unit.secondaryWeapon?.projectileRules.isAntiAir??null,
@@ -252,7 +262,7 @@ Theater=SNOW
         // Decode the actual recorded envelopes through production readers; no synthetic attack/task calls.
         const decoded=replay.actionRecords.slice(recordStart).map(r=>{const a=b.factory.create(r.actionType) as any;a.unserialize(r.data);return {type:ActionType[r.actionType],unitIds:a.unitIds,order: a.orderType===undefined?undefined:OrderType[a.orderType],targetId:a.target?.obj?.id??null};});
         actions.orderUnits([unit.id],OrderType.Stop);step();wait(()=>!unit.unitOrderTrait.hasTasks(),100);step(10);
-        return {name,target:target.id,eligibility,before,initial,after,dispatch,decoded,shotDelta:after.shots.slice(before.shots.length),damageDelta:after.hits.slice(before.hits.length),...(heldRoute?{heldRoute}:{})};
+        return {name,target:target.id,eligibility,before,initial,after,dispatch,decoded,shotDelta:after.shots.slice(before.shots.length),damageDelta:after.hits.slice(before.hits.length),...(heldRoute?{heldRoute}:{}),...(config.ivanFallback?{recognizedRefusal}:{})};
     };
     const geometry=(name:FallbackTarget)=>{
         const point=(obj:any)=>({tile:[obj.tile.rx,obj.tile.ry],z:obj.tile.z,ramp:obj.tile.rampType,relative:obj.tileElevation,

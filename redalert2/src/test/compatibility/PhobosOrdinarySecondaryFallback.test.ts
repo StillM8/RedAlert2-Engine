@@ -19,6 +19,7 @@ const cases:Case[]=[
     {label:"explicit-force-attack-held",config:{noFallback:"yes",forceAttack:true},expected:["FallbackProbe","MainProbe"]},
     {label:"targeted-attack-move-held",config:{noFallback:"yes",attackMove:true},expected:["FallbackProbe","MainProbe"]},
     {label:"authored-raised-ground-held",config:{noFallback:"yes",raisedHard:true},expected:["FallbackProbe","MainProbe"]},
+    {label:"explicit-placebomb-conventional-held",config:{noFallback:"yes",placeBomb:true},expected:["FallbackProbe","MainProbe"]},
 ];
 for(const row of cases)test("ordinary paid primary/secondary selection: "+row.label,()=>{
     const b=ordinarySecondaryBattle(row.config);
@@ -42,7 +43,7 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
             expect(r.eligibility.primaryVerse).toBe(r.name==="hard"?0:1);
             expect(r.eligibility.secondaryVerse).toBe(row.config.noSecondary?null:1);
             expect(r.dispatch.map(x=>x.type)).toEqual(["SelectUnits","OrderUnits"]);
-            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:row.config.forceAttack?"ForceAttack":row.config.attackMove?"AttackMove":"Attack",targetId:r.target});
+            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:row.config.forceAttack?"ForceAttack":row.config.attackMove?"AttackMove":row.config.placeBomb?"PlaceBomb":"Attack",targetId:r.target});
             expect(r.after.id).toBe(paid.id);expect(r.after.credits).toBe(880);expect(r.after.paid).toBe(120);expect(r.after.hp).toBe(300);expect(r.after.births).toEqual(paid.births);
         }
         if(row.config.attackMove){
@@ -71,7 +72,13 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
             expect(r.after[hpKey]).toBe(r.before[hpKey]-damage);expect(r.after[otherHpKey]).toBe(r.before[otherHpKey]);
             expect(r.shotDelta.map(x=>x.weapon)).toEqual(weapon?[weapon]:[]);expect(r.damageDelta.map(x=>x.bodyDamage)).toEqual(weapon?[damage]:[]);
             expect(r.after.ammo).toBe(r.before.ammo-(weapon?1:0));
-            if(!weapon)expect(r.initial.tasks.some(x=>x.type==="AttackTask")).toBe(false);
+            if(!weapon){
+                // The existing ordinary single-primary control proves the
+                // generic invalid-attack movement fallback; do not delete it.
+                expect(r.initial.tasks).toContainEqual({type:"MoveTask",weapon:null});
+                expect(r.initial.tasks.some(x=>x.type==="AttackTask")).toBe(false);
+                expect(r.after.cooldowns).toEqual(r.before.cooldowns);
+            }
         }
         expect(final.id).toBe(paid.id);expect(final.credits).toBe(880);expect(final.births).toEqual(paid.births);expect(final.tasks).toEqual([]);
     }finally{b.dispose();}
@@ -108,4 +115,32 @@ for(const [label,config,hardWeapon] of [
         expect(coldHistory.gameOpts).toEqual(finalHistory.gameOpts);
         console.log("PHOBOS_ORDINARY_SECONDARY_HISTORY",JSON.stringify({label,header:{gameId:history.gameId,gameTimestamp:history.gameTimestamp,gameOpts:history.gameOpts},at,hard,primary:next,continuation,records:history.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]})),finalRecords:finalHistory.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]}))}));
     }finally{cold?.dispose();hot.dispose();}
+},25000);
+
+test("actual explicit ordinary Attack still permits genuine Ivan priority fallback when no Phobos refusal was recognized",()=>{
+    const b=ordinarySecondaryBattle({noFallback:"yes",ivanFallback:true});
+    try{
+        const paid=b.buy(),geometry=b.geometry("hard"),a=b.attempt("hard");
+        // Ordinary Attack refuses an Ivan attachment, a legitimate later
+        // PlaceBomb alternative is not the new conventional refusal.
+        expect(a.eligibility.selected).toBe("FallbackProbe");expect(a.eligibility.valid).toBe(false);
+        expect(a.recognizedRefusal).toBe(false);
+        expect(a.decoded[1]).toMatchObject({order:"Attack",targetId:a.target});
+        expect(a.initial.tasks).toContainEqual({type:"AttackTask",weapon:"FallbackProbe"});
+        expect(paid.paid).toBe(120);expect(paid.credits).toBe(880);expect(paid.ammo).toBe(5);
+        expect(a.shotDelta.map(x=>x.weapon)).toEqual(["FallbackProbe"]);expect(a.after.ammo).toBe(4);
+        expect(a.after.hardHP).toBe(500);expect(a.damageDelta).toEqual([]);
+        expect(a.before.bomb?.active).toBe(false);expect(a.after.bomb?.active).toBe(true);
+        expect(a.after.bomb?.attackerObjectId).toBe(paid.id);expect(a.after.bombOwner).toBe("Blue");
+        expect(a.after.bomb?.initialTicks).toBe(300);expect(a.after.bomb?.ticksLeft).toBeGreaterThan(0);
+        expect(a.after.bomb?.bombRules).toMatchObject({delay:300,damage:17,warhead:"DAMAGE"});
+        expect(a.after.bombAttachments).toEqual([{tick:a.shotDelta[0].tick,id:a.target,sound:"AuthoredBombCue",owner:"Blue"}]);
+        // Natural timer expiry with no synthetic detonation, charge mutation
+        // or new attack. The originally encoded real attachment deals damage.
+        b.step(300);const final=b.read();
+        expect(final.bomb?.active).toBe(false);expect(final.hardHP).toBe(483);
+        expect(final.hits.map(x=>x.bodyDamage)).toEqual([17]);expect(final.softHP).toBe(500);
+        expect(final.shots).toEqual(a.after.shots);expect(final.births).toEqual(paid.births);expect(final.credits).toBe(880);
+        console.log("PHOBOS_ORDINARY_SECONDARY_IVAN",JSON.stringify({paid,geometry,a,final}));
+    }finally{b.dispose();}
 },25000);
