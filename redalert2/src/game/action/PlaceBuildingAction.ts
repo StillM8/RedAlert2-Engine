@@ -1,4 +1,4 @@
-import { captureOrdinaryPaidBuildingTicket, rememberOrdinaryPaidBuilding } from "@/game/gameobject/task/OrdinaryPaidBuildingBuildup";
+import { captureOrdinaryPaidBuildingTicket, ordinaryPaidBuildingTicketBeforeShift, rememberOrdinaryPaidBuilding } from "@/game/gameobject/task/OrdinaryPaidBuildingBuildup";
 import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
@@ -82,8 +82,9 @@ export class PlaceBuildingAction extends Action {
                     if (!built) return undefined;
                     if (!upgrade && paidPrice !== undefined) built.purchaseValue = paidPrice;
                     player.addUnitsBuilt(buildingRules as any, 1);
+                    const shiftedReceipt = ordinaryPaidBuildingTicketBeforeShift(queue, receipt);
                     queue.shift(buildingRules as any, 1);
-                    rememberOrdinaryPaidBuilding(this.game, player, queue, receipt, placed, tile);
+                    rememberOrdinaryPaidBuilding(this.game, player, queue, shiftedReceipt, placed, tile);
                     const factory = player.production.getPrimaryFactory(FactoryType.BuildingType);
                     if (factory) {
                         factory.factoryTrait.status = FactoryStatus.Delivering;

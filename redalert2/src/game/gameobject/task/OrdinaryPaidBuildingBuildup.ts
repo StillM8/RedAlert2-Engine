@@ -69,6 +69,16 @@ export function captureOrdinaryPaidBuildingTicket(game: any, owner: any, queue: 
         spent: ticket.creditsSpent, size: queue.currentSize, placedTick: game.currentTick});
 }
 
+/** The exact ticket must still be the first, fully paid Ready item right
+ * before the actual shift; placement listeners cannot swap its identity. */
+export function ordinaryPaidBuildingTicketBeforeShift(queue: ProductionQueue, receipt: ReadyTicket | undefined): ReadyTicket | undefined {
+    if (!receipt || queue.status !== QueueStatus.Ready || queue.currentSize !== receipt.size) return;
+    const item = queue.getFirst();
+    if (item !== receipt.ticket || item.rules !== receipt.rules || item.quantity !== receipt.quantity ||
+        item.creditsEach !== receipt.price || item.creditsSpent !== receipt.spent || item.progress !== receipt.progress) return;
+    return receipt;
+}
+
 /** Called only AFTER the existing actual successful placement and queue shift.
  * No additional credit, queue, ownership, placement or simulation effect. */
 export function rememberOrdinaryPaidBuilding(game: any, owner: any, queue: ProductionQueue,

@@ -15,8 +15,8 @@ type Binding = NonNullable<ReturnType<typeof takeOrdinaryPaidBuilding>>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const ticksFor = (minutes: number) => Math.floor(GameSpeed.BASE_TICKS_PER_SECOND * minutes * 60);
 const flags = (t: Task, status: TaskStatus, cancellable: boolean) =>
-    t.status === status && t.cancellable === cancellable && t.blocking && !t.useChildTargetLines &&
-    !t.waitingForChildrenToFinish && t.preventOpportunityFire && t.preventLanding && !t.isAttackMove;
+    t.status === status && t.cancellable === cancellable && t.blocking === true && t.useChildTargetLines === false &&
+    t.waitingForChildrenToFinish === false && t.preventOpportunityFire === true && t.preventLanding === true && t.isAttackMove === false;
 
 /** One specific original completion callback, NEVER a generic callback codec.
  * Its standalone descriptor stays unclassified unless its proved parent
