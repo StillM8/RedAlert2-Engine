@@ -160,6 +160,8 @@ export interface NativeTimeline {
     moveOrderCount?: number;
     attackOrderCount?: number;
     stopOrderCount?: number;
+    /** Only the strict, complete ordinary Produce/Place collection sets this. */
+    productionOrderCount?: number;
     houseSamples?: NativeHouseSample[];
     preview: NativeOrder[];
     histogram: { type: number; name: string; count: number }[];
@@ -276,6 +278,36 @@ export function describeOrder(o: NativeAction) {
             return 'from ' + target(o.from) + ' to ' + target(o.to);
     }
 }
+/** Known observation blocks only in the deliberately narrow production
+ * branch. Never skip an unknown, speed, side-channel or drop input while
+ * claiming that every supported simulation command is accounted for. */
+function checkProductionObservationBlock(tag:number,bytes:Uint8Array,seen:Set<number>) {
+    if(![1,2,5,6,7,8,10].includes(tag))
+        throw new Error('Unsupported production replay block '+tag+' (speed, side-channel, lifecycle or unknown).');
+    if(tag!==8&&seen.has(tag))throw new Error('Duplicate production observation block '+tag+'.');
+    seen.add(tag);
+    const c=new Cursor(bytes);
+    if(tag===1){c.uint();c.uint();}
+    else if(tag===2||tag===5){
+        const n=c.uint();
+        if(n>4096||(tag===5&&n<1))throw new Error('Invalid production observation selection size.');
+        for(let i=0;i<n;i++)c.uint();
+    }else if(tag===6){
+        const n=c.uint(),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),houses=new Set<number>();
+        if(n<1||n>32||bytes.length-c.at!==n*84)throw new Error('Invalid production observation house sample size.');
+        for(let i=0;i<n;i++){
+            const at=c.take(84),house=view.getInt32(at,true);
+            if(house<0||houses.has(house))throw new Error('Invalid production observation house identity.');
+            houses.add(house);
+        }
+    }else if(tag===7){
+        const n=c.uint();
+        if(n<1||n>1024)throw new Error('Invalid production observation MoneyIn count.');
+        c.take(n*12);
+    }else if(tag===8)c.take(36);
+    else if(tag===10&&c.byte()>3)throw new Error('Invalid production observation sidebar tab.');
+    if(c.at!==bytes.length)throw new Error('Invalid production observation block length.');
+}
 function bounds(view: DataView, start: number, size: number) {
     // Never inflate the trailing checkpoint archive or statistics (both are optional).
     const ranges: { start: number; end: number }[] = [];
@@ -336,7 +368,7 @@ async function inflate(block: Pick<Blob, 'stream'>, signal?: AbortSignal) {
 export async function readNativeEvents(
     file: NativeRecordingSource,
     signal?: AbortSignal,
-    projection: 'preview' | 'target-orders' | 'house-samples' | 'move-orders' | 'attack-orders' | 'stop-orders' | 'state-hashes' = 'preview',
+    projection: 'preview' | 'target-orders' | 'house-samples' | 'move-orders' | 'attack-orders' | 'stop-orders' | 'state-hashes' | 'production-orders' = 'preview',
 ) {
     const h = await readNativeHeader(file, signal);
     if (h.kind === 'unknown-version') return h;
@@ -358,9 +390,11 @@ export async function readNativeEvents(
         preview: [],
         histogram: [],
     };
+    const productionOnly=projection==='production-orders';
+    if(productionOnly) out.productionOrderCount=0;
     if (projection === 'state-hashes') out.stateHashSamples = [];
     if (projection !== 'target-orders' && projection !== 'move-orders' && projection !== 'attack-orders' &&
-        projection !== 'stop-orders' && projection !== 'state-hashes') {
+        projection !== 'stop-orders' && projection !== 'state-hashes' && !productionOnly) {
         out.houseSampleCount = 0;
         out.houseSamples = [];
     }
@@ -402,8 +436,11 @@ export async function readNativeEvents(
         const n = c.uint();
         if (n > 16_384 || n > MAX_EVENTS - out.events)
             throw new Error('YRRP event count exceeds the inspection limit.');
+        if(productionOnly&&(n>1||out.events+n>1024))
+            throw new Error('Require at most one production event per frame and 1024 total.');
         out.events += n;
         let hadHouseBlock = false;
+        const productionBlocks=productionOnly?new Set<number>():undefined;
         for (;;) {
             const tag = c.uint();
             if (!tag) break;
@@ -415,7 +452,8 @@ export async function readNativeEvents(
             // not viewer/chat records. Tag 9 must be inspected in *every* projection:
             // the pinned writer records some Flag_To_Die calls outside the event queue.
             // Other tags and trailer archives remain opaque.
-            if (tag === 9) {
+            if(productionBlocks)checkProductionObservationBlock(tag,bytes.subarray(start,start+len),productionBlocks);
+            else if (tag === 9) {
                 const sub = new Cursor(bytes.subarray(start, start + len));
                 const count = sub.uint();
                 if (count > 32) throw new Error('Invalid YRRP dropped-house count.');
@@ -461,6 +499,11 @@ export async function readNativeEvents(
                 who = code >= 128 ? code - 256 : code;
             const z = c.uint(),
                 execute = (current + ((z >>> 1) ^ -(z & 1))) >>> 0;
+            if(productionOnly){
+                if(type!==11&&type!==14)throw new Error('Unsupported mixed production replay event '+type+' at frame '+current+'.');
+                if(z!==0)throw new Error('Require zero-delta native production events at frame '+current+'.');
+                out.productionOrderCount!++;
+            }
             const unknown = type >= sizes.length && type !== 48 && type !== 49;
             const length = unknown ? c.uint() : (sizes[type] ?? (type === 48 ? 2 : 16));
             if (length > 104) throw new Error('Invalid YRRP extension-event size.');
@@ -479,6 +522,7 @@ export async function readNativeEvents(
                 if (attackCandidate) out.attackOrderCount!++;
                 if (stopCandidate) out.stopOrderCount!++;
                 if (projection === 'state-hashes' ? false
+                    : productionOnly ? true
                     : projection === 'stop-orders' ? stopCandidate && out.preview.length < 1024
                     : projection === 'attack-orders' ? attackCandidate && out.preview.length < 1024
                     : projection === 'move-orders' ? moveCandidate && out.preview.length < 1024

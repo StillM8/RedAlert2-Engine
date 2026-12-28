@@ -1,3 +1,4 @@
+import {bindNativeProduction,type ProductionBindings} from '../src/network/cncnet/CnCNetNativeProductionPlan';
 import { compareNativeFrameHashes,describeNativeFrameHashComparison } from '../src/network/cncnet/CnCNetNativeFrameHashes';
 import { bindNativeStops, encodeBoundStopActions, type StopBindings } from "../src/network/cncnet/CnCNetNativeStopPlan";
 import { bindNativeAttacks, encodeBoundAttackActions, type AttackBindings } from "../src/network/cncnet/CnCNetNativeAttackPlan";
@@ -217,6 +218,21 @@ async function main(args: string[]) {
         return result.firstDifference ? 1 : 0;
     }
 
+    if (args[0] === 'native-production-plan' && args.length === 4) {
+        const context=await native(args[1],async source=>({
+            kind:'production-context',setup:supported(await readNativeRecording(source)),
+            timeline:supported(await readNativeEvents(source,undefined,'production-orders')),
+        }));
+        const bindings=JSON.parse((await smallFile(args[2],128*1024)).toString('utf8')) as ProductionBindings;
+        const map=await smallFile(args[3],32*1024*1024);
+        const plan=bindNativeProduction(context.setup,context.timeline,bindings,map);
+        console.log(JSON.stringify({
+            scope:'local ordinary land structure Produce/Place projection only; no native playback, engine bytes or timing parity',
+            ...plan,
+        },null,2));
+        return 0;
+    }
+
     if (args[0] === 'native-stop-plan' && args.length === 4) {
         const context=await native(args[1],async source=>({
             kind:'stop-context',setup:supported(await readNativeRecording(source)),
@@ -393,7 +409,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp | native-production-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
         );
     const { expectedTrace, recordFixture, playFixture } = await import('./cncnet-replay-scenario');
     const ref = expectedTrace(),
