@@ -41,6 +41,7 @@ function held(route: Exclude<CellRoute, "stock-cell" | "waypoint">) {
     expect(final.result).toBeNull();
 }
 describe("ordinary authored campaign ScriptType 4", () => {
+    test("stock legacy cell argument must move actual reinforcement and reach scripted victory", () => movedAndWon("stock-cell"));
     test("same physical goal via existing waypoint ScriptType 3 remains a real victory", () => movedAndWon("waypoint"));
     test("unknown mixed program remains fail-closed even before the unknown command", () => held("unsupported-tail"));
     test("1000-packed destination is invalid under the stock legacy coordinate interpretation", () => held("stock-invalid-cell"));

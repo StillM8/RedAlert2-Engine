@@ -158,7 +158,7 @@ export class Game {
     public objectFactory: any;
     public botManager: any;
     public triggers = new TriggerManager();
-    public readonly teamRuntime = new TeamRuntime();
+    public readonly teamRuntime = new TeamRuntime(this);
     /** Ares SecretLab payout runtime; rolls from the shared PRNG. */
     public aresSecretLabService = new AresSecretLabService(this);
     public localPlayer: any;

@@ -1,8 +1,9 @@
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
 import { resolveHousePlayer } from "./HouseReference";
+import { resolveTeamType, teamScriptSteps } from "./TeamReference";
 
-import { validTeamProgram, type TeamScriptStep } from "./TeamScriptProgram";
+import { stockTeamCellTile, validTeamProgram, type TeamScriptStep } from "./TeamScriptProgram";
 
 export interface TeamScriptState {
     instance: number;
@@ -17,13 +18,28 @@ export function copyTeamScript(run: TeamScriptState): TeamScriptState {
     return {...run, steps: run.steps.map(({action,argument}) => ({action,argument})), members: [...run.members]};
 }
 
-export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>): void {
+export const hasStockCellStep = (run: unknown): run is TeamScriptState =>
+    !!run && Array.isArray((run as TeamScriptState).steps) &&
+    (run as TeamScriptState).steps.some(step => step?.action === 4);
+
+export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
-        typeof run.team !== "string" || !run.team || !validTeamProgram(run.steps) ||
+        typeof run.team !== "string" || !run.team || !validTeamProgram(run.steps, context) ||
         !Number.isSafeInteger(run.pc) || run.pc < 0 || run.pc >= run.steps.length ||
         !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
-            [3, 8].includes(run.steps[run.pc].action)) ||
+            [3, 4, 8].includes(run.steps[run.pc].action)) ||
         !Array.isArray(run.members) || !run.members.length) throw new Error("Invalid campaign team script state");
+    if (hasStockCellStep(run)) {
+        const authored = resolveTeamType(context, run.team);
+        const steps = authored && teamScriptSteps(context, authored);
+        if (Object.keys(run).sort().join(",") !== "instance,lastOrderTick,members,pc,steps,team" ||
+            run.steps.some(step => Object.keys(step).sort().join(",") !== "action,argument") ||
+            !steps || steps.length !== run.steps.length ||
+            steps.some((step, index) => step.action !== run.steps[index].action || step.argument !== run.steps[index].argument) ||
+            run.lastOrderTick !== null && (!Number.isSafeInteger(context?.currentTick) || run.lastOrderTick > context.currentTick)) {
+            throw new Error("Invalid authored stock team cell script state");
+        }
+    }
     let previous = -1;
     for (const id of run.members) {
         if (!Number.isSafeInteger(id) || id <= previous || used.has(id)) throw new Error("Invalid campaign team script member");
@@ -53,8 +69,10 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
     if (!spawned.length) return false;
     const step = run.steps[run.pc];
     switch (step.action) {
-        case 3: { // Move to waypoint. Limbo passengers travel with their carrier.
-            const tile = context.map?.getTileAtWaypoint?.(step.argument);
+        case 3:
+        case 4: { // Move to authored waypoint or stock absolute cell. Cargo travels with its carrier.
+            const tile = step.action === 3 ? context.map?.getTileAtWaypoint?.(step.argument) :
+                stockTeamCellTile(context, step.argument);
             if (!tile) return false;
             const atDestination = (u: any) => {
                 const distance = Math.max(Math.abs(u.tile.rx - tile.rx), Math.abs(u.tile.ry - tile.ry));

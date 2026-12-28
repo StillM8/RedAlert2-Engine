@@ -129,7 +129,7 @@ export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{ac
 /** CreateTeam recruits the named task force from existing units of its owner.
  * It must not steal a unit, spawn a replacement, or commit a partial formation. */
 export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, owner: any): any[] | undefined {
-    if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(teamScriptSteps(context, team))) return undefined;
+    if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(teamScriptSteps(context, team), context)) return undefined;
     // Explicit mission/group recruitment still uses the existing runtime.
     const group = sectionValue(team.section, "Group");
     if ((group && group !== "-1") || sectionValue(team.section, "Mission")) return undefined;

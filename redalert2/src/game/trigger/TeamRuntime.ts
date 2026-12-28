@@ -3,7 +3,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 
 import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
-import { copyTeamScript, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
+import { copyTeamScript, hasStockCellStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
 
@@ -59,12 +59,14 @@ export class TeamRuntime {
 
     private readonly scripts = new Map<number, TeamScriptState>();
 
+    constructor(private readonly gameContext?: any) {}
+
     /** Multiple simultaneous formations may execute the same TeamType independently. */
     startScript(context: any, team: any, memberObjects: readonly any[]): boolean {
         const teamId = String(team?.id ?? "");
         if (!teamId || !memberObjects.length) return false;
         const steps = teamScriptSteps(context, team);
-        if (!validTeamProgram(steps)) return false;
+        if (!validTeamProgram(steps, context)) return false;
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
         if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
             [...this.memberships].some(([other, set]) => other !== teamId && set.has(id)))) return false;
@@ -174,12 +176,32 @@ export class TeamRuntime {
         if (candidate.scripts !== undefined) {
             if (!Array.isArray(candidate.scripts)) throw new Error("Invalid campaign team scripts");
             const instances = new Set<number>();
-            for (const run of candidate.scripts) validateTeamScript(run, seenObjects, instances);
+            for (const run of candidate.scripts) validateTeamScript(run, seenObjects, instances, this.gameContext);
         }
         return candidate;
     }
 
+    /** No new snapshot envelope: action-4 runs must match their independently
+     * replayed authored program, membership, cursor and current order tick.
+     * The existing action-3/other-only state path is unchanged. */
+    preflightStockCellScripts(state: unknown, strict: boolean): number[] {
+        if (!strict) return [];
+        const actual = [...this.scripts.values()].filter(hasStockCellStep).sort((a,b) => a.instance-b.instance);
+        const source = state as TeamRuntimeState | undefined;
+        const offered = Array.isArray(source?.scripts) ? source.scripts.filter(hasStockCellStep) : [];
+        if (!actual.length && !offered.length) return [];
+        const parsed = this.validateState(state);
+        const expected = (parsed.scripts ?? []).filter(hasStockCellStep).sort((a,b) => a.instance-b.instance);
+        const witness = (run: TeamScriptState) => [run.instance, run.team,
+            run.steps.map(step => [step.action, step.argument]), run.pc, run.lastOrderTick, run.members];
+        if (JSON.stringify(actual.map(witness)) !== JSON.stringify(expected.map(witness))) {
+            throw new Error("Invalid stock team cell script replay state");
+        }
+        return actual.flatMap(run => run.members);
+    }
+
     restoreState(state: unknown, options: { resolveObjectById?: (id: number) => any; strict?: boolean } = {}): void {
+        this.preflightStockCellScripts(state, options.strict === true);
         const parsed = this.validateState(state);
         const memberships = new Map<string, Set<number>>();
         for (const team of parsed.teams) {

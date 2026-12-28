@@ -701,6 +701,7 @@ export class Engine {
         // A real ordinary paid Building now has a canonical active task graph.
         // Its active hash differs from old unclassified closure checkpoints.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-building-buildup-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-cell-script-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));
