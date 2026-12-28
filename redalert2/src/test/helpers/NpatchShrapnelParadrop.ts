@@ -2,6 +2,7 @@ import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
 import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
+import {Coords} from "@/game/Coords";
 import {ZoneType} from "@/game/gameobject/unit/ZoneType";
 import {StanceType} from "@/game/gameobject/infantry/StanceType";
 import {ParadropTask} from "@/game/gameobject/task/ParadropTask";
@@ -17,7 +18,7 @@ import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
 import {ReplayTurnManager} from "@/network/gamestate/ReplayTurnManager";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean};
+export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean;healing?:"verses"|"falloff";elevated?:boolean};
 function observe(o:Case,replayWire?:string){
  const defs=rules.clone().mergeWith(new IniFile(`[General]
 FlightLevel=256
@@ -111,7 +112,7 @@ CanPassiveAquire=no
 CanRetaliate=no
 Trainable=no
 [ParentHit]
-Damage=1
+Damage=${o.healing?20:1}
 ROF=600
 Range=15
 Speed=100
@@ -152,14 +153,16 @@ AA=no
 2=ChildWH
 [ParentWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
-CellSpread=0
+CellSpread=${o.healing?2:0}
+PercentAtMax=1
 PreventScatter=yes
 AffectsAllies=no
 [ChildWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 CellSpread=2
 ${o.ripple?"Ripple.Radius=5":""}
-PercentAtMax=1
+${o.healing==="verses"?"Versus.none=-100%":""}
+PercentAtMax=${o.healing==="falloff"?-2:1}
 PreventScatter=yes
 AffectsAllies=no
 [Clear]
@@ -192,6 +195,7 @@ Theater=SNOW
 1=Blue,CENTER,256,25,18,0,Guard,None,0,0,0,0,0,0
 2=Blue,NEIGHBOR,256,24,19,0,Guard,None,0,0,0,0,0,0
 `);
+ if(o.elevated)for(const tile of map.tiles)if(tile)tile.z=1;
  const {game,local,turns:starter,actions,factory:localFactory,queue:localQueue}=startAuthoredNpatchSkirmish(defs,map,o.edition,graphics,false,o.mixed?"0.4.0.2":"none");
  starter.dispose();
  const recorded=new Replay();recorded.gameOpts=game.gameOpts;recorded.gameId="authored-b48";recorded.engineVersion="fixture";recorded.modHash="fixture";
@@ -204,10 +208,12 @@ Theater=SNOW
  const inputReplay=replayWire?new Replay():undefined; if(inputReplay)inputReplay.unserialize(replayWire!);
  const playback=inputReplay?new ReplayTurnManager(game,inputReplay,localFactory):undefined;playback?.init();
  const enemyActions=new ActionsApi(game as any,fac,queue,enemy);
- const spawns:any[]=[],launches:any[]=[],shots:any[]=[],bullets:any[]=[],damage:any[]=[],detonations:any[]=[],rows:any[]=[],orders:any[]=[];
+ const spawns:any[]=[],launches:any[]=[],shots:any[]=[],bullets:any[]=[],damage:any[]=[],detonations:any[]=[],rows:any[]=[],orders:any[]=[],healthTransitions:any[]=[];
  let subject:any;
  const cell=(x:any)=>x?.tile?[x.tile.rx,x.tile.ry]:null;
+ const heightAboveSurface=(x:any)=>x.position.worldPosition.y-(o.elevated?Coords.tileHeightToWorld(x.tile.z):0);
  const state=(x:any)=>x?{id:x.id,name:x.name,hp:x.healthTrait?.getHitPoints(),cell:cell(x),alt:x.position.worldPosition.y,zone:x.zone,
+  ...(o.elevated?{tileZ:x.tile.z,ramp:x.tile.rampType,onBridge:x.onBridge,relativeY:heightAboveSurface(x)}:{}),
   stance:x.stance,fall:x.unitOrderTrait?.getCurrentTask() instanceof ParadropTask,spawned:x.isSpawned,dead:x.isDestroyed,offset:x.position.getTileOffset().toArray()}:null;
  const watch=()=>({tick:game.currentTick,hash:game.getHash(),rng:game.prng.getHash(),next:game.nextObjectId.value,lander:state(subject),center:state(center),neighbor:state(neighbor),
    bullets:game.world.getAllObjects().filter((x:any)=>x.isProjectile()).map((x:any)=>({id:x.id,name:x.name,cell:cell(x),targetId:x.target?.obj?.id??null,targetCell:cell(x.target),shrapnel:x.isShrapnel}))});
@@ -220,6 +226,7 @@ Theater=SNOW
    source:e.sourceObject?.id??null,owner:e.sourcePlayer?.name,cell:[e.centerTile.rx,e.centerTile.ry],zone:e.zone,alt:e.position?.y,...(o.ripple?{rippleRadius:e.rippleRadius}:{}),subject:state(subject)});});
  game.events.subscribe(EventType.InflictDamage,(e:any)=>{if([subject,center,neighbor].includes(e.target))damage.push({tick:game.currentTick,id:e.target.id,name:e.target.name,
   amount:e.damageHitPoints,weapon:e.attacker?.weapon?.rules?.name,owner:e.attacker?.player?.name,source:e.attacker?.obj?.id??null,state:state(e.target)});});
+ if(o.healing)game.events.subscribe(EventType.HealthChange,(e:any)=>{if(e.target===subject)healthTransitions.push({tick:game.currentTick,prev:e.prevHealth,current:e.currentHealth,state:state(subject)});});
  const step=(a=turns)=>{const manager=playback??a;if(!manager.doGameTurn(game.currentTick*manager.getTurnMillis()))throw Error("Ordinary turn failed");rows.push(watch());};
  const until=(p:()=>boolean,label:string,max=350)=>{for(let i=0;i<max&&!p();i++)step();if(!p())throw Error(label+" "+JSON.stringify(watch()));};
  try {
@@ -231,7 +238,7 @@ Theater=SNOW
   actions.activateSuperWeapon("GIVEDROP",{rx:24,ry:22});step();
   until(()=>!!subject&&subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask,"No falling infantry");
   if(o.phase==="landed")until(()=>subject.zone===ZoneType.Ground&&!(subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask),"No real landing");
-  else until(()=>subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask&&subject.stance===StanceType.Paradrop&&subject.position.worldPosition.y<=(o.late?8.1:112)&&subject.position.worldPosition.y>=(o.late?7.9:88),"No actual low falling window");
+  else until(()=>subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask&&subject.stance===StanceType.Paradrop&&heightAboveSurface(subject)<=(o.late?8.1:112)&&heightAboveSurface(subject)>=(o.late?7.9:88),"No actual low falling window");
   const attackTarget=o.route==="child"?center:neighbor;
   orders.push({tick:game.currentTick,target:state(attackTarget),subject:state(subject)});
   enemyActions.orderUnits([watcher.id],OrderType.Attack,attackTarget.id);step(remote);
@@ -240,7 +247,7 @@ Theater=SNOW
   for(let i=0;i<12;i++)step();
   recorded.finish(game.currentTick);
   }
-  const trace={o,profile:game.rules.npatchEdition,phobosProfile:game.rules.phobosEdition,air:ZoneType.Air,ground:ZoneType.Ground,paradrop:StanceType.Paradrop,watcher:watcher.id,spawns,launches,orders,shots,bullets,damage,detonations,final:watch(),rows};
+  const trace={o,profile:game.rules.npatchEdition,phobosProfile:game.rules.phobosEdition,air:ZoneType.Air,ground:ZoneType.Ground,paradrop:StanceType.Paradrop,watcher:watcher.id,spawns,launches,orders,shots,bullets,damage,detonations,final:watch(),rows,...(o.healing?{healthTransitions}:{} as {healthTransitions?:any[]})};
   const records=(inputReplay??recorded).actionRecords.map(a=>({tick:a.tick,player:a.playerId,type:a.actionType,data:[...a.data]}));
   return {trace,records,wire:replayWire??recorded.serialize()};
  }finally{playback?.dispose();remote.dispose();turns.dispose();game.dispose();}
