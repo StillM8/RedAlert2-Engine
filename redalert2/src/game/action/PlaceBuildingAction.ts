@@ -1,3 +1,4 @@
+import { captureOrdinaryPaidBuildingTicket, rememberOrdinaryPaidBuilding } from "@/game/gameobject/task/OrdinaryPaidBuildingBuildup";
 import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
@@ -75,12 +76,14 @@ export class PlaceBuildingAction extends Action {
                     // Capture the paid ticket before placement can change live house pricing.
                     const paidPrice = queue.getFirst().creditsEach;
                     const upgrade = isBuildingUpgrade(buildingRules);
-                    const built = upgrade ? worker.installUpgrade(buildingRules.name, tile, paidPrice)
-                        : worker.placeAt(buildingRules.name, tile, true, paidPlacement)[0];
+                    const receipt = captureOrdinaryPaidBuildingTicket(this.game, player, queue, buildingRules, upgrade);
+                    const placed = upgrade ? [] : worker.placeAt(buildingRules.name, tile, true, paidPlacement);
+                    const built = upgrade ? worker.installUpgrade(buildingRules.name, tile, paidPrice) : placed[0];
                     if (!built) return undefined;
                     if (!upgrade && paidPrice !== undefined) built.purchaseValue = paidPrice;
                     player.addUnitsBuilt(buildingRules as any, 1);
                     queue.shift(buildingRules as any, 1);
+                    rememberOrdinaryPaidBuilding(this.game, player, queue, receipt, placed, tile);
                     const factory = player.production.getPrimaryFactory(FactoryType.BuildingType);
                     if (factory) {
                         factory.factoryTrait.status = FactoryStatus.Delivering;
