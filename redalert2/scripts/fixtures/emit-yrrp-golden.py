@@ -4,8 +4,8 @@ No game binary, recording, assets, network, or installation is used.
 """
 import pathlib, subprocess, sys, tempfile
 
-if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--target-orders", "--deploy-orders", "--house-samples", "--move-orders", "--attack-orders", "--move-stop-orders")):
-    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders | --deploy-orders | --house-samples | --move-orders | --attack-orders | --move-stop-orders]")
+if len(sys.argv) not in (2,3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--target-orders", "--deploy-orders", "--house-samples", "--move-orders", "--attack-orders", "--move-stop-orders", "--production-place-orders", "--production-place-controls")):
+    raise SystemExit("Usage: emit-yrrp-golden.py /path/to/spawner [--target-orders | --deploy-orders | --house-samples | --move-orders | --attack-orders | --move-stop-orders | --production-place-orders | --production-place-controls]")
 
 pin = "c69d7d723e4a36759a216e1c59c7bc1c0e475b19"
 root = pathlib.Path(sys.argv[1]).resolve()
@@ -152,7 +152,24 @@ int main() {
     frame.HasHouseStats=true; frame.HouseStats={one,two};
     emit({});
 """
-        driver=driver[:a]+{"--target-orders":target_driver,"--deploy-orders":deploy_driver,"--house-samples":stats_driver,"--move-orders":move_driver,"--attack-orders":attack_driver,"--move-stop-orders":stop_driver}[sys.argv[2]]+driver[b:]
+        production_driver=r"""
+    // Scope: one land BuildingType(7), heap42, IsNaval=0, exact zero delta.
+    // The true captured native game never ran these fabricated inputs.
+    frame.SelectedObjectIDs.clear();
+    for (int f=0;f<180;++f) {
+        frame.FrameNumber=f;
+        if (f==10) emit({ev(14,3,f,{7,0,0,0,42,0,0,0,0,0,0,0})});
+        else if (f==120) emit({ev(11,3,f,{7,0,0,0,42,0,0,0,0,0,0,0,19,0,22,0})});
+        else emit({});
+    }
+"""
+        production_control_driver=production_driver.replace(
+            "else if (f==120)",
+            """else if (f==11) emit({ev(11,3,f,{7,0,0,0,42,0,0,0,0,0,0,0,19,0,22,0})});
+        else if (f==80) emit({ev(11,2,f,{7,0,0,0,42,0,0,0,0,0,0,0,19,0,22,0})});
+        else if (f==90) emit({ev(11,3,f,{7,0,0,0,42,0,0,0,0,0,0,0,20,0,22,0})});
+        else if (f==120)""")
+        driver=driver[:a]+{"--target-orders":target_driver,"--deploy-orders":deploy_driver,"--house-samples":stats_driver,"--move-orders":move_driver,"--attack-orders":attack_driver,"--move-stop-orders":stop_driver,"--production-place-orders":production_driver,"--production-place-controls":production_control_driver}[sys.argv[2]]+driver[b:]
     (p/"fixture.cpp").write_text(shim+append+write+driver)
     subprocess.run(["c++","-std=c++17","-fshort-wchar","-I",td,str(p/"fixture.cpp"),"-o",str(p/"emit")],check=True)
     print(subprocess.check_output([str(p/"emit")]).hex())
