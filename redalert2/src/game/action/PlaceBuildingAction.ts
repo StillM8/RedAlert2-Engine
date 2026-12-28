@@ -76,7 +76,7 @@ export class PlaceBuildingAction extends Action {
                     // Capture the paid ticket before placement can change live house pricing.
                     const paidPrice = queue.getFirst().creditsEach;
                     const upgrade = isBuildingUpgrade(buildingRules);
-                    const receipt = captureOrdinaryPaidBuildingTicket(this.game, player, queue, buildingRules, upgrade);
+                    const receipt = captureOrdinaryPaidBuildingTicket(this.game, player, queue, buildingRules, upgrade, this);
                     const placed = upgrade ? [] : worker.placeAt(buildingRules.name, tile, true, paidPlacement);
                     const built = upgrade ? worker.installUpgrade(buildingRules.name, tile, paidPrice) : placed[0];
                     if (!built) return undefined;
