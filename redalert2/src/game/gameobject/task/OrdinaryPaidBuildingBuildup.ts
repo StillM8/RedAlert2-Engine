@@ -55,16 +55,26 @@ function ordinaryRules(rules: any): boolean {
         typeof rules.name === "string" && rules.name.length > 0;
 }
 function takeNormalAiPlacementSource(game: any, owner: any, action?: object): NormalAiPlacementBinding | undefined {
-    const manager = game?.botManager;
-    const actual = manager?.getOrdinaryNormalAiController?.(game, owner);
-    if (!actual || !action || manager.isProcessingOrdinaryNormalAiAction?.(action, owner) !== true) return;
-    return Object.freeze({manager, bot: actual.bot, lobbySlot: actual.lobbySlot, action});
+    // Optional serialization provenance must never abort ordinary placement
+    // if an unsupported controller/metadata lookup is unavailable.
+    try {
+        const manager = game?.botManager;
+        const actual = manager?.getOrdinaryNormalAiController?.(game, owner);
+        if (!actual || !action || manager.isProcessingOrdinaryNormalAiAction?.(action, owner) !== true) return;
+        return Object.freeze({manager, bot: actual.bot, lobbySlot: actual.lobbySlot, action});
+    } catch {
+        return undefined;
+    }
 }
 function sameNormalAiController(game: any, owner: any, source: NormalAiControllerBinding): boolean {
-    const manager = game?.botManager;
-    if (manager !== source.manager || manager.isOrdinaryNormalAiCheckpointQueueEmpty?.() !== true) return false;
-    const actual = manager.getOrdinaryNormalAiController?.(game, owner);
-    return !!actual && actual.bot === source.bot && actual.lobbySlot === source.lobbySlot;
+    try {
+        const manager = game?.botManager;
+        if (manager !== source.manager || manager.isOrdinaryNormalAiCheckpointQueueEmpty?.() !== true) return false;
+        const actual = manager.getOrdinaryNormalAiController?.(game, owner);
+        return !!actual && actual.bot === source.bot && actual.lobbySlot === source.lobbySlot;
+    } catch {
+        return false;
+    }
 }
 function canonicalActor(game: any, actor: any, owner: any, normalAi?: NormalAiControllerBinding): boolean {
     return actor?.type === ObjectType.Building && actor.isBuilding?.() === true && actor.isSpawned &&

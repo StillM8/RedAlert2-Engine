@@ -147,8 +147,9 @@ export class BotManager {
             if (info === null || info === undefined) continue;
             if (typeof info !== "object" || info.difficulty !== AiDifficulty.Normal ||
                 info.customBotId !== undefined) return;
-            const name = game.getAiPlayerName(i);
-            const matches = players.filter(player => player.name === name);
+            const name = game.getAiPlayerName?.(i);
+            if (typeof name !== "string") return;
+            const matches = players.filter(player => player?.name === name);
             if (matches.length !== 1) return;
             const player = matches[0];
             const bot = this.bots.get(player);
@@ -167,7 +168,7 @@ export class BotManager {
         }
         // No hidden, unmatched, failed-init or non-Normal AI owner/controller.
         if (!selected || this.bots.size !== expected.size ||
-            players.some(player => player.isAi === true && !expected.has(player))) return;
+            players.some(player => player?.isAi === true && !expected.has(player))) return;
         return selected;
     }
 
