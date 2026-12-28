@@ -152,7 +152,10 @@ Theater=SNOW
     try{
     const local=game.getPlayerByName("Blue"),bot=game.getPlayerByName(game.getAiPlayerName(opts.aiPlayers[0]));
     const owner=game.getPlayerNumber(bot);
-    game.init(local);game.start();
+    // Shipping ReplayScreen/GameLoader has no local player in a viewer.
+    // Keep the human house object only for read-only fixture observations.
+    game.init(viewer?undefined:local);game.start();
+    check(game.localPlayer===(viewer?undefined:local),"actual viewer has no local player, solo retains actual human");
     const manager=game.botManager as any;
     const botQueue=manager.actionQueue as ActionQueue;
     const adapter=manager.bots instanceof Map?manager.bots.get(bot):undefined;
@@ -178,7 +181,7 @@ Theater=SNOW
         !targetRule.freeUnit&&!targetRule.enslaves&&!targetRule.slaved&&!targetRule.wall&&!targetRule.laserFence&&!targetRule.undeploysInto&&
         game.rules.multiEngineerPolicy==="legacy"&&game.rules.npatchEdition==="none"&&game.rules.phobosEdition==="none"&&game.rules.general.buildupTime===.05&&
         bot.production!.getQueueForObject(targetRule)===production,"ordinary actual stock rules/real queue");
-    const factory=new ActionFactory(),input=new ActionQueue();new ActionFactoryReg().register(factory,game,local.name);
+    const factory=new ActionFactory(),input=new ActionQueue();new ActionFactoryReg().register(factory,game,viewer?undefined:local.name);
     const replay=new Replay();replay.gameOpts=opts;replay.gameId=String(SEED);replay.gameTimestamp=TIMESTAMP;replay.timestamp=0;
     replay.name=SAVE_NAME;replay.engineVersion=ENGINE;replay.modHash=MOD;
     if(resume){replay.actionRecords=resume.actionRecords.map(r=>({...r,data:r.data.slice()}));replay.hashCheckpoints=resume.hashCheckpoints.map(h=>({...h}));}

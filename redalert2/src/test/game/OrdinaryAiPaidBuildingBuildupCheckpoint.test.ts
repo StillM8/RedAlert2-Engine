@@ -156,7 +156,9 @@ test("actual saved-frontier ReplayTurnManager regenerates Normal AI history and 
         const save=live.snapshot(),witness=live.activeWitness(save),expected=live.state();
         viewer=make(save,false,true);
         const adapter=viewer.adapter,queue=viewer.botQueue;
+        expect(viewer.game.localPlayer).toBeUndefined();
         viewer.resumeToFrontier();
+        expect(viewer.game.localPlayer).toBeUndefined();
         expect(viewer.turns).toBeInstanceOf(ReplayTurnManager);expect(viewer.restoreCalls).toEqual({world:1,extension:1});
         expect(viewer.getPreWorldRestore()).toEqual(expected);expect(viewer.state()).toEqual(expected);
         expect(viewer.activeWitness(viewer.snapshot())).toEqual(witness);expect(viewer.readyEvents).toEqual([]);
