@@ -3,6 +3,7 @@ import type { WeaponRules as ParsedWeaponRules } from "@/game/rules/WeaponRules"
 import type { ProjectileRules as ParsedProjectileRules } from "@/game/rules/ProjectileRules";
 import type { WarheadRules as ParsedWarheadRules } from "@/game/rules/WarheadRules";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
 import {captureNpatchGarrisonFiringAttribution,type GarrisonFiringAttribution} from "@/extensions/npatch/GarrisonFireAttribution";
 import { authoredWeaponAmmo, weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { getNpatchRofBurstDelay, usesNpatchAlternateBurstFlh } from "@/extensions/npatch/BurstRof";
@@ -89,6 +90,8 @@ interface GameObject {
     baseDamageBonus?: number;
     prismBeamThicknessOffset?: number;
     primaryWeapon?: Weapon;
+    secondaryWeapon?: Weapon;
+    veteranLevel?: VeteranLevel;
     garrisonTrait?: {
         isOccupied(): boolean;
         units: {
@@ -274,6 +277,24 @@ export class Weapon {
     get name(): string {
         return this.rules.name;
     }
+    /** Internal Primary/Secondary enum is also used for numbered weapon
+     * stages and proxy weapons. Require the actual current own authored slot,
+     * matching ArmedTrait's standard rank resolution and no special remap. */
+    private isOwnAuthoredOrdinarySlot(): boolean {
+        const obj = this.gameObject, rules = obj.rules;
+        if (rules.weaponCount || rules.isGattling || rules.gunner ||
+            obj.openToppedTrait?.isPassengerWeapon?.(this)) return false;
+        const primary = this.type === WeaponType.Primary;
+        if (!primary && this.type !== WeaponType.Secondary) return false;
+        if ((primary ? obj.primaryWeapon : obj.secondaryWeapon) !== this) return false;
+        const elite = obj.veteranLevel === VeteranLevel.Elite;
+        const authoredName = primary
+            ? (elite && rules.elitePrimary) || rules.primary
+            : (elite && rules.eliteSecondary) || rules.secondary;
+        return typeof authoredName === "string" &&
+            authoredName.toLowerCase() === this.rules.name.toLowerCase();
+    }
+
     /**
      * Canonical firing state: cooldown decides when the next shot may fire,
      * burst position decides which burst-delay and muzzle offset applies.
@@ -524,8 +545,7 @@ export class Weapon {
                     this.warhead.rules as unknown as ParsedWarheadRules,
                     {
                         ordinaryProfiles: engine.rules?.npatchEdition === "none" && engine.rules?.phobosEdition === "none",
-                        ownPrimaryOrSecondary: (this.type === WeaponType.Primary || this.type === WeaponType.Secondary) &&
-                            !gameObject.openToppedTrait?.isPassengerWeapon?.(this) && !gameObject.rules.gunner,
+                        ownPrimaryOrSecondary: this.isOwnAuthoredOrdinarySlot(),
                         ordinaryGroundVehiclePair: target.obj !== gameObject &&
                             ordinaryGroundVehicle(gameObject) && ordinaryGroundVehicle(target.obj),
                     },

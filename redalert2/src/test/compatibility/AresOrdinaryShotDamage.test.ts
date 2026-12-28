@@ -53,7 +53,8 @@ test("excluded specialist projectiles, area, special and zero-damage effects rem
     for(const key of ["AllowZeroDamage","Parasite","IvanBomb","MindControl","Temporal","Airstrike",
         "Sonic","EMEffect","Psychedelic","KillDriver","Radiation","Culling","Rocker","Shield.Break"])
         expect(suppressAresOrdinaryShotDamage(w,p,warhead({[key]:"yes"}),plain)).toBe(false);
+    expect(suppressAresOrdinaryShotDamage(w,p,warhead({"Ripple.Radius":"0","Flash.Duration":"-1"}),plain)).toBe(true);
     for(const patch of [{CellSpread:"1"},{RelativeDamage:"3"},{"EMP.Duration":"2"},
-        {"Sonar.Duration":"1"},{"DisableWeapons.Duration":"1"},{AnimList:"ANIM"},{PreImpactAnim:"ANIM"}])
+        {"Sonar.Duration":"1"},{"DisableWeapons.Duration":"1"},{AnimList:"ANIM"},{PreImpactAnim:"ANIM"},{"Ripple.Radius":"5"},{"Flash.Duration":"9"}])
         expect(suppressAresOrdinaryShotDamage(w,p,warhead(patch),plain)).toBe(false);
 });

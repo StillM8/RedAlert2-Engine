@@ -45,6 +45,7 @@ export function suppressAresOrdinaryShotDamage(
     // detonation, delayed kills, area spread, animations or status effects.
     if (warhead.cellSpread !== 0 || warhead.allowZeroDamage || warhead.aresAttachEffect ||
         warhead.aresExtension || warhead.animList?.length || warhead.preImpactAnim ||
+        warhead.rippleRadius !== 0 || warhead.flashDuration > 0 ||
         warhead.sonic || warhead.parasite || warhead.ivanBomb || warhead.bombDisarm ||
         warhead.mindControl || warhead.isLocomotor || warhead.airstrike || warhead.psychedelic ||
         warhead.temporal || warhead.makesDisguise || warhead.electricAssault || warhead.nukeMaker ||

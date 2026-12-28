@@ -16,7 +16,7 @@ import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {BoxedVar} from "@/util/BoxedVar";
 import {art,rules,solidOverlayPack} from "./AuthoredRelayContent";
 
-export type ApplyDamageProbe={flag?:string; delivery:"instant"|"travel"; noOrder?:boolean; route?:"particles"|"sonic"|"area"; profile?:"npatch"|"phobos"};
+export type ApplyDamageProbe={flag?:string; delivery:"instant"|"travel"; noOrder?:boolean; route?:"particles"|"sonic"|"area"|"ripple"|"flash"; profile?:"npatch"|"phobos"; slot?:"secondary"|"gattling"|"numbered"};
 const end=240, followup=120;
 
 /** Generic authored ground combat, not an owned game asset or special weapon.
@@ -48,7 +48,9 @@ TechLevel=-1
 Ammo=2
 Reload=999
 Trainable=no
-Primary=AuthoredProbe
+${o.slot==="secondary"?"Primary=AirOnly\nSecondary=AuthoredProbe\nLandTargeting=2":
+    o.slot==="gattling"?"WeaponCount=2\nIsGattling=yes\nWeaponStages=1\nWeapon1=AuthoredProbe\nWeapon2=AirOnly\nRateUp=1\nRateDown=50":
+    o.slot==="numbered"?"WeaponCount=1\nWeapon1=AuthoredProbe":"Primary=AuthoredProbe"}
 CanPassiveAquire=no
 CanRetaliate=no
 MovementZone=Normal
@@ -98,6 +100,19 @@ Projectile=${o.delivery==="instant"?"InstantProbe":"TravelProbe"}
 Warhead=Ordinary
 ${o.flag===undefined?"":"ApplyDamage="+o.flag}
 ${o.route==="particles"?"UseFireParticles=yes":o.route==="sonic"?"IsSonic=yes\nAmbientDamage=3":""}
+${o.slot==="secondary"||o.slot==="gattling"?`[AirOnly]
+Damage=23
+Ammo=1
+Range=9
+ROF=1000
+FireOnce=yes
+Speed=100
+Projectile=AirProjectile
+Warhead=Ordinary
+[AirProjectile]
+Inviso=yes
+AG=no
+AA=yes`:""}
 [AuthoredControl]
 Damage=11
 Ammo=1
@@ -121,6 +136,7 @@ Acceleration=20
 [Ordinary]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 CellSpread=${o.route==="area"?1:0}
+${o.route==="ripple"?"Ripple.Radius=5":o.route==="flash"?"Flash.Duration=9":""}
 PreventScatter=yes
 AffectsAllies=no
 [Clear]
@@ -165,28 +181,36 @@ Theater=SNOW
  const shots:any[]=[],spawns:any[]=[],hits:any[]=[],deaths:any[]=[],detonations:any[]=[];
  const point=(obj:any)=>[obj.tile.rx,obj.tile.ry];
  const shooters=[source,control], ids=shooters.map(x=>x.id);
+ const probeWeapon=o.slot==="secondary"?source.secondaryWeapon:source.primaryWeapon;
  game.events.subscribe(EventType.ObjectSpawn,(e:any)=>{const p=e.gameObject;if(p?.isProjectile()&&shooters.includes(p.fromObject))
   spawns.push({tick:game.currentTick,id:p.id,projectile:p.name,source:p.fromObject.id,targetHp:target.healthTrait.getHitPoints(),
    projected:target.healthTrait.getProjectedHitPoints(),cell:point(p)});});
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(!shooters.includes(e.gameObject))return;
   shots.push({tick:game.currentTick,id:e.gameObject.id,weapon:e.weapon.rules.name,ammo:e.gameObject.ammoTrait?.ammo??null,
-   cooldown:e.weapon.getCooldownTicks(),targetHp:target.healthTrait.getHitPoints(),projected:target.healthTrait.getProjectedHitPoints()});});
+   cooldown:e.weapon.getCooldownTicks(),targetHp:target.healthTrait.getHitPoints(),projected:target.healthTrait.getProjectedHitPoints(),
+    ...(o.slot?{slot:e.weapon.type,actualPrimary:e.weapon===e.gameObject.primaryWeapon,actualSecondary:e.weapon===e.gameObject.secondaryWeapon,
+        weaponCount:e.gameObject.rules.weaponCount,gattling:e.gameObject.rules.isGattling}:{} )});});
  game.events.subscribe(EventType.InflictDamage,(e:any)=>{if(e.target===target)
-  hits.push({tick:game.currentTick,id:e.attacker?.obj?.id??null,weapon:e.attacker?.weapon?.rules?.name??null,damage:e.damageHitPoints,hp:target.healthTrait.getHitPoints()});});
+  hits.push({tick:game.currentTick,id:e.attacker?.obj?.id??null,weapon:e.attacker?.weapon?.rules?.name??null,damage:e.damageHitPoints,hp:target.healthTrait.getHitPoints(),
+    ...(o.route==="flash"?{flashFrames:target.flashTrait?.getRemainingFrames()??null}:{} )});});
  game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===target||shooters.includes(e.target))
   deaths.push({tick:game.currentTick,id:e.target.id,source:e.attackerInfo?.obj?.id??null});});
  game.events.subscribe(EventType.WarheadDetonate,(e:any)=>{if(e.target.rules?.name==="Ordinary"&&shooters.includes(e.sourceObject))
-  detonations.push({tick:game.currentTick,id:e.sourceObject.id,warhead:e.target.rules.name,cell:e.centerTile&&[e.centerTile.rx,e.centerTile.ry],anim:e.explodeAnim??null});});
+  detonations.push({tick:game.currentTick,id:e.sourceObject.id,warhead:e.target.rules.name,cell:e.centerTile&&[e.centerTile.rx,e.centerTile.ry],anim:e.explodeAnim??null,...(o.route==="ripple"?{rippleRadius:e.rippleRadius}:{} )});});
  const sample=()=>({tick:game.currentTick,hash:game.getHash(),rng:game.prng.getHash(),next:game.nextObjectId.value,
-  target:{id:target.id,hp:target.healthTrait.getHitPoints(),projected:target.healthTrait.getProjectedHitPoints(),cell:point(target),alive:target.isSpawned&&!target.isDestroyed},
+  target:{id:target.id,hp:target.healthTrait.getHitPoints(),projected:target.healthTrait.getProjectedHitPoints(),cell:point(target),alive:target.isSpawned&&!target.isDestroyed,
+     ...(o.route==="flash"?{flashFrames:target.flashTrait?.getRemainingFrames()??null}:{} )},
   shooters:shooters.map(x=>({id:x.id,owner:x.owner.name,ammo:x.ammoTrait?.ammo??null,hp:x.healthTrait.getHitPoints(),
-   cell:point(x),weapon:x.primaryWeapon.captureState()})),
+   cell:point(x),weapon:(x===source?probeWeapon:x.primaryWeapon).captureState(),
+    ...(o.slot==="secondary"&&x===source?{unusedPrimary:x.primaryWeapon.captureState()}:{} )})),
   flight:game.world.getAllObjects().filter((x:any)=>x.isProjectile()&&ids.includes(x.fromObject?.id)).map((x:any)=>({id:x.id,name:x.name,cell:point(x)})),
   counts:[shots.length,spawns.length,hits.length,deaths.length,detonations.length]});
  const init={campaign:game.campaignMode,players:game.getCombatants().map(p=>({name:p.name,ai:p.isAi})),
   extensions:[game.rules.npatchEdition,game.rules.phobosEdition],target:target.name,source:source.name,control:control.name,
-  authoredFlag:cfg.getSection("AuthoredProbe")?.getString("ApplyDamage"),damage:source.primaryWeapon.rules.damage,
-  flags:[source.primaryWeapon.rules.isSonic,source.primaryWeapon.rules.isMagBeam,source.primaryWeapon.rules.isLaser,source.primaryWeapon.rules.limboLaunch],
+  authoredFlag:cfg.getSection("AuthoredProbe")?.getString("ApplyDamage"),damage:probeWeapon.rules.damage,
+  flags:[probeWeapon.rules.isSonic,probeWeapon.rules.isMagBeam,probeWeapon.rules.isLaser,probeWeapon.rules.limboLaunch],
+  ...(o.slot?{authoredSlots:[source.rules.primary??null,source.rules.secondary??null],weaponCount:source.rules.weaponCount,
+    gattling:source.rules.isGattling,selectedSlot:probeWeapon.type}:{} ),
   ids:{source:source.id,control:control.id,target:target.id},initial:sample()};
  return {game,blue,source,control,target,api,factory,queue,shots,spawns,hits,deaths,detonations,sample,init};
 }
