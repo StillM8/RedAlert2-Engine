@@ -1,3 +1,4 @@
+import { readPhobosNoSecondaryWeaponFallback } from "@/extensions/phobos/OrdinarySecondaryFallback";
 import { readPhobosAggregateBuildLimitGroup, readPhobosBuildLimitGroupFactor, type PhobosAggregateBuildLimitGroup } from "@/extensions/phobos/BuildLimitGroup";
 import { readGrinderEligibility, type GrinderEligibility } from "@/extensions/phobos/GrinderEligibility";
 import { readGroundDockRepair, type GroundDockRepair } from "@/extensions/phobos/GroundDockRepair";
@@ -538,6 +539,10 @@ export class TechnoRules extends ObjectRules {
     declare phobosUseDisguiseMovementSpeed: boolean;
     /** Phobos ordinary weapon slot override for a logically disguised target. */
     declare phobosForceWeaponDisguised?: 0 | 1;
+    /** Phobos selected ordinary primary armor fallback opt-out. */
+    declare phobosNoSecondaryWeaponFallback: boolean;
+    /** Keep all authored forced slot selectors on their existing paths. */
+    declare phobosHasForcedWeaponSelection: boolean;
     /** Phobos ordinary TechnoType starting HP; distinct from maximum Strength. */
     declare phobosInitialStrength?: number;
     declare phobosIronCurtainEffect?: OrganicProtectionEffect;
@@ -1229,6 +1234,9 @@ export class TechnoRules extends ObjectRules {
         const forceDisguisedRaw=this.ini.getString("ForceWeapon.Disguised").trim();
         const forceDisguised=/^[+-]?\d+$/.test(forceDisguisedRaw)?Number(forceDisguisedRaw):NaN;
         this.phobosForceWeaponDisguised=forceDisguised===0||forceDisguised===1?forceDisguised:undefined;
+        this.phobosNoSecondaryWeaponFallback=readPhobosNoSecondaryWeaponFallback(this.ini.getString("NoSecondaryWeaponFallback"));
+        this.phobosHasForcedWeaponSelection=this.phobosNoSecondaryWeaponFallback &&
+            [...this.ini.entries.keys()].some((key:string)=>key.toLowerCase().startsWith("forceweapon."));
         this.detectDisguise = this.ini.getBool("DetectDisguise");
         this.detectDisguiseRange = this.ini.getNumber("DetectDisguiseRange");
         this.cloakable = this.ini.getBool("Cloakable");

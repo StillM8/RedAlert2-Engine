@@ -78,6 +78,14 @@ export class WeaponRules {
         this.combatDamage = combatDamage;
         this.parse();
     }
+    /** Raw named target selection masks are held by the narrow ordinary
+     * Phobos fallback slice, not silently interpreted as conventional. */
+    hasAuthoredPhobosTargetSelection(): boolean {
+        return [...this.rules.entries.keys()].some((key:string)=>{
+            const normalized=key.toLowerCase();
+            return normalized === "cantarget" || normalized === "cantargethouses" || normalized.startsWith("attacheffect.");
+        });
+    }
     private parse(): void {
         this.ambientDamage = this.rules.getNumber("AmbientDamage");
         this.anim = this.rules.getArray("Anim");

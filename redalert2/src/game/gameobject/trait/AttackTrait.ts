@@ -1,3 +1,4 @@
+import { holdPhobosOrdinarySecondaryFallback } from "@/extensions/phobos/OrdinarySecondaryFallback";
 import { weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
 import { effectiveShieldArmor, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
@@ -161,15 +162,19 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                 t?.isAircraft() &&
                 t.missileSpawnTrait &&
                 t.zone !== ZoneType.Air)) {
+                let primaryRejectedArmor = false;
                 for (const c of r) {
-                    if (c.targeting.canTarget(t, i, s, a, n) &&
-                        this.canTargetArmor(c.warhead.rules, t, {
-                            forceFire: a,
-                            passiveAcquire: n,
-                            retaliate,
-                        })) {
+                    const targetingAllowed = c.targeting.canTarget(t, i, s, a, n);
+                    if (targetingAllowed && this.canTargetArmor(c.warhead.rules, t, {
+                        forceFire: a,
+                        passiveAcquire: n,
+                        retaliate,
+                    })) {
+                        if (c === e.secondaryWeapon && primaryRejectedArmor && !a && !n && !o && !retaliate &&
+                            holdPhobosOrdinarySecondaryFallback(e,t,r,s)) return undefined;
                         return c;
                     }
+                    if (c === e.primaryWeapon && targetingAllowed) primaryRejectedArmor = true;
                 }
             }
         }
