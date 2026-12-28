@@ -1099,6 +1099,24 @@ function preflightAirportLandingDescents(parsed:WorldStateSnapshot,resolveObject
     }
 }
 
+/** The newly admitted stock absolute-cell script remains replay-proven, not
+ * a new arbitrary team/movement codec. Check its exact member/order record
+ * (including actual queued/current MoveTask) before any restore can mutate
+ * the player or actor. Ordinary waypoint-only and other teams are unchanged. */
+function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
+    resolveObject: (id: number) => any, strict: boolean): void {
+    const members: number[] = game.teamRuntime?.preflightStockCellScripts?.(parsed.teamState, strict) ?? [];
+    if (!members.length) return;
+    const rows = [...parsed.objects, ...parsed.limboObjects];
+    for (const id of members) {
+        const matches = rows.filter(row => row.id === id), actor = resolveObject(id);
+        if (parsed.tick !== game.currentTick || !actor || matches.length !== 1 ||
+            JSON.stringify(matches[0]) !== JSON.stringify(captureObject(actor, game, actor.isSpawned === true))) {
+            throw new Error("Invalid stock team cell script member/order replay state " + id);
+        }
+    }
+}
+
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const parsed = parseWorldState(state);
     const strict = options.strict === true;
@@ -1121,6 +1139,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return undefined;
     });
+    preflightStockTeamCellScripts(parsed, game, resolveObject, strict);
     if (strict && parsed.players.length !== playerList.length) {
         throw new Error(
             `Cannot restore world state: player set is incomplete (${parsed.players.length} of ${playerList.length})`,
