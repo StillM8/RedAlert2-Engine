@@ -123,13 +123,13 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
     private resolveAresNoAmmoWeapon(e: any): any {
         return e.rules.aresUnit.reload.noAmmoWeapon === 0 ? e.primaryWeapon : e.secondaryWeapon;
     }
-    selectWeaponVersus(e: any, t: any, i: any, r: boolean = false, s: boolean = false, retaliate: boolean = false, ordinarySelected: boolean = false): any {
+    selectWeaponVersus(e: any, t: any, i: any, r: boolean = false, s: boolean = false, retaliate: boolean = false, ordinarySelected: boolean = false, onPhobosOrdinaryFallbackHeld?: () => void): any {
         const a = t.tile;
         const n = t instanceof Target ? t.obj : t;
         const o = this.getAvailableWeapons(e, s, n?.isOverlay() || (r && !n));
-        return this.selectWeaponFromList(e, n, a, o, i, r, s, false, retaliate, ordinarySelected);
+        return this.selectWeaponFromList(e, n, a, o, i, r, s, false, retaliate, ordinarySelected, onPhobosOrdinaryFallbackHeld);
     }
-    selectWeaponFromList(e: any, t: any, i: any, r: any[], s: any, a: boolean, n: boolean, o: boolean, retaliate: boolean = false, ordinarySelected: boolean = false): any {
+    selectWeaponFromList(e: any, t: any, i: any, r: any[], s: any, a: boolean, n: boolean, o: boolean, retaliate: boolean = false, ordinarySelected: boolean = false, onPhobosOrdinaryFallbackHeld?: () => void): any {
         if ((!t?.isInfantry() && !t?.isVehicle()) ||
             !t.disguiseTrait ||
             this.canAttackThroughDisguise(e, t, t.disguiseTrait, s, a, n, o)) {
@@ -174,7 +174,10 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
                         // Raw selection and all already-active task reselection,
                         // including targeted attack-move, retain their old route.
                         if (ordinarySelected && c === e.secondaryWeapon && primaryRejectedArmor && !a && !n && !o && !retaliate &&
-                            holdPhobosOrdinarySecondaryFallback(e,t,r,s)) return undefined;
+                            holdPhobosOrdinarySecondaryFallback(e,t,r,s)) {
+                            onPhobosOrdinaryFallbackHeld?.();
+                            return undefined;
+                        }
                         return c;
                     }
                     if (c === e.primaryWeapon && targetingAllowed) primaryRejectedArmor = true;

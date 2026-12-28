@@ -299,7 +299,14 @@ export class OrderUnitsAction extends Action {
             if (baseOrder.singleSelectionRequired && selectedUnits.length > 1) {
                 continue;
             }
-            if (baseOrder.isValid() && baseOrder.isAllowed()) {
+            // Carry only the recognized direct Phobos refusal through this
+            // unit's original validation call. Undefined weapon or generic
+            // invalidity alone is not a recognized refusal; no stored state.
+            let phobosOrdinaryFallbackHeld = false;
+            const valid = this.orderType === OrderType.Attack && baseOrder instanceof AttackOrder && baseOrder.constructor === AttackOrder
+                ? baseOrder.isValid(() => { phobosOrdinaryFallbackHeld = true; })
+                : baseOrder.isValid();
+            if (valid && baseOrder.isAllowed()) {
                 const order = this.orderFactory.create(this.orderType, selection);
                 order.set(unit, this.target);
                 validOrders.push(order);
@@ -308,6 +315,11 @@ export class OrderUnitsAction extends Action {
                 if (this.orderType === OrderType.Carryall) continue;
                 let orderFound = false;
                 for (const priorityOrderType of orderPriorities) {
+                    // PlaceBomb's existing Ivan-enabled AttackOrder can also
+                    // admit a conventional weapon. Only after the exact
+                    // original ordinary suppression, do not reissue that
+                    // same conventional attack under this alternative.
+                    if (phobosOrdinaryFallbackHeld && priorityOrderType === OrderType.PlaceBomb) continue;
                     const order = this.orderFactory.create(priorityOrderType, selection);
                     order.set(unit, this.target);
                     if (!(order.singleSelectionRequired && selectedUnits.length > 1) &&

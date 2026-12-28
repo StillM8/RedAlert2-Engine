@@ -55,10 +55,11 @@ export class AttackOrder extends Order {
     /** Only the actual plain selected Attack route opts in. PlaceBomb uses
      * the same order class with Ivan allowed; ForceAttack and the derived
      * AttackMoveOrder keep the old selector in validity, pointer and process. */
-    protected selectWeaponForOrder(unit: any): any {
+    protected selectWeaponForOrder(unit: any, onPhobosOrdinaryFallbackHeld?: () => void): any {
         const ordinarySelected=this.constructor===AttackOrder && this.orderType===OrderType.Attack &&
             !this.forceAttack && !this.ivanBombAllowed;
-        return unit.attackTrait?.selectWeaponVersus(unit,this.target,this.game,this.forceAttack,false,false,ordinarySelected);
+        return unit.attackTrait?.selectWeaponVersus(unit,this.target,this.game,this.forceAttack,false,false,ordinarySelected,
+            ordinarySelected?onPhobosOrdinaryFallbackHeld:undefined);
     }
     /** #169 B41: an ordinary human direct body attack cannot newly target
      * a ground vehicle under actual Iron Curtain protection. Leave AI/passive
@@ -123,7 +124,7 @@ export class AttackOrder extends Order {
         }
         return allUnitsInRange ? PointerType.AttackRange : PointerType.AttackNoRange;
     }
-    isValid(): boolean {
+    isValid(onPhobosOrdinaryFallbackHeld?: () => void): boolean {
         if (!this.sourceObject.attackTrait)
             return false;
         if (this.forceAttack &&
@@ -161,7 +162,7 @@ export class AttackOrder extends Order {
         }
         if (targetObj === this.sourceObject)
             return false;
-        const weapon = this.selectWeaponForOrder(this.sourceObject);
+        const weapon = this.selectWeaponForOrder(this.sourceObject,onPhobosOrdinaryFallbackHeld);
         if (!weapon || this.isNpatchIronCurtainTarget(weapon))
             return false;
         if (!this.ivanBombAllowed && weapon.warhead.rules.ivanBomb)
