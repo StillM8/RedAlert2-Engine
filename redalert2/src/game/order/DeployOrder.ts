@@ -1,5 +1,5 @@
 import { Order } from "./Order";
-import { rejectsPhobosDeployAmmoUnlock } from "@/extensions/phobos/DeployAmmoUnlock";
+import { applyPhobosDeployAmmoDelta, rejectsPhobosDeployAmmoUnlock } from "@/extensions/phobos/DeployAmmoUnlock";
 import { DeployNotAllowedEvent } from "@/game/event/DeployNotAllowedEvent";
 import { OrderType } from "./OrderType";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -148,6 +148,7 @@ export class DeployOrder extends Order {
                         return;
                     }
                     sourceObject.deployerTrait.toggleDeployed();
+                    applyPhobosDeployAmmoDelta(sourceObject, this.game);
                     this.game.events.dispatch(new UnitDeployUndeployEvent(sourceObject, sourceObject.deployerTrait.isDeployed() ? "deploy" : "undeploy"));
                 }),
             ];
