@@ -113,6 +113,13 @@ try{
         const reload=await wait("ammo",1);identity(paid,reload);assert.equal(reload.shots.length,1);
         cases.push({label:"signed -2 with actual shot and ordinary refill",paid,first,shot,second,reload});
     }
+    {
+        await mount({addOnDeploy:"-1",undeployDelay:12});const paid=await press("Buy vehicle"),first=await press("Targeted deploy");
+        assert.equal(first.deployed,true);assert.equal(first.ammo,2);const automatic=await step(15);identity(paid,automatic);
+        assert.equal(automatic.deployed,false);assert.equal(automatic.ammo,2);
+        assert.deepEqual(automatic.deployEvents.map((e:any)=>e.type),["deploy"]);assert.deepEqual(automatic.denials,[]);
+        cases.push({label:"ordinary timeout undeploy is not a second player toggle",paid,first,automatic});
+    }
     const runs=[];
     for(const signed of [false,true]){
         const strict=await page.evaluate(selected=>(window as any).deployUnlockSettled(selected),signed);
@@ -124,5 +131,5 @@ try{
         runs.push(strict);
     }
     await page.evaluate(()=>(window as any).closeDeployUnlock());assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({pass:true,worlds:cases.length+4,settledHashes:runs.reduce((n,r)=>n+r.hashes.length,0),chromium:browser.version(),cases,runs}));
+    console.log(JSON.stringify({pass:true,worlds:cases.length+4,settledHashes:runs.reduce((n,r)=>n+r.hashes.length,0),chromium:browser.version(),cases,strict:runs[0],signedStrict:runs[1]}));
 }finally{await browser.close();}

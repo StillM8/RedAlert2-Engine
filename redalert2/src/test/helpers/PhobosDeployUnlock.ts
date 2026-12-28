@@ -16,7 +16,7 @@ import { startAuthoredNpatchSkirmish } from "./AuthoredNpatchSkirmish";
 import { rules, art, solidOverlayPack } from "./AuthoredRelayContent";
 
 export interface DeployUnlockConfig {
-    min?: string; max?: string; addOnDeploy?: string; stock?: boolean; npatch?: boolean;
+    min?: string; max?: string; addOnDeploy?: string; undeployDelay?: number; stock?: boolean; npatch?: boolean;
     simple?: boolean; unlimited?: boolean; conversion?: boolean; actualConversion?: boolean; bunker?: boolean;
 }
 /** Genuine paid normal land vehicle, ordinary selected and targeted Deploy
@@ -25,7 +25,8 @@ export interface DeployUnlockConfig {
 export function deployUnlockBattle(cfg: DeployUnlockConfig = {},resume?:Replay) {
     const tags = (cfg.min === undefined ? "" : "Ammo.DeployUnlockMinimumAmount="+cfg.min+"\n")+
         (cfg.max === undefined ? "" : "Ammo.DeployUnlockMaximumAmount="+cfg.max+"\n")+
-        (cfg.addOnDeploy === undefined ? "" : "Ammo.AddOnDeploy="+cfg.addOnDeploy+"\n");
+        (cfg.addOnDeploy === undefined ? "" : "Ammo.AddOnDeploy="+cfg.addOnDeploy+"\n")+
+        (cfg.undeployDelay === undefined ? "" : "UndeployDelay="+cfg.undeployDelay+"\n");
     const ini = rules.clone().mergeWith(new IniFile(`[General]
 BuildSpeed=.2
 CloseEnough=0

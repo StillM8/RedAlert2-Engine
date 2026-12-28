@@ -58,6 +58,16 @@ test("signed -2 drains once at each real transition; no duplicate or underflow a
     }finally{b.dispose();}
 },15000);
 
+test("ordinary timer-driven undeploy does not spend ammo or dispatch another player toggle",()=>{
+    const b=deployUnlockBattle({addOnDeploy:"-1",undeployDelay:12});try{
+        const paid=b.buy(),events=captureToggleAmmo(b,paid.id!);
+        const first=b.deploy(true);expect(first.deployed).toBe(true);expect(first.ammo).toBe(2);
+        b.wait(()=>!b.read().deployed,20);
+        const automatic=b.read();expect(automatic.ammo).toBe(2);expect(automatic.denials).toEqual([]);
+        expect(events.map(e=>[e.type,e.ammo])).toEqual([["deploy",2]]);samePaid(paid,automatic);
+    }finally{b.dispose();}
+},15000);
+
 for(const [label,delta,expected] of [["negative one","-1",1],["signed max","+2147483647",3],["signed min","-2147483648",0]] as const)
 test("signed integer endpoint: "+label,()=>{
     const b=deployUnlockBattle({addOnDeploy:delta});try{
