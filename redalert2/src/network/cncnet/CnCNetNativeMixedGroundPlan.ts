@@ -13,6 +13,7 @@ import {StanceType} from '@/game/gameobject/infantry/StanceType';
 import {LocomotorType} from '@/game/type/LocomotorType';
 import {MovementZone} from '@/game/type/MovementZone';
 import {SpeedType} from '@/game/type/SpeedType';
+import {GameModeType} from '@/game/ini/GameModeType';
 import type {Game} from '@/game/Game';
 
 type Cell={x:number;y:number};
@@ -61,7 +62,8 @@ function validProjectStart(s:MixedGroundBindings['projectStart']|undefined) {
 export function bindNativeMixedGround(setup:NativeSetup,timeline:NativeTimeline,b:MixedGroundBindings,generatedMap:Uint8Array) {
     if(setup.closedCleanly!==true||timeline.clean!==true)throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
-    if(!setup.launch||setup.scenarioKind!=='other')throw new Error('Require a verified multiplayer launch setup.');
+    if(!setup.launch||setup.scenarioKind!=='other'||setup.launch.gameMode!=='Battle')
+        throw new Error('Require a verified ordinary multiplayer Battle launch setup.');
     if(!setup.effectiveMap||!generatedMap?.length||!sameMapBytes(setup.effectiveMap,generatedMap))
         throw new Error('Generated map differs from recording; no mixed ground plan emitted.');
     if(!int(setup.frames,0,0x7fffffff)||timeline.firstFrame!==0||timeline.lastFrame!==setup.frames)
@@ -140,8 +142,8 @@ function ordinaryGroundTile(game:Game,c:Cell,ignored:readonly any[]=[]){
 function verifyNativeMixedMover(b:MixedGroundBindings,game:Game){
     // GameStatus.Started (avoid a runtime Game import in the plan-only CLI).
     const mapInputs=[game.map.getTriggers?.(),game.map.getTags?.(),game.map.getCellTags?.()];
-    if(game.status!==1||game.gameOpts.cratesAppear!==false||game.gameOpts.superWeapons!==false||
-        mapInputs.some(a=>!Array.isArray(a)||a.length!==0))
+    if(game.status!==1||game.gameModeType!==GameModeType.Battle||game.gameOpts.cratesAppear!==false||game.gameOpts.superWeapons!==false||
+        game.getCombatants().some(p=>p.defeated||p.resigned||p.dropped)||mapInputs.some(a=>!Array.isArray(a)||a.length!==0))
         throw new Error('Require a started plain project world without crates, superweapons or authored map triggers/tags.');
     const m=b.objects[0],player=game.getPlayerByName(m.playerName);
     const unit=game.world.hasObjectId(m.engineId)?game.getObjectById(m.engineId):undefined;
@@ -167,7 +169,7 @@ function verifyNativeMixedMover(b:MixedGroundBindings,game:Game){
         r.teleporter||r.canDisguise||r.disguiseWhenStill||r.permaDisguise||r.fraidycat||r.civilian||
         r.isCow||r.isDesolator||r.spawns||r.spawned||r.crashable||r.ares||r.aresUnit||
         r.aresAttachEffect||r.aresChronoPrison||r.aresAntaresType||r.phobosNoManualMove||
-        r.canPassiveAquire!==false||r.canRetaliate!==false)
+        r.canPassiveAquire!==false||r.canRetaliate!==false||r.trainable!==false)
         throw new Error('Loaded project mover is not an ordinary selectable unarmed foot infantry: '+m.name+'.');
     if(unit.tile!==ordinaryGroundTile(game,m.startCell,[unit]))
         throw new Error('Loaded project mover start cell differs: '+m.name+'.');

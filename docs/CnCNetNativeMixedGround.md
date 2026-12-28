@@ -34,7 +34,7 @@ retains all ordinary production identity fields (see
 
 The complete strict mixed mode retains all the ordinary strict production
 bounds, including clean recording from frame0 to header last frame, the
-full matching native recordedStart, exact map bytes and launch roster,
+full matching native recordedStart, exact map bytes and ordinary Battle launch roster,
 one zero-delta event/frame, at most 1024 events, no dropped house,
 unknown/speed/lifecycle/side-channel/selection-trigger blocks and no
 partial plan. The only allowed event types are land BuildingType
@@ -47,14 +47,15 @@ A no-ticket or illegal ordinary Place is still an ordinary input; normal
 project actions, not the binder, decide payment and actual placement rules.
 
 The separate loaded-world preparation seam verifies fresh actual ordinary
-human Battle-style project configuration, production types/cells, exact
+human Battle project configuration, production types/cells, exact
 independent project startup witness, owner and actual starting object
 identity/name/cell, live idle ordinary selectable unarmed infantry
-(Walk/Foot/Infantry locomotion, not engineer, deployer, transport,
+(Walk/Foot/Infantry locomotion, nontrainable, not engineer, deployer, transport,
 air/naval, disguising, harvester or extension role), actual flat z0,
 nonbridge, positive foot-passable ground startup/destinations. Holds actual
 authored map triggers/tags, enabled crates and superweapons, special movers,
-ramps/bridges, armed/foreign or unknown movers. The caller independently
+ramps/bridges/elevation at declared endpoints, armed/foreign or unknown movers.
+No guarantee about intermediate path geometry or native pathfinding is made. The caller independently
 constructs the actual fresh world from those supplied exact generated map
 bytes and its independently established rules. The supplied map is compared
 byte-for-byte; the world state/hash and live object/cell checks are

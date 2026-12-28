@@ -118,6 +118,7 @@ test('native complete tape, startup, map, house, type, cell and mover identity c
  expect(()=>bind(b,{...s,scenarioKind:'campaign'})).toThrow('multiplayer');
  expect(()=>bind(b,{...s,recordedStart:undefined})).toThrow('startup');
  expect(()=>bind(b,{...s,launch:{...s.launch!,aiCount:1}})).toThrow('human house');
+ expect(()=>bind(b,{...s,launch:{...s.launch!,gameMode:'Other'}})).toThrow('Battle');
  expect(()=>bind(b,s,{...t,mixedGroundOrderCount:undefined})).toThrow('complete bounded');
  expect(()=>bind(b,s,{...t,preview:t.preview.slice(1)})).toThrow('complete bounded');
  expect(()=>bind(b,s,{...t,droppedHouseCount:1})).toThrow('dropped-house');
@@ -172,6 +173,7 @@ test('actual loaded wrong decoy, foreign actor, missing and nonordinary unit typ
   '[SCOUT]\nSpeed=0',
   '[SCOUT]\nPrimary=RelayToken\n[RelayToken]\nDamage=11\nROF=20\nRange=4\nSpeed=100\nProjectile=RelayVisual\nWarhead=DAMAGE\n[RelayVisual]\nInviso=yes\nAG=yes',
   '[SCOUT]\nCanPassiveAquire=yes',
+  '[SCOUT]\nTrainable=yes',
  ]){
   const other=makeWorld({rulesPatch});
   try{
