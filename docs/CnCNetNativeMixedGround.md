@@ -50,7 +50,8 @@ The separate loaded-world preparation seam verifies fresh actual ordinary
 human Battle project configuration, production types/cells, exact
 independent project startup witness, owner and actual starting object
 identity/name/cell, live idle ordinary selectable unarmed infantry
-(Walk/Foot/Infantry locomotion, nontrainable, not engineer, deployer, transport,
+(Walk/Foot/Infantry locomotion, nontrainable, not engineer, CanDrive or
+VehicleThief, deployer, transport,
 air/naval, disguising, harvester or extension role), actual flat z0,
 nonbridge, positive foot-passable ground startup/destinations. Holds actual
 authored map triggers/tags, enabled crates and superweapons, special movers,
@@ -83,6 +84,10 @@ PLANT heap42 → engine type1, fully paid $120 held Ready, placement t120 at
 Foreign owner and all unsupported authored tapes are whole-plan negatives.
 Other independently authored malformed reader/binding cases and actual
 loaded world identity/role negatives exercise fail-closed validation.
+Direct CanDrive=yes and VehicleThief=yes are separately parsed active
+Ares roles that can share the same actual initial project hash as an
+ordinary unarmed mover. They are explicitly held before any project
+action bytes are returned; explicit disabled roles remain admissible.
 
 No actual native IDs, native game replay or state timing, bridge/air/naval
 or general orders, stock native simulation/RNG parity, active-projectile

@@ -164,7 +164,7 @@ function verifyNativeMixedMover(b:MixedGroundBindings,game:Game){
         !Number.isFinite(r.speed)||r.speed<=0||
         r.primary||r.secondary||r.elitePrimary||r.eliteSecondary||r.occupyWeapon||r.eliteOccupyWeapon||r.deathWeapon||
         r.weaponCount!==0||r.isGattling||r.naval||r.waterBound||r.consideredAircraft||r.balloonHover||
-        r.engineer||r.agent||r.infiltrate||r.ivan||r.c4||r.occupier||r.assaulter||r.deployer||r.deployFire||
+        r.engineer||r.canDrive||r.vehicleThief||r.agent||r.infiltrate||r.ivan||r.c4||r.occupier||r.assaulter||r.deployer||r.deployFire||
         r.deploysInto||r.undeploysInto||r.passengers||r.gunner||r.openTopped||r.harvester||
         r.teleporter||r.canDisguise||r.disguiseWhenStill||r.permaDisguise||r.fraidycat||r.civilian||
         r.isCow||r.isDesolator||r.spawns||r.spawned||r.crashable||r.ares||r.aresUnit||
