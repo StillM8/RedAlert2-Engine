@@ -2,7 +2,7 @@
  * pinned YRRP v1 writer c69d7d7 and YRpp 5118a57. No native timing, live input,
  * simulation import, network packet, or stock-client compatibility claim. */
 import { sameMapBytes, type NativeRecordedStart, type NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs, type NativeOrder, type NativeTimeline } from './CnCNetNativeEvents';
 import { ActionType } from '@/game/action/ActionType';
 import { UpdateType } from '@/game/action/UpdateQueueAction';
 import { QueueType } from '@/game/player/production/ProductionQueue';
@@ -53,7 +53,8 @@ function equalStart(a:NativeRecordedStart,b:NativeRecordedStart) {
         a.randomNext1===b.randomNext1&&a.randomNext2===b.randomNext2&&a.gameSpeed===b.gameSpeed&&
         a.randomizerTable.every((v,i)=>v===b.randomizerTable[i]);
 }
-function validateBindings(setup:NativeSetup,b:ProductionBindings) {
+/** Shared identity admission for the two strict collectors; pure and read-only. */
+export function validateProductionBindings(setup:NativeSetup,b:ProductionBindings) {
     if(b?.format!=='ra2-native-ordinary-structures-1'||!display(b.package)||b.package!==setup.packageLabel||
         !display(b.map)||b.map!==setup.mapLabel||!int(b.seed,-0x80000000,0x7fffffff)||b.seed!==setup.seed||
         b.seed!==setup.launch?.seed||b.map!==setup.launch?.mapName)
@@ -97,6 +98,27 @@ function validateBindings(setup:NativeSetup,b:ProductionBindings) {
     return {houses,types,cells};
 }
 
+/** Shared ordinary land BuildingType order binding after complete tape admission.
+ * The caller must separately enforce strict coverage and order scheduling. */
+export function bindOrdinaryLandStructureOrder(
+    o:NativeOrder,{houses,types,cells}:ReturnType<typeof validateProductionBindings>
+):BoundProductionOrder {
+    const a=o.action;
+    if((o.type!==14&&o.type!==11)||a.kind!=='production'||a.rtti!==7||a.naval!==false||
+        !int(a.index,0,0x7fffffff)||(o.type===14&&a.cell!==undefined))
+        throw new Error('Unsupported native ordinary land BuildingType Produce/Place at frame '+o.capture+'.');
+    const house=houses.get(o.house),building=types.get(a.index);
+    if(!house||!building)throw new Error('Missing exact independent production house or native heap binding at frame '+o.capture+'.');
+    const base:BoundProductionBase={capturedFrame:o.capture,scheduledFrame:o.execute,nativeHouse:o.house,
+        nativeRtti:7,nativeHeap:a.index,name:building.name,engineIndex:building.engineIndex,
+        enginePlayer:house.engine,playerName:house.name};
+    if(o.type===14)return {...base,kind:'produce-structure'};
+    const c=a.cell;
+    if(!int(c?.x,0,511)||!int(c?.y,0,511)||!cells.has(cellId(c.x,c.y)))
+        throw new Error('Missing exact independently identified ordinary ground Place cell at frame '+o.capture+'.');
+    return {...base,kind:'place-structure',cell:{x:c.x,y:c.y}};
+}
+
 /** Emit a read-only plan, preserving native recorded evidence separately
  * from explicitly bound project identity. Not a complete native replay. */
 export function bindNativeProduction(setup:NativeSetup,timeline:NativeTimeline,b:ProductionBindings,generatedMap:Uint8Array) {
@@ -111,26 +133,13 @@ export function bindNativeProduction(setup:NativeSetup,timeline:NativeTimeline,b
     if(!int(count,1,1024)||count!==timeline.events||count!==timeline.decodedOrders||
         count!==timeline.preview.length||timeline.otherEvents!==0||timeline.extensionEvents!==0)
         throw new Error('No complete bounded strict production-only projection (maximum 1024).');
-    const {houses,types,cells}=validateBindings(setup,b);
+    const identities=validateProductionBindings(setup,b);
     let prior=-1;
     const orders:BoundProductionOrder[]=timeline.preview.map(o=>{
         if(!int(o.capture,0,setup.frames!)||o.capture<=prior||o.execute!==o.capture)
             throw new Error('Require one zero-delta production event per strictly increasing native frame.');
         prior=o.capture;
-        const a=o.action;
-        if((o.type!==14&&o.type!==11)||a.kind!=='production'||a.rtti!==7||a.naval!==false||
-            !int(a.index,0,0x7fffffff)||(o.type===14&&a.cell!==undefined))
-            throw new Error('Unsupported native ordinary land BuildingType Produce/Place at frame '+o.capture+'.');
-        const house=houses.get(o.house),building=types.get(a.index);
-        if(!house||!building)throw new Error('Missing exact independent production house or native heap binding at frame '+o.capture+'.');
-        const base:BoundProductionBase={capturedFrame:o.capture,scheduledFrame:o.execute,nativeHouse:o.house,
-            nativeRtti:7,nativeHeap:a.index,name:building.name,engineIndex:building.engineIndex,
-            enginePlayer:house.engine,playerName:house.name};
-        if(o.type===14)return {...base,kind:'produce-structure'};
-        const c=a.cell;
-        if(!int(c?.x,0,511)||!int(c?.y,0,511)||!cells.has(cellId(c.x,c.y)))
-            throw new Error('Missing exact independently identified ordinary ground Place cell at frame '+o.capture+'.');
-        return {...base,kind:'place-structure',cell:{x:c.x,y:c.y}};
+        return bindOrdinaryLandStructureOrder(o,identities);
     });
     return {orders,otherEvents:0 as const};
 }
@@ -143,6 +152,14 @@ export function prepareNativeProductionRehearsal(
     setup:NativeSetup,timeline:NativeTimeline,b:ProductionBindings,generatedMap:Uint8Array,game:Game
 ) {
     const plan=bindNativeProduction(setup,timeline,b,generatedMap);
+    verifyNativeProductionWorld(b,game);
+    const actions=plan.orders.map(encodeBoundProductionAction);
+    return {plan,actions};
+}
+
+/** Shared read-only validation of the actual fresh project world.
+ * Invoked only after complete tape and manifest admission. */
+export function verifyNativeProductionWorld(b:ProductionBindings,game:Game):void {
     if(!game||game.currentTick!==0||game.campaignMode||game.rules.npatchEdition!=='none'||
         game.rules.phobosEdition!=='none'||game.gameOpts.gameSpeed!==b.recordedStart.gameSpeed)
         throw new Error('Require a fresh ordinary project world with matching declared speed.');
@@ -171,18 +188,17 @@ export function prepareNativeProductionRehearsal(
             tile.onBridgeLandType!==undefined||game.map.tileOccupation.getBridgeOnTile(tile))
             throw new Error('Loaded project cell differs or is not ordinary ground: '+c.x+','+c.y+'.');
     }
-    // All identity and scope checks are complete before encoding. These bytes
-    // are project action payloads, not native network data. No action is applied.
-    const actions=plan.orders.map(o=>{
-        const produce=o.kind==='produce-structure';
-        const data=new DataStream(produce?9:8);data.dynamicSize=false;
-        if(produce){data.writeUint8(QueueType.Structures);data.writeUint8(UpdateType.Add);}
-        data.writeUint32(o.engineIndex);
-        if(produce){data.writeUint8(ObjectType.Building);data.writeUint16(1);}
-        else {data.writeUint16(o.cell.x);data.writeUint16(o.cell.y);}
-        return {capturedFrame:o.capturedFrame,scheduledFrame:o.scheduledFrame,
-            type:produce?ActionType.UpdateQueue:ActionType.PlaceBuilding,
-            player:o.enginePlayer,bytes:data.toUint8Array()};
-    });
-    return {plan,actions};
+}
+
+/** Encode one already-bound ordinary project production action. */
+export function encodeBoundProductionAction(o:BoundProductionOrder) {
+    const produce=o.kind==='produce-structure';
+    const data=new DataStream(produce?9:8);data.dynamicSize=false;
+    if(produce){data.writeUint8(QueueType.Structures);data.writeUint8(UpdateType.Add);}
+    data.writeUint32(o.engineIndex);
+    if(produce){data.writeUint8(ObjectType.Building);data.writeUint16(1);}
+    else {data.writeUint16(o.cell.x);data.writeUint16(o.cell.y);}
+    return {capturedFrame:o.capturedFrame,scheduledFrame:o.scheduledFrame,
+        type:produce?ActionType.UpdateQueue:ActionType.PlaceBuilding,
+        player:o.enginePlayer,bytes:data.toUint8Array()};
 }
