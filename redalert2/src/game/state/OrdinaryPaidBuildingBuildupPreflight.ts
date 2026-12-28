@@ -124,12 +124,25 @@ export function preflightOrdinaryPaidBuildingBuildup(parsed: WorldStateSnapshot,
  * envelope. Compare the actual paid owner's entire ledger before either
  * envelope mutates the replayed world, and in direct strict extension restore. */
 export function preflightOrdinaryPaidBuildingBuildupProduction(game: any, snapshot: unknown, strict = true): void {
-    if (!strict) return;
-    const witnesses = [...active(liveBodies(game)).values()];
-    if (!witnesses.length) return;
+    if (strict) validateProduction(active(liveBodies(game)), snapshot);
+}
+
+/** Both ordinary solo cold-load and saved-frontier viewer require the two
+ * canonical envelopes for a qualified active task. Pure replay has neither. */
+export function preflightOrdinaryPaidBuildingBuildupResume(game: any, world: unknown, extension: unknown): void {
+    if (world === undefined && extension === undefined) return;
+    const witnesses = active(liveBodies(game));
+    if (!witnesses.size) return;
+    if (world === undefined || extension === undefined)
+        throw Error("Missing ordinary paid building buildup checkpoint envelope");
+    validateProduction(witnesses, extension);
+}
+
+function validateProduction(witnesses: Map<number, {actor: any; task: WaitForBuildUpTask}>, snapshot: unknown): void {
+    if (!witnesses.size) return;
     const records = (snapshot as any)?.players;
     if (!Array.isArray(records)) throw Error("Invalid ordinary paid building buildup extension snapshot");
-    for (const owner of new Set(witnesses.map(w => w.actor.owner))) {
+    for (const owner of new Set([...witnesses.values()].map(w => w.actor.owner))) {
         const rows = records.filter((r: any) => r?.playerListIndex === owner.playerListIndex);
         const production = owner.production?.captureState?.(), buildLimit = owner.captureBuildLimitState?.();
         if (rows.length !== 1 || production === undefined || buildLimit === undefined ||

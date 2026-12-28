@@ -1,4 +1,4 @@
-import {preflightOrdinaryPaidBuildingBuildupProduction} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
+import {preflightOrdinaryPaidBuildingBuildupResume} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
@@ -296,8 +296,7 @@ export class SoloPlayTurnManager {
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
-            if (this.resumeWorldState !== undefined || this.resumeExtensionState !== undefined)
-                preflightOrdinaryPaidBuildingBuildupProduction(this.game,this.resumeExtensionState);
+            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             if(this.resumeWorldState!==undefined){
                 preflightOrdinaryApproachMovement(this.game,this.resumeExtensionState);
                 preflightPaidInfantryExitProduction(this.game,this.resumeExtensionState);

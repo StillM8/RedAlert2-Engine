@@ -1,3 +1,4 @@
+import { preflightOrdinaryPaidBuildingBuildupResume } from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
 import { ActionRecord, ReplayEventRecord, ReplayEventType, HashCheckpoint } from './Replay';
 import { ChatMessageReplayEvent } from './replay/ChatMessageReplayEvent';
@@ -101,6 +102,7 @@ export class ReplayTurnManager {
         const tick = this.game.currentTick;
         const finishedTick = this.replay.finishedTick;
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
+            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.replay.worldState,this.replay.extensionState);
             if (this.replay.worldState !== undefined) {
                 try {
                     this.worldStateRestorer(this.replay.worldState);
