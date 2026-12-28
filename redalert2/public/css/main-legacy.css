@@ -467,6 +467,7 @@ html:-moz-full-screen body {
 #ra2web-root .map-sel-form,
 #ra2web-root .replay-sel-form,
 #ra2web-root .mod-sel-form,
+#ra2web-root .campaign-selection-form,
 #ra2web-root .qm-form,
 #ra2web-root .ladder {
     width: 632px;
@@ -2223,6 +2224,93 @@ input[type="range"]:focus {
 #ra2web-root .keep-replay-box input[type="text"] {
     width: 100%;
     margin-top: 8px;
+}
+
+/* CampaignSelection is mounted inside the same 632×568 main panel as
+   ModSel. Its HtmlView wrapper is intentionally zero-sized; the form owns
+   the logical bounds, with independent scrolling for long lists/details. */
+#ra2web-root .campaign-selection-form {
+    box-sizing: border-box;
+    height: 568px;
+    padding: 30px 46px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-title {
+    flex: 0 0 auto;
+    text-align: center;
+    font-size: 16px;
+}
+
+#ra2web-root .campaign-selection-form .list-title {
+    flex: 0 0 auto;
+    margin: 0;
+    text-align: left;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-list {
+    flex: 0 1 auto;
+    min-height: 64px;
+    max-height: 200px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-list .list-item {
+    box-sizing: border-box;
+    min-height: 32px;
+    padding: 6px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 8px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > div {
+    flex: 1 1 auto;
+    min-height: 40px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button,
+#ra2web-root .campaign-selection-form .campaign-selection-details > label {
+    flex: 0 0 auto;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button {
+    align-self: flex-start;
+    min-height: 30px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button:last-child {
+    align-self: flex-end;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details :is(button, select, input):focus-visible {
+    outline: 2px solid yellow;
+    outline-offset: 2px;
 }
 
 #ra2web-root .mod-sel-form {
