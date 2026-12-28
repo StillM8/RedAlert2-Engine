@@ -4,12 +4,35 @@ export class IniParser {
     private readonly commentRegex = /^\s*[;#]/;
     private readonly arrayKeyRegex = /^(.*)\[\]$/;
     public parse(iniString: string): Record<string, IniSection> {
+        return this.parseLines(iniString.split(/[\r\n]+/g));
+    }
+    /** Read only requested sections using the same grammar and repeat-section
+     * semantics as a full INI. Iterate line by line so discovery does not
+     * retain an array of large, unrelated map packs or allocate their entries. */
+    public parseSelectedSections(iniString: string, sectionNames: readonly string[]): Record<string, IniSection> {
+        const selected = new Set(sectionNames.map(name => name.toLocaleLowerCase("en-US")));
+        return this.parseLines(this.iterateLines(iniString), selected);
+    }
+    private *iterateLines(iniString: string): IterableIterator<string> {
+        const pattern = /[^\r\n]+/g;
+        let match: RegExpExecArray | null;
+        while ((match = pattern.exec(iniString)) !== null) {
+            yield match[0];
+        }
+    }
+    private parseLines(lines: Iterable<string>, selected?: ReadonlySet<string>): Record<string, IniSection> {
         const sections: Record<string, IniSection> = {};
         let currentSectionName: string = "__ROOT__";
-        sections[currentSectionName] = new IniSection(currentSectionName);
-        let currentSectionObj: IniSection = sections[currentSectionName];
-        const lines = iniString.split(/[\r\n]+/g);
+        let currentSectionObj: IniSection | undefined;
+        if (!selected || selected.has(currentSectionName.toLocaleLowerCase("en-US"))) {
+            currentSectionObj = sections[currentSectionName] = new IniSection(currentSectionName);
+        }
         for (const line of lines) {
+            // A non-header in an unselected section cannot affect requested
+            // sections. Avoid parsing or trimming large packed-data values.
+            if (selected && !currentSectionObj && !/^\s*\[/.test(line)) {
+                continue;
+            }
             const trimmedLine = line.trim();
             if (!trimmedLine || this.commentRegex.test(trimmedLine)) {
                 continue;
@@ -29,12 +52,16 @@ export class IniParser {
                     currentSectionName = rawSectionName.toLocaleLowerCase("en-US") === "#include"
                         ? "#include"
                         : this.stripQuotesAndComments(rawSectionName);
+                    if (selected && !selected.has(currentSectionName.toLocaleLowerCase("en-US"))) {
+                        currentSectionObj = undefined;
+                        continue;
+                    }
                     if (!sections[currentSectionName]) {
                         sections[currentSectionName] = new IniSection(currentSectionName);
                     }
                     currentSectionObj = sections[currentSectionName];
                 }
-                else if (match[2] !== undefined) {
+                else if (match[2] !== undefined && currentSectionObj) {
                     let key = this.stripQuotesAndComments(match[2]);
                     let value = match[3] !== undefined ? this.stripQuotesAndComments(match[3]) : "";
                     const arrayKeyMatch = key.match(this.arrayKeyRegex);

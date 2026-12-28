@@ -1,4 +1,5 @@
 import { IniFile, IniSection } from '../data/IniFile';
+import { IniParser } from '../data/IniParser';
 import type { GameModeEntry } from '../game/ini/GameModes';
 import type { VirtualFile } from '../data/vfs/VirtualFile';
 import type { Strings } from '../data/Strings';
@@ -40,16 +41,15 @@ export class MapManifest {
         return title;
     }
     fromMapFile(mapFile: VirtualFile, availableGameModes: GameModeEntry[]): this {
-        const mapContent = mapFile.readAsString();
         const mapFileName = mapFile.filename;
-        const basicSectionContent = this.extractIniSection("Basic", mapContent);
-        if (!basicSectionContent) {
-            throw new Error(`Map "${mapFileName}" is missing the [Basic] section content`);
-        }
-        const basicIniFile = new IniFile(basicSectionContent);
-        const basicSection = basicIniFile.getSection("Basic");
+        // The match parser and discovery must honor the same real INI headers,
+        // including case, whitespace, comments and repeated section ordering.
+        // Project only metadata, not the potentially large tile/overlay packs.
+        const metadata = new IniFile().fromJson(new IniParser().parseSelectedSections(
+            mapFile.readAsString(), ["Basic", "Waypoints"]));
+        const basicSection = metadata.getSection("Basic");
         if (!basicSection) {
-            throw new Error(`Map "${mapFileName}" is missing the [Basic] section after parsing`);
+            throw new Error(`Map "${mapFileName}" is missing the [Basic] section content`);
         }
         // Keep the relative path in fileName so MapFileLoader can resolve
         // maps shipped below nested mod directories. Use
@@ -58,16 +58,10 @@ export class MapManifest {
         this.fileName = normalizeGamePath(mapFileName);
         const mapLeafName = mapFileName.split('/').pop() || mapFileName;
         this.uiName = "NOSTR:" + (basicSection.getString("Name") || mapLeafName.replace(/\.[^.]+$/, ""));
-        const waypointsSectionContent = this.extractIniSection("Waypoints", mapContent);
-        let maxPlayersFromWaypoints = 0;
-        if (waypointsSectionContent) {
-            const waypointsIniFile = new IniFile(waypointsSectionContent);
-            const waypointsSection = waypointsIniFile.getSection("Waypoints");
-            if (waypointsSection) {
-                maxPlayersFromWaypoints = Array.from(waypointsSection.entries.keys()).filter((key) => Number(key) < 8).length;
-            }
-        }
-        this.maxSlots = maxPlayersFromWaypoints;
+        const waypointsSection = metadata.getSection("Waypoints");
+        this.maxSlots = waypointsSection
+            ? Array.from(waypointsSection.entries.keys()).filter((key) => Number(key) < 8).length
+            : 0;
         this.official = basicSection.getBool("Official");
         // Map authors commonly write "Standard" while the engine's mode
         // catalog stores the filter as "standard". Treat this metadata as
@@ -78,52 +72,5 @@ export class MapManifest {
             .map((filter) => filter.toLowerCase());
         this.gameModes = availableGameModes.filter((gm) => supportedModeFilters.includes(gm.mapFilter.toLowerCase()));
         return this;
-    }
-    private extractIniSection(sectionName: string, content: string): string | undefined {
-        const sectionStartTag = `[${sectionName}]`;
-        const startIndex = content.indexOf(sectionStartTag);
-        if (startIndex !== -1) {
-            let endIndex = content.length;
-            let nextSectionIndex = startIndex + sectionStartTag.length;
-            while (nextSectionIndex < content.length) {
-                const nlIndex = content.indexOf('\n', nextSectionIndex);
-                if (nlIndex === -1) {
-                    nextSectionIndex = content.length;
-                    break;
-                }
-                let line = content.substring(nextSectionIndex, nlIndex).trim();
-                if (line.startsWith('[') && line.endsWith(']')) {
-                    endIndex = nextSectionIndex;
-                    break;
-                }
-                nextSectionIndex = nlIndex + 1;
-                if (!line) {
-                    continue;
-                }
-                const potentialNextSectionStart = content.indexOf('\n[', startIndex + sectionStartTag.length);
-                if (potentialNextSectionStart !== -1) {
-                    endIndex = potentialNextSectionStart + 1;
-                }
-                else {
-                    endIndex = content.length;
-                }
-                break;
-            }
-            let currentSearchIndex = startIndex + sectionStartTag.length;
-            let nextSectionFoundIndex = -1;
-            while (currentSearchIndex < content.length) {
-                let nlIndex = content.indexOf('\n', currentSearchIndex);
-                if (nlIndex === -1)
-                    break;
-                if (content.charAt(nlIndex + 1) === '[') {
-                    nextSectionFoundIndex = nlIndex + 1;
-                    break;
-                }
-                currentSearchIndex = nlIndex + 1;
-            }
-            endIndex = nextSectionFoundIndex !== -1 ? nextSectionFoundIndex : content.length;
-            return content.slice(startIndex, endIndex).trim();
-        }
-        return undefined;
     }
 }
