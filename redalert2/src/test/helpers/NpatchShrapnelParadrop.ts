@@ -18,9 +18,9 @@ import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
 import {ReplayTurnManager} from "@/network/gamestate/ReplayTurnManager";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean;healing?:"verses"|"falloff";elevated?:boolean;zeroBody?:boolean};
+export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean;healing?:"verses"|"falloff";elevated?:boolean;zeroBody?:boolean;house?:"enemies"|"npatch-mask"|"owner"|"ally"};
 function observe(o:Case,replayWire?:string){
- const defs=rules.clone().mergeWith(new IniFile(`[General]
+ const defs=rules.clone().mergeWith(new IniFile(`${o.house==="ally"?"[MultiplayerDialogSettings]\nAlliesAllowed=yes\n":""}[General]
 FlightLevel=256
 ParadropPlane=PARACARRIER
 ParadropRadius=1024
@@ -164,7 +164,8 @@ ${o.ripple?"Ripple.Radius=5":""}
 ${o.healing==="verses"?"Versus.none=-100%":o.zeroBody?"Versus.none=0%":""}
 PercentAtMax=${o.healing==="falloff"?-2:1}
 PreventScatter=yes
-AffectsAllies=no
+AffectsAllies=${o.house==="owner"||o.house==="ally"?"yes":"no"}
+${o.house==="owner"||o.house==="ally"?"AffectsOwner=yes":o.house==="enemies"?"AffectsEnemies=no":o.house==="npatch-mask"?"DoesntAffectEnemies=yes":""}
 [Clear]
 Wheel=100%
 Track=100%
@@ -187,21 +188,22 @@ Theater=SNOW
 [Waypoints]
 0=19019
 1=26026
+${o.house==="ally"?"2=20030":""}
 [Structures]
-0=Blue,AIRFIELD,256,20,20,0,None,0,0,1,Guard,0,0,0,0,0
+0=${o.house==="owner"?"Amber":"Blue"},AIRFIELD,256,20,20,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,31,24,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
-0=Amber,WATCHER,256,25,24,0,Guard,None,0,0,0,0,0,0
-1=Blue,CENTER,256,25,18,0,Guard,None,0,0,0,0,0,0
-2=Blue,NEIGHBOR,256,24,19,0,Guard,None,0,0,0,0,0,0
+0=${o.house==="ally"?"Azure":"Amber"},WATCHER,256,25,24,0,Guard,None,0,0,0,0,0,0
+1=${o.house==="ally"?"Amber":"Blue"},CENTER,256,25,18,0,Guard,None,0,0,0,0,0,0
+2=${o.house==="ally"?"Amber":"Blue"},NEIGHBOR,256,24,19,0,Guard,None,0,0,0,0,0,0
 `);
  if(o.elevated)for(const tile of map.tiles)if(tile)tile.z=1;
- const {game,local,turns:starter,actions,factory:localFactory,queue:localQueue}=startAuthoredNpatchSkirmish(defs,map,o.edition,graphics,false,o.mixed?"0.4.0.2":"none");
+ const {game,local,turns:starter,actions,factory:localFactory,queue:localQueue}=startAuthoredNpatchSkirmish(defs,map,o.edition,graphics,o.house==="ally",o.mixed?"0.4.0.2":"none");
  starter.dispose();
  const recorded=new Replay();recorded.gameOpts=game.gameOpts;recorded.gameId="authored-b48";recorded.engineVersion="fixture";recorded.modHash="fixture";
  const recorder=new ReplayRecorder(game,recorded);
  const turns=new SoloPlayTurnManager(game,local,localQueue,undefined,recorder);turns.init();
- const enemy=game.getPlayerByName("Amber"),world=game.world.getAllObjects() as any[];
+ const enemy=game.getPlayerByName(o.house==="ally"?"Azure":"Amber"),payloadOwner=o.house==="owner"?enemy:local,world=game.world.getAllObjects() as any[];
  const watcher=world.find(x=>x.name==="WATCHER"),center=world.find(x=>x.name==="CENTER"),neighbor=world.find(x=>x.name==="NEIGHBOR");
  const fac=new ActionFactory(),queue=new ActionQueue();new ActionFactoryReg().register(fac,game,enemy.name);
  const remote=new SoloPlayTurnManager(game,enemy,queue,undefined,recorder);remote.init();
@@ -214,17 +216,18 @@ Theater=SNOW
  const heightAboveSurface=(x:any)=>x.position.worldPosition.y-(o.elevated?Coords.tileHeightToWorld(x.tile.z):0);
  const state=(x:any)=>x?{id:x.id,name:x.name,hp:x.healthTrait?.getHitPoints(),cell:cell(x),alt:x.position.worldPosition.y,zone:x.zone,
   ...(o.elevated?{tileZ:x.tile.z,ramp:x.tile.rampType,onBridge:x.onBridge,relativeY:heightAboveSurface(x)}:{}),
-  ...(o.zeroBody?{flashFrames:x.flashTrait?.getRemainingFrames?.()??null}:{}),
+  ...(o.zeroBody||o.house?{flashFrames:x.flashTrait?.getRemainingFrames?.()??null}:{}),
+  ...(o.house?{owner:x.owner?.name??null}:{}),
   stance:x.stance,fall:x.unitOrderTrait?.getCurrentTask() instanceof ParadropTask,spawned:x.isSpawned,dead:x.isDestroyed,offset:x.position.getTileOffset().toArray()}:null;
  const watch=()=>({tick:game.currentTick,hash:game.getHash(),rng:game.prng.getHash(),next:game.nextObjectId.value,lander:state(subject),center:state(center),neighbor:state(neighbor),
    bullets:game.world.getAllObjects().filter((x:any)=>x.isProjectile()).map((x:any)=>({id:x.id,name:x.name,cell:cell(x),targetId:x.target?.obj?.id??null,targetCell:cell(x.target),shrapnel:x.isShrapnel}))});
- game.events.subscribe(EventType.SuperWeaponActivate,(e:any)=>{if(e.owner===local)launches.push({tick:game.currentTick,owner:e.owner.name,cell:[e.atTile.rx,e.atTile.ry]});});
- game.events.subscribe(EventType.ObjectSpawn,(e:any)=>{const p=e.gameObject;if(p.name==="LANDER"&&p.owner===local){subject=p;spawns.push({tick:game.currentTick,unit:state(p)});}
+ game.events.subscribe(EventType.SuperWeaponActivate,(e:any)=>{if(e.owner===payloadOwner)launches.push({tick:game.currentTick,owner:e.owner.name,cell:[e.atTile.rx,e.atTile.ry]});});
+ game.events.subscribe(EventType.ObjectSpawn,(e:any)=>{const p=e.gameObject;if(p.name==="LANDER"&&p.owner===payloadOwner){subject=p;spawns.push({tick:game.currentTick,unit:state(p)});}
   if(p.isProjectile())bullets.push({tick:game.currentTick,id:p.id,name:p.name,weapon:p.fromWeapon?.rules.name,source:p.fromObject?.id??null,
    owner:p.fromPlayer?.name,targetId:p.target?.obj?.id??null,targetCell:cell(p.target),cell:cell(p),shrapnel:p.isShrapnel,subject:state(subject)});});
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===watcher)shots.push({tick:game.currentTick,id:watcher.id,weapon:e.weapon.rules.name,subject:state(subject)});});
  game.events.subscribe(EventType.WarheadDetonate,(e:any)=>{if(["ParentWH","ChildWH"].includes(e.target.rules?.name))detonations.push({tick:game.currentTick,warhead:e.target.rules.name,
-   source:e.sourceObject?.id??null,owner:e.sourcePlayer?.name,cell:[e.centerTile.rx,e.centerTile.ry],zone:e.zone,alt:e.position?.y,...(o.ripple?{rippleRadius:e.rippleRadius}:{}),subject:state(subject)});});
+   source:e.sourceObject?.id??null,owner:e.sourcePlayer?.name,cell:[e.centerTile.rx,e.centerTile.ry],zone:e.zone,alt:e.position?.y,...(o.ripple?{rippleRadius:e.rippleRadius}:{}),...(o.house&&subject?{houseWitness:{source:e.sourcePlayer?.name??null,victim:subject.owner.name,allied:game.alliances.areAllied(subject.owner,e.sourcePlayer),reverseAllied:game.alliances.areAllied(e.sourcePlayer,subject.owner),canAffect:e.target.canAffectTarget(subject,e.sourcePlayer,game)}}:{}),subject:state(subject)});});
  game.events.subscribe(EventType.InflictDamage,(e:any)=>{if([subject,center,neighbor].includes(e.target))damage.push({tick:game.currentTick,id:e.target.id,name:e.target.name,
   amount:e.damageHitPoints,weapon:e.attacker?.weapon?.rules?.name,owner:e.attacker?.player?.name,source:e.attacker?.obj?.id??null,state:state(e.target)});});
  if(o.healing)game.events.subscribe(EventType.HealthChange,(e:any)=>{if(e.target===subject)healthTransitions.push({tick:game.currentTick,prev:e.prevHealth,current:e.currentHealth,state:state(subject)});});
@@ -236,7 +239,7 @@ Theater=SNOW
    if(playback.doGameTurn(game.currentTick)||!playback.isFinished())throw Error("Missing replay end");
   }else {
   for(let i=0;i<30;i++)step();
-  actions.activateSuperWeapon("GIVEDROP",{rx:24,ry:22});step();
+  if(o.house==="owner"){enemyActions.activateSuperWeapon("GIVEDROP",{rx:24,ry:22});step(remote);}else{actions.activateSuperWeapon("GIVEDROP",{rx:24,ry:22});step();}
   until(()=>!!subject&&subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask,"No falling infantry");
   if(o.phase==="landed")until(()=>subject.zone===ZoneType.Ground&&!(subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask),"No real landing");
   else until(()=>subject.unitOrderTrait.getCurrentTask() instanceof ParadropTask&&subject.stance===StanceType.Paradrop&&heightAboveSurface(subject)<=(o.late?8.1:112)&&heightAboveSurface(subject)>=(o.late?7.9:88),"No actual low falling window");
