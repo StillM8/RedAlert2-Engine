@@ -108,11 +108,12 @@ export class HttpDirectory {
      * copy has just as much as the local one.
      */
     async getRawFile(name: string): Promise<File> {
-        const virtualFile = await this.openFile(name);
-        return new File(
-            [virtualFile.getBytes() as unknown as BlobPart],
-            gamePathLeaf(name),
-        );
+        const response = await this.fetchEntry(this.requireEntry(name));
+        // Keep this as a Blob part: a BufferSource part takes a byte snapshot.
+        // Preserve the requested leaf and default File type, not HTTP MIME.
+        // Bun forwards a single Response Blob's HTTP type even with type: "".
+        // The empty part avoids that single-part shortcut without exporting bytes.
+        return new File([await response.blob(), ""], gamePathLeaf(name), { type: "" });
     }
 
     /**
@@ -132,12 +133,17 @@ export class HttpDirectory {
      */
     async readFile(name: string): Promise<VirtualFile> {
         const entry = this.requireEntry(name);
+        const response = await this.fetchEntry(entry);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        return VirtualFile.fromBytes(bytes, gamePathLeaf(entry));
+    }
+
+    private async fetchEntry(entry: string): Promise<Response> {
         const response = await fetch(this.urlFor(entry));
         if (!response.ok) {
             throw new Error(`Could not read "${entry}" from ${this.baseUrl}: ${response.status}`);
         }
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        return VirtualFile.fromBytes(bytes, gamePathLeaf(entry));
+        return response;
     }
 
     /** The path of a file inside this directory. */
