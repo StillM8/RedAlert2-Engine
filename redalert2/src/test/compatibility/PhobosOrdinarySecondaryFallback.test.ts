@@ -10,7 +10,7 @@ const cases:Case[]=[
     {label:"stock-held",config:{noFallback:"yes",stock:true},expected:["FallbackProbe","MainProbe"]},
     {label:"mixed-held",config:{noFallback:"yes",mixed:true},expected:["FallbackProbe","MainProbe"]},
     {label:"primary-required-effect-absent-held",config:{noFallback:"yes",primaryNeedsEffect:true},expected:["FallbackProbe","FallbackProbe"]},
-    {label:"actual-noammo-override-held",config:{noFallback:"yes",noAmmoOverride:true},targets:["soft","hard"],expected:["MainProbe","FallbackProbe"]},
+    {label:"actual-noammo-override-held",config:{noFallback:"yes",noAmmoOverride:true},targets:["soft","soft"],expected:["MainProbe","FallbackProbe"]},
     {label:"single-primary-held",config:{noFallback:"yes",noSecondary:true},expected:[null,"MainProbe"]},
 ];
 for(const row of cases)test("ordinary paid primary/secondary selection: "+row.label,()=>{
@@ -33,7 +33,18 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
             expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:"Attack",targetId:r.target});
             expect(r.after.id).toBe(paid.id);expect(r.after.credits).toBe(880);expect(r.after.paid).toBe(120);expect(r.after.hp).toBe(300);expect(r.after.births).toEqual(paid.births);
         }
-        if(row.config.noAmmoOverride)expect(z.before.ammo).toBe(4);
+        if(row.config.allowAA==="yes"){
+            expect(a.eligibility.primaryAA).toBe(false);expect(a.eligibility.secondaryAA).toBe(true);
+            expect(a.eligibility.secondaryAG).toBe(true);expect(a.eligibility.actualGround).toBe(true);
+        }
+        if(row.config.noAmmoOverride){
+            expect(a.target).toBe(z.target);expect(z.before.softHP).toBe(487);
+            expect(z.eligibility.primaryVerse).toBe(1);expect(z.eligibility.secondaryVerse).toBe(1);
+            expect(a.eligibility.noAmmoSlot).toBe(1);expect(a.eligibility.noAmmoThreshold).toBe(4);
+            expect(z.eligibility.noAmmoSlot).toBe(1);expect(z.eligibility.noAmmoThreshold).toBe(4);
+            expect(a.eligibility.available).toEqual(["MainProbe","FallbackProbe"]);
+            expect(z.before.ammo).toBe(4);expect(z.eligibility.available).toEqual(["FallbackProbe"]);
+        }
         for(const [r,weapon] of [[a,row.expected[0]],[z,row.expected[1]]] as const){
             expect(r.eligibility.selected).toBe(weapon);expect(r.eligibility.valid).toBe(weapon!==null);
             const hpKey=r.name==="hard"?"hardHP":"softHP",otherHpKey=r.name==="hard"?"softHP":"hardHP";

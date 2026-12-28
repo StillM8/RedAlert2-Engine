@@ -123,7 +123,7 @@ ${config.primaryNeedsEffect ? "AttachEffect.RequiredGroups=Marked" : ""}
 Damage=11
 Range=12
 ROF=14
-Projectile=Flash
+Projectile=${config.allowAA === "yes" ? "FallbackFlash" : "Flash"}
 Warhead=FALLWH
 Speed=100
 FireOnce=yes
@@ -132,6 +132,7 @@ Ammo=1
 Inviso=yes
 AG=yes
 AA=no
+${config.allowAA === "yes" ? "[FallbackFlash]\nInviso=yes\nAG=yes\nAA=yes" : ""}
 [Warheads]
 1=MAINWH
 2=FALLWH
@@ -211,6 +212,10 @@ Theater=SNOW
         const order=new AttackOrder(game).set(unit,ref);
         const valid=order.isValid(),allowed=order.isAllowed();
         const eligibility={selected:selected?.name??null,valid,allowed,pointer:valid&&allowed?PointerType[order.getPointerType(false,[unit])]:null,
+            available:unit.attackTrait.getAvailableWeapons(unit,false,false).map((w:any)=>w.name),
+            primaryAA:unit.primaryWeapon.projectileRules.isAntiAir,secondaryAA:unit.secondaryWeapon?.projectileRules.isAntiAir??null,
+            secondaryAG:unit.secondaryWeapon?.projectileRules.isAntiGround??null,
+            noAmmoSlot:unit.rules.aresUnit?.reload?.noAmmoWeapon??null,noAmmoThreshold:unit.rules.aresUnit?.reload?.noAmmoAmount??null,
             primaryVerse:unit.primaryWeapon.warhead.rules.verses.get(target.rules.armor),secondaryVerse:unit.secondaryWeapon?.warhead.rules.verses.get(target.rules.armor)??null,
             actualHostile:!game.areFriendly(unit,target),actualGround:target.zone===ZoneType.Ground};
         actions.orderUnits([unit.id],OrderType.Attack,target.id);step();const initial=read();step(63);const after=read();
