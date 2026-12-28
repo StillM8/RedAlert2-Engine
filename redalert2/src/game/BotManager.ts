@@ -19,6 +19,7 @@ export class BotManager {
     private bots: Map<any, any>;
     private disposables: CompositeDisposable;
     private gameApi?: GameApi;
+    private initializedGame?: object;
     private readonly successfullyInitialized = new WeakMap<object, object>();
     private processingAction?: object;
     private processingDepth = 0;
@@ -40,6 +41,7 @@ export class BotManager {
         // A mission House.IQ is not a lobby difficulty or permission to run a custom bot.
         if (game.campaignMode) return;
         this.gameApi = new GameApi(game, true);
+        this.initializedGame = game;
         const eventsApi = new EventsApi(game.events);
         const aiCombatants = game.getCombatants().filter((c: any) => c.isAi);
         logger.info(`[BotManager] Initializing ${aiCombatants.length} AI player(s)`);
@@ -132,7 +134,7 @@ export class BotManager {
      * actual controller, including defeated houses omitted by getCombatants.
      * The genuine lobby has at most eight AI slots (holes are legal). */
     getOrdinaryNormalAiController(game: any, owner: any): {bot: object; lobbySlot: number} | undefined {
-        if (game?.botManager !== this || game.campaignMode !== false || !this.gameApi ||
+        if (game !== this.initializedGame || game?.botManager !== this || game.campaignMode !== false || !this.gameApi ||
             game.rules?.multiEngineerPolicy !== "legacy" || game.rules?.npatchEdition !== "none" ||
             game.rules?.phobosEdition !== "none" || owner?.isAi !== true) return;
         const slots = game.gameOpts?.aiPlayers, players = game.playerList?.getAll?.();
@@ -190,6 +192,7 @@ export class BotManager {
     }
     dispose(): void {
         this.gameApi = undefined;
+        this.initializedGame = undefined;
         this.bots.clear();
         this.disposables.dispose();
     }
