@@ -5,6 +5,7 @@ const cases:Case[]=[
  {edition:"extended-169",route:"child",phase:"falling",healing:"falloff"},
  {edition:"extended-169",route:"child",phase:"falling",elevated:true},
  {edition:"extended-169",route:"child",phase:"landed",elevated:true},
+ {edition:"extended-169",route:"child",phase:"falling",zeroBody:true},
 ];
 for(const o of cases){
  const r=runShrapnelParadrop(o);

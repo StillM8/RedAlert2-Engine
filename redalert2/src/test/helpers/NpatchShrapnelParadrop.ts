@@ -18,7 +18,7 @@ import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
 import {ReplayTurnManager} from "@/network/gamestate/ReplayTurnManager";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
-export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean;healing?:"verses"|"falloff";elevated?:boolean};
+export type Case={edition:NpatchEdition,route:"child"|"direct",phase:"falling"|"landed";mixed?:boolean;ripple?:boolean;late?:boolean;healing?:"verses"|"falloff";elevated?:boolean;zeroBody?:boolean};
 function observe(o:Case,replayWire?:string){
  const defs=rules.clone().mergeWith(new IniFile(`[General]
 FlightLevel=256
@@ -161,7 +161,7 @@ AffectsAllies=no
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 CellSpread=2
 ${o.ripple?"Ripple.Radius=5":""}
-${o.healing==="verses"?"Versus.none=-100%":""}
+${o.healing==="verses"?"Versus.none=-100%":o.zeroBody?"Versus.none=0%":""}
 PercentAtMax=${o.healing==="falloff"?-2:1}
 PreventScatter=yes
 AffectsAllies=no
@@ -214,6 +214,7 @@ Theater=SNOW
  const heightAboveSurface=(x:any)=>x.position.worldPosition.y-(o.elevated?Coords.tileHeightToWorld(x.tile.z):0);
  const state=(x:any)=>x?{id:x.id,name:x.name,hp:x.healthTrait?.getHitPoints(),cell:cell(x),alt:x.position.worldPosition.y,zone:x.zone,
   ...(o.elevated?{tileZ:x.tile.z,ramp:x.tile.rampType,onBridge:x.onBridge,relativeY:heightAboveSurface(x)}:{}),
+  ...(o.zeroBody?{flashFrames:x.flashTrait?.getRemainingFrames?.()??null}:{}),
   stance:x.stance,fall:x.unitOrderTrait?.getCurrentTask() instanceof ParadropTask,spawned:x.isSpawned,dead:x.isDestroyed,offset:x.position.getTileOffset().toArray()}:null;
  const watch=()=>({tick:game.currentTick,hash:game.getHash(),rng:game.prng.getHash(),next:game.nextObjectId.value,lander:state(subject),center:state(center),neighbor:state(neighbor),
    bullets:game.world.getAllObjects().filter((x:any)=>x.isProjectile()).map((x:any)=>({id:x.id,name:x.name,cell:cell(x),targetId:x.target?.obj?.id??null,targetCell:cell(x.target),shrapnel:x.isShrapnel}))});

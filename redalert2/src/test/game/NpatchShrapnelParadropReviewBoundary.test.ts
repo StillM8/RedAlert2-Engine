@@ -7,6 +7,7 @@ const cases:Case[]=[
  {edition:"extended-169",route:"child",phase:"falling",healing:"falloff"},
  {edition:"extended-169",route:"child",phase:"falling",elevated:true},
  {edition:"extended-169",route:"child",phase:"landed",elevated:true},
+ {edition:"extended-169",route:"child",phase:"falling",zeroBody:true},
 ];
 for(const o of cases)test('hold signed healing or unqualified elevated child '+JSON.stringify(o),()=>{
  const r=runShrapnelParadrop(o);
@@ -30,9 +31,16 @@ for(const o of cases)test('hold signed healing or unqualified elevated child '+J
   const changes=r.healthTransitions!;
   assert.equal(changes.length,2,'existing actual signed heal must not be filtered');
   assert.deepEqual([changes[0].prev,changes[0].current,changes[1].prev],[100,80,80]);
-  assert(changes[1].current>80&&changes[1].current<=100);
+  assert.equal(changes[1].current,100);
   assert(changes.every(h=>h.tick===tick&&h.state.fall&&h.state.stance===r.paradrop&&h.state.alt>95));
   assert.equal(child.hp,changes[1].current);assert.equal(r.final.lander.hp,child.hp);
+  return;
+ }
+ if(o.zeroBody){
+  assert.equal(parent.hp,100);assert.equal(child.hp,100);
+  assert.equal(parent.flashFrames,0);assert.equal(child.flashFrames,7);
+  assert.equal(r.final.lander.hp,100);assert.equal(r.final.lander.flashFrames,0);
+  assert.deepEqual(r.damage.filter(h=>h.name==='LANDER'),[]);
   return;
  }
  assert.equal(o.elevated,true);assert.equal(parent.tileZ,1);assert.equal(child.tileZ,1);assert.equal(child.onBridge,false);

@@ -4,7 +4,7 @@ import {ObjectType} from "@/engine/type/ObjectType";
 import {WeaponRules} from "@/game/rules/WeaponRules";
 import {ProjectileRules} from "@/game/rules/ProjectileRules";
 import {WarheadRules} from "@/game/rules/WarheadRules";
-import {qualifiesNpatchOrdinaryShrapnelImpact as qualifies} from "@/extensions/npatch/ShrapnelParadropDamage";
+import {isPositiveNpatchShrapnelBodyDamage,qualifiesNpatchOrdinaryShrapnelImpact as qualifies} from "@/extensions/npatch/ShrapnelParadropDamage";
 const make=(entries:Record<string,string>)=>{
  const ini=new IniSection("Authored");Object.entries(entries).forEach(([k,v])=>ini.set(k,v));return ini;
 };
@@ -26,4 +26,13 @@ test("B48 holds unsupported or special damage, selected positive ordinary spread
   expect(qualifies(w(),p(),h({[key]:"yes"}),20)).toBe(false);
  for(const patch of [{CellSpread:"0"},{CellSpread:"-1"},{"Ripple.Radius":"5"},{"Flash.Duration":"9"},{AnimList:"Impact"},{PreImpactAnim:"Impact"},{RelativeDamage:"5"},{"EMP.Duration":"1"},{"Sonar.Duration":"1"},{"DisableWeapons.Duration":"1"}])
   expect(qualifies(w(),p(),h(patch),20)).toBe(false);
+});
+
+test("B48 holds signed or nonfinite effective armor/falloff and zero-body potential",()=>{
+ for(const patch of [{Verses:"-100%,100%"},{Verses:"Infinity,100%"},{"Versus.none":"-100%"},{PercentAtMax:"-1"},{PercentAtMax:"0"},{PercentAtMax:"Infinity"}])
+  expect(qualifies(w(),p(),h(patch),20)).toBe(false);
+ expect(qualifies(w(),p(),h({PercentAtMax:"0.5"}),20)).toBe(true);
+ for(const [damage,falloff] of [[0,1],[-2,1],[Infinity,1],[NaN,1],[10,-1],[10,0],[1,0.5],[10,Infinity],[Number.MAX_VALUE,2]])
+  expect(isPositiveNpatchShrapnelBodyDamage(damage,falloff)).toBe(false);
+ expect(isPositiveNpatchShrapnelBodyDamage(20,0.5)).toBe(true);
 });

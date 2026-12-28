@@ -1,4 +1,4 @@
-import {isNpatchDescendingInfantry,qualifiesNpatchOrdinaryShrapnelImpact} from "@/extensions/npatch/ShrapnelParadropDamage";
+import {isNpatchDescendingInfantry,isPositiveNpatchShrapnelBodyDamage,qualifiesNpatchOrdinaryShrapnelImpact} from "@/extensions/npatch/ShrapnelParadropDamage";
 import type {WarheadRules as ParsedWarheadRules} from "@/game/rules/WarheadRules";
 import type { GarrisonFiringAttribution } from "@/extensions/npatch/GarrisonFireAttribution";
 import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
@@ -1308,7 +1308,13 @@ export class Projectile extends GameObject {
                     projectileImpactMoneySettled: true,
                     ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
-                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object)) return false;
+                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object)) {
+                        // The existing damage calculation is read-only. A
+                        // live armor/effect modifier may still make positive
+                        // authored Damage heal, nullify or become nonfinite.
+                        const bodyDamage=warhead.computeDamage(damage,object,game);
+                        if (isPositiveNpatchShrapnelBodyDamage(bodyDamage,warhead.rules.percentAtMax)) return false;
+                    }
                     if (!isAresActiveFirestormWall(object, this.fromPlayer)) return true;
                     const coefficient = game.rules.general.damageToFirestormDamageCoefficient ?? 1;
                     applyAresFirestormWallDamage(

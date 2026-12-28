@@ -1,6 +1,7 @@
 import type {WeaponRules} from "@/game/rules/WeaponRules";
 import type {ProjectileRules} from "@/game/rules/ProjectileRules";
 import type {WarheadRules} from "@/game/rules/WarheadRules";
+import {Coords} from "@/game/Coords";
 import {ParadropTask} from "@/game/gameobject/task/ParadropTask";
 import {StanceType} from "@/game/gameobject/infantry/StanceType";
 
@@ -12,7 +13,9 @@ export function qualifiesNpatchOrdinaryShrapnelImpact(
     weapon:WeaponRules,projectile:ProjectileRules,warhead:WarheadRules,damage:number,
 ):boolean{
     if(!Number.isFinite(damage)||damage<=0||!Number.isFinite(weapon.damage)||weapon.damage<=0||
-        !Number.isFinite(warhead.cellSpread)||warhead.cellSpread<=0)return false;
+        !Number.isFinite(warhead.cellSpread)||warhead.cellSpread<=0||
+        !Number.isFinite(warhead.percentAtMax)||warhead.percentAtMax<=0||
+        !warhead.hasOnlyNonnegativeFiniteVerses?.())return false;
     if(weapon.isSonic||weapon.useFireParticles||weapon.ambientDamage||weapon.isLaser||
         weapon.isMagBeam||weapon.isRadBeam||weapon.isElectricBolt||weapon.aresWeaponVisuals?.waveIsLaser||
         weapon.aresWeaponVisuals?.waveIsBigLaser||weapon.useSparkParticles||weapon.radLevel||weapon.anim?.length||
@@ -42,10 +45,25 @@ export function qualifiesNpatchOrdinaryShrapnelImpact(
 }
 
 /** The live parachute lifecycle, not ZoneType (ordinary dropping infantry
- * can still use Ground). Recheck at the actual child detonation. */
+ * can still use Ground). Only the proven flat, unbridged zero-level terrain
+ * admits this correction; elevated and ramp/bridge geometry stay held.
+ * World Y relative to the actual surface is unrounded, unlike the derived
+ * tileElevation value near the last positive-height tick. */
 export function isNpatchDescendingInfantry(object:any):boolean{
-    const height=object?.position?.worldPosition?.y;
-    return object?.isInfantry?.()===true && object.stance===StanceType.Paradrop &&
+    const tile=object?.tile;
+    if(!tile||tile.z!==0||tile.rampType!==0||tile.onBridgeLandType!==undefined||object.onBridge===true)return false;
+    const height=object.position?.worldPosition?.y-Coords.tileHeightToWorld(tile.z);
+    return object.isInfantry?.()===true && object.isSpawned===true &&
+        !object.isDestroyed&&!object.isDisposed&&!object.isCrashing &&
+        object.stance===StanceType.Paradrop &&
         object.unitOrderTrait?.getCurrentTask?.() instanceof ParadropTask &&
         Number.isFinite(height) && height>0;
+}
+
+/** Warhead's ordinary positive-spread interpolation lies between body
+ * damage and its PercentAtMax endpoint. Hold any signed, nonfinite or
+ * potentially sub-one (zero-HP/flash-only) victim route. */
+export function isPositiveNpatchShrapnelBodyDamage(bodyDamage:number,percentAtMax:number):boolean {
+    const atMax=bodyDamage*percentAtMax;
+    return Number.isFinite(bodyDamage)&&Number.isFinite(atMax)&&Math.min(bodyDamage,atMax)>=1;
 }

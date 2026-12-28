@@ -200,6 +200,14 @@ export class WarheadRules {
     get name(): string {
         return this.rules.name;
     }
+    /** Narrow readers may prove positive body-damage scope from the same
+     * fully parsed effective Verses table used by Warhead.computeDamage.
+     * This does not change parsing or any existing warhead calculation. */
+    hasOnlyNonnegativeFiniteVerses(): boolean {
+        for (const multiplier of this.verses.values())
+            if (!Number.isFinite(multiplier) || multiplier < 0) return false;
+        return true;
+    }
     private parse(): void {
         this.affectsAllies = this.rules.getBool("AffectsAllies", true);
         this.affectsEnemies = !this.npatchDisallowsEnemyTarget && this.rules.getBool("AffectsEnemies", true);
