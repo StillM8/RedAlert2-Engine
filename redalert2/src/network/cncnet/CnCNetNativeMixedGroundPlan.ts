@@ -140,15 +140,16 @@ function ordinaryGroundTile(game:Game,c:Cell,ignored:readonly any[]=[]){
 function verifyNativeMixedMover(b:MixedGroundBindings,game:Game){
     const m=b.objects[0],player=game.getPlayerByName(m.playerName);
     const unit=game.world.hasObjectId(m.engineId)?game.getObjectById(m.engineId):undefined;
+    const hp=unit?.healthTrait?.getHitPoints?.();
     if(!unit||!player||unit.id!==m.engineId||unit.name!==m.name||unit.rules?.name!==m.name||
         unit.owner!==player||!player.getOwnedObjects().some(o=>Object.is(o,unit))||
         !unit.isInfantry()||unit.type!==ObjectType.Infantry||
-        unit.isSpawned!==true||unit.isDisposed||unit.isDestroyed||unit.isCrashing||unit.limboData||
+        unit.isSpawned!==true||unit.isDisposed!==false||unit.isDestroyed!==false||unit.isCrashing!==false||unit.limboData||
         unit.zone!==ZoneType.Ground||unit.onBridge!==false||unit.stance!==StanceType.None||
         unit.tileElevation!==0||unit.position?.worldPosition?.y!==0||
         unit.moveTrait?.isDisabled?.()!==false||unit.moveTrait?.isIdle?.()!==true||
         unit.unitOrderTrait?.hasTasks?.()!==false||
-        unit.healthTrait?.getHitPoints?.()<=0)
+        !Number.isFinite(hp)||hp<=0)
         throw new Error('Loaded project mover identity or ordinary live startup differs: '+m.name+'.');
     const r=unit.rules;
     if(r.type!==ObjectType.Infantry||r.selectable!==true||r.isHuman!==true||
