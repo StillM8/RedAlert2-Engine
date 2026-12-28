@@ -1308,7 +1308,17 @@ export class Projectile extends GameObject {
                     projectileImpactMoneySettled: true,
                     ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
-                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object)) {
+                    // Warhead's own house mask and shrapnel-friendly
+                    // infantry gate can turn a positive computed body hit
+                    // into a flash-only impact. Preserve those exact routes.
+                    const sourcePlayer=this.fromPlayer;
+                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object) &&
+                        sourcePlayer && object.owner && object.owner!==sourcePlayer &&
+                        game.alliances?.areAllied?.(object.owner,sourcePlayer)===false &&
+                        game.alliances?.areAllied?.(sourcePlayer,object.owner)===false &&
+                        game.areAllied?.(object.owner,sourcePlayer)!==true &&
+                        game.areAllied?.(sourcePlayer,object.owner)!==true &&
+                        warhead.canAffectTarget(object,sourcePlayer,game)) {
                         // The existing damage calculation is read-only. A
                         // live armor/effect modifier may still make positive
                         // authored Damage heal, nullify or become nonfinite.
