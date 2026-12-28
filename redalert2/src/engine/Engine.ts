@@ -693,7 +693,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|self-healing-combat-checkpoint-v2"));
         crc.append(stringUtils.binaryStringToUint8Array("|player-ordinary-approach-movement-witness-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ares-country-ai-powerplants-v1"));
-        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-naval-paid-ready-hold-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-naval-paid-ready-hold-v3"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-unload-wait-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ares-low-power-degrade-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-repair-clock-v1"));

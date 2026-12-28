@@ -292,7 +292,10 @@ export class FactoryTrait {
      * resolver and all actual special provider/type/plan exclusions. */
     private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any): boolean {
         return this.type === FactoryType.NavalUnitType && !this.isCloningVats &&
-            building.buildStatus === BuildStatus.Ready && building.rules?.factory === FactoryType.NavalUnitType &&
+            // Existing routing can select an ordinary yard while it is building.
+            // Keep legal early deliveries, but never allocate on an illegal fallback.
+            (building.buildStatus === BuildStatus.Ready || building.buildStatus === BuildStatus.BuildUp) &&
+            building.rules?.factory === FactoryType.NavalUnitType &&
             building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
             !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
             rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
