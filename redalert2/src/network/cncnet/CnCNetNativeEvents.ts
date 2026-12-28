@@ -279,18 +279,22 @@ export function describeOrder(o: NativeAction) {
     }
 }
 /** Known observation blocks only in the deliberately narrow production
- * branch. Never skip an unknown, speed, side-channel or drop input while
+ * branch. Never skip an unknown, selection-trigger, speed, side-channel or drop input while
  * claiming that every supported simulation command is accounted for. */
 function checkProductionObservationBlock(tag:number,bytes:Uint8Array,seen:Set<number>) {
-    if(![1,2,5,6,7,8,10].includes(tag))
+    // Pinned ReplaySystem.cpp springs tag5 as TriggerEvent::SelectedByPlayer
+    // before frame logic, potentially running Change House or Create Team.
+    // This is not the inert selection observation (tag2).
+    if(tag===5)throw new Error('Unsupported production replay block 5 (selection-trigger simulation input).');
+    if(![1,2,6,7,8,10].includes(tag))
         throw new Error('Unsupported production replay block '+tag+' (speed, side-channel, lifecycle or unknown).');
     if(tag!==8&&seen.has(tag))throw new Error('Duplicate production observation block '+tag+'.');
     seen.add(tag);
     const c=new Cursor(bytes);
     if(tag===1){c.uint();c.uint();}
-    else if(tag===2||tag===5){
+    else if(tag===2){
         const n=c.uint();
-        if(n>4096||(tag===5&&n<1))throw new Error('Invalid production observation selection size.');
+        if(n>4096)throw new Error('Invalid production observation selection size.');
         for(let i=0;i<n;i++)c.uint();
     }else if(tag===6){
         const n=c.uint(),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),houses=new Set<number>();

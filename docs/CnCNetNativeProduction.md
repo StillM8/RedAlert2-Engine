@@ -60,8 +60,13 @@ observations; this gate does not infer tick equivalence or state coverage.
 Every event must be ordinary, non-naval BuildingType Produce or Place.
 Suspend, Abandon, other orders, network/control events and unknown
 extensions are rejected; they are not silently omitted. Speed,
-side-channel, dropped-house and unknown frame blocks are rejected.
-Known bounded view/observation blocks can be present and are validated
+side-channel, selection-trigger, dropped-house and unknown frame blocks
+are rejected. In the pinned [ReplaySystem.cpp](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp)
+(blob 67cd14c2abb66abca28a2a7aadcad1953d4b74c3), the tag5 selection-trigger
+input can execute attached SelectedByPlayer trigger actions before frame
+logic, including changes of house or team creation. It is therefore
+different from the inert recorded selection view (tag2). No trigger
+projection is provided. Known bounded view/observation blocks can be present and are validated
 but not executed or used as native simulation proof. Existing general
 recording inspection and its permissive preview are unchanged. Exit 2
 means no supported complete plan; no partial plan is printed. The CLI
@@ -86,11 +91,15 @@ pinned public C++ writer extraction, not a game executable:
 ```sh
 python3 scripts/fixtures/emit-yrrp-golden.py /path/to/pinned/yrpp-spawner --production-place-orders
 python3 scripts/fixtures/emit-yrrp-golden.py /path/to/pinned/yrpp-spawner --production-place-controls
+python3 scripts/fixtures/emit-yrrp-golden.py /path/to/pinned/yrpp-spawner --production-place-selection-trigger
 bun test src/test/network/CnCNetNativeProductionBaseline.test.ts src/test/network/CnCNetNativeProductionPlan.test.ts
 ```
 
-The two synthetic tapes have placeholder state-checksum observations;
-they are not actual stock-client recordings. Native heap42 is explicitly
+The two positive/control synthetic tapes and separate tag5 rejection tape have placeholder state-checksum observations;
+they are not actual stock-client recordings. The tag5 tape keeps the same
+Produce/Place commands but inserts a writer-authored selection-trigger at
+frame80. Ordinary inspection still displays the orders; strict planning
+rejects the recording with no partial CLI plan. Native heap42 is explicitly
 bound to project PLANT index1, native house3 to canonical project Blue
 slot1. Ordinary project action factories, GameFactory, LAN action queue,
 serializer/parser, deterministic local in-memory transport and project

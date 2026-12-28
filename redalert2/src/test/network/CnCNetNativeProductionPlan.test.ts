@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {yrRecording} from '../../../scripts/fixtures/yr-recording';
-import {productionPlaceBytes,productionControlBytes} from '../../../scripts/fixtures/yr-production-events';
+import {productionPlaceBytes,productionControlBytes,productionSelectionTriggerBytes} from '../../../scripts/fixtures/yr-production-events';
 import {readNativeRecording} from '@/network/cncnet/CnCNetNativeReplay';
 import {readNativeEvents} from '@/network/cncnet/CnCNetNativeEvents';
 import {bindNativeProduction,prepareNativeProductionRehearsal,type ProductionBindings} from '@/network/cncnet/CnCNetNativeProductionPlan';
@@ -66,15 +66,27 @@ test('strict production collector is bounded independently of the ordinary previ
   await expect(decoded(raw(record([event(14,3,z)])),0)).rejects.toThrow('zero-delta');
 });
 
-test('strict production collector refuses unknown, side-channel, speed and dropped-house frame blocks; validates known observations',async()=>{
- for(const block of [[3,1,0],[4,1,5],[9,3,1,3,0],[9,1,0],[200,1,0]])
+test('strict production collector refuses unknown, selection-trigger, side-channel, speed and dropped-house frame blocks; validates known observations',async()=>{
+ for(const block of [[3,1,0],[4,1,5],[5,2,1,7],[5,1,0],[9,3,1,3,0],[9,1,0],[200,1,0]])
   await expect(decoded(raw(record([event(14)],[block])),0)).rejects.toThrow('Unsupported production replay block');
- const blockSet=[[1,2,0,0],[2,1,0],[5,2,1,7],[6,85,1,...Array(84).fill(0)],
+ const blockSet=[[1,2,0,0],[2,1,0],[6,85,1,...Array(84).fill(0)],
   [7,13,1,...Array(12).fill(0)],[8,36,...Array(36).fill(0)],[8,36,...Array(36).fill(0)],[10,1,3]];
  const {s,t}=await decoded(raw(record([event(14)],blockSet)),0);
  expect(bindNativeProduction(s,t,fixtureBindings,generated()).orders).toHaveLength(1);
  for(const blocks of [[[1,1,0]],[[2,2,2,0]],[[5,1,0]],[[6,1,0]],[[7,1,0]],[[8,1,0]],[[10,1,4]],[[2,1,0],[2,1,0]]])
   await expect(decoded(raw(record([event(14)],blocks)),0)).rejects.toThrow();
+});
+
+test('actual pinned writer tag5 carries unsupported simulation trigger input, not mere selection; ordinary inspection unchanged',async()=>{
+ const f=new Blob([Uint8Array.from(tape(productionSelectionTriggerBytes))]);
+ const ordinary=await readNativeEvents(f);
+ if(ordinary.kind!=='timeline')throw Error('Unexpected reference version.');
+ expect(ordinary).toMatchObject({firstFrame:0,lastFrame:179,clean:true,events:2,decodedOrders:2,otherEvents:0});
+ expect(ordinary.preview.map(e=>[e.capture,e.type,e.house])).toEqual([[10,14,3],[120,11,3]]);
+ const normal=await decoded(productionPlaceBytes);
+ expect(normal.t.productionOrderCount).toBe(2);
+ // The capture has already seen the first Produce, but may not return a partial plan.
+ await expect(readNativeEvents(f,undefined,'production-orders')).rejects.toThrow('Unsupported production replay block 5');
 });
 
 test('fully decoded ordinary land type, nonnegative cell and explicit binding required; naval, nonordinary RTTI and unbound IDs rejected',async()=>{
@@ -152,5 +164,7 @@ test('read-only CLI emits complete bound plan and no project bytes, and fails cl
   const invalidMap=await run();expect(invalidMap.exit).toBe(2);expect(invalidMap.out).toBe('');expect(invalidMap.err).toContain('Generated map differs');
   await writeFile(paths[2],generated());await writeFile(paths[0],tape(raw(record([event(14)]),record([event(15)])),1));
   const mixed=await run();expect(mixed.exit).toBe(2);expect(mixed.out).toBe('');expect(mixed.err).toContain('Unsupported mixed production');
+  await writeFile(paths[0],tape(productionSelectionTriggerBytes));
+  const trigger=await run();expect(trigger.exit).toBe(2);expect(trigger.out).toBe('');expect(trigger.err).toContain('Unsupported production replay block 5');
  }finally{await rm(root,{recursive:true,force:true})}
 },15000);
