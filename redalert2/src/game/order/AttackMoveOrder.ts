@@ -66,7 +66,7 @@ export class AttackMoveOrder extends AttackOrder {
             if (this.isC4) {
                 return [new PlantC4Task(this.game, this.target.obj, this.forceAttack)];
             }
-            const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game);
+            const weapon = this.selectWeaponForOrder(this.sourceObject);
             return [new AttackMoveTargetTask(this.game, this.target, weapon)];
         }
         return [

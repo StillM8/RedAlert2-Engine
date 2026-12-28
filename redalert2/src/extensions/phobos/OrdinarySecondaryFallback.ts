@@ -18,9 +18,13 @@ export function readPhobosNoSecondaryWeaponFallback(value: unknown): boolean {
     return typeof value === "string" && ["1", "T", "Y"].includes(value.trim().charAt(0).toUpperCase());
 }
 
-function ordinaryGroundVehicle(obj: any): boolean {
-    const rules=obj?.rules;
-    return !!obj?.isVehicle?.() && !!rules && obj.isSpawned === true &&
+function ordinaryGroundVehicle(obj: any, game: any): boolean {
+    const rules=obj?.rules, tile=obj?.tile, map=game?.map;
+    return !!obj?.isVehicle?.() && !!rules && !!tile && obj.isSpawned === true &&
+        Number.isInteger(tile.rx) && Number.isInteger(tile.ry) &&
+        map?.tiles?.getByMapCoords(tile.rx,tile.ry) === tile && map.isWithinBounds(tile) === true &&
+        tile.z === 0 && tile.rampType === 0 && obj.onBridge === false &&
+        !map.tileOccupation.getBridgeOnTile(tile) &&
         !obj.isDestroyed && !obj.isDisposed && !obj.isCrashing && !obj.limboData &&
         obj.zone === ZoneType.Ground && obj.tileElevation === 0 &&
         rules.locomotor === LocomotorType.Vehicle && rules.movementZone === MovementZone.Normal &&
@@ -46,7 +50,7 @@ function ordinaryDirectBodyWeapon(weapon: any, game: any): boolean {
         w.ambientDamage || w.isLaser || w.isMagBeam || w.isRadBeam || w.isElectricBolt ||
         w.aresWeaponVisuals?.waveIsLaser || w.aresWeaponVisuals?.waveIsBigLaser || w.useSparkParticles ||
         w.radLevel || w.areaFire || w.limboLaunch || w.spawner || w.suicide || w.aresChronoPrison ||
-        w.hasAuthoredPhobosTargetSelection() || weapon.targeting?.hasPhobosEffectFilter !== false) return false;
+        w.hasAuthoredPhobosTargetSelection?.() !== false || weapon.targeting?.hasPhobosEffectFilter !== false) return false;
     // Only the proven conventional invisible direct ground projectile. A dual
     // AG+AA secondary remains an ordinary ground shot when the target is on
     // the ground; the native airborne AA exception is a different path.
@@ -54,7 +58,7 @@ function ordinaryDirectBodyWeapon(weapon: any, game: any): boolean {
         p.vertical || p.proximity || p.ranged || p.airburst || p.airburstWeapon ||
         p.splits || p.shrapnelCount || p.shrapnelWeapon || p.attachedSystem) return false;
     return h.cellSpread === 0 && Number.isFinite(h.percentAtMax) && h.percentAtMax >= 0 &&
-        h.hasOnlyNonnegativeFiniteVerses() && h.affectsEnemies && !h.allowZeroDamage &&
+        h.hasOnlyNonnegativeFiniteVerses?.() === true && h.affectsEnemies && !h.allowZeroDamage &&
         !h.aresExtension && !h.aresAttachEffect && !game.rules.phobosInnateEffects?.warhead(h.name) &&
         !h.animList?.length && !h.preImpactAnim && h.rippleRadius === 0 && !h.flashDuration &&
         !h.sonic && !h.parasite && !h.ivanBomb && !h.bombDisarm && !h.mindControl && !h.isLocomotor &&
@@ -81,7 +85,7 @@ export function holdPhobosOrdinarySecondaryFallback(source:any,target:any,availa
     if (game.rules?.phobosEdition !== "0.4.0.2" || game.rules?.npatchEdition !== "none" ||
         rules?.phobosNoSecondaryWeaponFallback !== true || source.owner?.isAi !== false ||
         !target || target === source || game.areFriendly(source,target) ||
-        !ordinaryGroundVehicle(source) || !ordinaryGroundVehicle(target) ||
+        !ordinaryGroundVehicle(source,game) || !ordinaryGroundVehicle(target,game) ||
         rules.phobosHasForcedWeaponSelection || rules.phobosForceWeaponDisguised !== undefined ||
         rules.airstrikeTeamType || rules.ivan || rules.natural || rules.landTargeting !== LandTargeting.LandOk ||
         rules.navalTargeting !== NavalTargeting.UnderwaterNever || available.length !== 2 ||
