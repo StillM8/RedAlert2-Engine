@@ -1976,7 +1976,15 @@
       "item": "Arcing high bridge targeting",
       "acceptance": "Arcing projectile not subject to cliffs may hit eligible units on bridge.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchHighBridgeArcing.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-high-bridge-arcing.ts",
+        "notes": "NPatchExtended169ArcingHighBridge.md",
+        "scope": "Evidence only: real authored linked five-piece high bridge raised head/deck spec, actual MapFile onBridge deck vehicle elevation4/road over water, independent floating same cell elevation0. Actual ordinary Arcing=yes SubjectToCliffs=no against actual deck, normal/Ctrl order accepted, actual OnBridge collision/impact54 deck500\u2192490, floating and bridge unchanged. Actual subject-to-cliffs control with raised cliff LOS false/no initial range, ordinary reposition and actual Cliff collision77 no deck damage; cliff-removed and ground eligible controls genuinely hit. Stock and #169,16 focused groups plus shared strict checks,36 Chromium/2400 matching projections. Existing runtime unchanged.",
+        "candidateRevision": "b58dd80b8066469fe0df69ec59d9d17643e5a921",
+        "limitation": "Ordinary authored virtual connected high bridge and synthetic cliff controls only; no general native bridge/physics/owned-content parity."
+      }
     },
     {
       "id": "B85",
@@ -1984,7 +1992,15 @@
       "item": "Out-of-range traction guard",
       "acceptance": "AI Magnetron only maintains eligible range for traction link.",
       "area": "AI",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiTractionRange.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-traction-range.ts",
+        "notes": "NPatchExtended169AiTractionRange.md",
+        "scope": "Evidence only: actual AI idle target enters/leaves/reenters exact existing authored game range, real emissions52/272 when eligible, natural expiry93/313; true guard-area selected out-of-range target approach with no emission until eligible41/157 then natural logical holds/releases42/82/158/198. Eligible rapid refresh; disabled attempted retreat not actual out-of-range, stock/ordinary/nonmag/no-passive/never-enter controls. All25 actual spawn/unspawn projectiles in game range,9 focused/292 and9 Chromium/2348 paired deterministic ticks. Existing runtime unchanged.",
+        "candidateRevision": "b2dacaa2eb27a52404719b853515d282da770014",
+        "limitation": "Ordinary authored game acquisition/emission/refresh range only; no native long-beam geometry, physical lift, instant release or distinct multiplayer/original content claim."
+      }
     },
     {
       "id": "B86",
@@ -2077,7 +2093,15 @@
       "item": "Vehicle paradrop placement",
       "acceptance": "Vehicle descends to centered cell and midair loss leaves no phantom tile reservation.",
       "area": "movement",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchParadropPlacement.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-paradrop-placement.ts",
+        "notes": "NPatchExtended169ParadropPlacement.md",
+        "scope": "Evidence only: real ParaDrop/AmerParaDrop activation30, vehicle spawn123 at offsets128,128 subCell0, actual ParadropTask active124 and mid126, lands141 exact same center and real blocker. Real enemy virtual AA order lethal128 with positive altitude~176, same-event unspawn clears world/owner/spatial-index/all-map tile occupation; no explicit path nodes existed during stationary drop. Independent vehicle enters/exits former cell then infantry genuinely enters; second survives centered in two-count path, stock unsupported vehicle and stock/#169 ordinary off-center infantry, ground-only controls.42/457 adjacent,12 Chromium/3088 exact repeated hashes. Existing runtime unchanged.",
+        "candidateRevision": "23087a1ccb48c35bf63054876bd2f3d3c892459f",
+        "limitation": "Flat valid authored ordinary landing and midair removal/reuse, no blocked/bridge/different payload effects, active checkpoints or original/native physics qualified."
+      }
     },
     {
       "id": "B94",
