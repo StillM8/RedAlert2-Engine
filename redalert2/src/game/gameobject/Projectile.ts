@@ -1,3 +1,5 @@
+import {isNpatchDescendingInfantry,qualifiesNpatchOrdinaryShrapnelImpact} from "@/extensions/npatch/ShrapnelParadropDamage";
+import type {WarheadRules as ParsedWarheadRules} from "@/game/rules/WarheadRules";
 import type { GarrisonFiringAttribution } from "@/extensions/npatch/GarrisonFireAttribution";
 import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
 import { GameObject } from './GameObject';
@@ -1291,6 +1293,13 @@ export class Projectile extends GameObject {
                 damage,
             );
             if (!occupantHit) {
+                // B48 is per actual ordinary ShrapnelWeapon child and per
+                // affected infantry at impact. Do not reuse Warhead's generic
+                // friendly flag or change direct/area or target selection.
+                const protectDescendingInfantry=this.isShrapnel &&
+                    game.rules.npatchEdition==="extended-169" && game.rules.phobosEdition==="none" &&
+                    qualifiesNpatchOrdinaryShrapnelImpact(weapon.rules,this.rules,
+                        warhead.rules as unknown as ParsedWarheadRules,damage);
                 warhead.detonate(game, damage, detonationTile, this.tileElevation, this.position.worldPosition, detonationZone, collisionType, this.target, {
                     ordinaryProjectileImpact: true,
                     player: this.fromPlayer,
@@ -1299,6 +1308,7 @@ export class Projectile extends GameObject {
                     projectileImpactMoneySettled: true,
                     ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
+                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object)) return false;
                     if (!isAresActiveFirestormWall(object, this.fromPlayer)) return true;
                     const coefficient = game.rules.general.damageToFirestormDamageCoefficient ?? 1;
                     applyAresFirestormWallDamage(
