@@ -49,6 +49,8 @@ export class CountryRules {
     public canBeDriven = false;
     /** Ares country-level gate for whether destroying this country's objects awards bounty. */
     public givesBounty = true;
+    /** Default degradation policy for the country’s ordinary combatant houses. */
+    public aresDegrades = true;
     /** Explicit Ares country powerplant list. Resolve only against the
      * registered BuildingTypes in the built-in AI planner. */
     public aresAiPowerPlants: readonly string[] = Object.freeze([]);
@@ -103,6 +105,7 @@ export class CountryRules {
         this.networkIndex = metadata?.networkIndex ?? this.networkIndex;
         this.randomSelectionWeight = ini.getNumber("RandomSelectionWeight", 1);
         this.multiplayPassive = ini.getBool("MultiplayPassive");
+        this.aresDegrades = ini.getBool("Degrades", !this.multiplayPassive);
         // Ares defaults this to the country's passive-neutral status. An
         // explicit override is needed by Mental Omega's Neutral/Special
         // country definitions.

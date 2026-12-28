@@ -29,10 +29,14 @@ export type LowPowerDegradeProbe={
     damageDelay?:string;
     gameSpeed?:number;
     untilTick?:number;
+    blueCountryDegrades?:"yes"|"no";
+    amberCountryDegrades?:"yes"|"no";
+    amberLow?:boolean;
+    mpHouseDegrades?:{blue?:"yes"|"no";amber?:"yes"|"no"};
 };
 export function runLowPowerDegrade(o:LowPowerDegradeProbe={}){
     const {mode="bounds",enabled,percentage,normal=9,consumer=17,frailPercentage,shortGame=false,c4Verses="100%",frailImmune=false,
-        damageDelay,gameSpeed=5,untilTick=120}=o;
+        damageDelay,gameSpeed=5,untilTick=120,blueCountryDegrades,amberCountryDegrades,amberLow=false,mpHouseDegrades}=o;
     const cfg=rules.clone(),ar=art.clone();
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.01
@@ -146,6 +150,8 @@ CellSpread=2
 PercentAtMax=1
 ${mode==="last"?"[Indigo]\nStartInMultiplayer.WithConst=yes\n[AI]\nBuildConst=FRAIL":""}
 `));
+    if(blueCountryDegrades!==undefined)cfg.mergeWith(new IniFile("[Indigo]\nDegrades="+blueCountryDegrades));
+    if(amberCountryDegrades!==undefined)cfg.mergeWith(new IniFile("[Ochre]\nDegrades="+amberCountryDegrades));
     ar.mergeWith(new IniFile(["GEN","LOAD","ZERO","CUSTOM","FULL","ZEROAMT","STABLE","FRAIL","WATCH","RECOVERY"]
         .map(n=>`[${n}]\nFoundation=1x1`).join("\n")));
     // Both players are human-controlled, so there is no automatic AI purchase
@@ -154,7 +160,7 @@ ${mode==="last"?"[Indigo]\nStartInMultiplayer.WithConst=yes\n[AI]\nBuildConst=FR
     const structure=(owner:string,name:string,x:number,y:number)=>
         mapRows.push(`${mapRows.length}=${owner},${name},256,${x},${y},0,None,0,0,1,Guard,0,0,0,0,0`);
     if(mode!=="last")structure("Blue","DEPOT",20,22);
-    structure("Amber","DEPOT",27,22); structure("Amber","STABLE",26,22);
+    structure("Amber","DEPOT",27,22); if(!amberLow)structure("Amber","STABLE",26,22);
     if(mode==="bounds"){
         structure("Blue","GEN",19,21); structure("Blue","LOAD",20,20);
         structure("Blue","ZERO",18,21); structure("Blue","CUSTOM",19,19);
@@ -185,6 +191,7 @@ Theater=SNOW
 [Waypoints]
 0=19019
 1=26026
+${mpHouseDegrades===undefined?"":"[Houses]\n0=Blue\n1=Amber\n[Blue]\nCountry=Indigo\n"+(mpHouseDegrades.blue===undefined?"":"Degrades="+mpHouseDegrades.blue+"\n")+"[Amber]\nCountry=Ochre\n"+(mpHouseDegrades.amber===undefined?"":"Degrades="+mpHouseDegrades.amber)}
 [Structures]
 ${mapRows.join("\n")}`);
     const terrain={getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
@@ -270,6 +277,9 @@ ${mapRows.join("\n")}`);
                 if(game.status===GameStatus.Ended)break;
             }
         }
-        return {initial,samples,final:read(),damage,deaths,defeats,recovery};
+        return {initial,samples,final:read(),damage,deaths,defeats,recovery,
+            ...(mpHouseDegrades===undefined?{}:{mpHouseProof:{campaign:game.campaignMode,
+                parsed:map.houses.map(h=>({name:h.name,country:h.country,degrades:h.section?.getString("Degrades")??""})),
+                playerMapHouse:[blue,amber].map(p=>p.mapHouse?.name??null)}})};
     }finally{turns.dispose();game.dispose();}
 }

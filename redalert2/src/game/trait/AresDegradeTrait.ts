@@ -43,6 +43,12 @@ export class AresDegradeTrait implements NotifyTick {
             if (!player?.powerTrait?.isLowPower?.()) {
                 continue;
             }
+            // Only a real solo mission's map-backed House section may override
+            // the Country default. Do not enroll neutral/passive roster entries.
+            const countryAllows = player.country?.aresDegrades ?? true;
+            const houseSection = this.game.campaignMode && this.game.soloCampaignSelection
+                ? player.mapHouse?.section : undefined;
+            if (!(houseSection?.getBool("Degrades", countryAllows) ?? countryAllows)) continue;
             // A lethal pulse removes the building from this roster. Inspect
             // a stable list of the house's buildings, then recheck each live
             // object's ownership and spawn status before applying damage.

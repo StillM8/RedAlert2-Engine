@@ -1,7 +1,9 @@
 import {test,expect} from "bun:test";
 import {runLowPowerDegrade,type LowPowerDegradeProbe} from "../helpers/AresLowPowerDegrade";
+import {runAresDegradesCampaign,type DegradesCampaignProbe} from "../helpers/AresDegradesCampaignPolicy";
 
-// Compare authored ordinary match behavior with the documented interval, not wall time.
+// Run normal authored matches and a map-backed solo mission to exercise the
+// documented interval and House-over-Country policy.
 function observed(name:string,o:LowPowerDegradeProbe){
     const r=runLowPowerDegrade(o);
     console.log("DEGRADE CADENCE POLICY "+name+" "+JSON.stringify(r));
@@ -60,4 +62,62 @@ test("disabled scope with an authored interval leaves real paid economy and body
     expect(r.recovery?.afterLow.subjects["Blue:WATCH"].hp).toBe(1000);
     expect([r.recovery?.ready,r.recovery?.placed,r.recovery?.afterSale.tick,r.recovery?.afterSale.blue.credits])
         .toEqual([84,85,146,1950]);
+},30000);
+
+// Country policy is independently tested with omitted legacy interval.
+for(const [name,o,blue,amber] of [
+    ["default",{amberLow:true},55,55],
+    ["blue-off",{amberLow:true,blueCountryDegrades:"no"},100,55],
+    ["amber-off",{amberLow:true,amberCountryDegrades:"no"},55,100],
+    ["both-off",{amberLow:true,blueCountryDegrades:"no",amberCountryDegrades:"no"},100,100],
+    ["explicit-yes",{amberLow:true,blueCountryDegrades:"yes",amberCountryDegrades:"yes"},55,55],
+] as const)test("ordinary low-power country policy "+name,()=>{
+    const r=observed("country-"+name,{...authored(),...o});
+    expect([r.initial.blue.low,r.initial.amber.low]).toEqual([true,true]);
+    expect([r.final.subjects["Blue:ZERO"].hp,r.final.subjects["Amber:ZERO"].hp]).toEqual([blue,amber]);
+    expect(r.deaths).toEqual([]);expect(r.defeats).toEqual([]);
+},30000);
+
+test("country opt-out protects actual sole starting construction yard from terminal degradation",()=>{
+    const r=observed("country-last-off",{...authored(),mode:"last",frailPercentage:"0",blueCountryDegrades:"no",shortGame:true});
+    expect(r.initial.blue.owned).toEqual(["FRAIL"]);expect(r.initial.blue.low).toBe(true);
+    expect(r.final.blue.owned).toEqual(["FRAIL"]);expect(r.final.subjects["Blue:FRAIL"].hp).toBe(45);
+    expect(r.final.blue.defeated).toBe(false);expect(r.damage).toEqual([]);expect(r.deaths).toEqual([]);
+},30000);
+
+test("multiplayer map House flag does not override ordinary country policy",()=>{
+    const r=observed("mp-house-ignored",{...authored(),amberLow:true,
+        blueCountryDegrades:"yes",amberCountryDegrades:"no",mpHouseDegrades:{blue:"no",amber:"yes"}});
+    expect(r.mpHouseProof).toEqual({campaign:false,parsed:[
+        {name:"Blue",country:"Indigo",degrades:"no"},{name:"Amber",country:"Ochre",degrades:"yes"}],
+        playerMapHouse:[null,null]});
+    expect(r.final.subjects["Blue:ZERO"].hp).toBe(55);expect(r.final.subjects["Amber:ZERO"].hp).toBe(100);
+},30000);
+
+function mission(name:string,o:DegradesCampaignProbe){
+    const r=runAresDegradesCampaign(o);
+    console.log("DEGRADE HOUSE POLICY "+name+" "+JSON.stringify(r));
+    expect(r.actualCampaign).toBe(true);expect(r.actualSoloCampaign).toBe(true);expect(r.mapCampaign).toBe(true);expect(r.localHouse).toBe("Lead");
+    expect(r.tick).toBe(60);
+    for(const [house,country,index] of [["Lead","Indigo",0],["District","Indigo",1],["Guard","Ochre",2]] as const){
+        expect(r.before[house]).toMatchObject({house,country,houseIndex:index,mapHouse:house,mapCountry:country,
+            power:0,drain:100,low:true,hp:100,alive:true,owned:["DEPOT","WATCH"],defeated:false});
+        expect(r.after[house].defeated).toBe(false);
+    }
+    expect(r.deaths).toEqual([]);
+    return r;
+}
+for(const [name,o,expected] of [
+    ["default",{},[72,72,72]],
+    ["both-overrides",{indigo:"no",ochre:"yes",lead:"yes",guard:"no"},[72,100,100]],
+    ["optout-and-default",{lead:"no",guard:"yes"},[100,72,72]],
+    ["disabled",{enabled:"no",indigo:"yes",ochre:"yes",lead:"yes",district:"yes",guard:"yes"},[100,100,100]],
+] as const)test("actual solo map house precedence "+name,()=>{
+    const r=mission(name,o);
+    expect([r.after.Lead.hp,r.after.District.hp,r.after.Guard.hp]).toEqual(expected);
+    for(const [house,hp] of [["Lead",expected[0]],["District",expected[1]],["Guard",expected[2]]] as const){
+        const damage=r.damage.filter(e=>e.house===house);
+        expect(damage.map(e=>e.tick)).toEqual(hp===100?[]:[14,29,44,59]);
+        expect(damage.every(e=>e.source===null&&e.amount===7)).toBe(true);
+    }
 },30000);
