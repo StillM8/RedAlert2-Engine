@@ -3,7 +3,7 @@ import { MapFile } from "@/data/MapFile";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { PointerType } from "@/engine/type/PointerType";
 import { OrderType } from "@/game/order/OrderType";
-import { AttackOrder } from "@/game/order/AttackOrder";
+import { OrderFactory } from "@/game/order/OrderFactory";
 import { QueueType, QueueStatus } from "@/game/player/production/ProductionQueue";
 import { ActionType } from "@/game/action/ActionType";
 import { Replay } from "@/network/gamestate/Replay";
@@ -24,6 +24,8 @@ export type OrdinarySecondaryConfig = {
     noAmmoOverride?: boolean;
     noSecondary?: boolean;
     forceAttack?: boolean;
+    attackMove?: boolean;
+    raisedHard?: boolean;
 };
 
 /** A genuine paid, non-special ordinary human ground vehicle. No state,
@@ -169,10 +171,23 @@ Theater=SNOW
 0=Amber,HARD,256,26,23,0,Guard,None,0,0,0,0,0,0
 1=Amber,SOFT,256,26,26,0,Guard,None,0,0,0,0,0,0
 `);
+    // Only author initial map metadata before GameFactory. The real map and
+    // tile collection create the elevated target; never change a live tile
+    // or entity elevation to manufacture the held geometry witness.
+    if(config.raisedHard){
+        const hardCell=map.tiles.find(tile=>tile.rx===26&&tile.ry===23);
+        if(!hardCell)throw Error("authored raised hard cell not present");hardCell.z=1;
+    }
     const b=startAuthoredNpatchSkirmish(ini,map,config.mixed?"extended-169":"none",graphics,false,config.stock?"none":"0.4.0.2",1000);
     const {game,local,actions}=b;b.turns.dispose();
-    const replay=new Replay();replay.gameOpts=game.gameOpts;
-    if(resume){replay.actionRecords=resume.actionRecords.map(r=>({...r}));replay.hashCheckpoints=resume.hashCheckpoints.map(r=>({...r}));}
+    const replay=new Replay();replay.gameOpts=game.gameOpts;replay.gameId=String(game.id);replay.gameTimestamp=game.startTimestamp;
+    if(resume){
+        if(resume.gameId!==String(game.id)||resume.gameTimestamp!==game.startTimestamp||
+            JSON.stringify(resume.gameOpts)!==JSON.stringify(game.gameOpts)||resume.worldState!==undefined||resume.extensionState!==undefined){
+            game.dispose();throw Error("ordinary secondary authored command-history header refused");
+        }
+        replay.actionRecords=resume.actionRecords.map(r=>({...r}));replay.hashCheckpoints=resume.hashCheckpoints.map(r=>({...r}));
+    }
     const turns=new SoloPlayTurnManager(game,local,b.queue,undefined,new ReplayRecorder(game,replay),resume?{
         records:resume.actionRecords,untilTick:resume.finishedTick,actionFactory:b.factory,
     }:undefined);turns.init();
@@ -215,9 +230,11 @@ Theater=SNOW
     const attempt=(name:FallbackTarget)=>{
         const target=name==="hard"?hard:soft,ref=game.createTarget(target,target.tile);
         const before=read(),recordStart=replay.actionRecords.length;
-        const force=config.forceAttack===true;
-        const selected=unit.attackTrait.selectWeaponVersus(unit,ref,game,force);
-        const order=new AttackOrder(game,{forceAttack:force}).set(unit,ref);
+        const orderType=config.forceAttack?OrderType.ForceAttack:config.attackMove?OrderType.AttackMove:OrderType.Attack;
+        const order=new OrderFactory(game,game.map).create(orderType).set(unit,ref);
+        // Read the exact production order's selection context. This is a
+        // read-only observation; only the later selected dispatch runs it.
+        const selected=(order as any).selectWeaponForOrder(unit);
         const valid=order.isValid(),allowed=order.isAllowed();
         const eligibility={selected:selected?.name??null,valid,allowed,pointer:valid&&allowed?PointerType[order.getPointerType(false,[unit])]:null,
             available:unit.attackTrait.getAvailableWeapons(unit,false,false).map((w:any)=>w.name),
@@ -226,13 +243,23 @@ Theater=SNOW
             noAmmoSlot:unit.rules.aresUnit?.reload?.noAmmoWeapon??null,noAmmoThreshold:unit.rules.aresUnit?.reload?.noAmmoAmount??null,
             primaryVerse:unit.primaryWeapon.warhead.rules.verses.get(target.rules.armor),secondaryVerse:unit.secondaryWeapon?.warhead.rules.verses.get(target.rules.armor)??null,
             actualHostile:!game.areFriendly(unit,target),actualGround:target.zone===ZoneType.Ground};
-        actions.orderUnits([unit.id],force?OrderType.ForceAttack:OrderType.Attack,target.id);step();const initial=read();step(63);const after=read();
+        const heldRoute=config.attackMove?{
+            rawSelected:unit.attackTrait.selectWeaponVersus(unit,ref,game)?.name??null,
+            ordinaryDirectValid:new OrderFactory(game,game.map).create(OrderType.Attack).set(unit,ref).isValid(),
+        }:undefined;
+        actions.orderUnits([unit.id],orderType,target.id);step();const initial=read();step(63);const after=read();
         const dispatch=replay.actionRecords.slice(recordStart).map(r=>({tick:r.tick,player:r.playerId,type:ActionType[r.actionType],data:[...r.data]}));
         // Decode the actual recorded envelopes through production readers; no synthetic attack/task calls.
         const decoded=replay.actionRecords.slice(recordStart).map(r=>{const a=b.factory.create(r.actionType) as any;a.unserialize(r.data);return {type:ActionType[r.actionType],unitIds:a.unitIds,order: a.orderType===undefined?undefined:OrderType[a.orderType],targetId:a.target?.obj?.id??null};});
         actions.orderUnits([unit.id],OrderType.Stop);step();wait(()=>!unit.unitOrderTrait.hasTasks(),100);step(10);
-        return {name,target:target.id,eligibility,before,initial,after,dispatch,decoded,shotDelta:after.shots.slice(before.shots.length),damageDelta:after.hits.slice(before.hits.length)};
+        return {name,target:target.id,eligibility,before,initial,after,dispatch,decoded,shotDelta:after.shots.slice(before.shots.length),damageDelta:after.hits.slice(before.hits.length),...(heldRoute?{heldRoute}:{})};
     };
-    return {buy,attempt,read,step,game,local,history(){replay.finish(game.currentTick);return replay.serialize();},
+    const geometry=(name:FallbackTarget)=>{
+        const point=(obj:any)=>({tile:[obj.tile.rx,obj.tile.ry],z:obj.tile.z,ramp:obj.tile.rampType,relative:obj.tileElevation,
+            canonical:game.map.tiles.getByMapCoords(obj.tile.rx,obj.tile.ry)===obj.tile,inBounds:game.map.isWithinBounds(obj.tile),
+            onBridge:obj.onBridge,bridge:!!game.map.tileOccupation.getBridgeOnTile(obj.tile)});
+        return {source:point(unit),target:point(name==="hard"?hard:soft)};
+    };
+    return {buy,attempt,read,step,geometry,game,local,history(){replay.finish(game.currentTick);return replay.serialize();},
         dispose(){turns.dispose();game.dispose();}};
 }

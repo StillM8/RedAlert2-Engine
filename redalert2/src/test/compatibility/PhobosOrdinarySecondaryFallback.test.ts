@@ -17,13 +17,20 @@ const cases:Case[]=[
     {label:"native-one",config:{noFallback:"1"},expected:[null,"MainProbe"]},
     {label:"unrecognized-on-default-false",config:{noFallback:"on"},expected:["FallbackProbe","MainProbe"]},
     {label:"explicit-force-attack-held",config:{noFallback:"yes",forceAttack:true},expected:["FallbackProbe","MainProbe"]},
+    {label:"targeted-attack-move-held",config:{noFallback:"yes",attackMove:true},expected:["FallbackProbe","MainProbe"]},
+    {label:"authored-raised-ground-held",config:{noFallback:"yes",raisedHard:true},expected:["FallbackProbe","MainProbe"]},
 ];
 for(const row of cases)test("ordinary paid primary/secondary selection: "+row.label,()=>{
     const b=ordinarySecondaryBattle(row.config);
     try{
         const paid=b.buy(), targets=row.targets??["hard","soft"];
-        const a=b.attempt(targets[0]),z=b.attempt(targets[1]),final=b.read();
+        const geometryA=b.geometry(targets[0]),a=b.attempt(targets[0]),geometryZ=b.geometry(targets[1]),z=b.attempt(targets[1]),final=b.read();
         console.log("PHOBOS_ORDINARY_SECONDARY_BASELINE",JSON.stringify({label:row.label,config:row.config,profile:{phobos:b.game.rules.phobosEdition,npatch:b.game.rules.npatchEdition},paid,a,z,final}));
+        console.log("PHOBOS_ORDINARY_SECONDARY_GEOMETRY",JSON.stringify({label:row.label,a:geometryA,z:geometryZ}));
+        for(const [geometry,target] of [[geometryA,targets[0]],[geometryZ,targets[1]]] as const){
+            for(const pos of [geometry.source,geometry.target])expect(pos).toMatchObject({canonical:true,inBounds:true,ramp:0,relative:0,onBridge:false,bridge:false});
+            expect(geometry.source.z).toBe(0);expect(geometry.target.z).toBe(row.config.raisedHard&&target==="hard"?1:0);
+        }
         expect(paid.paid).toBe(120);expect(paid.credits).toBe(880);expect(paid.ammo).toBe(5);expect(paid.hp).toBe(300);expect(paid.spawned).toBe(true);expect(paid.ground).toBe(true);
         expect(paid.births).toHaveLength(1);expect(paid.births[0]).toMatchObject({id:paid.id,value:120,paid:true,clone:null});
         expect(paid.hardHP).toBe(500);expect(paid.softHP).toBe(500);expect(paid.shots).toEqual([]);expect(paid.hits).toEqual([]);
@@ -35,8 +42,15 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
             expect(r.eligibility.primaryVerse).toBe(r.name==="hard"?0:1);
             expect(r.eligibility.secondaryVerse).toBe(row.config.noSecondary?null:1);
             expect(r.dispatch.map(x=>x.type)).toEqual(["SelectUnits","OrderUnits"]);
-            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:row.config.forceAttack?"ForceAttack":"Attack",targetId:r.target});
+            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:row.config.forceAttack?"ForceAttack":row.config.attackMove?"AttackMove":"Attack",targetId:r.target});
             expect(r.after.id).toBe(paid.id);expect(r.after.credits).toBe(880);expect(r.after.paid).toBe(120);expect(r.after.hp).toBe(300);expect(r.after.births).toEqual(paid.births);
+        }
+        if(row.config.attackMove){
+            expect(a.heldRoute).toEqual({rawSelected:"FallbackProbe",ordinaryDirectValid:false});
+            expect(z.heldRoute).toEqual({rawSelected:"MainProbe",ordinaryDirectValid:true});
+            expect(a.eligibility.pointer).toBe("AttackMove");expect(z.eligibility.pointer).toBe("AttackMove");
+            expect(a.initial.tasks).toContainEqual({type:"AttackMoveTargetTask",weapon:"FallbackProbe"});
+            expect(z.initial.tasks).toContainEqual({type:"AttackMoveTargetTask",weapon:"MainProbe"});
         }
         if(row.config.allowAA==="yes"){
             expect(a.eligibility.primaryAA).toBe(false);expect(a.eligibility.secondaryAA).toBe(true);
@@ -74,6 +88,11 @@ for(const [label,config,hardWeapon] of [
         expect(hard.after.ammo).toBe(hardWeapon?4:5);expect(hard.shotDelta.map(x=>x.weapon)).toEqual(hardWeapon?[hardWeapon]:[]);
         const at=hot.read(),history=new Replay();history.unserialize(hot.history());
         expect(history.finishedTick).toBe(at.tick);expect(history.worldState).toBeUndefined();expect(history.extensionState).toBeUndefined();
+        // The actual hot source, before a fresh world is even constructed,
+        // attests that these are its encoded fixed game identity and options.
+        expect(String(hot.game.id)).toBe("71");expect(hot.game.startTimestamp).toBe(1);
+        expect(history.gameId).toBe(String(hot.game.id));expect(history.gameTimestamp).toBe(hot.game.startTimestamp);
+        expect(history.gameOpts).toEqual(hot.game.gameOpts);
         expect(history.actionRecords).toHaveLength(7);
         cold=ordinarySecondaryBattle(config,history);cold.step(history.finishedTick);
         expect(cold.read()).toEqual(at);
@@ -85,6 +104,8 @@ for(const [label,config,hardWeapon] of [
         expect(hot.read().births).toEqual(paid.births);expect(cold.read().credits).toBe(880);
         const finalHistory=new Replay(),coldHistory=new Replay();finalHistory.unserialize(hot.history());coldHistory.unserialize(cold.history());
         expect(coldHistory.actionRecords).toEqual(finalHistory.actionRecords);
-        console.log("PHOBOS_ORDINARY_SECONDARY_HISTORY",JSON.stringify({label,at,hard,primary:next,continuation,records:history.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]})),finalRecords:finalHistory.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]}))}));
+        expect(coldHistory.gameId).toBe(finalHistory.gameId);expect(coldHistory.gameTimestamp).toBe(finalHistory.gameTimestamp);
+        expect(coldHistory.gameOpts).toEqual(finalHistory.gameOpts);
+        console.log("PHOBOS_ORDINARY_SECONDARY_HISTORY",JSON.stringify({label,header:{gameId:history.gameId,gameTimestamp:history.gameTimestamp,gameOpts:history.gameOpts},at,hard,primary:next,continuation,records:history.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]})),finalRecords:finalHistory.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]}))}));
     }finally{cold?.dispose();hot.dispose();}
 },25000);
