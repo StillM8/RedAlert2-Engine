@@ -23,12 +23,13 @@ export type OrdinarySecondaryConfig = {
     primaryNeedsEffect?: boolean;
     noAmmoOverride?: boolean;
     noSecondary?: boolean;
+    forceAttack?: boolean;
 };
 
 /** A genuine paid, non-special ordinary human ground vehicle. No state,
  * weapon, HP, task, ownership, ammo, cooldown or position mutation. Commands
  * use normal selected ActionsApi and the existing solo action recorder. */
-export function ordinarySecondaryBattle(config: OrdinarySecondaryConfig = {}) {
+export function ordinarySecondaryBattle(config: OrdinarySecondaryConfig = {},resume?:Replay) {
     const tags = [
         config.noFallback === undefined ? "" : `NoSecondaryWeaponFallback=${config.noFallback}`,
         config.allowAA === undefined ? "" : `NoSecondaryWeaponFallback.AllowAA=${config.allowAA}`,
@@ -171,7 +172,10 @@ Theater=SNOW
     const b=startAuthoredNpatchSkirmish(ini,map,config.mixed?"extended-169":"none",graphics,false,config.stock?"none":"0.4.0.2",1000);
     const {game,local,actions}=b;b.turns.dispose();
     const replay=new Replay();replay.gameOpts=game.gameOpts;
-    const turns=new SoloPlayTurnManager(game,local,b.queue,undefined,new ReplayRecorder(game,replay));turns.init();
+    if(resume){replay.actionRecords=resume.actionRecords.map(r=>({...r}));replay.hashCheckpoints=resume.hashCheckpoints.map(r=>({...r}));}
+    const turns=new SoloPlayTurnManager(game,local,b.queue,undefined,new ReplayRecorder(game,replay),resume?{
+        records:resume.actionRecords,untilTick:resume.finishedTick,actionFactory:b.factory,
+    }:undefined);turns.init();
     const factory=local.getOwnedObjects().find(o=>o.name==="FIELD")!;
     const enemy=game.getPlayerByName("Amber");
     const hard=enemy.getOwnedObjects().find(o=>o.name==="HARD")!;
@@ -180,7 +184,10 @@ Theater=SNOW
     let unit:any;
     const births:any[]=[], shots:any[]=[], hits:any[]=[];
     game.events.subscribe(EventType.FactoryProduceUnit,(e:any)=>{
-        if(e.target?.owner===local&&e.target?.name==="DUAL") births.push({tick:game.currentTick,id:e.target.id,value:e.target.purchaseValue,paid:e.paid,clone:e.cloningSource?.id??null});
+        if(e.target?.owner===local&&e.target?.name==="DUAL"){
+            births.push({tick:game.currentTick,id:e.target.id,value:e.target.purchaseValue,paid:e.paid,clone:e.cloningSource?.id??null});
+            if(resume&&!unit)unit=e.target;
+        }
     });
     game.events.subscribe(EventType.WeaponFire,(e:any)=>{
         if(e.gameObject===unit)shots.push({tick:game.currentTick,id:unit.id,weapon:e.weapon.name,ammo:unit.ammo,cooldown:e.weapon.getCooldownTicks()});
@@ -208,8 +215,9 @@ Theater=SNOW
     const attempt=(name:FallbackTarget)=>{
         const target=name==="hard"?hard:soft,ref=game.createTarget(target,target.tile);
         const before=read(),recordStart=replay.actionRecords.length;
-        const selected=unit.attackTrait.selectWeaponVersus(unit,ref,game);
-        const order=new AttackOrder(game).set(unit,ref);
+        const force=config.forceAttack===true;
+        const selected=unit.attackTrait.selectWeaponVersus(unit,ref,game,force);
+        const order=new AttackOrder(game,{forceAttack:force}).set(unit,ref);
         const valid=order.isValid(),allowed=order.isAllowed();
         const eligibility={selected:selected?.name??null,valid,allowed,pointer:valid&&allowed?PointerType[order.getPointerType(false,[unit])]:null,
             available:unit.attackTrait.getAvailableWeapons(unit,false,false).map((w:any)=>w.name),
@@ -218,12 +226,13 @@ Theater=SNOW
             noAmmoSlot:unit.rules.aresUnit?.reload?.noAmmoWeapon??null,noAmmoThreshold:unit.rules.aresUnit?.reload?.noAmmoAmount??null,
             primaryVerse:unit.primaryWeapon.warhead.rules.verses.get(target.rules.armor),secondaryVerse:unit.secondaryWeapon?.warhead.rules.verses.get(target.rules.armor)??null,
             actualHostile:!game.areFriendly(unit,target),actualGround:target.zone===ZoneType.Ground};
-        actions.orderUnits([unit.id],OrderType.Attack,target.id);step();const initial=read();step(63);const after=read();
+        actions.orderUnits([unit.id],force?OrderType.ForceAttack:OrderType.Attack,target.id);step();const initial=read();step(63);const after=read();
         const dispatch=replay.actionRecords.slice(recordStart).map(r=>({tick:r.tick,player:r.playerId,type:ActionType[r.actionType],data:[...r.data]}));
         // Decode the actual recorded envelopes through production readers; no synthetic attack/task calls.
         const decoded=replay.actionRecords.slice(recordStart).map(r=>{const a=b.factory.create(r.actionType) as any;a.unserialize(r.data);return {type:ActionType[r.actionType],unitIds:a.unitIds,order: a.orderType===undefined?undefined:OrderType[a.orderType],targetId:a.target?.obj?.id??null};});
         actions.orderUnits([unit.id],OrderType.Stop);step();wait(()=>!unit.unitOrderTrait.hasTasks(),100);step(10);
         return {name,target:target.id,eligibility,before,initial,after,dispatch,decoded,shotDelta:after.shots.slice(before.shots.length),damageDelta:after.hits.slice(before.hits.length)};
     };
-    return {buy,attempt,read,game,local,dispose(){turns.dispose();game.dispose();}};
+    return {buy,attempt,read,step,game,local,history(){replay.finish(game.currentTick);return replay.serialize();},
+        dispose(){turns.dispose();game.dispose();}};
 }

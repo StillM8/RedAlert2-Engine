@@ -1,4 +1,5 @@
 import { expect,test } from "bun:test";
+import { Replay } from "@/network/gamestate/Replay";
 import { ordinarySecondaryBattle,type OrdinarySecondaryConfig,type FallbackTarget } from "../helpers/PhobosOrdinarySecondaryFallback";
 
 type Case={label:string;config:OrdinarySecondaryConfig;targets?:[FallbackTarget,FallbackTarget];expected:[string|null,string|null]};
@@ -12,6 +13,10 @@ const cases:Case[]=[
     {label:"primary-required-effect-absent-held",config:{noFallback:"yes",primaryNeedsEffect:true},expected:["FallbackProbe","FallbackProbe"]},
     {label:"actual-noammo-override-held",config:{noFallback:"yes",noAmmoOverride:true},targets:["soft","soft"],expected:["MainProbe","FallbackProbe"]},
     {label:"single-primary-held",config:{noFallback:"yes",noSecondary:true},expected:[null,"MainProbe"]},
+    {label:"native-true",config:{noFallback:"true"},expected:[null,"MainProbe"]},
+    {label:"native-one",config:{noFallback:"1"},expected:[null,"MainProbe"]},
+    {label:"unrecognized-on-default-false",config:{noFallback:"on"},expected:["FallbackProbe","MainProbe"]},
+    {label:"explicit-force-attack-held",config:{noFallback:"yes",forceAttack:true},expected:["FallbackProbe","MainProbe"]},
 ];
 for(const row of cases)test("ordinary paid primary/secondary selection: "+row.label,()=>{
     const b=ordinarySecondaryBattle(row.config);
@@ -30,7 +35,7 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
             expect(r.eligibility.primaryVerse).toBe(r.name==="hard"?0:1);
             expect(r.eligibility.secondaryVerse).toBe(row.config.noSecondary?null:1);
             expect(r.dispatch.map(x=>x.type)).toEqual(["SelectUnits","OrderUnits"]);
-            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:"Attack",targetId:r.target});
+            expect(r.decoded[0].unitIds).toEqual([paid.id]);expect(r.decoded[1]).toMatchObject({order:row.config.forceAttack?"ForceAttack":"Attack",targetId:r.target});
             expect(r.after.id).toBe(paid.id);expect(r.after.credits).toBe(880);expect(r.after.paid).toBe(120);expect(r.after.hp).toBe(300);expect(r.after.births).toEqual(paid.births);
         }
         if(row.config.allowAA==="yes"){
@@ -57,3 +62,29 @@ for(const row of cases)test("ordinary paid primary/secondary selection: "+row.la
         expect(final.id).toBe(paid.id);expect(final.credits).toBe(880);expect(final.births).toEqual(paid.births);expect(final.tasks).toEqual([]);
     }finally{b.dispose();}
 },20000);
+
+for(const [label,config,hardWeapon] of [
+    ["enabled",{noFallback:"yes"},null],
+    ["default",{},"FallbackProbe"],
+] as const)test("actual paid fallback command-history reconstruction: "+label,()=>{
+    const hot=ordinarySecondaryBattle(config);let cold:ReturnType<typeof ordinarySecondaryBattle>|undefined;
+    try{
+        const paid=hot.buy(),hard=hot.attempt("hard");
+        expect(hard.eligibility.selected).toBe(hardWeapon);expect(hard.after.hardHP).toBe(hardWeapon?489:500);
+        expect(hard.after.ammo).toBe(hardWeapon?4:5);expect(hard.shotDelta.map(x=>x.weapon)).toEqual(hardWeapon?[hardWeapon]:[]);
+        const at=hot.read(),history=new Replay();history.unserialize(hot.history());
+        expect(history.finishedTick).toBe(at.tick);expect(history.worldState).toBeUndefined();expect(history.extensionState).toBeUndefined();
+        expect(history.actionRecords).toHaveLength(7);
+        cold=ordinarySecondaryBattle(config,history);cold.step(history.finishedTick);
+        expect(cold.read()).toEqual(at);
+        const next=hot.attempt("soft"),fresh=cold.attempt("soft");expect(fresh).toEqual(next);
+        expect(next.eligibility.selected).toBe("MainProbe");expect(next.after.softHP).toBe(487);
+        expect(next.after.ammo).toBe(hardWeapon?3:4);expect(next.shotDelta.map(x=>x.weapon)).toEqual(["MainProbe"]);
+        const continuation:number[][]=[];
+        for(let i=0;i<60;i++){hot.step();cold.step();const a=hot.read(),b=cold.read();expect(a).toEqual(b);continuation.push([a.tick,a.hash,b.hash]);}
+        expect(hot.read().births).toEqual(paid.births);expect(cold.read().credits).toBe(880);
+        const finalHistory=new Replay(),coldHistory=new Replay();finalHistory.unserialize(hot.history());coldHistory.unserialize(cold.history());
+        expect(coldHistory.actionRecords).toEqual(finalHistory.actionRecords);
+        console.log("PHOBOS_ORDINARY_SECONDARY_HISTORY",JSON.stringify({label,at,hard,primary:next,continuation,records:history.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]})),finalRecords:finalHistory.actionRecords.map(r=>({tick:r.tick,player:r.playerId,type:r.actionType,data:[...r.data]}))}));
+    }finally{cold?.dispose();hot.dispose();}
+},25000);
