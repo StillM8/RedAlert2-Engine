@@ -34,6 +34,8 @@ export interface AresDegradeGeneralRules {
     /** Fraction at or below which a building stops degrading. Absent uses
      * ConditionYellow; authored zero deliberately allows complete loss. */
     percentage?: number;
+    /** Authored supported DamageDelay (minutes), converted to simulation ticks. */
+    damageDelayTicks?: number;
     /** Hit points lost per tick for a building that does not draw power. */
     amountNormal: number;
     /** Hit points lost per tick for a building that draws power. */
@@ -76,10 +78,21 @@ function parseNumber(value: string | string[] | undefined, defaultValue: number)
     return isPercent ? parsed / 100 : parsed;
 }
 
+/** Antares stores DamageDelay as a double, then casts minutes * 900 to
+ * a signed int. Unsupported values retain the existing standalone cadence. */
+function damageDelayTicks(raw: string | string[] | undefined): number | undefined {
+    if (typeof raw !== "string") return undefined;
+    const value = raw.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return undefined;
+    const ticks = Math.trunc(Number(value) * 900);
+    return ticks >= 1 && ticks <= 0x7fffffff ? ticks : undefined;
+}
+
 /** Parse the `[General]` degradation switches with Antares' defaults. */
 export function parseAresDegradeGeneralRules(section: IniSection): AresDegradeGeneralRules {
     const percentage = parseNumber(getValue(section, "Degrade.Percentage"), Number.NaN);
     return {
+        damageDelayTicks: damageDelayTicks(getValue(section, "DamageDelay")),
         enabled: parseBoolean(getValue(section, "Degrade.Enabled"), false),
         percentage: Number.isFinite(percentage) ? percentage : undefined,
         amountNormal: Math.max(0, Math.trunc(parseNumber(getValue(section, "Degrade.AmountNormal"), 0))),

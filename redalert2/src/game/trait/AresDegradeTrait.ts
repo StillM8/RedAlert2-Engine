@@ -15,29 +15,27 @@ import { Warhead } from "@/game/Warhead";
  * The behaviour is entirely opt-in: it only runs when
  * `[General]Degrade.Enabled` is yes, so a vanilla ruleset is unaffected.
  *
- * Antares uses a per-house DamageDelay timer. Retain this engine's existing
- * one-base-second pulse here; authored DamageDelay and per-house opt-outs
- * are outside this bounded ordinary degradation correction.
+ * A pulse starts after one whole interval of simulation time. Its phase is
+ * independent of power changes and lobby speed; no extra timer is saved.
  */
 export class AresDegradeTrait implements NotifyTick {
     private game: any;
     private general?: AresDegradeGeneralRules;
-    private ticksUntilNextCheck: number;
+    private readonly pulseTicks: number;
     private defaultPercentage: number;
     constructor(game: any, general: AresDegradeGeneralRules | undefined, defaultPercentage: number) {
         this.game = game;
         this.general = general;
         this.defaultPercentage = defaultPercentage;
-        this.ticksUntilNextCheck = GameSpeed.BASE_TICKS_PER_SECOND;
+        this.pulseTicks = general?.damageDelayTicks ?? GameSpeed.BASE_TICKS_PER_SECOND;
     }
     [NotifyTick.onTick](): void {
         if (!this.general?.enabled) {
             return;
         }
-        if (--this.ticksUntilNextCheck > 0) {
+        if ((this.game.currentTick + 1) % this.pulseTicks !== 0) {
             return;
         }
-        this.ticksUntilNextCheck = GameSpeed.BASE_TICKS_PER_SECOND;
         // Resolve C4 only if a live building actually needs degradation.
         // Never invent an attacker, detonate a spread or give a scored kill.
         let warhead: Warhead | undefined;

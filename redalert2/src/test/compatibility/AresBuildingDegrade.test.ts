@@ -32,6 +32,14 @@ describe("Antares degradation rules", () => {
         expect(rules.amountConsumer).toBe(1);
     });
 
+    test("reads finite decimal minute intervals without fixed-point rounding", () => {
+        for (const [value, ticks] of [[".02",18],[".04",36],[".033",29],["1",900],[".0167",15],["0.00222223",2]] as const)
+            expect(general({DamageDelay:value}).damageDelayTicks).toBe(ticks);
+        for (const value of ["","0","-0.1","0.0001","bad","2%","1e100","NaN","Infinity","0x10"])
+            expect(general({DamageDelay:value}).damageDelayTicks).toBeUndefined();
+        expect(general({}).damageDelayTicks).toBeUndefined();
+    });
+
     test("parses the global switches", () => {
         const rules = general({
             "Degrade.Enabled": "yes",

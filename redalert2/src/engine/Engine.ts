@@ -695,7 +695,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-country-ai-powerplants-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-naval-paid-ready-hold-v3"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-unload-wait-v1"));
-        crc.append(stringUtils.binaryStringToUint8Array("|ares-low-power-degrade-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-low-power-degrade-v2"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-repair-clock-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));

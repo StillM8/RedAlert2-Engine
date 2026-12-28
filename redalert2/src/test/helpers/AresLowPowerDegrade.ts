@@ -26,9 +26,13 @@ export type LowPowerDegradeProbe={
     shortGame?:boolean;
     c4Verses?:string;
     frailImmune?:boolean;
+    damageDelay?:string;
+    gameSpeed?:number;
+    untilTick?:number;
 };
 export function runLowPowerDegrade(o:LowPowerDegradeProbe={}){
-    const {mode="bounds",enabled,percentage,normal=9,consumer=17,frailPercentage,shortGame=false,c4Verses="100%",frailImmune=false}=o;
+    const {mode="bounds",enabled,percentage,normal=9,consumer=17,frailPercentage,shortGame=false,c4Verses="100%",frailImmune=false,
+        damageDelay,gameSpeed=5,untilTick=120}=o;
     const cfg=rules.clone(),ar=art.clone();
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.01
@@ -39,6 +43,7 @@ LowPowerPenaltyModifier=1
 MinLowPowerProductionSpeed=0.25
 MaxLowPowerProductionSpeed=0.9
 ${enabled===undefined?"":"Degrade.Enabled="+enabled}
+${damageDelay===undefined?"":"DamageDelay="+damageDelay}
 ${percentage===undefined?"":"Degrade.Percentage="+percentage}
 Degrade.AmountNormal=${normal}
 Degrade.AmountConsumer=${consumer}
@@ -186,7 +191,7 @@ ${mapRows.join("\n")}`);
     const modes=new GameModes(new IniFile("[Battle]\n0=Battle,Degrade,fixture.ini,standard,yes"),()=>cfg);
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,cfg,ar,new IniFile(),new IniFile(),[],71,1,
-        {gameSpeed:5,gameMode:0,credits:2000,unitCount:0,maxSlots:2,shortGame,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]} as any,
+        {gameSpeed,gameMode:0,credits:2000,unitCount:0,maxSlots:2,shortGame,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]} as any,
         modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
     const blue=game.getPlayerByName("Blue"),amber=game.getPlayerByName("Amber");
     game.init(blue);game.start();
@@ -257,7 +262,9 @@ ${mapRows.join("\n")}`);
             step(60);const afterLow=read();
             recovery={bankBefore,available,ready,placed,placedId,normal,afterNormal,sellRefund,afterSale,afterLow,queueSize:q.currentSize};
         }else{
-            for(const want of [14,15,30,45,60,75,90,105,120]){
+            const endpoints=[14,15,30,45,60,75,90,105,120].filter(t=>t<=untilTick);
+            if(!endpoints.includes(untilTick))endpoints.push(untilTick);
+            for(const want of endpoints){
                 while(game.currentTick<want && game.status!==GameStatus.Ended)tick();
                 samples.push(read());
                 if(game.status===GameStatus.Ended)break;
