@@ -1,4 +1,5 @@
-import {preflightOrdinaryPaidBuildingBuildupResume} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
+import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
+    validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
@@ -17,8 +18,8 @@ import { GameStatus } from '@/game/Game';
 import { GameSpeed } from '@/game/GameSpeed';
 import { EventDispatcher } from '@/util/event';
 import type { ActionRecord, HashCheckpoint } from './Replay';
-import { validateExtensionState } from "@/game/state/ExtensionStateSnapshot";
-import { restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
+import { captureExtensionState, validateExtensionState } from "@/game/state/ExtensionStateSnapshot";
+import { captureWorldState, restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
 
 export interface SoloResumeData {
     records: ActionRecord[];
@@ -62,6 +63,8 @@ export class SoloPlayTurnManager {
         resume?: SoloResumeData
     ) {
         if (resume) {
+            if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
+                validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
             if (game.campaignMode === true && game.soloCampaignSelection === true && resume.hashCheckpoints?.length) {
                 const hashes = this.resumeCampaignHashes = new Map<number, number>();
@@ -296,7 +299,8 @@ export class SoloPlayTurnManager {
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
-            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState);
+            preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
             if(this.resumeWorldState!==undefined){
                 preflightOrdinaryApproachMovement(this.game,this.resumeExtensionState);
                 preflightPaidInfantryExitProduction(this.game,this.resumeExtensionState);

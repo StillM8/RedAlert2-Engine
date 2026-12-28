@@ -689,7 +689,7 @@ export function restoreExtensionState(
     preflightPaidVehicleExitProduction(game,parsed,strict);
     preflightOrdinaryPaidOreUnloadProduction(game,parsed,strict);
     preflightOrdinaryPaidDepotRepairProduction(game,parsed,strict);
-    preflightOrdinaryPaidBuildingBuildupProduction(game,parsed,strict);
+    preflightOrdinaryPaidBuildingBuildupProduction(game,parsed,strict,()=>captureExtensionState(game));
     if (pendingSelections) {
         if (!strict || (options.pendingSelectionPolicy !== "solo-resume" && options.pendingSelectionPolicy !== "viewer"))
             throw Error("Pending solo campaign selections require an explicit solo resume or viewer inspection");

@@ -1169,7 +1169,8 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     preflightPaidInfantryExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightPaidVehicleExit(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     preflightOrdinaryPaidOreUnload(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
-    preflightOrdinaryPaidBuildingBuildup(parsed,game,resolveObject,(o,spawned)=>captureObject(o,game,spawned),objectKey,strict);
+    preflightOrdinaryPaidBuildingBuildup(parsed,game,resolveObject,(o,spawned)=>captureObject(o,game,spawned),objectKey,strict,
+        ()=>captureWorldState(game));
     const restoreOrdinaryPaidDepotRepair=prepareOrdinaryPaidDepotRepairRestore(parsed,game,resolveObject,o=>captureObject(o,game,true),objectKey,strict);
     const snapshotIds = new Set(
         [...parsed.objects, ...parsed.limboObjects].map((entry) => entry.id),
