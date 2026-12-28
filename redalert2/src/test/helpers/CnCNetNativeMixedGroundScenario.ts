@@ -82,6 +82,8 @@ export const fixtureBindings={
  format:'ra2-native-mixed-ordinary-ground-1',
  package:'Fixture Mixed Ground 1.0',map:'Native mixed ground',seed:77,
  recordedStart:{gameMode:4,uniqueIdCounter:0,seed:77,randomNext1:0,randomNext2:0,randomizerTable:Array(250).fill(0) as number[],gameSpeed:5},
+ // Independently observed B45 project startup fingerprint, not a native CRC or RNG value.
+ projectStart:{gameId:77,seedSequence:1,nextObjectId:8,hash:917382078},
  houses:[{stock:3,engine:1,name:'Blue'},{stock:2,engine:0,name:'Amber'}],
  types:[{nativeRtti:7,nativeHeap:42,name:'PLANT',engineIndex:1,ordinaryLandStructures:true}],
  // Engine ID 3 observed on the independently authored real B45 startup, never inferred from handle66051.
@@ -109,7 +111,7 @@ const foreign:Intent[]=[
  ...positive,{tick:70,player:'Amber',kind:'move',cell:[25,25]} // not the scout's owner
 ];
 const inputs=(mode:Mode)=>mode==='ordinary'?positive:mode==='placement-controls'?controls:foreign;
-export function makeWorld(){
+export function makeWorld(opts:{rulesPatch?:string;seed?:number;sequence?:number;mapBytes?:Uint8Array}={}){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 BuildSpeed=0.5
 MultipleFactory=1
@@ -150,10 +152,11 @@ BuildCat=Power
 Adjacent=8
 BaseNormal=yes
 Sight=4`));
+ if(opts.rulesPatch)cfg.mergeWith(new IniFile(opts.rulesPatch));
  const graphics=art.clone().mergeWith(new IniFile('[PLANT]\nFoundation=1x1\n[SCOUT]\n'));
- const game=GameFactory.create(new MapFile(VirtualFile.fromBytes(generated(),'spawnmap.ini')) as any,
+ const game=GameFactory.create(new MapFile(VirtualFile.fromBytes(opts.mapBytes??generated(),'spawnmap.ini')) as any,
   {getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false},cfg,graphics,
-  new IniFile(),new IniFile(),[],77,1,{gameMode:0,gameSpeed:5,credits:1000,unitCount:0,maxSlots:2,shortGame:false,cratesAppear:false,superWeapons:false,
+  new IniFile(),new IniFile(),[],opts.seed??77,opts.sequence??1,{gameMode:0,gameSpeed:5,credits:1000,unitCount:0,maxSlots:2,shortGame:false,cratesAppear:false,superWeapons:false,
     humanPlayers:[{name:'Amber',countryId:1,colorId:4,startPos:0,teamId:0},{name:'Blue',countryId:0,colorId:1,startPos:1,teamId:1}],aiPlayers:[]} as any,
   {getById:()=>({type:GameModeType.Battle})},true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
  const blue=game.getPlayerByName('Blue'),amber=game.getPlayerByName('Amber');game.init(blue);game.start();

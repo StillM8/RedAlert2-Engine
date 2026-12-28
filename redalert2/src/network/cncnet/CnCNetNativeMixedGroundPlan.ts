@@ -138,6 +138,11 @@ function ordinaryGroundTile(game:Game,c:Cell,ignored:readonly any[]=[]){
     return tile;
 }
 function verifyNativeMixedMover(b:MixedGroundBindings,game:Game){
+    // GameStatus.Started (avoid a runtime Game import in the plan-only CLI).
+    const mapInputs=[game.map.getTriggers?.(),game.map.getTags?.(),game.map.getCellTags?.()];
+    if(game.status!==1||game.gameOpts.cratesAppear!==false||game.gameOpts.superWeapons!==false||
+        mapInputs.some(a=>!Array.isArray(a)||a.length!==0))
+        throw new Error('Require a started plain project world without crates, superweapons or authored map triggers/tags.');
     const m=b.objects[0],player=game.getPlayerByName(m.playerName);
     const unit=game.world.hasObjectId(m.engineId)?game.getObjectById(m.engineId):undefined;
     const hp=unit?.healthTrait?.getHitPoints?.();
