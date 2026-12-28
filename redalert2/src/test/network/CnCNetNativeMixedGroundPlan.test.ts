@@ -135,6 +135,7 @@ test('native complete tape, startup, map, house, type, cell and mover identity c
  expect(()=>bind({...b,objects:[{...b.objects[0],startCell:{x:512,y:21}}]})).toThrow('startup cell');
  expect(()=>bind({...b,groundCells:[...b.groundCells,b.groundCells[0]]})).toThrow('duplicate');
  expect(()=>bind({...b,groundCells:[]})).toThrow('ground Move cells');
+ expect(()=>bind({...b,groundCells:[null as any]})).toThrow('Invalid, duplicate or overlapping');
  expect(()=>bind({...b,groundCells:[...b.groundCells,b.cells[0]]})).toThrow('overlapping');
  expect(()=>bind({...b,groundCells:b.groundCells.slice(1)})).toThrow('identified ordinary ground Move cell');
  const event=t.preview.find(o=>o.type===4)!;

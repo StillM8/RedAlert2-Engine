@@ -88,7 +88,7 @@ export function bindNativeMixedGround(setup:NativeSetup,timeline:NativeTimeline,
         throw new Error('Require independently verified ordinary ground Move cells.');
     const destinations=new Set<number>();
     for(const c of b.groundCells){
-        if(!validCell(c)||c.ordinaryGround!==true||destinations.has(cellKey(c))||identities.cells.has(cellKey(c)))
+        if(c?.ordinaryGround!==true||!validCell(c)||destinations.has(cellKey(c))||identities.cells.has(cellKey(c)))
             throw new Error('Invalid, duplicate or overlapping ordinary Move/Place cell.');
         destinations.add(cellKey(c));
     }
