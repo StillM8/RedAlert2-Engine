@@ -19,6 +19,7 @@ import { chromium } from "@playwright/test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { configureRetailCoreEconomyLobby,playRetailCoreEconomy } from "./playtest-core-economy";
 import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits } from "./playtest-mo-units";
 import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
 import { verifyRetailCampaign } from "./playtest-campaign";
@@ -44,6 +45,10 @@ const referenceMod = process.env.PLAYTEST_MOD_FIXTURE === "1";
 if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3.3.6")) throw new Error("PLAYTEST_MOD_FIXTURE requires an explicit owned RA2 or YR installation, not a mod install.");
 if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
+const coreEconomy = process.env.PLAYTEST_CORE_ECONOMY === "1";
+const noAudio = coreEconomy || process.env.PLAYTEST_NO_AUDIO === "1";
+if(coreEconomy && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile==="mo-3.3.6" || referenceMod || saveOutcome || campaign || process.env.PLAYTEST_STOCK_YR==="1"))
+    throw Error("Core economy qualification requires a separate owned stock RA2 or YR skirmish.");
 const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
 if ((process.env.PLAYTEST_MO_MAP || process.env.PLAYTEST_MO_GARRISON === "1") && !moUnits)
     throw new Error("MO map/garrison controls require the opt-in MO unit gate.");
@@ -63,6 +68,7 @@ const browser = await chromium.launch({
     executablePath: process.env.PLAYTEST_CHROME ?? "/usr/bin/chromium",
     args: [
         "--no-sandbox",
+        ...(noAudio ? ["--mute-audio"] : []),
         "--ignore-certificate-errors",
         "--use-gl=angle",
         "--use-angle=swiftshader",
@@ -72,13 +78,35 @@ const browser = await chromium.launch({
 let retail: Awaited<ReturnType<typeof startRetailSource>> | undefined;
 async function playtest() {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "block" });
+    const blockedExternal: string[] = [];
+    let silentMusicRouteHits = 0;
+    const verifyIsolation = () => {
+        if (blockedExternal.length) throw Error("Unexpected attempted off-origin traffic: " + blockedExternal.join(", "));
+    };
+    if(noAudio)await context.addInitScript(()=>{
+        // No actual media/audio playback in this simulation qualification.
+        HTMLMediaElement.prototype.play=()=>Promise.resolve();
+        AudioBufferSourceNode.prototype.start=()=>{};
+        AudioBufferSourceNode.prototype.stop=()=>{};
+        OscillatorNode.prototype.start=()=>{};
+        OscillatorNode.prototype.stop=()=>{};
+    });
     if (process.env.PLAYTEST_RETAIL_DIR) {
         const origin = new URL(gameUrl).origin;
-        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile, { moSkirmish:moUnits });
+        retail = await startRetailSource(process.env.PLAYTEST_RETAIL_DIR, origin, retailProfile, { moSkirmish:moUnits,noAudio });
         const source = retail.url;
         await context.route("**/*", async route => {
             const url = new URL(route.request().url());
-            if (url.origin !== origin && url.origin !== new URL(source).origin) return route.abort();
+            if (url.origin !== origin && url.origin !== new URL(source).origin) {
+                blockedExternal.push(url.origin + url.pathname);
+                return route.abort();
+            }
+            if (noAudio && url.origin === origin && url.pathname === "/src/engine/sound/GameMusic.ts") {
+                // Dev-harness-only presentation seam. Do not even create the
+                // music source/player or access soundtrack files.
+                silentMusicRouteHits++;
+                return route.fulfill({ contentType: "text/javascript", body: "export function createGameMusic(){return undefined;}" });
+            }
             if (url.origin === origin && url.pathname === "/config.ini") {
                 const response = await route.fetch({ maxRedirects: 0 });
                 if (!response.ok()) return route.abort();
@@ -87,6 +115,16 @@ async function playtest() {
                 return route.fulfill({ status: response.status(), contentType: "text/plain; charset=utf-8", body: ini.replace(/^gameResHttpBaseUrl=.*$/m, `gameResHttpBaseUrl=${source}`) });
             }
             return route.continue();
+        });
+        await context.routeWebSocket("**/*", socket => {
+            const url = new URL(socket.url());
+            const socketHttpOrigin = (url.protocol === "wss:" ? "https:" : "http:") + "//" + url.host;
+            // Development HMR is confined to the same local application.
+            if (socketHttpOrigin === origin) socket.connectToServer();
+            else {
+                blockedExternal.push(url.origin + url.pathname);
+                socket.close();
+            }
         });
     }
     const page = await context.newPage();
@@ -136,6 +174,10 @@ async function playtest() {
         throw new Error("Playtest stopped before match observation.");
     }
     console.log("the main menu is showing");
+    if(noAudio){
+        if(!silentMusicRouteHits)throw Error("Silent playtest requires the dev GameMusic module seam; no music reads may be qualified from a bundled app.");
+        console.log("Silent qualification: GameMusic source/player disabled, theme archives excluded, playback suppressed.");
+    }
     await dismissDialogs();
 
     if (campaign) {
@@ -146,6 +188,7 @@ async function playtest() {
             for (const message of errors.slice(-6)) console.error("  " + message.slice(0, 180));
             throw error;
         }
+        verifyIsolation();
         return;
     }
     // The Skirmish entry is drawn into the canvas, so the screen is reached
@@ -209,6 +252,7 @@ async function playtest() {
         if (process.env.PLAYTEST_PRIVATE_SHOTS) await page.screenshot({path: join(process.env.PLAYTEST_PRIVATE_SHOTS,"engine-lobby.png")});
     }
     if (moUnits) await configureMentalOmegaUnitsLobby(page);
+    if (coreEconomy) await configureRetailCoreEconomyLobby(page);
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     await page.evaluate(() => {
@@ -231,6 +275,7 @@ async function playtest() {
         }, undefined, {timeout:65_000});
         try { await playMentalOmegaUnits(page,pageErrors); }
         catch(error){ for(const message of errors.slice(-6)) console.error("  "+message.slice(0,180)); throw error; }
+        verifyIsolation();
         return;
     }
     if (process.env.PLAYTEST_RETAIL_DIR) {
@@ -250,6 +295,29 @@ async function playtest() {
         console.log("retail runtime: " + JSON.stringify(runtime));
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
+    if(coreEconomy){
+        try { await playRetailCoreEconomy(page,pageErrors);verifyIsolation(); }
+        catch(error){
+            const state=await page.evaluate(()=>{
+                const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+                if(!g||!p)return {live:false,screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,
+                    score:document.querySelector(".game-result")?.textContent};
+                return {tick:g.currentTick,status:g.status,credits:p.credits,defeated:p.defeated,
+                    objects:p.getOwnedObjects(true).map((o:any)=>({id:o.id,name:o.name,spawned:o.isSpawned,destroyed:o.isDestroyed,
+                        point:o.tile?[o.tile.rx,o.tile.ry]:null,hp:o.healthTrait?.getHitPoints(),
+                        tasks:o.unitOrderTrait?.getTasks().map((t:any)=>t.constructor.name),
+                        cargo:o.harvesterTrait?.getStoredTiberium()})),
+                    records:d.gameScreen?.replay?.actionRecords?.slice(-12).map((r:any)=>({type:r.actionType,tick:r.tick,player:r.playerId})),
+                    queues:p.production.getAllQueues().map((q:any)=>{const i=q?.getFirst?.();return {type:q.type,status:q?.status,
+                        item:i&&{name:i.rules?.name,progress:i.progress,paid:i.creditsSpent,price:i.creditsEach}};}),
+                    sidebar:d.gameScreen?.playerUi?.sidebarModel?.tabs?.flatMap((t:any)=>t.items).map((i:any)=>({name:i.target?.rules?.name,disabled:i.disabled}))};
+            }).catch(()=>({live:false}));
+            console.error("CORE failed live state: "+JSON.stringify(state));
+            for(const text of errors.slice(-8))console.error(text.slice(0,300));
+            throw error;
+        }
+        return;
+    }
 
     if (saveOutcome) {
         // Separate acceptance criterion: do not spend two minutes re-proving AI
@@ -302,6 +370,7 @@ async function playtest() {
         if (failures.length) throw new Error("Skirmish did not qualify: " + failures.join(" "));
         console.log("PASS: live simulation advanced and one AI both constructed and produced a unit.");
     }
+    verifyIsolation();
 }
 try {
     await playtest();

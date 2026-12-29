@@ -28,14 +28,14 @@ const profiles = {
     },
 } satisfies Record<RetailProfile, { required: string[]; optional: string[] }>;
 
-export async function startRetailSource(root: string, appOrigin: string, profile: RetailProfile = 'ra2', options: { moSkirmish?: boolean } = {}) {
+export async function startRetailSource(root: string, appOrigin: string, profile: RetailProfile = 'ra2', options: { moSkirmish?: boolean; noAudio?: boolean } = {}) {
     if (profile !== 'ra2' && profile !== 'yr' && profile !== 'mo-3.3.6') throw new Error('Retail profile must be exactly ra2, yr or mo-3.3.6.');
     if (options.moSkirmish && profile !== 'mo-3.3.6') throw new Error('MO multiplayer resources require the explicit owned MO profile.');
     const origin = new URL(appOrigin);
     if (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname))
         throw new Error('A local retail source requires a loopback game URL.');
     const { required, optional } = profiles[profile];
-    const allowed = new Set([...required, ...optional]);
+    const allowed = new Set([...required, ...optional.filter(name => !options.noAudio || !/^theme.*\.mix$/i.test(name))]);
     const seen = new Set<string>();
     const files = new Map<string, { path: string; dev: bigint; ino: bigint; size: bigint }>();
     for (const entry of await readdir(root, { withFileTypes: true })) {

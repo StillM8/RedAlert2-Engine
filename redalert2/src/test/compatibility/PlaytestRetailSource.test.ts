@@ -184,3 +184,23 @@ test('MO multiplayer source is separately opt-in and keeps distinct catalog map 
         } finally { await source.close(); }
     } finally { await rm(root,{recursive:true,force:true}); }
 });
+
+test('silent owned-data playtests never advertise or serve optional soundtrack archives',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'silent-retail-fixture-'));
+    try{
+        for(const name of [...base,...baseExtras,...expansion,...expansionExtras])
+            await writeFile(join(root,name),'authored test marker: '+name);
+        for(const profile of ['ra2','yr'] as const){
+            const source=await startRetailSource(root,origin,profile,{noAudio:true});
+            try{
+                const get=(file:string)=>fetch(source.url+'/'+file,{headers:{Origin:origin}});
+                const manifest=await (await get('manifest.json')).json();
+                expect(manifest.files).toEqual([...base,'maps01.mix','maps02.mix',
+                    ...(profile==='yr'?[...expansion,'mapsmd03.mix']:[])].sort());
+                expect((await get('theme.mix')).status).toBe(404);
+                expect((await get('thememd.mix')).status).toBe(404);
+                expect((await get('ra2.mix')).status).toBe(200);
+            }finally{await source.close();}
+        }
+    }finally{await rm(root,{recursive:true,force:true});}
+});

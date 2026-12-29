@@ -67,15 +67,18 @@ export async function configureMentalOmegaUnitsLobby(page: Page) {
     return setup;
 }
 
-async function clickCameo(page: Page, name: string) {
+export async function clickCameo(page: Page, name: string) {
     const point = await page.evaluate(name => (window as any).__ra2debug.helpers.getSidebarTechnoClickPointByName(name), name);
-    await clickLogicalViewportPoint(page, point);
+    return clickLogicalViewportPoint(page, point);
 }
 
-async function buildOwnedStructure(page: Page, name: string, yardId: number) {
+export async function buildOwnedStructure(page: Page, name: string, yardId: number) {
     const offered = await page.waitForFunction(({name,type}) => {
-        const d = (window as any).__ra2debug, g = d.game, p = d.localPlayer;
-        if (p.defeated) throw Error("Player lost while preparing " + name);
+        const d = (window as any).__ra2debug, g = d?.game, p = d?.localPlayer;
+        if (!g || !p || p.defeated || g.status===2) return {failed:"Match not live while preparing "+name,
+            tick:g?.currentTick,screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,
+            score:document.querySelector(".game-result")?.textContent};
+
         const r = g.rules.getObject(name, type);
         const items = d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t: any) => t.items);
         if (!items.some((i: any) => !i.disabled && i.target?.rules?.name === name)) return false;
@@ -83,10 +86,32 @@ async function buildOwnedStructure(page: Page, name: string, yardId: number) {
         return { beforeCredits:p.credits, tick:g.currentTick, rulesCost:r.cost,
             previous:p.getOwnedObjects().map((o:any)=>o.id), actionCount:d.gameScreen.replay.actionRecords.length };
     }, {name,type:ObjectType.Building}, wait);
-    const before = await offered.jsonValue() as {beforeCredits:number;tick:number;rulesCost:number;previous:number[];actionCount:number};
-    await clickCameo(page,name);
+    const before = await offered.jsonValue() as {beforeCredits:number;tick:number;rulesCost:number;previous:number[];actionCount:number;failed?:string};
+    if(before.failed)throw Error(JSON.stringify(before));
+    console.log("Owned structure offered",JSON.stringify({name,tick:before.tick,cost:before.rulesCost,credits:before.beforeCredits}));
+    const pointer = await clickCameo(page,name);
+    // Do not silently wait for completion if a physical click did not queue
+    // the expected building or the live match ended. Verify the ordinary
+    // recorded command and its actual queue item before the longer build wait.
+    const admission = await page.waitForFunction(({name,building,queueAction,actionCount})=>{
+        const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+        if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live after cameo click",tick:g?.currentTick,
+            screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,score:document.querySelector(".game-result")?.textContent};
+        const records=d.gameScreen.replay.actionRecords.slice(actionCount).filter((r:any)=>r.actionType===queueAction);
+        if(!records.length)return false;
+        const q=p.production.getQueueForObject(g.rules.getObject(name,building)),item=q.getFirst();
+        if(item?.rules?.name!==name)return {failed:"Recorded queue update did not admit expected "+name,tick:g.currentTick,
+            expected:name,actual:item?.rules?.name??null,status:q.status};
+        return {tick:g.currentTick,status:q.status,name:item.rules.name,cost:item.creditsEach};
+    },{name,building:ObjectType.Building,queueAction:ActionType.UpdateQueue,actionCount:before.actionCount},{timeout:15_000,polling:50});
+    const queued=await admission.jsonValue();
+    console.log("Owned structure cameo admitted",JSON.stringify({name,pointer,queued}));
+    if((queued as any).failed)throw Error(JSON.stringify(queued));
     const ready = await page.waitForFunction(({name,ready,building,queueAction,actionCount}) => {
-        const d=(window as any).__ra2debug,p=d.localPlayer,g=d.game,r=g.rules.getObject(name,building);
+        const d=(window as any).__ra2debug,p=d?.localPlayer,g=d?.game;
+        if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while producing "+name,tick:g?.currentTick,
+            screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,score:document.querySelector(".game-result")?.textContent};
+        const r=g.rules.getObject(name,building);
         const q=p.production.getQueueForObject(r), i=q.getFirst();
         if(q.status!==ready||i?.rules?.name!==name) return false;
         if(i.progress!==1||i.creditsSpent!==i.creditsEach||i.creditsEach<=0||
@@ -95,6 +120,8 @@ async function buildOwnedStructure(page: Page, name: string, yardId: number) {
         return {tick:g.currentTick,paid:i.creditsSpent,credits:p.credits};
     },{name,ready:QueueStatus.Ready,building:ObjectType.Building,queueAction:ActionType.UpdateQueue,actionCount:before.actionCount},wait);
     const payment = await ready.jsonValue();
+    if((payment as any).failed)throw Error(JSON.stringify(payment));
+    console.log("Owned structure paid and ready",JSON.stringify({name,payment}));
     const placement = await page.evaluate(({name,yardId}) => {
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer, yard=g.getObjectById(yardId);
         const worker=g.getConstructionWorker(p);
@@ -117,7 +144,7 @@ async function buildOwnedStructure(page: Page, name: string, yardId: number) {
         return {id:b.id,tick:g.currentTick,rx:b.tile.rx,ry:b.tile.ry};
     },{name,before,placement,action:ActionType.PlaceBuilding},wait);
     const result={name,offered:before.tick,cost:before.rulesCost,payment,placement,object:await placed.jsonValue()};
-    console.log("MO structure built and placed:",JSON.stringify(result)); return result;
+    console.log("Owned structure built and placed:",JSON.stringify(result)); return result;
 }
 
 export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
