@@ -1,0 +1,26 @@
+import { expect, test } from "bun:test";
+import { runAresSimpleDeployDir, type SimpleDeployDirCase } from "../helpers/AresSimpleDeployDirScenario";
+
+const cases: readonly SimpleDeployDirCase[] = [
+    "omitted", "direction-no-animation", "direction-empty-animation", "direction-animation", "direction-land-control",
+];
+for (const mode of cases) test("ordinary Ares simple deploy direction: "+mode, () => {
+    const result = runAresSimpleDeployDir(mode);
+    const {before,deployed,undeployed,events,denials}=result;
+    expect(denials).toEqual([]);
+    expect([before.deployed,deployed.deployed,undeployed.deployed]).toEqual([false,true,false]);
+    expect([deployed.id,undeployed.id]).toEqual([before.id,before.id]);
+    expect([deployed.tile,undeployed.tile]).toEqual([before.tile,before.tile]);
+    expect([deployed.owner,undeployed.owner]).toEqual([before.owner,before.owner]);
+    expect([deployed.health,undeployed.health]).toEqual([before.health,before.health]);
+    expect([deployed.spawned,undeployed.spawned]).toEqual([true,true]);
+    expect(events.map(e=>[e.id,e.type])).toEqual([[before.id,"deploy"],[before.id,"undeploy"]]);
+    expect(events[1].tick).toBeGreaterThan(events[0].tick);
+    // The animation-authored and DeployToLand-tagged controls retain the
+    // existing engine's direction semantics; the latter is a ground tag
+    // control, NOT a landing or native animation qualification.
+    const expected = mode==="direction-animation" || mode==="direction-land-control" ? 0 : before.direction;
+    expect([events[0].facing,deployed.direction,events[1].facing,undeployed.direction])
+        .toEqual([expected,expected,expected,expected]);
+    expect(runAresSimpleDeployDir(mode)).toEqual(result);
+},30000);
