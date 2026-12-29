@@ -29,6 +29,7 @@ import { verifySaveResumeAndOutcome } from "./playtest-save-outcome";
 import { installReferenceMod, verifyRestoredReference, verifyReferenceInMatch, type Baseline } from "./playtest-reference-mod";
 import { EngineType } from "../src/engine/EngineType";
 import { ObjectType } from "../src/engine/type/ObjectType";
+import { configureOwnedNavalLobby,playOwnedNaval } from "./playtest-owned-naval";
 import { assessSkirmish, type SkirmishSample } from "./skirmish-evidence";
 
 const gameUrl = process.env.PLAYTEST_URL ?? "http://127.0.0.1:4000/";
@@ -47,7 +48,10 @@ if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3
 if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
 const coreEconomy = process.env.PLAYTEST_CORE_ECONOMY === "1";
-const noAudio = coreEconomy || process.env.PLAYTEST_NO_AUDIO === "1";
+const ownedNaval = process.env.PLAYTEST_OWNED_NAVAL === "1";
+const noAudio = coreEconomy || ownedNaval || process.env.PLAYTEST_NO_AUDIO === "1";
+if(ownedNaval&&(!process.env.PLAYTEST_RETAIL_DIR||retailProfile==="mo-3.3.6"||coreEconomy||referenceMod||saveOutcome||campaign||process.env.PLAYTEST_STOCK_YR==="1"||process.env.PLAYTEST_MO_UNITS==="1"))
+    throw Error("Owned naval qualification requires its separate owned stock RA2 or YR skirmish.");
 if(coreEconomy && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile==="mo-3.3.6" || referenceMod || saveOutcome || campaign || process.env.PLAYTEST_STOCK_YR==="1"))
     throw Error("Core economy qualification requires a separate owned stock RA2 or YR skirmish.");
 const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
@@ -261,6 +265,7 @@ async function playtest() {
     }
     if (moUnits) await configureMentalOmegaUnitsLobby(page);
     if (coreEconomy) await configureRetailCoreEconomyLobby(page);
+    if (ownedNaval) await configureOwnedNavalLobby(page,retailProfile as "ra2"|"yr");
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     if(moViewport)await prepareOwnedViewportPointer(page);
@@ -317,6 +322,21 @@ async function playtest() {
         console.log("retail runtime: " + JSON.stringify(runtime));
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
+    if(ownedNaval){
+        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr");verifyIsolation();}
+        catch(error){
+            const state=await page.evaluate(()=>{
+                const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+                if(!g||!p)return {live:false,outcome:(window as any).__ra2OwnedNavalOutcome};
+                return {tick:g.currentTick,status:g.status,credits:p.credits,defeated:p.defeated,objects:p.getOwnedObjects(true).map((o:any)=>({
+                    id:o.id,name:o.name,spawned:o.isSpawned,destroyed:o.isDestroyed,point:o.tile?[o.tile.rx,o.tile.ry]:null,
+                    hp:o.healthTrait?.getHitPoints(),terrain:o.tile?.terrainType,task:o.unitOrderTrait?.getCurrentTask()?.constructor.name})),
+                    records:d.gameScreen?.replay?.actionRecords?.length,outcome:(window as any).__ra2OwnedNavalOutcome};
+            }).catch(()=>({live:false}));
+            console.error("NAVAL failed live state: "+JSON.stringify(state));
+            for(const text of errors.slice(-8))console.error(text.slice(0,300));throw error;
+        }return;
+    }
     if(coreEconomy){
         try { await playRetailCoreEconomy(page,pageErrors);verifyIsolation(); }
         catch(error){
