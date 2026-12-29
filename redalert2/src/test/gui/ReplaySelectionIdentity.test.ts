@@ -3,6 +3,8 @@ import { ReplaySelScreen } from "@/gui/screen/replay/ReplaySelScreen";
 import { Engine } from "@/engine/Engine";
 import { Replay } from "@/network/gamestate/Replay";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
+import { version as appVersion } from "@/version";
+import { blockedExitIdentityBefore, blockedExitIdentityAfter } from "../helpers/BlockedInfantryExitIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
 const opts={mapName:"map.map",mapTitle:"Map",mapDigest:"aabbccdd",humanPlayers:[{name:"Player",countryId:0}],aiPlayers:[{difficulty:2}]};
@@ -36,6 +38,22 @@ test("new marked recording cannot fall back to a matching shell when the graph c
         for(const id of [prepared,shell]){
             const f=selector(create(true,id));await f.scr.loadSelectedReplay();
             expect(f.routes).toHaveLength(0);expect(f.dialogs).toEqual(["GUI:ReplayModMismatch"]);
+        }
+        expect(calls()).toBe(2);
+    });
+});
+test("marked same-version replays from before ordinary blocked infantry retry are fenced",async()=>{
+    await withIdentity(blockedExitIdentityAfter,async calls=>{
+        for(const matching of [false,true]){
+            const identity=matching?blockedExitIdentityAfter:blockedExitIdentityBefore;
+            const r=create(true,identity);r.engineVersion=appVersion;
+            const f=selector(r);f.scr.engineVersion=appVersion;
+            expect(await new Replay().parseHeader(r.serialize())).toMatchObject({engineVersion:appVersion,modHash:identity});
+            await f.scr.loadSelectedReplay();
+            expect(f.routes).toHaveLength(matching?1:0);
+            expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
+            expect(f.errors).toEqual([]);
+            if(matching)expect(f.routes[0].replay.modHash).toBe(blockedExitIdentityAfter);
         }
         expect(calls()).toBe(2);
     });
