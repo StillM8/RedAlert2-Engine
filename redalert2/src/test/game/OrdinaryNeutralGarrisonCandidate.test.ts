@@ -9,6 +9,10 @@ import { MoveState,CollisionState,MoveResult } from "@/game/gameobject/trait/Mov
 import { FootLocomotor } from "@/game/gameobject/locomotor/FootLocomotor";
 import { supportedEasyNeutralGarrisonInside,type EasyNeutralGarrisonOrigin } from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonCheckpoint";
 import { supportedExplicitInsidePath } from "@/game/gameobject/task/PlayerGroundTransportCheckpoint";
+import { offersPlayerNeutralGarrison } from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
+import { offersEasyNeutralGarrison } from "@/game/state/OrdinaryEasyNeutralGarrisonPreflight";
+import { offersOrdinaryPaidOreGather } from "@/game/state/OrdinaryPaidOreGatherPreflight";
+import { ORDINARY_PAID_ORE_GATHER_TASK } from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherType";
 
 type Scenario=ReturnType<typeof fixture>;
 type Checkpoint=ReturnType<Scenario["save"]>;
@@ -191,6 +195,7 @@ function qualify(mode:GarrisonCase){
             negativePrewrite(mode,mid,after,first,before);
             verifyEarlyEasyDescriptorGuards(mid);
             verifyRetainedEasyCancellationNegative(first);
+            verifyExclusiveEasyRawOffers(first);
             verifyActualViewer(mode,first);
             verifyActualViewer(mode,mid);
         }
@@ -262,6 +267,56 @@ function verifyRetainedEasyCancellationNegative(cp:Checkpoint){
         }
     }finally{direct.dispose();}
     console.log("AUTHORED_GARRISON_EASY_RETAINED_NEGATIVE "+JSON.stringify({tick:cp.actual.tick,outcomes}));
+}
+/** Different qualified roles have disjoint actual lobby/history proofs.
+ * Never manufacture a joint live Easy/human/paid task. Use only malformed
+ * competing raw marker strings in a rejection copy of the genuine first
+ * Easy checkpoint, with fresh unmodified worlds and early callback receipts. */
+function verifyExclusiveEasyRawOffers(cp:Checkpoint){
+    const humanType=typedPair("human-neutral")[0],paidType=ORDINARY_PAID_ORE_GATHER_TASK;
+    const easyCompeting="Cannot restore competing ordinary Easy neutral garrison and another ordinary persistence checkpoint kind";
+    const oldCompeting="Cannot restore competing ordinary neutral garrison and initial paid ore gather checkpoint kinds";
+    const cases=[{label:"Easy and human raw offer",foreign:[humanType],human:true,paid:false,error:easyCompeting},
+        {label:"Easy and paid raw offer",foreign:[paidType],human:false,paid:true,error:easyCompeting},
+        {label:"three competing raw kinds",foreign:[humanType,paidType],human:true,paid:true,error:oldCompeting}];
+    const outcomes:any[]=[];
+    const offered=(entry:typeof cases[number])=>{
+        const r=replayCopy(cp),parts=checkpointParts(r,cp);
+        expect(r.actionRecords).toEqual([]);expect(offersEasyNeutralGarrison(r.worldState,true)).toBe(true);
+        expect(offersPlayerNeutralGarrison(r.worldState,true)).toBe(false);expect(offersOrdinaryPaidOreGather(r.worldState,true)).toBe(false);
+        // Rejection-only type strings in a known raw task-bearing field.
+        // They have no actor, binding, origin, queue or executable Task.
+        for(const type of entry.foreign)parts.p.children.push({type,children:[]});
+        expect(offersEasyNeutralGarrison(r.worldState,true)).toBe(true);
+        expect(offersPlayerNeutralGarrison(r.worldState,true)).toBe(entry.human);
+        expect(offersOrdinaryPaidOreGather(r.worldState,true)).toBe(entry.paid);
+        return r;
+    };
+    const fresh=fixture("easy-neutral");
+    try{
+        const before=canonicalNoWrite(fresh.read());expect(before.tick).toBe(0);
+        expect(offersEasyNeutralGarrison(before.world,true)).toBe(false);
+        expect(offersPlayerNeutralGarrison(before.world,true)).toBe(false);expect(offersOrdinaryPaidOreGather(before.world,true)).toBe(false);
+        for(const entry of cases){
+            const bad=offered(entry);let error:string|undefined;try{fresh.restoreDirectWorld(bad.worldState);}catch(e){error=rejectedError(e);}
+            expect(error,entry.label).toBe(entry.error);expect(fresh.restoreCalls).toEqual({world:0,extension:0});
+            expect(canonicalNoWrite(fresh.read())).toEqual(before);
+            outcomes.push({label:entry.label,route:"direct-fresh",tick:0,error,preCallbacks:0,noWrite:true});
+        }
+    }finally{fresh.dispose();}
+    for(const viewer of [false,true])for(const entry of cases){
+        const bad=offered(entry);let early:any,error:string|undefined;
+        let unexpected:Scenario|undefined;
+        try{
+            try{unexpected=fixture("easy-neutral",bad,false,r=>early=r,viewer,false,true);}catch(e){error=rejectedError(e);}
+            expect(error,entry.label).toBe(entry.error);expect(unexpected).toBeUndefined();
+            check(early,"actual competing Easy raw offer rejected before catch-up");
+            expect(early.before.tick).toBe(0);expect(early.calls).toEqual({world:0,extension:0});
+            expect(canonicalNoWrite(early.after)).toEqual(canonicalNoWrite(early.before));
+            outcomes.push({label:entry.label,route:viewer?"viewer":"solo",tick:0,error,preCallbacks:0,noWrite:true});
+        }finally{unexpected?.dispose();}
+    }
+    console.log("AUTHORED_GARRISON_EASY_EXCLUSIVE_RAW_NEGATIVE "+JSON.stringify({actualSourceFrontier:cp.actual.tick,outcomes}));
 }
 function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,first:Checkpoint,before:Checkpoint){
     const roles=typedPair(mode);
