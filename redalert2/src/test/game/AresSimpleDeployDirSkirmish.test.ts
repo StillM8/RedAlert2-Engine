@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { runAresSimpleDeployDir, runAresSimpleDeployDirConversion, type SimpleDeployDirCase } from "../helpers/AresSimpleDeployDirScenario";
+import { runAresSimpleDeployDir, runAresSimpleDeployDirConversion, runAresSimpleDeployDirCheckpoint, type SimpleDeployDirCase } from "../helpers/AresSimpleDeployDirScenario";
 
 const cases: readonly SimpleDeployDirCase[] = [
     "omitted", "direction-no-animation", "direction-empty-animation", "direction-animation", "direction-land-control",
@@ -56,3 +56,14 @@ test("Ares direction gate is derived only from the explicit simple unanimated ca
     for (const dir of ["-1","8","1.5","malformed"])
         expect(parse({IsSimpleDeployer:"yes",DeployDir:dir})).toBeUndefined();
 });
+
+for(const mode of ["direction-no-animation","direction-empty-animation"] as const)
+    test("ordinary Ares strict detached world checkpoint: "+mode,()=>{
+        const r=runAresSimpleDeployDirCheckpoint(mode);
+        expect([r.before.deployed,r.deployed.deployed,r.displaced.deployed,r.after.deployed]).toEqual([false,true,false,false]);
+        expect([r.before.direction,r.deployed.direction,r.displaced.direction,r.after.direction]).toEqual([270,270,270,270]);
+        expect([r.deployed.id,r.displaced.id,r.after.id]).toEqual([r.before.id,r.before.id,r.before.id]);
+        expect(r.events.map(e=>[e.type,e.direction])).toEqual([["deploy",270],["undeploy",270]]);
+        expect(r.restoredEvents).toEqual([r.events[1]]);
+        expect(r.exactWholeSnapshots).toBe(true);expect(r.strictRestoreCalls).toBe(3);expect(r.settledComparisons).toBe(20);
+    },30000);

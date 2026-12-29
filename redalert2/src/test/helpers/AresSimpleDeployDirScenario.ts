@@ -1,3 +1,5 @@
+import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
+import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { IniFile } from "@/data/IniFile";
 import { MapFile } from "@/data/MapFile";
 import { EventType } from "@/game/event/EventType";
@@ -181,4 +183,80 @@ export function runAresSimpleDeployDirConversion() {
             after:{id:form.id,name:form.name,direction:form.direction,owner:form.owner.name,
                 tile:[form.tile.rx,form.tile.ry],hp:form.healthTrait.getHitPoints(),purchaseValue:form.purchaseValue}};
     } finally {turns.dispose();game.dispose();}
+}
+
+// Direct canonical strict same-content snapshot restore only; no save/replay
+// admission claim. The target world genuinely remains undeployed at the
+// deployed frontier. No test direction, trait, task or clock injection.
+export function runAresSimpleDeployDirCheckpoint(mode: "direction-no-animation" | "direction-empty-animation") {
+    const a=startScenario(mode), b=startScenario(mode);
+    try {
+        const bind=(s:ReturnType<typeof startScenario>)=>{
+            const unit=s.local.getOwnedObjects(true).find(o=>o.name==="TURNPROBE") as any;
+            if(!unit?.deployerTrait || !unit.isVehicle() || !unit.isSpawned) throw Error("Checkpoint actor missing");
+            const events:Array<{id:number;tick:number;type:string;direction:number}>=[];
+            const denials:number[]=[];
+            s.game.events.subscribe(EventType.UnitDeployUndeploy,(e:any)=>{
+                if(e.unit===unit)events.push({id:unit.id,tick:s.game.currentTick,type:e.deployType,direction:unit.direction});
+            });
+            s.game.events.subscribe(EventType.DeployNotAllowed,(e:any)=>{if(e.target===unit)denials.push(s.game.currentTick);});
+            const row=()=>{
+                if(s.game.world.getObjectById(unit.id)!==unit || !s.local.getOwnedObjects(true).includes(unit))
+                    throw Error("Checkpoint live actor identity changed");
+                return {id:unit.id,type:unit.name,owner:unit.owner.name,tile:[unit.tile.rx,unit.tile.ry],
+                    health:unit.healthTrait.getHitPoints(),direction:unit.direction,deployed:unit.deployerTrait.isDeployed(),
+                    spawned:unit.isSpawned,tick:s.game.currentTick,hash:s.game.getHash()};
+            };
+            const capture=()=>JSON.stringify({world:captureWorldState(s.game),extension:captureExtensionState(s.game)});
+            const restore=(wire:string)=>{
+                const snapshot=JSON.parse(wire);
+                restoreWorldState(s.game,snapshot.world,{strict:true,createObject:(type,name)=>s.game.createObject(type,name),
+                    spawnObject:(obj,tile)=>s.game.restoreSpawnedObject(obj,tile),unspawnObject:obj=>s.game.restoreUnspawnedObject(obj)});
+                restoreExtensionState(s.game,snapshot.extension,{strict:true,superWeaponWorld:s.game});
+            };
+            return {...s,unit,events,denials,row,capture,restore,
+                step:()=>s.turns.doGameTurn(s.game.currentTick*s.turns.getTurnMillis()),
+                deploy:()=>s.actions.orderUnits([unit.id],OrderType.DeploySelected)};
+        };
+        const live=bind(a),cold=bind(b);
+        const step=()=>{live.step();cold.step();};
+        const check=(condition:unknown,message:string)=>{if(!condition)throw Error(message);};
+        const same=(x:unknown,y:unknown,message:string)=>check(JSON.stringify(x)===JSON.stringify(y),message);
+        const capturePair=()=>{const wire=live.capture();same(cold.capture(),wire,"Unnormalized world/extension mismatch");return wire;};
+        const verifyWire=(wire:string,id:number,deployed:boolean)=>{
+            const snapshot=JSON.parse(wire), objects=snapshot.world.objects.filter((o:any)=>o.id===id);
+            check(objects.length===1,"Checkpoint serialized actor missing or duplicated");
+            check(objects[0].core.direction===270,"Checkpoint serialized direction mismatch");
+            const traits=objects[0].traits.filter((t:any)=>t.key==="DeployerTrait");
+            check(traits.length===1&&traits[0].state.version===1&&traits[0].state.deployed===deployed,"Checkpoint serialized deployer mismatch");
+        };
+        for(let i=0;i<5;i++)step();
+        const before=live.row();
+        check(before.direction===270&&!before.deployed&&before.spawned,"Checkpoint starting state mismatch");
+        same(cold.row(),before,"Independent checkpoint actor mismatch");
+        const beforeWire=capturePair();verifyWire(beforeWire,before.id,false);
+        cold.restore(beforeWire);capturePair();same(cold.row(),before,"Undeployed strict restore mismatch");
+        live.deploy();
+        for(let i=0;i<100&&live.events.length<1;i++)step();
+        check(live.events.length===1&&cold.events.length===0,"Checkpoint real deploy event missing");
+        for(let i=0;i<5;i++)step();
+        const deployed=live.row(), displaced=cold.row();
+        check(deployed.deployed&&deployed.direction===270&&!displaced.deployed&&displaced.direction===270&&
+            deployed.tick===displaced.tick,"Checkpoint actual same-tick displacement mismatch");
+        const deployedWire=live.capture();verifyWire(deployedWire,before.id,true);
+        cold.restore(deployedWire);capturePair();same(cold.row(),deployed,"Deployed strict restore mismatch");
+        cold.restore(deployedWire);capturePair();same(cold.row(),deployed,"Repeated strict restore mismatch");
+        live.deploy();cold.deploy();
+        for(let i=0;i<100&&live.events.length<2;i++){step();capturePair();same(cold.row(),live.row(),"Continuation actor mismatch");}
+        check(live.events.length===2&&cold.events.length===1,"Checkpoint real continuation event mismatch");
+        same(cold.events[0],live.events[1],"Checkpoint undeploy event mismatch");
+        for(let i=0;i<20;i++){step();capturePair();same(cold.row(),live.row(),"Settled continuation actor mismatch");}
+        const after=live.row(),afterWire=capturePair();verifyWire(afterWire,before.id,false);
+        check(!after.deployed&&after.direction===270&&after.spawned&&after.id===before.id&&after.type===before.type&&
+            after.owner===before.owner&&after.health===before.health,"Checkpoint undeployed identity mismatch");
+        same(after.tile,before.tile,"Checkpoint tile changed");
+        same(live.denials,[],"Live checkpoint deploy denial");same(cold.denials,[],"Restored checkpoint deploy denial");
+        return {before,deployed,displaced,after,events:live.events,restoredEvents:cold.events,
+            exactWholeSnapshots:true,strictRestoreCalls:3,settledComparisons:20};
+    } finally {a.turns.dispose();a.game.dispose();b.turns.dispose();b.game.dispose();}
 }
