@@ -1,7 +1,7 @@
 import { IniFile } from "@/data/IniFile";
 import type { IniSection } from "@/data/IniSection";
 import { parseAresCampaignButtons } from "./CampaignButtonModel";
-import { resolveCampaignLabel } from "./CampaignCsfResolver";
+import { resolveCampaignLabel, isUnresolvedCampaignTextLabel } from "./CampaignCsfResolver";
 import {
     VANILLA_CAMPAIGN_FALLBACKS,
     type CampaignCatalog,
@@ -248,10 +248,11 @@ function findMissionSection(documents: CampaignSourceDocument[], scenario: strin
     return undefined;
 }
 
-function parseMission(
+export function parseCampaignMission(
     documents: CampaignSourceDocument[],
     scenario: string | undefined,
     strings?: CampaignStringResolver,
+    loadingBriefing = false,
 ): CampaignMissionDefinition | undefined {
     if (!scenario) {
         return undefined;
@@ -260,15 +261,18 @@ function parseMission(
     if (!found) {
         return undefined;
     }
-    const briefingValue = valueOf(found.section, ["Briefing", "LSLoadBriefing"]);
+    const briefingValue = valueOf(found.section, loadingBriefing ? ["LSLoadBriefing", "Briefing"] : ["Briefing", "LSLoadBriefing"]);
+    let briefing = briefingValue.found ? resolveCampaignLabel(briefingValue.value, briefingValue.value ?? "", strings) : undefined;
+    if (loadingBriefing && briefing && isUnresolvedCampaignTextLabel(briefing)) {
+        const general = valueOf(found.section, ["Briefing"]);
+        if (general.found) briefing = resolveCampaignLabel(general.value, general.value ?? "", strings);
+    }
     const uiNameValue = valueOf(found.section, ["UIName", "LSLoadMessage"]);
     const summaryValue = valueOf(found.section, ["Summary"]);
     return {
         section: found.section.name,
         mapFile: scenario,
-        briefing: briefingValue.found
-            ? resolveCampaignLabel(briefingValue.value, briefingValue.value ?? "", strings)
-            : undefined,
+        briefing,
         uiName: uiNameValue.found
             ? resolveCampaignLabel(uiNameValue.value, uiNameValue.value ?? "", strings)
             : undefined,
@@ -504,7 +508,7 @@ function definitionFor(
         fallback.title,
         resolver,
     );
-    const mission = parseMission(missionDocuments, scenario, resolver);
+    const mission = parseCampaignMission(missionDocuments, scenario, resolver);
     const summary = mission?.summary ?? textFor(
         firstLocated(
             get(["Summary"]),

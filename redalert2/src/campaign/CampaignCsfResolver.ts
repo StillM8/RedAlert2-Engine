@@ -49,7 +49,9 @@ export class CampaignCsfResolver implements CampaignStringResolver {
                 if (!vfs.fileExists(fileName)) {
                     continue;
                 }
-                const csf = new CsfFile(vfs.openFile(fileName));
+                // Menu and later mission lookups can revisit the same MemArchive
+                // member; never consume its shared cursor.
+                const csf = new CsfFile(vfs.openFile(fileName).freshReader());
                 for (const [label, value] of Object.entries(csf.data)) {
                     this.values.set(key(label), value);
                 }
@@ -128,4 +130,9 @@ export function createCampaignStringResolver(
     profile: GameProfileId | GameProfileDescriptor = "ra2",
 ): CampaignStringResolver {
     return new CampaignCsfResolver(strings, vfs, profile);
+}
+
+/** An unresolved namespaced label is not inline briefing prose. */
+export function isUnresolvedCampaignTextLabel(text: CampaignText): boolean {
+    return !text.resolved && /^[\w.-]+:[\w./:-]+$/.test(text.value.trim());
 }

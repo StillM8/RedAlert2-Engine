@@ -36,6 +36,7 @@ interface LoadingScreenProps {
     countryUiNames: Map<string, string>;
     mapName: string;
     briefingKey?: string;
+    missionBriefing?: string;
     specialUnitKey?: string;
 }
 const countrySpecialUnits = new Map<string, string>()
@@ -66,14 +67,16 @@ export class LoadingScreen extends React.Component<LoadingScreenProps> {
         const showTeams = playerInfos.length > 1 &&
             playerInfos.every(player => !player.country || player.team !== NO_TEAM_ID);
         const briefingKey = this.props.briefingKey ?? countryBriefings.get(countryName);
-        const specialUnitKey = this.props.specialUnitKey ?? countrySpecialUnits.get(countryName);
+        const mission = this.props.missionBriefing;
+        const specialUnitKey = mission === undefined ? this.props.specialUnitKey ?? countrySpecialUnits.get(countryName) : undefined;
         const strings = this.props.strings;
+        const brief = mission !== undefined ? mission : briefingKey ? strings.get(briefingKey) : undefined;
         return (<div className="loading-screen" style={this.getStyle(this.props.bgImageSrc)}>
         {specialUnitKey && (<div className="special-unit-name">
             {strings.get(specialUnitKey)}
           </div>)}
-        {briefingKey && (<div className="briefing-text" style={{ color }}>
-            {strings.get(briefingKey)}
+        {brief && (<div className={mission === undefined ? "briefing-text" : "briefing-text mission-briefing-text"} style={{ color }}>
+            {brief}
           </div>)}
         <div className="loading-text" style={{ color }}>
           {strings.get("GUI:LoadingEx")}

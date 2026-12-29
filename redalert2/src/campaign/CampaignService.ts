@@ -6,7 +6,7 @@ import { getGameProfile } from "@/engine/GameProfile";
 import type { GameProfileDescriptor, GameProfileId } from "@/engine/GameProfile";
 import { CampaignCsfResolver } from "./CampaignCsfResolver";
 import { getCampaignFileNames } from "./CampaignFileNames";
-import { CampaignIniParser, type CampaignParserOptions } from "./CampaignIniParser";
+import { CampaignIniParser, parseCampaignMission, type CampaignParserOptions } from "./CampaignIniParser";
 import type {
     CampaignCatalog,
     CampaignFileNames,
@@ -104,7 +104,17 @@ export class CampaignCatalogService {
         return this.load();
     }
 
-    private loadSources(): CampaignSourceBundle {
+    /** Resolve the selected mission, including non-entry scenarios, without
+     * rescanning every BattleClient/menu document on the loading screen. */
+    getLoadingMission(scenario: string) {
+        const sources = this.options.sourceBundle ?? this.loadSources(true);
+        const strings = this.vfs
+            ? new CampaignCsfResolver(this.options.strings, this.vfs, this.profile)
+            : this.options.strings;
+        return parseCampaignMission(sources.mission, scenario, strings, true);
+    }
+
+    private loadSources(missionOnly = false): CampaignSourceBundle {
         if (!this.vfs) {
             return {
                 battle: [],
@@ -147,13 +157,13 @@ export class CampaignCatalogService {
             return [];
         };
         return {
-            battle: loadFirst(names.battle),
-            battleClients: discoverBattleClientFiles(this.vfs)
+            battle: missionOnly ? [] : loadFirst(names.battle),
+            battleClients: missionOnly ? [] : discoverBattleClientFiles(this.vfs)
                 .map((fileName) => load(fileName))
                 .filter((document): document is CampaignSourceDocument => Boolean(document)),
             mission: loadFirst(names.mission),
-            mapSelection: loadFirst(names.mapSelection),
-            ui: loadFirst(names.ui),
+            mapSelection: missionOnly ? [] : loadFirst(names.mapSelection),
+            ui: missionOnly ? [] : loadFirst(names.ui),
         };
     }
 }

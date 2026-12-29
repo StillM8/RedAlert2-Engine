@@ -36,6 +36,8 @@ import { createAresPcxCameoAssetManifest, isAresPcxCameoSize, normalizeAresPcxCa
 import { TextureUtils } from '@/engine/gfx/TextureUtils';
 import { Rules } from '@/game/rules/Rules';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { resolveCampaignLoadingBriefing } from '@/campaign/CampaignLoadingBriefing';
+import { CampaignCatalogService } from '@/campaign/CampaignService';
 // Bound speculative catalog-wide work; on-demand SHP builders already
 // provide the same rendering path used when mobile skips this warm-up.
 export const MAX_EAGER_MATCH_ART_TYPES = 1024;
@@ -47,7 +49,12 @@ export class GameLoader {
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         await Engine.prepareMatchContent();
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
-        loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
+        const missionBriefing = resolveCampaignLoadingBriefing(gameOptions, mapFile, isSinglePlayer,
+            scenario => new CampaignCatalogService(Engine.vfs, Engine.getActiveProfile()).getLoadingMission(scenario));
+        if (missionBriefing !== undefined)
+            loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName, missionBriefing);
+        else
+            loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
         try {
             this.workerHostApi?.warmUpPool?.();
             return await this.doLoad(gameId, timestamp, gameOptions, mapFile, playerName, isSinglePlayer, loadingScreenApi, cancellationToken);

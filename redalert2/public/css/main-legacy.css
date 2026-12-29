@@ -1870,6 +1870,16 @@ input[type="range"]:focus {
 }
 
 
+#ra2web-root .loading-screen .mission-briefing-text {
+    top: 94px;
+    box-sizing: border-box;
+    max-width: calc(100% - 40px);
+    max-height: 174px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
 #ra2web-root .loading-screen .loading-text {
     position: absolute;
     top: 280px;

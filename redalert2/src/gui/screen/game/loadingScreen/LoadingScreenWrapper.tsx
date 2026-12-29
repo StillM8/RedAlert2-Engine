@@ -45,6 +45,7 @@ interface LoadingScreenWrapperProps {
     viewport: Viewport;
     playerName?: string;
     mapName: string;
+    missionBriefing?: string;
     gameResConfig: GameResConfig;
 }
 const countryBackgrounds = new Map<string, string>()
@@ -198,6 +199,7 @@ export class LoadingScreenWrapper extends UiComponent<LoadingScreenWrapperProps>
                 countryName: this.countryName,
                 mapName: this.props.mapName,
                 briefingKey: countryRules?.loadScreenTextBrief,
+                missionBriefing: this.props.missionBriefing,
                 specialUnitKey,
                 color: this.color,
                 playerInfos: this.props.playerInfos,

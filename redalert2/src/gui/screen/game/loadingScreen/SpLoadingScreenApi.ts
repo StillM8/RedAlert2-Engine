@@ -49,6 +49,7 @@ export class SpLoadingScreenApi implements LoadingScreenApi {
     private players?: Player[];
     private localPlayerName?: string;
     private mapName?: string;
+    private missionBriefing?: string;
     private loadingScreen?: any;
     private lastRenderTime?: number;
     private handleLoadInfoUpdate = (loadPercent: number) => {
@@ -66,10 +67,11 @@ export class SpLoadingScreenApi implements LoadingScreenApi {
         }
     };
     constructor(private rules: Rules, private strings: Strings, private uiScene: UiScene, private jsxRenderer: JsxRenderer, private gameResConfig: GameResConfig) { }
-    async start(players: Player[], mapName: string, localPlayerName: string): Promise<void> {
+    async start(players: Player[], mapName: string, localPlayerName: string, missionBriefing?: string): Promise<void> {
         this.players = players;
         this.localPlayerName = localPlayerName;
         this.mapName = mapName;
+        this.missionBriefing = missionBriefing;
         this.handleLoadInfoUpdate(0);
     }
     onLoadProgress(percent: number): void {
@@ -104,6 +106,7 @@ export class SpLoadingScreenApi implements LoadingScreenApi {
             viewport: this.uiScene.menuViewport,
             playerName: this.localPlayerName,
             mapName: this.mapName!,
+            missionBriefing: this.missionBriefing,
             playerInfos: this.createExtendedLoadingInfos(0),
             gameResConfig: this.gameResConfig,
         }));
