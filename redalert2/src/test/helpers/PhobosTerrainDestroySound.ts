@@ -98,6 +98,7 @@ Theater=SNOW
     if(!actor||!grove||!rock)throw Error("Authored terrain scenario missing real subjects");
     const point=(p:any)=>[p.x,p.y,p.z];
     const beforePoint=point(grove.position.worldPosition);
+    const relevant=(id:string)=>[cue,"OtherTerrainCue","WrongGlobalCue","<none>","none"].includes(id);
     const handlers:SoundHandler[]=[];
     const spatial:{listener:string;id:string;point:number[];tick:number;owner:string|null}[]=[];
     const nonspatial:{listener:string;id:string}[]=[];
@@ -109,7 +110,9 @@ Theater=SNOW
         // sample bytes, playback, or synthesized sound is accessed.
         const resolver=new Sound(undefined as any,undefined as any,{getSpec:(name:string)=>({name})} as any,game.rules.audioVisual as any,undefined as any);
         const handler=new SoundHandler(game,{playEffect:(id:string,target:any,owner:any)=>{
-            spatial.push({listener:listener.name,id:resolver.getSoundSpec(id)!.name,point:point(target.position?.worldPosition??target),tick:game.currentTick,owner:owner?.name??null});
+            // Observe only the named authored terrain probes; unrelated
+            // stock sound keys may be unconfigured in this synthetic map.
+            if(relevant(id))spatial.push({listener:listener.name,id:resolver.getSoundSpec(id)!.name,point:point(target.position?.worldPosition??target),tick:game.currentTick,owner:owner?.name??null});
         }},{play:(id:string)=>nonspatial.push({listener:listener.name,id})},
             {play:(id:string)=>nonspatial.push({listener:listener.name,id})},game.events,{}, {},listener);
         handler.init();handlers.push(handler);
@@ -127,7 +130,6 @@ Theater=SNOW
         step(100);
         const after={tick:game.currentTick,grove:read(grove),rock:read(rock),hash:game.getHash(),
             credits:[local.credits,amber.credits],scores:[local.score,amber.score]};
-        const relevant=(id:string)=>[cue,"OtherTerrainCue","WrongGlobalCue","<none>","none"].includes(id);
         return {before,after,actorId:actor.id,shots,deaths,spatial:spatial.filter(s=>relevant(s.id)),nonspatial:nonspatial.filter(s=>relevant(s.id))};
     }finally{for(const handler of handlers)handler.dispose();turns.dispose();game.dispose();}
 }
