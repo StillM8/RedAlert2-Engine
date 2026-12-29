@@ -150,3 +150,58 @@ and gameplay remain unchanged. Actual runtime map identity, recorded
 queues, paid damage/repair and terminal outcome still must pass the
 real browser gate. The RA2 repair rerun uses its earlier proven scenario
 and the corrected combat provenance/ordinary first-hit Stop.
+
+## Completed owned YR rerun, exact Deadline9 runtime
+
+The subsequent silent owner-data Chromium 147.0.7727.0 gate passed with
+exit code zero on runtime commit d863ef6dbd6d44f4bb1eddc7e3d55fd6adde54d7,
+tree 176f2a3103665bc82b39eb5c2517f13930fc2850. This supersedes the earlier
+**partial YR acceptance**, not the separately unfinished RA2 repair
+rerun. The normal Choose Map picker actually selected installed official
+Standard map xmp03t4.map, human US start 0 and one Easy Russian AI start
+2, with the same ordinary $10,000 MCV-only lobby. The live profile was
+YR, engine 4, with the actual 1,000-HP Yuri PCV rule. The official
+installed map matched the active CRC c99e3996, length 156269 bytes, and
+SHA-256 7a390de363f79743dd54897a49302869a795f839f3387ff03e8c0b70a519e17e.
+
+The real AMCV id1806 became GACNST id1810 at tick 394, full 1000 HP.
+The building receipts bound the exact ordinary human queue-add commands,
+the actual completed paid tickets, and their corresponding recorded
+placement/spawn:
+
+| Structure | Exact admission tick | Paid | Ready tick | Placed tick |
+|---|---:|---:|---:|---:|
+| GAPOWR | 485 | 800 | 995 | 1083 |
+| GAPILE | 1475 | 500 | 1748 | 1775 |
+| GAREFN | 1910 | 2000 | 3155 | 3215 |
+| GAWEAP | 4417 | 2000 | 5675 | 5735 |
+
+In particular the previous ambiguous refinery phase is now demonstrably
+admitted, paid, and placed, without altering the engine, AI or rules.
+CMIN id1835 observed cargo while gathering at tick 3425. It actually
+emptied its cargo by tick 3995, raising the human bank from 6700 to
+7200 (+500), and resumed GatherOreTask. The next genuine paid factory
+deliveries were E1 id1857 at tick 6233 (200, 125/125 HP) and MTNK id1862
+at tick 6936 (700, 300/300 HP).
+
+The delivered Grizzly's real 105mm WeaponFire event at tick 7039 matched
+the actual WeaponInfo source and selected weapon for the yard's positive
+damage event at tick 7050: HP fell from 1000 to 961. The ordinary Stop
+was enqueued at that first real hit and independently observed in
+recorded orders. Actual paid wrench repair started at 7145: HP 961 to
+967 while credits fell from 5800 to 5797. Subsequent real pulses were
+974, 980, and 987 HP with credits 5794, 5791, and 5788 respectively.
+No synthetic HP writes, credit grants, or artificial game turns occurred.
+
+Five normal HUD sell actions later produced genuine short-game local
+defeat at tick 7319, with only the Russian AI surviving. The independent
+terminal observer retained that event and status after the normal
+defeat ScoreScreen (22 recorded player actions). This controlled
+sale-driven match outcome is not a claim of military victory over the
+AI or complete campaign/native-game parity.
+
+The actual dev GameMusic module suppression was confirmed, theme
+archives were not served and media/audio playback was suppressed.
+There were no browser exceptions or unexpected off-origin network
+attempts in the qualified run. Only this evidence description is
+committed; the owned archive files and gameplay are not included.
