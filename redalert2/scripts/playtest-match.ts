@@ -49,6 +49,8 @@ if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/ou
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
 const coreEconomy = process.env.PLAYTEST_CORE_ECONOMY === "1";
 const ownedNaval = process.env.PLAYTEST_OWNED_NAVAL === "1";
+const ownedHostile = process.env.PLAYTEST_OWNED_HOSTILE === "1";
+if(ownedHostile&&(!ownedNaval||retailProfile!=="ra2"))throw Error("Hostile coastal qualification requires its separate owned stock RA2 naval gate.");
 const noAudio = coreEconomy || ownedNaval || process.env.PLAYTEST_NO_AUDIO === "1";
 if(ownedNaval&&(!process.env.PLAYTEST_RETAIL_DIR||retailProfile==="mo-3.3.6"||coreEconomy||referenceMod||saveOutcome||campaign||process.env.PLAYTEST_STOCK_YR==="1"||process.env.PLAYTEST_MO_UNITS==="1"))
     throw Error("Owned naval qualification requires its separate owned stock RA2 or YR skirmish.");
@@ -265,7 +267,7 @@ async function playtest() {
     }
     if (moUnits) await configureMentalOmegaUnitsLobby(page);
     if (coreEconomy) await configureRetailCoreEconomyLobby(page);
-    if (ownedNaval) await configureOwnedNavalLobby(page,retailProfile as "ra2"|"yr");
+    if (ownedNaval) await configureOwnedNavalLobby(page,retailProfile as "ra2"|"yr",ownedHostile);
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
     if(moViewport)await prepareOwnedViewportPointer(page);
@@ -323,7 +325,7 @@ async function playtest() {
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
     if(ownedNaval){
-        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr");verifyIsolation();}
+        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr",ownedHostile);verifyIsolation();}
         catch(error){
             const state=await page.evaluate(()=>{
                 const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;

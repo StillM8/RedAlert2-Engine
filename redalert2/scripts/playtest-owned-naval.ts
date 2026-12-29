@@ -13,6 +13,7 @@ import { EventType } from "../src/game/event/EventType";
 import { ZoneType } from "../src/game/gameobject/unit/ZoneType";
 import { SlotOccupation } from "../src/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
 import { clickCameo } from "./playtest-mo-units";
+import { approachHostileAir,approachHostileWater,recordVisibleHostileHit } from "./playtest-owned-hostile";
 
 const wait={timeout:180_000,polling:100};
 const maps={
@@ -20,10 +21,16 @@ const maps={
     yr:{name:"xmp08t2.map",crc:"61bf7be6",bytes:72781,slots:2,humanStart:0,aiStart:1,home:[27,50],enemy:[82,87]},
 } as const;
 type StockProfile=keyof typeof maps;
+const canyonHostile={name:"mp09t3.map",crc:"c7de0816",bytes:144627,sha:"9cf2da0c7c6a0f34c36ba03b500b8f4b55f0bd047d619d7449f12282611eb6e5",
+    slots:3,humanStart:0,aiStart:2,home:[116,95],enemy:[96,62]} as const;
+function selectedMap(profile:StockProfile,hostile:boolean){
+    if(hostile&&profile!=="ra2")throw Error("The separate hostile coastal plan is pinned to actual stock RA2 Canyon Fodder");
+    return hostile?canyonHostile:maps[profile];
+}
 const names={mcv:"AMCV",yard:"GACNST",power:"GAPOWR",refinery:"GAREFN",naval:"GAYARD",ship:"DEST",airfield:"AMRADR",air:"ORCA"};
 
-export async function configureOwnedNavalLobby(page:Page,profile:StockProfile){
-    const map=maps[profile];
+export async function configureOwnedNavalLobby(page:Page,profile:StockProfile,hostile=false){
+    const map=selectedMap(profile,hostile);
     await page.evaluate(()=>{
         const c=(window as any).__ra2debug.mainMenuController,s=c.getCurrentScreen();
         const b=c.mainMenu.sidebarButtonsRawConfigs.find((v:any)=>v.label===s.strings.get("GUI:ChooseMap"));
@@ -258,7 +265,7 @@ async function moveMcvTowardCoast(page:Page,mcvId:number){
  * stock movement and the aircraft's own normal sight to reveal a water
  * foundation if the local coast is still shrouded. The previously proven
  * infantry purchase is not a prerequisite for this separate combat domain. */
-async function qualifyAirAndScoutCoast(page:Page,yardId:number){
+async function qualifyAirAndScoutCoast(page:Page,yardId:number,allowSeparateHostileAir=false){
     const available=()=>page.evaluate(({yardId,name})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,yard=g.getObjectById(yardId),worker=g.getConstructionWorker(p);
         return g.map.tiles.getAll().some((t:any)=>Math.abs(t.rx-yard.tile.rx)+Math.abs(t.ry-yard.tile.ry)<=35&&worker.canPlaceAt(name,t,{normalizedTile:true}));
@@ -303,7 +310,7 @@ async function qualifyAirAndScoutCoast(page:Page,yardId:number){
     const navalFoundationAvailable=await available();
     const result={field,air,sortie:{...sortie,coastalScouting:airRoutes},navalFoundationAvailable};
     console.log("NAVAL principal owned-content air acceptance",JSON.stringify(result));
-    if(!navalFoundationAvailable)throw Error("No legal actual naval foundation after genuine paid airborne scouting: "+JSON.stringify({airRoutes}));
+    if(!navalFoundationAvailable&&!allowSeparateHostileAir)throw Error("No legal actual naval foundation after genuine paid airborne scouting: "+JSON.stringify({airRoutes}));
     return result;
 }
 async function moveWater(page:Page,shipId:number,profile:StockProfile,homeward=false){
@@ -466,7 +473,67 @@ async function flyAndReturn(page:Page,airId:number,fieldId:number,alreadyFlew:bo
     return result;
 }
 
-export async function playOwnedNaval(page:Page,pageErrors:string[],profile:StockProfile){
+/** Separate hostile mode never reaches the prior controlled friendly-fire
+ * fallback. Both ordinary paid domains may progress even if one has no
+ * actual visible opponent or no attributable positive hit. */
+async function qualifyHostileAfterAir(page:Page,pageErrors:string[],yard:number,coastalAir:Awaited<ReturnType<typeof qualifyAirAndScoutCoast>>,start:any,provenance:any){
+    const airId=coastalAir.air.delivered.id,fieldId=coastalAir.field.placed.id;
+    const airApproach=await approachHostileAir(page,airId,canyonHostile.enemy);
+    const airHit=await recordVisibleHostileHit(page,airId,"air");
+    const survivingAircraft=await page.evaluate(({id,fieldId})=>{
+        const g=(window as any).__ra2debug.game,actor=g.getWorld().hasObjectId(id)?g.getObjectById(id):undefined,
+            field=g.getWorld().hasObjectId(fieldId)?g.getObjectById(fieldId):undefined;
+        return {airAlive:!!actor?.isSpawned&&!actor.isDestroyed,fieldAlive:!!field?.isSpawned&&!field.isDestroyed};
+    },{id:airId,fieldId});
+    let airReturn:any;
+    if(survivingAircraft.airAlive&&survivingAircraft.fieldAlive){
+        try{airReturn=await flyAndReturn(page,airId,fieldId,true);}
+        catch(error){
+            const status=await page.evaluate(({id,fieldId})=>{
+                const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+                if(!g||!p||p.defeated)return {localAlive:false};
+                const o=g.getWorld().hasObjectId(id)?g.getObjectById(id):undefined,b=g.getWorld().hasObjectId(fieldId)?g.getObjectById(fieldId):undefined;
+                return {localAlive:true,tick:g.currentTick,airAlive:!!o?.isSpawned&&!o.isDestroyed,airportAlive:!!b?.isSpawned&&!b.isDestroyed};
+            },{id:airId,fieldId});
+            if(!status.localAlive)throw error;
+            airReturn={status:"hostile-sortie-return-not-qualified",observed:status,error:String(error)};
+            console.log("HOSTILE bounded aircraft return not qualified; independent naval attempt continues",JSON.stringify(airReturn));
+        }
+    }
+    const airResult={paid:coastalAir,approach:airApproach,impact:airHit,returned:airReturn,survivingAircraft};
+    console.log("HOSTILE independent actual aircraft result",JSON.stringify(airResult));
+    // The normal air approach may reveal additional water; use the actual
+    // legal construction worker again. Only pay for a genuinely placeable
+    // yard. The earlier home-coast air/airport proof is already independent.
+    const canBuild=await page.evaluate(({yard,name})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,y=g.getWorld().hasObjectId(yard)?g.getObjectById(yard):undefined;
+        if(!y?.isSpawned||y.isDestroyed||p.defeated)return false;const worker=g.getConstructionWorker(p);
+        return g.map.tiles.getAll().some((t:any)=>Math.abs(t.rx-y.tile.rx)+Math.abs(t.ry-y.tile.ry)<=35&&worker.canPlaceAt(name,t,{normalizedTile:true}));
+    },{yard,name:names.naval});
+    let navalResult:any={status:"no-legally-visible-water-foundation"};
+    if(canBuild){
+        const naval=await buildStructure(page,names.naval,yard,true);
+        if(!naval.placement.waterBound||naval.placed.waterCells<=0||!naval.placed.allWaterPassable)throw Error("Actual paid shipyard did not occupy real water foundation");
+        const ship=await trainUnit(page,names.ship,ObjectType.Vehicle,QueueType.Ships);
+        if(![TerrainType.Water,TerrainType.Shore].includes(ship.delivered.terrain)||ship.delivered.zone!==ZoneType.Water||ship.delivered.armor!==ArmorType.Heavy)
+            throw Error("Actual paid stock Destroyer did not emerge with ordinary surface-water heavy armor");
+        await page.waitForFunction(({id,yardId})=>{
+            const g=(window as any).__ra2debug.game,o=g.getObjectById(id),b=g.getObjectById(yardId);
+            return o?.isSpawned&&!o.isDestroyed&&b?.factoryTrait?.unitHasClearedFactory(o,b,g);
+        },{id:ship.delivered.id,yardId:naval.placed.id},{timeout:30_000,polling:100});
+        const approach=await approachHostileWater(page,ship.delivered.id,canyonHostile.enemy);
+        const impact=await recordVisibleHostileHit(page,ship.delivered.id,"naval");
+        navalResult={status:impact.status,paidYard:naval,paidShip:ship,approach,impact};
+    }
+    console.log("HOSTILE independent actual naval result",JSON.stringify(navalResult));
+    const result={start,provenance,air:airResult,naval:navalResult,pageErrors:pageErrors.length};
+    if(pageErrors.length)throw Error("Uncaught page errors in owned hostile match: "+pageErrors.join("; "));
+    if(airHit.status!=="hit"&&navalResult.status!=="hit")throw Error("No actual visible ordinary hostile air or naval impact qualified in bounded approach; independent paid evidence retained");
+    console.log("PASS actual owned stock hostile "+[airHit.status==="hit"?"air-to-ground":"",navalResult.status==="hit"?"naval-source":""].filter(Boolean).join(" + "),JSON.stringify(result));
+    return result;
+}
+
+export async function playOwnedNaval(page:Page,pageErrors:string[],profile:StockProfile,hostile=false){
     const initial=await page.waitForFunction(({names,vehicle,aircraft,building,heavy,water,float})=>{
         const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
         if(!g||!p||g.currentTick<6||!d?.helpers)return false;
@@ -497,7 +564,7 @@ export async function playOwnedNaval(page:Page,pageErrors:string[],profile:Stock
         const fileName=profile==="yr"?"rulesmd.ini":"rules.ini",ini=Engine.getRequiredIni(fileName),source=Engine.vfs.explain(fileName).winner;
         const receipt=await verifyOwnedMapEvidence(g.gameOpts.mapName,g.gameOpts.mapDigest,g.gameOpts.mapSizeBytes,
             d.gameScreen.debugMapFile,(filename:string)=>Engine.vfs.openFileWithRfs(filename));
-        if(Engine.getActiveProfile().id!==profile||g.gameOpts.mapName.toLowerCase()!==map.name||receipt.crc!==map.crc||receipt.bytes!==map.bytes||!source)
+        if(Engine.getActiveProfile().id!==profile||g.gameOpts.mapName.toLowerCase()!==map.name||receipt.crc!==map.crc||receipt.bytes!==map.bytes||("sha" in map&&receipt.digest!==map.sha)||!source)
             throw Error("Runtime owned map/profile identity mismatch");
         const airport=ini.getSection(names.airfield),otherAirport=ini.getSection("GAAIRC");
         if(!airport.getString("RequiredHouses").toLowerCase().split(",").includes("americans")||
@@ -511,7 +578,7 @@ export async function playOwnedNaval(page:Page,pageErrors:string[],profile:Stock
             return {id,cost:rule.cost,hp:rule.strength,armor:rule.armor,prerequisite:rule.prerequisite};
         });
         return {profile,exactMap:receipt,ruleSource:source.archive,provenance:source.provenance,actual};
-    },{profile,map:maps[profile],names,vehicle:ObjectType.Vehicle,aircraft:ObjectType.Aircraft,building:ObjectType.Building,noneArmor:ArmorType.None});
+    },{profile,map:selectedMap(profile,hostile),names,vehicle:ObjectType.Vehicle,aircraft:ObjectType.Aircraft,building:ObjectType.Building,noneArmor:ArmorType.None});
     console.log("NAVAL actual owned content identity",JSON.stringify({start,provenance}));
     await moveMcvTowardCoast(page,start.mcv);
     await page.evaluate(({id,order})=>(window as any).__ra2debug.actionsApi.orderUnits([id],order),{id:start.mcv,order:OrderType.DeploySelected});
@@ -523,7 +590,8 @@ export async function playOwnedNaval(page:Page,pageErrors:string[],profile:Stock
     const yard=(await deployed.jsonValue()).id;
     await buildStructure(page,names.power,yard,true);
     await buildStructure(page,names.refinery,yard,true);
-    const coastalAir=await qualifyAirAndScoutCoast(page,yard);
+    const coastalAir=await qualifyAirAndScoutCoast(page,yard,hostile);
+    if(hostile)return qualifyHostileAfterAir(page,pageErrors,yard,coastalAir,start,provenance);
     const naval=await buildStructure(page,names.naval,yard,true);
     if(!naval.placement.waterBound||naval.placed.waterCells<=0||!naval.placed.allWaterPassable)throw Error("Actual paid naval yard is not a water foundation");
     const ship=await trainUnit(page,names.ship,ObjectType.Vehicle,QueueType.Ships);
