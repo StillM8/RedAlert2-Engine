@@ -315,7 +315,7 @@ export function createAuthoredCombatGame(file:VirtualFile,opts:any,gameId:string
 }
 export function createAuthoredCombatPlayer(game:any,name:string){
     const player=game.getPlayerByName(name),queue=new ActionQueue(),factory=new ActionFactory();
-    new ActionFactoryReg().register(factory,game,name);
+    new ActionFactoryReg().register(factory,game,name,game.getLanOrderActionContext?.("match"));
     const actions=new ActionsApi(game,factory,queue,player);
     const model=new CombatantSidebarModel(player,game),noop=()=>{},renderer={onFrame:new EventDispatcher<any,any>()};
     const ui:any=new CombatantUi(game,player,true,queue,factory,model,renderer,{},{handleAvailableObjectsUpdate:noop},

@@ -9,6 +9,7 @@ import { version as appVersion } from '@/version';
 import { blockedExitIdentityBefore, blockedExitIdentityAfter } from '../helpers/BlockedInfantryExitIdentity';
 import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from '../helpers/PowerWeaponIdentity';
 import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities } from '../helpers/TemporalWarpPowerIdentity';
+import { aresSimpleDeployDirIdentityAfter, aresSimpleDeployDirIncompatibleIdentities } from '../helpers/AresSimpleDeployDirIdentity';
 
 const initialIdentity = composeContentIdentity('11223344', 'ra2', 'fixture', undefined);
 const preparedIdentity = composeContentIdentity('aabbccdd', 'ra2', 'fixture', undefined);
@@ -206,6 +207,24 @@ describe('Load Game verifies the serialized replay identity', () => {
                 if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(temporalWarpPowerIdentityAfter);
                 else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
             }, { identity: temporalWarpPowerIdentityAfter });
+        }
+    });
+
+    test('same-version saves missing Ares simple tracked deploy direction revision cannot enter the current prepared match', async () => {
+        for (const identity of [...aresSimpleDeployDirIncompatibleIdentities, aresSimpleDeployDirIdentityAfter]) {
+            const matching = identity === aresSimpleDeployDirIdentityAfter;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(aresSimpleDeployDirIdentityAfter);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: aresSimpleDeployDirIdentityAfter });
         }
     });
 

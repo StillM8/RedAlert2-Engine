@@ -18,8 +18,9 @@ import { ObserveGameActionFactory } from './factories/ObserveGameActionFactory';
 import { ResignGameActionFactory } from './factories/ResignGameActionFactory';
 import { DebugActionFactory } from './factories/DebugActionFactory';
 export class ActionFactoryReg {
-    register(actionRegistry: any, gameContext: any, playerContext: any): void {
-        const orderActionContext = new OrderActionContext();
+    register(actionRegistry: any, gameContext: any, playerContext: any,
+        orderActionContext: OrderActionContext = new OrderActionContext()): void {
+        actionRegistry.setRegisteredOrderActionContext?.(orderActionContext);
         if (gameContext.campaignMode === true && gameContext.soloCampaignSelection === true) {
             actionRegistry.registerFactory(ActionType.CampaignSelection, {
                 create: () => new CampaignSelectionAction(gameContext),

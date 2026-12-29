@@ -11,6 +11,8 @@ import { MapSupport } from "@/engine/MapSupport";
 import { Engine } from "@/engine/Engine";
 import { MapDigest } from "@/engine/MapDigest";
 import { VirtualFile } from "@/data/vfs/VirtualFile";
+import { ResourceLayer } from "@/data/vfs/ResourceLayer";
+import { mountIniFiles } from "@/test/helpers/PhobosIncludeScenario";
 import { RealFileSystemDir } from "@/data/vfs/RealFileSystemDir";
 import { ReplayStorageFileSystem } from "@/gui/replay/ReplayStorageFileSystem";
 import { ReplayManager } from "@/gui/ReplayManager";
@@ -30,7 +32,7 @@ import { StorageKey } from "@/LocalPrefs";
 import { MainMenuScreenType } from "@/gui/screen/ScreenType";
 
 const noop=()=>{},strings={get:(s:string)=>s},w=window as any;
-const errors:string[][]=[],admissions:string[]=[];
+const errors:string[][]=[],admissions:string[]=[];let lateDisposed=0;
 const prefs={getItem:(k:string)=>localStorage.getItem(k)??undefined,setItem:(k:string,v:string)=>{localStorage.setItem(k,v);return true;},removeItem:(k:string)=>localStorage.removeItem(k)};
 const source=`[Basic]
 Name=Authored deferred skirmish
@@ -68,8 +70,8 @@ async function mount(strength=67,changedMap=false){
     (MapSupport as any).check=noop;
     (HudFactory.prototype as any).create=()=>({sidebarWidth:0,actionBarHeight:0,getTextColor:()=>0,setMinimap:noop,destroy:noop});
     (WorldView.prototype as any).init=()=>({worldScene:{create3DObject:noop},worldSound:{},renderableManager:{}});
-    errors.length=0;admissions.length=0;
-    return deferredMount(strength,source+(changedMap?"\n; different raw map bytes\n":""));
+    errors.length=0;admissions.length=0;lateDisposed=0;
+    return deferredMount(strength,source+(changedMap?"\n; different raw map bytes\n":""),{},"[Battle]\n1=Battle,Authored,fixture.ini,standard,yes\n9=TeamGame,Authored,fixture.ini,teamgame,no\n[FreeForAll]\n2=FreeForAll,Authored,fixture.ini,standard,yes\n");
 }
 async function manager(){
     const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("skirmish-prepared", {create:true});
@@ -78,33 +80,48 @@ async function manager(){
 const terrain={getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
 const errorHandler={handle:(error:any,message:string)=>errors.push([String(error),message])},
     messageBoxApi={show:(message:string)=>errors.push([message])};
-const config=(m:Awaited<ReturnType<typeof mount>>)=>({...deferredCommon(m),errorHandler,messageBoxApi,
+const config=(m:Awaited<ReturnType<typeof mount>>,lateContent=false)=>({...deferredCommon(m),errorHandler,messageBoxApi,
     gameLoader:{clearStaticCaches:noop,load:async(gameId:string,timestamp:number,opts:any,map:any,name:any,solo:boolean)=>{
         await Engine.prepareMatchContent();
-        const cfg=Engine.getRules(),modes=new GameModes(new IniFile("[Battle]\n0=Battle,Authored,fixture.ini,standard,yes"),()=>cfg);
-        admissions.push(Engine.getContentIdentity());
+        const cfg=Engine.getRules(),modes=Engine.getMpModes();
         const game=GameFactory.create(map,terrain as any,cfg,Engine.getArt(),Engine.getAi(),new IniFile(),[],gameId,timestamp,opts,modes,solo,{},undefined,
             new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition());
         game.init(name===undefined?undefined:game.resolveLocalPlayerForSession(name));
+        admissions.push(Engine.getContentIdentity());
+        if(lateContent){
+            const dispose=game.dispose.bind(game);game.dispose=()=>{lateDisposed++;dispose();};
+            mountIniFiles(Engine.vfs,"late-authored-naval-policy-rules",{[Engine.customRulesFileName]:"[MECHANIC]\nStrength=93\n"},ResourceLayer.MapOverride);
+        }
         return {game,theater:{type:map.theaterType},hudSide:0,cameoFilenames:[]};
     }}});
 const state=(g:any)=>({tick:g.currentTick,hash:g.getHash(),rng:g.prng.getHash(),
     mechanic:g.world.getAllObjects().filter((o:any)=>o.name==="MECHANIC").map((o:any)=>[o.id,o.healthTrait.getHitPoints(),o.tile.rx,o.tile.ry]),
     players:g.getCombatants().map((p:any)=>[p.name,p.defeated]),ended:g.status===2});
-function freshLive(m:Awaited<ReturnType<typeof mount>>,storage:ReplayManager){
+function freshLive(m:Awaited<ReturnType<typeof mount>>,storage:ReplayManager,lateContent=false){
     const live:any=Object.create(GameScreen.prototype);
-    Object.assign(live,config(m),{replayManager:storage,toastApi:{push:noop},loadUi:()=>({}),localPrefs:prefs,
+    Object.assign(live,config(m,lateContent),{replayManager:storage,toastApi:{push:noop},loadUi:()=>({}),localPrefs:prefs,
         gameAnimationLoop:{stop:noop},controller:{goToScreen:noop},backgroundStorageQueue:Promise.resolve(),backgroundCheckpointGeneration:1,
         onGameStart:(_local:any,g:any,_ui:any,queue:any,factory:any)=>{live.actions=new ActionsApi(g,factory,queue,g.localPlayer);g.start();}});
     return live;
 }
-w.recordSkirmish=async()=>{
-    const m=await mount(),storage=await manager(),live=freshLive(m,storage),name=m.launchDef.mapFile;
-    const raw=VirtualFile.fromBytes(new TextEncoder().encode(source),name);
-    const opts={gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
+function freshOptions(m:Awaited<ReturnType<typeof mount>>,mode:number){
+    const name=m.launchDef.mapFile,raw=VirtualFile.fromBytes(new TextEncoder().encode(source),name);
+    return {gameSpeed:5,gameMode:mode,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
         mapName:name,mapTitle:"Deferred skirmish",mapDigest:MapDigest.compute(raw),mapSizeBytes:raw.getSize(),mapOfficial:false,
         humanPlayers:[{name:"Blue",countryId:0,colorId:0,startPos:0,teamId:0}],
         aiPlayers:[{difficulty:AiDifficulty.Medium,countryId:1,colorId:1,startPos:1,teamId:1}]};
+}
+w.probeFreshNavalPolicy=async(mode:number)=>{
+    const m=await mount(),storage=await manager(),live=freshLive(m,storage),opts=freshOptions(m,mode);
+    await live.onEnter({create:true,gameId:"0",timestamp:42000,playerName:"Blue",gameOpts:opts,singlePlayer:true,tournament:false,mapTransfer:false,
+        createPrivateGame:false,gservUrl:"",returnTo:{screenType:MainMenuScreenType.Skirmish}});
+    if(!live.game)throw Error(JSON.stringify(errors));
+    const result={mode:live.game.gameOpts.gameMode,type:live.game.gameModeType,policy:live.game.gameOpts.ordinaryNavalAi??null,
+        replayPolicy:live.replay.gameOpts.ordinaryNavalAi??null,raw:Engine.getContentIdentity(),recorded:live.replay.modHash,errors:[...errors]};
+    closeLive(live);return result;
+};
+w.recordSkirmish=async()=>{
+    const m=await mount(),storage=await manager(),live=freshLive(m,storage),opts=freshOptions(m,1);
     await live.onEnter({create:true,gameId:"0",timestamp:42000,playerName:"Blue",gameOpts:opts,singlePlayer:true,tournament:false,mapTransfer:false,
         createPrivateGame:false,gservUrl:"",returnTo:{screenType:MainMenuScreenType.Skirmish}});
     if(!live.game)throw Error(JSON.stringify(errors));
@@ -126,24 +143,49 @@ w.recordSkirmish=async()=>{
     live.replay.finish(live.game.currentTick);
     const terminalId=await storage.saveReplay(live.replay,true);
     const terminalEntry=(await storage.loadList(true)).find(e=>e.id===terminalId)!;
+    const terminalPolicy=(await storage.loadReplay(terminalEntry)).gameOpts.ordinaryNavalAi??null;
     closeLive(live);
-    const legacy=new Replay();legacy.unserialize(save.serialize());delete legacy.gameOpts.offlineSkirmishContentIdentity;
+    const legacy=new Replay();legacy.unserialize(save.serialize());delete legacy.gameOpts.offlineSkirmishContentIdentity;delete legacy.gameOpts.ordinaryNavalAi;
     legacy.modHash=m.shell;legacy.name="Legacy shell replay";
     const legacyId=await storage.saveReplay(legacy,true);
+    const preparedLegacy=new Replay();preparedLegacy.unserialize(save.serialize());delete preparedLegacy.gameOpts.ordinaryNavalAi;
+    // An unmarked prepared save uses the original bare prepared graph.
+    preparedLegacy.modHash=actual;preparedLegacy.name="[SAVE] Legacy prepared skirmish save";
+    const preparedLegacyId=await storage.saveReplay(preparedLegacy,true);
+    const unknown=new Replay();unknown.unserialize(save.serialize());unknown.gameOpts.ordinaryNavalAi="future-unknown";
+    unknown.name="[SAVE] Unknown naval policy replay";const unknownId=await storage.saveReplay(unknown,true);
+    const markedBare=new Replay();markedBare.unserialize(save.serialize());markedBare.modHash=actual;markedBare.name="[SAVE] Marked replay with bare identity";
+    const markedBareId=await storage.saveReplay(markedBare,true);
+    const unmarkedSuffix=new Replay();unmarkedSuffix.unserialize(save.serialize());delete unmarkedSuffix.gameOpts.ordinaryNavalAi;
+    unmarkedSuffix.name="[SAVE] Unmarked replay with policy identity";const unmarkedSuffixId=await storage.saveReplay(unmarkedSuffix,true);
+    const mixed=new Replay();mixed.unserialize(save.serialize());mixed.gameOpts.lanCanonicalOrderHash="ordered-v1";mixed.gameOpts.lanSeedMillis=42000;
+    mixed.name="[SAVE] Mixed LAN and solo navy policy";const mixedId=await storage.saveReplay(mixed,true);
+    const bgEntry=(await storage.loadList(true)).find(e=>e.id===marker.replayId)!;
+    const bgRecord=await storage.loadReplay(bgEntry);
+    const markedBareBg=new Replay();markedBareBg.unserialize(bgRecord.serialize());markedBareBg.modHash=actual;
+    markedBareBg.name="[AUTO] Marked background with bare identity";const markedBareBgId=await storage.saveReplay(markedBareBg,true);
+    const unmarkedSuffixBg=new Replay();unmarkedSuffixBg.unserialize(bgRecord.serialize());delete unmarkedSuffixBg.gameOpts.ordinaryNavalAi;
+    unmarkedSuffixBg.name="[AUTO] Unmarked background with policy identity";const unmarkedSuffixBgId=await storage.saveReplay(unmarkedSuffixBg,true);
     return {shell:m.shell,actual,recorded:save.modHash,marker:save.gameOpts.offlineSkirmishContentIdentity??null,
-        savedState,savedTick:save.finishedTick,saveId:entry.id,background:marker,terminalId:terminalEntry.id,legacyId,
+        savedState,savedTick:save.finishedTick,saveId:entry.id,background:marker,terminalId:terminalEntry.id,legacyId,preparedLegacyId,unknownId,markedBareId,unmarkedSuffixId,mixedId,markedBareBgId,unmarkedSuffixBgId,
+        navalPolicy:save.gameOpts.ordinaryNavalAi??null,terminalPolicy,
         mapDigest:save.gameOpts.mapDigest,rows,outcome,errors:[...errors],archive:m.vfs.hasArchive("authored.yro")};
 };
-w.openSkirmishRecord=async(c:{kind:"load"|"background"|"viewer"|"direct-viewer"|"selector-only";id:string;strength?:number;changedMap?:boolean})=>{
+w.writeBackgroundMarker=(marker:any)=>prefs.setItem(StorageKey.BackgroundResume,JSON.stringify(marker));
+w.openSkirmishRecord=async(c:{kind:"load"|"direct-load"|"background"|"viewer"|"direct-viewer"|"selector-only";id:string;strength?:number;changedMap?:boolean;lateContent?:boolean})=>{
     const m=await mount(c.strength??67,c.changedMap??false),storage=await manager();
     const entry=(await storage.loadList(true)).find(e=>e.id===c.id)!;
     const record=await storage.loadReplay(entry);
-    let routed:any,restored:any,rows:any[]=[],finished=false;
+    let routed:any,restored:any,rows:any[]=[],finished=false,navalPolicy:any=null;
     if(c.kind==="load"){
         const s:any=Object.create(LoadGameScreen.prototype);
         Object.assign(s,{selectedSave:entry,replayManager:storage,strings,errorHandler,messageBoxApi,
             rootController:{goToScreen:(_s:any,p:any)=>routed=p}});
         await s.loadSelectedSave();
+    }else if(c.kind==="direct-load"){
+        routed={create:true,singlePlayer:true,gameId:record.gameId,timestamp:record.gameTimestamp*1000,
+            playerName:record.gameOpts.humanPlayers[0].name,gameOpts:record.gameOpts,resumeReplay:record,mapTransfer:false,
+            returnTo:{screenType:MainMenuScreenType.Skirmish}};
     }else if(c.kind==="background"){
         const gui:any=Object.create(Gui.prototype);Object.assign(gui,{appVersion:version,localPrefs:prefs});
         routed=await gui.loadBackgroundResumeParams(storage);
@@ -155,23 +197,25 @@ w.openSkirmishRecord=async(c:{kind:"load"|"background"|"viewer"|"direct-viewer"|
             rules:new Rules(Engine.getRules()),rootController:{goToScreen:(_s:any,p:any)=>routed=p.replay}});
         await s.loadSelectedReplay();
     }
-    if(routed&&(c.kind==="load"||c.kind==="background")){
-        const g=freshLive(m,storage);await g.onEnter(routed);
+    if(routed&&(c.kind==="load"||c.kind==="direct-load"||c.kind==="background")){
+        const g=freshLive(m,storage,c.lateContent);await g.onEnter(routed);
         if(g.game){
+            navalPolicy=g.game.gameOpts.ordinaryNavalAi??null;
             step(g,record.finishedTick);restored=state(g.game);
             while(g.game.status!==2&&g.game.currentTick<360){step(g,1);rows.push(state(g.game));}
             finished=g.game.status===2;
         }
         closeLive(g);
     }else if(routed&&c.kind!=="selector-only"){
-        const viewer:any=Object.create(ReplayScreen.prototype);Object.assign(viewer,config(m),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
+        const viewer:any=Object.create(ReplayScreen.prototype);Object.assign(viewer,config(m,c.lateContent),{onGameStart:(g:any)=>g.start(),leaveAction:noop});
         await viewer.onEnter({replay:routed});
         if(viewer.game){
+            navalPolicy=viewer.game.gameOpts.ordinaryNavalAi??null;
             restored=state(viewer.game);
             for(let i=0;i<routed.finishedTick;i++){step(viewer,1);rows.push(state(viewer.game));}
             step(viewer,1);finished=viewer.gameTurnMgr.isFinished();
         }
         await viewer.onLeave();
     }
-    return {routed:!!routed,restored:restored??null,rows,finished,errors:[...errors],admissions:[...admissions],shell:m.shell,current:Engine.getContentIdentity()};
+    return {routed:!!routed,restored:restored??null,rows,finished,navalPolicy,errors:[...errors],admissions:[...admissions],shell:m.shell,current:Engine.getContentIdentity(),lateDisposed};
 };

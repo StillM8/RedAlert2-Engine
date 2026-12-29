@@ -21,7 +21,9 @@ export class IniParser {
         }
     }
     private parseLines(lines: Iterable<string>, selected?: ReadonlySet<string>): Record<string, IniSection> {
-        const sections: Record<string, IniSection> = {};
+        // Literal INI section IDs belong to the data namespace, not
+        // Object.prototype (constructor, __proto__, etc.).
+        const sections: Record<string, IniSection> = Object.create(null);
         let currentSectionName: string = "__ROOT__";
         let currentSectionObj: IniSection | undefined;
         if (!selected || selected.has(currentSectionName.toLocaleLowerCase("en-US"))) {

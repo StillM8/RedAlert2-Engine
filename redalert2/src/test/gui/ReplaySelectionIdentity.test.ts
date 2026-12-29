@@ -7,6 +7,7 @@ import { version as appVersion } from "@/version";
 import { blockedExitIdentityBefore, blockedExitIdentityAfter } from "../helpers/BlockedInfantryExitIdentity";
 import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from "../helpers/PowerWeaponIdentity";
 import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities } from "../helpers/TemporalWarpPowerIdentity";
+import { aresSimpleDeployDirIdentityAfter, aresSimpleDeployDirIncompatibleIdentities } from "../helpers/AresSimpleDeployDirIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
 const opts={mapName:"map.map",mapTitle:"Map",mapDigest:"aabbccdd",humanPlayers:[{name:"Player",countryId:0}],aiPlayers:[{difficulty:2}]};
@@ -90,6 +91,23 @@ test("marked same-version replays missing any power, weapon or temporal warp rev
             if(matching)expect(f.routes[0].replay.modHash).toBe(temporalWarpPowerIdentityAfter);
         }
         expect(calls()).toBe(6);
+    });
+});
+
+test("marked same-version replays missing Ares simple tracked deploy direction revision cannot enter the current prepared match",async()=>{
+    await withIdentity(aresSimpleDeployDirIdentityAfter,async calls=>{
+        for(const identity of [...aresSimpleDeployDirIncompatibleIdentities,aresSimpleDeployDirIdentityAfter]){
+            const matching=identity===aresSimpleDeployDirIdentityAfter;
+            const r=create(true,identity);r.engineVersion=appVersion;
+            const f=selector(r);f.scr.engineVersion=appVersion;
+            expect(await new Replay().parseHeader(r.serialize())).toMatchObject({engineVersion:appVersion,modHash:identity});
+            await f.scr.loadSelectedReplay();
+            expect(f.routes).toHaveLength(matching?1:0);
+            expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
+            expect(f.errors).toEqual([]);
+            if(matching)expect(f.routes[0].replay.modHash).toBe(aresSimpleDeployDirIdentityAfter);
+        }
+        expect(calls()).toBe(8);
     });
 });
 test("legacy and network recording retain raw shell admission; forged marker rejected",async()=>{

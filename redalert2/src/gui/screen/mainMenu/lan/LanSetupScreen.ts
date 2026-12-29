@@ -114,7 +114,7 @@ export class LanSetupScreen extends MainMenuScreen {
             this.meshSession.updateSelfName(savedLanPlayerName);
         }
         this.pregameController = this.createPregameController();
-        this.roomSession = new LanRoomSession(this.meshSession, this.gameModes, this.mapFileLoader, Engine.getContentIdentity(), this.mapDir, this.mapList);
+        this.roomSession = new LanRoomSession(this.meshSession, this.gameModes, this.mapFileLoader, Engine.getLanMatchContentIdentity(), this.mapDir, this.mapList);
     }
 
     async onEnter(): Promise<void> {
@@ -123,7 +123,7 @@ export class LanSetupScreen extends MainMenuScreen {
         try {
             await Engine.prepareLocalMatchContentIdentity();
             await Engine.loadMapList();
-            const identity = await Engine.prepareLocalMatchContentIdentity();
+            const identity = await Engine.prepareLanMatchContentIdentity();
             const modes = Engine.getMpModes();
             if (this.roomSession.bindPreparedContent(identity, modes)) {
                 this.rules = new GameRules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy(),
@@ -204,9 +204,9 @@ export class LanSetupScreen extends MainMenuScreen {
     private handleLaunch = (descriptor: any) => {
         // Reject stale or mismatched launch descriptors before creating the
         // lockstep session (the room session validates this on receipt too).
-        if (descriptor?.contentIdentity && descriptor.contentIdentity !== Engine.getContentIdentity()) {
+        if (descriptor?.contentIdentity && descriptor.contentIdentity !== Engine.getLanMatchContentIdentity()) {
             console.error('[LanSetup] Ignoring LAN launch with mismatched content identity', {
-                local: Engine.getContentIdentity(),
+                local: Engine.getLanMatchContentIdentity(),
                 remote: descriptor.contentIdentity,
             });
             this.messageBoxApi.show("LAN content changed. Leave the room and join again.");

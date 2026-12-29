@@ -1,4 +1,8 @@
 import { MapDigest } from "./MapDigest";
+import { composeLanCanonicalHashIdentity } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { assertOrdinaryNavalAiPolicy, composeOrdinaryNavalAiReplayIdentity, hasOrdinaryNavalAiMarker,
+    ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode } from "@/game/gameopts/OrdinaryNavalAiPolicy";
+import type { GameOpts } from "@/game/gameopts/GameOpts";
 import { resolvePhobosInclude, resolvePhobosInheritance } from "@/extensions/phobos/IniOptions";
 import { resolvePhobosEdition, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
@@ -266,6 +270,23 @@ export class Engine {
         const modHash = this.getModHash().toString(16);
         return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
     }
+    /** Network selection-checksum protocol is separate from ordinary offline
+     * content identity. Old peers cannot join a new LAN room; unchanged solo
+     * or legacy replay fingerprints are not invalidated by this suffix. */
+    static getLanMatchContentIdentity(): string {
+        return composeLanCanonicalHashIdentity(this.getContentIdentity());
+    }
+    /** Derive a replay-specific identity ONLY for the validated new ready-yard
+     * policy. Call with the prepared base graph, never a prior replay hash;
+     * ordinary legacy/campaign and independent marked LAN identities pass through. */
+    static resolveOrdinaryNavalAiReplayIdentity(baseIdentity: string, opts: unknown): string {
+        if (!hasOrdinaryNavalAiMarker(opts)) return baseIdentity;
+        const options=opts as GameOpts;
+        assertOrdinaryNavalAiPolicy(options,ordinaryNavalAiSupportedProfile(this.getActiveProfile().id,this.getActiveMod(),
+            this.getNpatchEdition(),this.getPhobosEdition()) &&
+            ordinaryNavalAiStandardMode(options.gameMode,this.getMpModes().getAll().find(mode=>mode.id===options.gameMode)));
+        return composeOrdinaryNavalAiReplayIdentity(baseIdentity,opts);
+    }
     private static phobosInclude=false;
     static getPhobosInclude():boolean {
         return this.getPhobosEdition()!=="none" && this.phobosInclude;
@@ -399,6 +420,9 @@ export class Engine {
         await this.prepareMatchContent();
         if (changed()) throw new Error("Local match content changed during preparation");
         return this.getContentIdentity();
+    }
+    static async prepareLanMatchContentIdentity(): Promise<string> {
+        return composeLanCanonicalHashIdentity(await this.prepareLocalMatchContentIdentity());
     }
     static async prepareCampaignReplayContentIdentity(): Promise<string> {
         return this.prepareLocalMatchContentIdentity();
@@ -725,6 +749,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-uc-concrete-fired-weapon-v1"));
         // An ordinary positive generator leaves the ledger on temporal warp and re-registers on release.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-positive-generator-temporal-warp-output-v1"));
+        // Map-authored ordinary unanimated simple tracked deployment retains facing in the shared simulation.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-simple-ground-unanimated-deploy-dir-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));

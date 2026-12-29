@@ -63,6 +63,9 @@ try{
     assert.equal(first.status,2);assert.equal(second.status,2);
     assert.equal(first.hash,second.hash,"Delayed terminal peer must not gain a false DropPlayer");
     assert.deepEqual(first.house,second.house);assert.deepEqual(first.replay,second.replay);
+    assert.equal(first.replay.end,terminalTick+1);
+    assert.deepEqual(first.replay.checkpoints.map((cp:any)=>cp.tick),[0,terminalTick+1]);
+    assert.equal(first.replay.checkpoints.at(-1).hash,first.hash);
     assert.equal(first.house[0].defeated,false);assert(first.house[0].live.length>0);
     assert(first.house[1].defeated&&first.house[1].resigned&&first.house[1].observer);assert.equal(first.house[1].live.length,0);
     assert.deepEqual(first.replay.actions.map((a:any)=>[a.playerId,a.actionType,a.data]),[[1,2,[]]]);

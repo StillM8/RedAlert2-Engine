@@ -4,6 +4,8 @@ import { ConstructionWorker } from "./ConstructionWorker";
 import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
 import type { CampaignSession } from "./gameopts/GameOpts";
 import { isOfflineSoloCampaignReplayOpts } from "./gameopts/CampaignReplayOpts";
+import { hasLanCanonicalHashMarker, assertCanonicalLanLaunch } from "./gameopts/LanCanonicalHashPolicy";
+import { OrderActionContext } from "./action/OrderActionContext";
 import { ObjectType } from "../engine/type/ObjectType";
 import { TiberiumType } from "@/engine/type/TiberiumType";
 import { EventDispatcher } from "../util/event";
@@ -16,7 +18,7 @@ import { CardinalTileFinder } from "./map/tileFinder/CardinalTileFinder";
 import { SpeedType } from "./type/SpeedType";
 import { Target, TargetBridgeMode } from "./Target";
 import { BridgeOverlayTypes } from "./map/BridgeOverlayTypes";
-import { fnv32a, isBetween } from "../util/math";
+import { fnv32a, fnv32aStrings, isBetween } from "../util/math";
 import { GameEventBus } from "./GameEventBus";
 import { ObjectDestroyEvent } from "./event/ObjectDestroyEvent";
 import { PlayerDefeatedEvent } from "./event/PlayerDefeatedEvent";
@@ -152,6 +154,9 @@ export class Game {
     public gameModeType: any;
     public playerList: any;
     public unitSelection: any;
+    /** Keep existing bot and match command scopes independent. Only a new
+     * explicitly marked LAN game gets authoritative order contexts here. */
+    private readonly lanOrderContexts?: Readonly<Record<"bot" | "match", OrderActionContext>>;
     public alliances: any;
     public desiredSpeed: BoxedVar<number>;
     public speed: BoxedVar<number>;
@@ -296,6 +301,10 @@ export class Game {
         this.startTimestamp = startTimestamp;
         this.prng = Prng.factory(id, startTimestamp);
         this.gameOpts = gameOpts;
+        if (hasLanCanonicalHashMarker(gameOpts)) {
+            assertCanonicalLanLaunch(gameOpts, startTimestamp);
+            this.lanOrderContexts = {bot: new OrderActionContext(), match: new OrderActionContext()};
+        }
         this.gameModeType = gameModeType;
         this.playerList = playerList;
         this.unitSelection = unitSelection;
@@ -2022,6 +2031,21 @@ export class Game {
     normalizeOwnerIdentity(value: any): string {
         return String(value ?? "").trim().toLocaleLowerCase("en-US");
     }
+    getLanOrderActionContext(role: "bot" | "match"): OrderActionContext | undefined {
+        return this.lanOrderContexts?.[role];
+    }
+    getLanOrderSelectionHash(): number | undefined {
+        if (!this.lanOrderContexts) return undefined;
+        const players = this.playerList.getAll();
+        const values: (string | number)[] = ["lan-ordered-command-selection-v1"];
+        for (const role of ["bot", "match"] as const) {
+            values.push(role, players.length);
+            for (const [index, ids] of this.lanOrderContexts[role].getCanonicalSelectionState(players)) {
+                values.push(index, ids.length, ...ids);
+            }
+        }
+        return fnv32aStrings(values);
+    }
     getHash(): number {
         const prngHash = this.prng.getHash();
         const objects = this.world.getAllObjects().slice().sort((a: any, b: any) => a.id - b.id);
@@ -2039,8 +2063,9 @@ export class Game {
             this.alliances.isFixedAlliance?.() === true ? 1 : 0,
             // Campaign clicks are now recorded simulation actions; local
             // selection/group UI may differ during catch-up and playback.
-            // Keep multiplayer's existing selection hash unchanged.
-            this.campaignMode && this.soloCampaignSelection ? 0 : this.unitSelection?.getHash?.() ?? 0,
+            // New marked LAN hashes the real synchronized order contexts,
+            // not client-local HUD selection. Preserve old recording hashes.
+            this.getLanOrderSelectionHash() ?? (this.campaignMode && this.soloCampaignSelection ? 0 : this.unitSelection?.getHash?.() ?? 0),
             // Standalone Ares animation damage keeps its own frame clock and
             // pending-damage accumulators outside the object graph.
             this.aresAnimationDamageRuntime.getHash(),

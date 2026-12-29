@@ -5,6 +5,11 @@ import { setAresPlannedTarget } from "@/extensions/ares/AresSuperWeaponPlannedTa
 import { readAresAbductionHoldState } from "@/extensions/ares/AresChronoPrisonHold";
 import { MapApi } from "@/game/api/MapApi";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { BuildStatus } from "@/game/gameobject/Building";
+import { FactoryType, type TechnoRules } from "@/game/rules/TechnoRules";
+import { QueueType } from "@/game/player/production/ProductionQueue";
+import { hasOrdinaryNavalAiMarker, ORDINARY_NAVAL_AI_POLICY } from "@/game/gameopts/OrdinaryNavalAiPolicy";
+import { resolveAresFactoryPlantCost } from "@/extensions/ares/AresFactoryPlant";
 import { GameSpeed } from "@/game/GameSpeed";
 import { RulesApi } from "@/game/api/RulesApi";
 import { PlayerData } from "@/game/api/interface/PlayerData";
@@ -50,6 +55,35 @@ export class GameApi {
     /** Alias for mapApi — backward compatibility with builtIn bot. */
     get map(): MapApi {
         return this.mapApi;
+    }
+    hasOrdinaryNavalAiPolicy(): boolean {
+        return hasOrdinaryNavalAiMarker(this.game.gameOpts) && this.game.gameOpts?.ordinaryNavalAi === ORDINARY_NAVAL_AI_POLICY;
+    }
+    /** Quote a conservative discretionary ordinary surface ship only from
+     * the actual ready winning stock-name factory. No queue, ownership,
+     * spawn, shroud or randomness is changed by this query. */
+    canQueueOrdinaryNavalAiShip(playerName: string, rules: TechnoRules, reserve: number): boolean {
+        if (!this.hasOrdinaryNavalAiPolicy() || !["DEST", "HYD", "AEGIS"].includes(rules.name)) return false;
+        const player = this.game.getPlayerByName(playerName), production = player?.production;
+        if (!player?.isAi || player.defeated || !production || player.powerTrait?.isLowPower()) return false;
+        if (player.getOwnedObjectsByType(ObjectType.Vehicle, true).filter((obj: any) => obj.rules.naval).length >= 2) return false;
+        const buildings = [...player.buildings];
+        const ready = (building: any) => building.owner === player && building.isSpawned && !building.isDestroyed &&
+            !building.isDisposed && building.buildStatus === BuildStatus.Ready && !building.warpedOutTrait?.isActive();
+        // Protect the existing ordinary land economy before discretionary navy.
+        if (!buildings.some(b => ready(b) && b.rules.constructionYard) ||
+            !buildings.some(b => ready(b) && b.rules.factory === FactoryType.UnitType && !b.rules.naval) ||
+            !buildings.some(b => ready(b) && b.rules.refinery)) return false;
+        const factory = production.getPrimaryFactory(FactoryType.NavalUnitType);
+        if (!factory || !ready(factory) || !["GAYARD", "NAYARD"].includes(factory.name) ||
+            production.usesAresFactoryRouting(rules) || !production.isAvailableForProduction(rules) ||
+            !factory.factoryTrait?.hasReadyOrdinaryNavalLaunch(factory, rules, production, this.game.map)) return false;
+        // Do not spend money already committed to any ordinary land ticket.
+        const committed = production.getAllQueues().filter((queue: any) => queue.type !== QueueType.Ships)
+            .flatMap((queue: any) => queue.getAll()).reduce((sum: number, item: any) =>
+                sum + Math.max(0, item.creditsEach * item.quantity - item.creditsSpent), 0);
+        const cost = resolveAresFactoryPlantCost(rules, player, this.game.rules.npatchEdition, this.game.rules.phobosEdition);
+        return Number.isFinite(cost) && cost > 0 && player.credits >= reserve + committed + cost;
     }
     isPlayerDefeated(playerName: string): boolean {
         return this.game.getPlayerByName(playerName).defeated;

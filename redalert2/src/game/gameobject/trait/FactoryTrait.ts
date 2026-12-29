@@ -349,6 +349,16 @@ export class FactoryTrait {
             !production.hasReverseEngineeredPlan?.(rules) && !production.hasSecretLabPlan?.(rules) &&
             ![...(building.owner.buildings ?? [])].some((other: any) => other.rules?.aresBuilding?.cloningFacility || other.rules?.cloning);
     }
+    /** Read-only admission for a discretionary bot ship order. The normal
+     * paid delivery resolver remains authoritative when production completes. */
+    hasReadyOrdinaryNavalLaunch(building: any, rules: any, production: any, map: any): boolean {
+        if (building.buildStatus !== BuildStatus.Ready || this.status !== FactoryStatus.Idle ||
+            building.warpedOutTrait?.isActive() || building.poweredTrait?.isPoweredOn() === false ||
+            !isAresEmpOperational(building) || !this.isOrdinarySurfaceNavalPlacement(building, rules, production)) return false;
+        const rally = building.rallyTrait?.getRallyPoint();
+        const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, map);
+        return !!internal && !!building.rallyTrait.findOrdinaryNavalSpawnTile(internal, map, building.tile.z);
+    }
     produceGroundUnitAt(building: any, item: any, world: any, ordinaryNavalSpawn?: any): void {
         const unit = world.createUnitForPlayer(item.rules, building.owner);
         if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;

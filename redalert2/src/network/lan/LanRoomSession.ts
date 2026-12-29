@@ -1,6 +1,7 @@
 import { VirtualFile } from '@/data/vfs/VirtualFile';
 import { MapDigest } from '@/engine/MapDigest';
 import { GameOpts } from '@/game/gameopts/GameOpts';
+import { LAN_CANONICAL_ORDER_HASH, assertCanonicalLanLaunch, assertCanonicalLanAssignments } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
 import { SlotInfo, SlotType as NetSlotType } from '@/network/gameopt/SlotInfo';
 import { LanPeerIdentity } from '@/network/lan/LanQrPayload';
@@ -490,16 +491,21 @@ export class LanRoomSession {
             throw new Error('The room is not ready to start the game yet.');
         }
         const self = this.meshSession.getSelf();
+        const timestamp = Date.now();
+        const gameOpts: GameOpts = {...cloneGameOpts(this.roomState.gameOpts),
+            lanCanonicalOrderHash: LAN_CANONICAL_ORDER_HASH, lanSeedMillis: timestamp};
+        assertCanonicalLanLaunch(gameOpts, timestamp);
+        assertCanonicalLanAssignments(gameOpts,this.roomState.humanAssignments,self.id,self.name);
         const descriptor: LanLaunchDescriptor = {
             kind: 'lan',
             roomId: this.lastMeshSnapshot.roomId ?? '',
             gameId: generateId(),
-            timestamp: Date.now(),
+            timestamp,
             mapSelectionId: this.roomState.mapSelectionId,
             hostPeerId: this.roomState.hostPeerId,
             localPeerId: self.id,
             localPlayerName: self.name,
-            gameOpts: cloneGameOpts(this.roomState.gameOpts),
+            gameOpts,
             humanAssignments: this.roomState.humanAssignments.map((assignment) => ({ ...assignment })),
             mapTransferStateByPeerId: cloneMapTransferState(this.roomState.mapTransferStateByPeerId),
             contentIdentity: this.contentIdentity,
@@ -754,10 +760,21 @@ export class LanRoomSession {
             return;
         }
         const state = this.roomState, self = this.meshSession.getSelf();
+        try {
+            assertCanonicalLanLaunch(advertised.gameOpts, advertised.timestamp);
+            assertCanonicalLanAssignments(advertised.gameOpts,advertised.humanAssignments,self.id,self.name);
+        }
+        catch (error) {
+            this.log("error", "Rejected LAN launch: invalid canonical hash policy or exact host seed.");
+            return;
+        }
         const assignment = advertised.humanAssignments.find(member => member.peerId === self.id);
         if (!state || from.id !== state.hostPeerId || advertised.hostPeerId !== state.hostPeerId ||
             advertised.roomId !== this.lastMeshSnapshot.roomId || advertised.mapSelectionId !== state.mapSelectionId ||
             !this.sameMap(advertised.gameOpts, state.gameOpts) || !assignment ||
+            advertised.humanAssignments.length !== state.humanAssignments.length ||
+            advertised.humanAssignments.some(row => !state.humanAssignments.some(saved =>
+                saved.peerId === row.peerId && saved.slotIndex === row.slotIndex && saved.name === row.name)) ||
             !this.matchesMap(advertised.gameOpts, this.getResolvedMapFile())) {
             this.log("error", "Rejected LAN launch: host or verified selected map does not match this room.");
             return;

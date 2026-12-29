@@ -8,7 +8,9 @@ import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCamp
 import { ActionRecord, ReplayEventRecord, ReplayEventType, HashCheckpoint } from './Replay';
 import { ChatMessageReplayEvent } from './replay/ChatMessageReplayEvent';
 import { TauntReplayEvent } from './replay/TauntReplayEvent';
+import { GameStatus } from "@/game/Game";
 import { GameSpeed } from '@/game/GameSpeed';
+import { canonicalLanReplayHistory, hasLanCanonicalHashMarker, assertCanonicalLanLaunch } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { EventDispatcher } from '@/util/event';
 import { captureExtensionState, restoreExtensionState, validateExtensionState } from '@/game/state/ExtensionStateSnapshot';
 import { captureWorldState, restoreWorldState, validateWorldState } from '@/game/state/WorldStateSnapshot';
@@ -20,6 +22,7 @@ export class ReplayTurnManager {
     private errorState = false;
     private gameSpeedChanged = false;
     private finished = false;
+    private readonly canonicalLan: boolean;
 
     private actionsByTick: Map<number, ActionRecord[]>;
     private eventsByTick: Map<number, ReplayEventRecord[]>;
@@ -43,6 +46,16 @@ export class ReplayTurnManager {
         extensionStateRestorer?: ReplayExtensionStateRestorer,
         worldStateRestorer?: (state: unknown) => void,
     ) {
+        const canonicalLanSeed = canonicalLanReplayHistory(replay);
+        this.canonicalLan = canonicalLanSeed !== undefined;
+        if (canonicalLanSeed !== undefined || hasLanCanonicalHashMarker(game.gameOpts)) {
+            assertCanonicalLanLaunch(game.gameOpts, canonicalLanSeed);
+            const context = game.getLanOrderActionContext?.("match");
+            if (game.startTimestamp !== canonicalLanSeed || !context ||
+                actionFactory.getRegisteredOrderActionContext?.() !== context) {
+                throw new Error("Canonical LAN replay game, seed or order context mismatch");
+            }
+        }
         guardExclusiveOrdinaryPersistenceOffer(replay);
         const offeredNeutral=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick");
         if(offeredNeutral)
@@ -149,6 +162,11 @@ export class ReplayTurnManager {
                 }
             }
             this.verifyHash(tick);
+            if (this.canonicalLan && (tick !== finishedTick || this.game.status !== GameStatus.Ended ||
+                this.game.alliances.getHostilePlayers().length)) {
+                this.setErrorState();
+                throw new Error("Canonical LAN replay did not reach a globally committed terminal world");
+            }
             this.finished = true;
             this.onFinished.dispatch(this, undefined);
             return false;
@@ -170,6 +188,10 @@ export class ReplayTurnManager {
                         this.actionLogger?.debug(`[replay](${action.player?.name})@${tick}: ${printable}`);
                     }
                 } catch (error) {
+                    if (this.canonicalLan) {
+                        this.setErrorState();
+                        throw new Error(`Canonical LAN replay action failed at tick ${tick}`, {cause:error});
+                    }
                     console.warn(`[ReplayTurnManager] Failed to replay action at tick ${tick}:`, error);
                 }
             }
@@ -212,6 +234,7 @@ export class ReplayTurnManager {
         if (expectedHash === undefined) return;
         const actualHash = this.game.getHash();
         if (actualHash !== expectedHash) {
+            if (this.canonicalLan) this.setErrorState();
             throw new Error(
                 `[ReplayTurnManager] Desync detected at tick ${tick}: expected=${expectedHash}, actual=${actualHash}`,
             );

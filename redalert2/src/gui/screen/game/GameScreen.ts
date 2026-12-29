@@ -56,9 +56,11 @@ import { MapDigest } from '@/engine/MapDigest';
 import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { assertCanonicalLanLaunch, assertCanonicalLanAssignments, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
     isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
+import { hasOrdinaryNavalAiMarker, ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode, ORDINARY_NAVAL_AI_STANDARD_MODE, resolveOrdinaryNavalAiOptions } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -231,12 +233,19 @@ export class GameScreen extends RootScreen {
         let mapFile: any;
         let campaignReplayIdentity: string | undefined;
         let skirmishReplayIdentity: string | undefined;
+        let skirmishReplayBaseIdentity: string | undefined;
         let lanPreparedIdentity: string | undefined;
         try {
+            if (isLanGame && isSinglePlayer) throw new Error("Canonical LAN launch cannot be a solo match");
+            if (!isLanGame && (hasLanCanonicalHashMarker(gameOpts) || hasLanCanonicalHashMarker(params.resumeReplay?.gameOpts))) {
+                throw new Error("Canonical LAN history cannot be loaded as a solo or server match");
+            }
             if (isLanGame) {
+                assertCanonicalLanLaunch(gameOpts, timestamp);
+                assertCanonicalLanAssignments(gameOpts,lanLaunch.humanAssignments,lanLaunch.localPeerId,lanLaunch.localPlayerName);
                 // The launch advertises the finalized room content, never the
                 // constructor's lightweight menu snapshot.
-                lanPreparedIdentity = await Engine.prepareLocalMatchContentIdentity();
+                lanPreparedIdentity = await Engine.prepareLanMatchContentIdentity();
                 if (!lanLaunch.contentIdentity || lanLaunch.contentIdentity !== lanPreparedIdentity)
                     throw new Error("LAN content differs from the prepared room");
             }
@@ -275,7 +284,7 @@ export class GameScreen extends RootScreen {
                 this.playerName = playerName;
             }
             await Engine.prepareMatchContent();
-            if (isLanGame && Engine.getContentIdentity() !== lanPreparedIdentity)
+            if (isLanGame && Engine.getLanMatchContentIdentity() !== lanPreparedIdentity)
                 throw new Error("LAN content changed while loading the selected map");
             if (isSinglePlayer && !isLanGame && isOfflineSoloCampaignReplayOpts(gameOpts)) {
                 campaignReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
@@ -302,12 +311,22 @@ export class GameScreen extends RootScreen {
                     (saved && saved.gameOpts.mapDigest !== rawDigest)) {
                     throw new Error("Selected skirmish map differs from the recorded match");
                 }
-                skirmishReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
-                if (!skirmishReplayIdentity || (saved && (saved.engineVersion !== this.engineVersion ||
-                    saved.modHash !== skirmishReplayIdentity))) {
-                    throw new Error("Skirmish replay content identity differs from the prepared match");
-                }
+                skirmishReplayBaseIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (!skirmishReplayBaseIdentity) throw new Error("Skirmish replay content identity unavailable");
                 gameOpts = {...gameOpts, mapDigest: rawDigest, offlineSkirmishContentIdentity: SKIRMISH_PREPARED_CONTENT_IDENTITY};
+            }
+            gameOpts = resolveOrdinaryNavalAiOptions(gameOpts, saved?.gameOpts, !saved,
+                offlineSkirmish && gameOpts.gameMode === ORDINARY_NAVAL_AI_STANDARD_MODE &&
+                    ordinaryNavalAiSupportedProfile(Engine.getActiveProfile().id, Engine.getActiveMod(),
+                        Engine.getNpatchEdition(), Engine.getPhobosEdition()) &&
+                    ordinaryNavalAiStandardMode(gameOpts.gameMode,Engine.getMpModes().getAll().find(mode=>mode.id===gameOpts.gameMode)));
+            // Mark first, then bind the exact policy identity on both new
+            // matches and saved resumes. Older prepared saves keep the bare
+            // graph and cannot be silently upgraded by a fresh lobby rule.
+            if (skirmishReplayBaseIdentity !== undefined) {
+                skirmishReplayIdentity = Engine.resolveOrdinaryNavalAiReplayIdentity(skirmishReplayBaseIdentity,gameOpts);
+                if (saved && (saved.engineVersion !== this.engineVersion || saved.modHash !== skirmishReplayIdentity))
+                    throw new Error("Skirmish replay content identity differs from the prepared match");
             }
             const mapSupportError = MapSupport.check(mapFile, this.strings, gameOpts);
             if (mapSupportError) {
@@ -340,7 +359,7 @@ export class GameScreen extends RootScreen {
                     // GameLoader can itself mount resource archives. Refresh
                     // their generation before admitting the constructed game.
                     await Engine.prepareMatchContent();
-                    if (Engine.getContentIdentity() !== lanPreparedIdentity)
+                    if (Engine.getLanMatchContentIdentity() !== lanPreparedIdentity)
                         throw new Error("LAN content changed while constructing the match");
                 }
                 catch (error) {
@@ -349,11 +368,15 @@ export class GameScreen extends RootScreen {
                 }
             }
             const preparedReplayIdentity = campaignReplayIdentity ?? skirmishReplayIdentity;
-            if (preparedReplayIdentity !== undefined && Engine.getContentIdentity() !== preparedReplayIdentity) {
-                gameLoadResult.game.dispose();
-                throw new Error(campaignReplayIdentity !== undefined
-                    ? "Campaign content identity changed while constructing the match"
-                    : "Skirmish content identity changed while constructing the match");
+            if (preparedReplayIdentity !== undefined) {
+                try {
+                    if (hasOrdinaryNavalAiMarker(gameOpts)) await Engine.prepareMatchContent();
+                    const currentIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(Engine.getContentIdentity(),gameOpts);
+                    if(currentIdentity !== preparedReplayIdentity) throw new Error(campaignReplayIdentity !== undefined
+                        ? "Campaign content identity changed while constructing the match"
+                        : "Skirmish content identity changed while constructing the match");
+                }
+                catch(error){gameLoadResult.game.dispose();throw error;}
             }
         }
         catch (error) {
@@ -420,7 +443,7 @@ export class GameScreen extends RootScreen {
             return;
         }
         const actionFactory = new ActionFactory();
-        new ActionFactoryReg().register(actionFactory, game, playerName);
+        new ActionFactoryReg().register(actionFactory, game, playerName, game.getLanOrderActionContext?.("match"));
         const actionQueue = new ActionQueue();
         const replay = this.replay = new Replay();
         replay.gameId = gameId;
@@ -1367,6 +1390,7 @@ export class GameScreen extends RootScreen {
         this.gameAnimationLoop = new GameAnimationLoop(localPlayer, this.renderer, this.sound, this.gameTurnMgr, {
             skipFrames: true,
             skipBudgetMillis: 8,
+            yieldOnNoProgress: this.gameTurnMgr instanceof LanLockstepTurnManager,
             runSimulationInBackground: !this.isSinglePlayer,
             frameLimit: this.generalOptions.graphics.frameLimit,
             // Live getter, so an OS thermal transition mid-match takes effect on
@@ -1859,6 +1883,17 @@ export class GameScreen extends RootScreen {
                 // turn (and its actual recorded inputs).
                 if (this.gameTurnMgr instanceof SoloPlayTurnManager)
                     this.gameTurnMgr.afterCurrentTurnCommit(saveTerminalReplay);
+                else if (globalLanEnd && hasLanCanonicalHashMarker(game.gameOpts)) {
+                    const terminalManager = this.gameTurnMgr, terminalRecorder = this.replayRecorderInstance;
+                    void Promise.resolve().then(() => {
+                        if (this.game !== game || this.lanMatchSession !== terminalMatch ||
+                            this.gameTurnMgr !== terminalManager || !(terminalManager instanceof LanLockstepTurnManager) ||
+                            this.replay !== replay || !terminalRecorder || this.replayRecorderInstance !== terminalRecorder ||
+                            game.status !== GameStatus.Ended || game.currentTick !== terminalEventTick+1) return;
+                        terminalRecorder.recordCommittedLanTerminal(game.currentTick);
+                        saveTerminalReplay();
+                    }).catch(error => console.error("[LAN] Cannot record the committed terminal replay",error));
+                }
                 else saveTerminalReplay();
             }
 

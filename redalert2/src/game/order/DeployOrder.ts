@@ -14,6 +14,9 @@ import { UnitDeployUndeployEvent } from "@/game/event/UnitDeployUndeployEvent";
 import { PrimaryFactoryChangeEvent } from "@/game/event/PrimaryFactoryChangeEvent";
 import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
 import { SpeedType } from "@/game/type/SpeedType";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { MovementZone } from "@/game/type/MovementZone";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Task } from "@/game/gameobject/task/system/Task";
 export class DeployOrder extends Order {
     private game: any;
@@ -147,7 +150,23 @@ export class DeployOrder extends Order {
                         this.game.events.dispatch(new DeployNotAllowedEvent(sourceObject));
                         return;
                     }
-                    sourceObject.deployerTrait.toggleDeployed();
+                    // Ares 3.0's unanimated simple-vehicle direction gate
+                    // is limited to the ordinary legacy extension route.
+                    // Preserve the previously supported selected Phobos and
+                    // NPatch deployment behavior.
+                    const ordinaryGroundSimpleVehicle =
+                        sourceObject.isVehicle() && sourceObject.zone === ZoneType.Ground && !sourceObject.onBridge &&
+                        sourceObject.rules.locomotor === LocomotorType.Vehicle &&
+                        sourceObject.rules.movementZone === MovementZone.Normal &&
+                        sourceObject.rules.speedType === SpeedType.Track &&
+                        !sourceObject.rules.naval && !sourceObject.rules.consideredAircraft && !sourceObject.rules.balloonHover &&
+                        !sourceObject.rules.aresAntaresType?.convert?.deploy &&
+                        sourceObject.owner && !sourceObject.owner.isAi &&
+                        !sourceObject.owner.isNeutral && !sourceObject.owner.isObserver;
+                    sourceObject.deployerTrait.toggleDeployed(
+                        !!ordinaryGroundSimpleVehicle &&
+                        this.game.rules.phobosEdition === "none" && this.game.rules.npatchEdition === "none"
+                    );
                     applyPhobosDeployAmmoDelta(sourceObject, this.game);
                     this.game.events.dispatch(new UnitDeployUndeployEvent(sourceObject, sourceObject.deployerTrait.isDeployed() ? "deploy" : "undeploy"));
                 }),

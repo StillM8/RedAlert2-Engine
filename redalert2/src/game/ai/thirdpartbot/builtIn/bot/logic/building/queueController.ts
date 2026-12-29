@@ -202,7 +202,7 @@ export class QueueController {
         });
         // A queue with no top item contributes nothing. `?.` without a
         // fallback yields `undefined` and `0 + undefined` is NaN — with six
-        // queues at least one is always requestless (Ships always is), so both
+        // queues at least one is commonly requestless (legacy Ships usually is), so both
         // totals were NaN every tick, which made the pause-to-save test always
         // false and every OnHold resume condition unreachable.
         const totalWeightAcrossQueues = this.queueStates
@@ -293,6 +293,7 @@ export class QueueController {
             return multiplier;
         };
 
+        let backgroundNonNavalRequest = false;
         for (const queueType of BACKGROUND_PRODUCTION_QUEUES) {
             const queueData = productionApi.getQueueData(queueType);
             if (queueData.status !== QueueStatus.Idle) {
@@ -341,6 +342,7 @@ export class QueueController {
             // never touch a queue) looked like the only competent faction.
             if (explicitBest) {
                 actionsApi.queueForProduction(queueType, explicitBest.unit.name, explicitBest.unit.type, 1);
+                backgroundNonNavalRequest = true;
                 continue;
             }
             if (missionWantsThisQueue) {
@@ -362,6 +364,19 @@ export class QueueController {
                 }
             }
             actionsApi.queueForProduction(queueType, picked.name, picked.type, 1);
+            backgroundNonNavalRequest = true;
+        }
+        // Historical/unmarked games do not enter this branch. Leave existing
+        // land choices and PRNG unchanged, and yield when a land ticket is
+        // being requested this pass (pending actions have not paid yet).
+        if (game.hasOrdinaryNavalAiPolicy?.() && canBuildDiscretionary && !backgroundNonNavalRequest &&
+            !this.queueStates.some(state => state.queue !== QueueType.Ships && state.topItem &&
+                productionApi.getQueueData(state.queue).status === QueueStatus.Idle)) {
+            const naval = this.queueStates.find(state => state.queue === QueueType.Ships);
+            if (!naval?.topItem && productionApi.getQueueData(QueueType.Ships).status === QueueStatus.Idle) {
+                const option = naval?.options.find(unit => game.canQueueOrdinaryNavalAiShip(player.name, unit, reserve));
+                if (option) actionsApi.queueForProduction(QueueType.Ships, option.name, option.type, 1);
+            }
         }
     }
 

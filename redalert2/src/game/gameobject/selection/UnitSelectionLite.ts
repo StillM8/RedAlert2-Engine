@@ -23,6 +23,11 @@ export class UnitSelectionLite {
             }
         }
     }
+    /** Raw order-context membership, including its original insertion order.
+     * The later order admission and isSelected checks still own filtering. */
+    getOrderedUnitIds(): number[] {
+        return [...this.selectedUnits].map(unit => unit.id);
+    }
     getSelectedUnits(): GameObject[] {
         return [...this.selectedUnits].filter(unit => !unit.isDestroyed && !unit.isCrashing);
     }

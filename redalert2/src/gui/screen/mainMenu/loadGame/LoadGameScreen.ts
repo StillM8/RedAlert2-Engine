@@ -8,6 +8,7 @@ import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
+import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { version as appVersion } from '@/version';
 
 interface SaveMeta {
@@ -160,6 +161,7 @@ export class LoadGameScreen extends MainMenuScreen {
             // mounted. Compare the identity of the prepared match graph,
             // never a stale menu-only hash or a bare historical CRC.
             let currentIdentity: string;
+            if (hasLanCanonicalHashMarker(replay.gameOpts)) throw new Error("Canonical LAN replays are not solo saves");
             const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(replay.gameOpts);
             if (hasSkirmishReplayContentMarker(replay.gameOpts) && !preparedSkirmish) {
                 throw new Error('Invalid offline skirmish replay content marker');
@@ -175,6 +177,7 @@ export class LoadGameScreen extends MainMenuScreen {
             if (typeof currentIdentity !== 'string' || !currentIdentity.trim()) {
                 throw new Error('Current match content identity unavailable');
             }
+            currentIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(currentIdentity,replay.gameOpts);
             if (replay.modHash !== currentIdentity) {
                 this.messageBoxApi.show(this.strings.get('GUI:ReplayModMismatch'), this.strings.get('GUI:Ok'));
                 return;
