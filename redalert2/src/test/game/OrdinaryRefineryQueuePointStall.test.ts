@@ -38,3 +38,28 @@ test("same authored queue point with generous distance retains ordinary early re
     expect(r.paid.reserved||r.paid.docked||r.paid.occupancy).toBe(false);
     expect(q.postPay).toHaveLength(20);for(const row of q.postPay)expect(row.credits).toBe(r.paid.credits);
 },30000);
+
+
+test("actual occupied staging cells retain free-dock queue hold without premature reservation",()=>{
+    const r=harvesterReservationSkirmish("ground-default",false,undefined,{distance:2,blockStaging:true});
+    const q=r.queueProbe;
+    console.log("REFINERY_QUEUE_POINT_BLOCKED",JSON.stringify({probe:q,loaded:r.loaded,reserved:r.reserved,paid:r.paid}));
+    if(!q||!q.geometry||!q.firstQueue||!q.initialBlockers)throw Error("No natural queue arrival and complete authored blocker geometry");
+    const g=q.geometry,blockers=q.initialBlockers,ids=blockers.map(b=>b.id);
+    expect(g.queue).toEqual([24,29]);expect(g.dock).toEqual([28,29]);expect(g.queueDistance).toBe(4);
+    expect(g.sameIsland&&g.inBounds&&g.passable&&g.flat&&g.ownRefinery&&g.dockDistinct&&g.dockAvailable).toBe(true);
+    expect(blockers.map(b=>b.position)).toEqual([[28,31],[29,30],[29,29],[29,28],[28,27]]);
+    expect(ids.every(id=>typeof id==="number"&&Number.isInteger(id))).toBe(true);expect(new Set(ids).size).toBe(5);
+    expect(q.firstQueue.atQueue&&q.firstQueue.returning&&q.firstQueue.automatic&&q.firstQueue.host&&q.firstQueue.freeDock).toBe(true);
+    expect(q.firstQueue.stageBlockerIds).toEqual(ids);expect(q.firstQueue.stored).toBe(2);
+    expect(r.general[0]).toBe(2);expect(r.maxCargo).toBe(2);expect(r.loaded?.stored).toBe(2);
+    expect(q.firstDeparture).toBeUndefined();expect(r.reserved).toBeNull();expect(r.unload).toBeNull();expect(r.paid).toBeNull();
+    expect(q.tail).toHaveLength(120);expect(q.tail[q.tail.length-1].tick).toBe(602);
+    for(let i=0;i<q.tail.length;i++){
+        const row=q.tail[i];if(i)expect(row.tick).toBe(q.tail[i-1].tick+1);
+        expect(row.position).toEqual(g.queue);expect(row.stageBlockerIds).toEqual(ids);
+        expect(row.stored).toBe(2);expect(row.state).toBe(HarvesterStatus.MovingToRefinery);expect(row.credits).toBe(r.start.credits);
+        expect(row.freeDock&&row.returning&&row.automatic&&row.host&&row.atQueue).toBe(true);
+        expect(row.reserved||row.docked||row.occupancy).toBe(false);expect(row.children).toBe(0);
+    }
+},30000);

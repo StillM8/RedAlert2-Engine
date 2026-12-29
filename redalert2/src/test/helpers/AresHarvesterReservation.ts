@@ -7,6 +7,7 @@ import { OrderType } from "@/game/order/OrderType";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { ReturnOreTask } from "@/game/gameobject/task/harvester/ReturnOreTask";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
+import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { uint8ArrayToBase64String } from "@/util/string";
 import { art,rules } from "./AuthoredRelayContent";
 import { startAuthoredNpatchSkirmish } from "./AuthoredNpatchSkirmish";
@@ -31,7 +32,8 @@ function oneOverlayPack(base:number,value:number){
     }
     return uint8ArrayToBase64String(Uint8Array.from(bytes));
 }
-export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2|20}){
+export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2|20;blockStaging?:true}){
+    if(queueProbe?.blockStaging&&(two||purchase||queueProbe.distance!==2||mode!=="ground-default"))throw Error("Invalid blocked staging fixture mode");
     const chrono=mode.startsWith("chrono"),inverse=mode.includes("inverse");
     const override=mode.endsWith("high")?"Harvester.TooFarDistance=20":mode.endsWith("low")?"Harvester.TooFarDistance=3":"";
     const overlayNames=Array.from({length:26},(_,i)=>`TileOverlay${102+i}`);
@@ -158,7 +160,7 @@ ${purchase?"3=Blue,BARR,256,33,32,0,None,0,0,1,Guard,0,0,0,0,0":""}
 ${two?"2=Blue,REF,256,39,30,0,None,0,0,1,Guard,0,0,0,0,0":""}
 [Units]
 0=Blue,MINER,256,31,26,0,Guard,None,0,0,0,0,0
-${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
+${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockStaging?"2=Blue,SERVICE,256,28,31,0,Guard,None,0,0,0,0,0\n3=Blue,SERVICE,256,29,30,0,Guard,None,0,0,0,0,0\n4=Blue,SERVICE,256,29,29,0,Guard,None,0,0,0,0,0\n5=Blue,SERVICE,256,29,28,0,Guard,None,0,0,0,0,0\n6=Blue,SERVICE,256,28,27,0,Guard,None,0,0,0,0,0":""}`);
     const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,"none",graphics,false,purchase?.phobos?"0.4.0.2":"none",purchase?30:1000);
     const refineries=local.getOwnedObjects().filter(o=>o.name==="REF").sort((a,b)=>a.tile.rx-b.tile.rx) as any[];
     const refinery=refineries[0],far=refineries[1],service=local.getOwnedObjects().find(o=>o.name==="SERVICE") as any;
@@ -189,7 +191,19 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
             dockDistinct:queueTile!==dockTile,
             dockAvailable:refinery.dockTrait.getFirstAvailableDockNumber()===0,
         }:undefined;
-        type QueueWitness={tick:number,position:number[],stored:number,state:HarvesterStatus,credits:number,freeDock:boolean,reserved:boolean,docked:boolean,occupancy:boolean,returning:boolean,automatic:boolean,host:boolean,children:number,atQueue:boolean};
+        const stageTiles:any[]=[];
+        if(queueProbe?.blockStaging&&range&&queueTile){
+            const finder=new RadialTileFinder(game.map.tiles,game.map.mapBounds,refinery.tile,refinery.getFoundation(),1,1,
+                t=>t!==dockTile&&t!==queueTile&&range.tileDistance(t,dockTile)<=2);
+            for(let t=finder.getNextTile();t;t=finder.getNextTile())stageTiles.push(t);
+        }
+        const stageIds=()=>stageTiles.map(t=>{
+            const objects=game.map.tileOccupation.getObjectsOnTile(t).filter((o:any)=>o.isVehicle()&&o.name==="SERVICE"&&o.owner===local&&o.tile===t&&o.isSpawned);
+            return objects.length===1?objects[0].id as number:null;
+        });
+        const initialIds=queueProbe?.blockStaging?stageIds():[];
+        const initialBlockers=queueProbe?.blockStaging?stageTiles.map((t,i)=>({position:tile(t),id:initialIds[i]})):undefined;
+        type QueueWitness={tick:number,position:number[],stored:number,state:HarvesterStatus,credits:number,freeDock:boolean,reserved:boolean,docked:boolean,occupancy:boolean,returning:boolean,automatic:boolean,host:boolean,children:number,atQueue:boolean,stageBlockerIds?:(number|null)[]};
         const queueTail:QueueWitness[]=[];
         let firstQueue:QueueWitness|undefined, firstDeparture:QueueWitness|undefined;
         tick();tick();if(two)actions.orderUnits([service.id],OrderType.Dock,refinery.id);actions.orderUnits([miner.id],OrderType.Gather,...orePos);
@@ -205,7 +219,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
                 const row:QueueWitness={tick:now.tick,position:now.position,stored:now.stored,state:now.state,credits:now.credits,
                     freeDock:refinery.dockTrait.getFirstAvailableDockNumber()===0,reserved:now.reserved,docked:now.docked,occupancy:now.occupancy,
                     returning:returning&&current.isRunning(),automatic:returning&&raw.explicitOrder===false&&raw.forceTarget===undefined,
-                    host:returning&&raw.target===refinery,children:returning?current.children.length:-1,atQueue:miner.tile===queueTile};
+                    host:returning&&raw.target===refinery,children:returning?current.children.length:-1,atQueue:miner.tile===queueTile,...(queueProbe.blockStaging?{stageBlockerIds:stageIds()}: {})};
                 if(!firstQueue&&row.atQueue&&row.returning&&row.automatic&&row.host&&row.stored===2&&row.freeDock)firstQueue=row;
                 if(firstQueue&&!firstDeparture&&!row.atQueue&&row.returning&&row.automatic&&row.host&&row.stored===2)firstDeparture=row;
                 queueTail.push(row);if(queueTail.length>120)queueTail.shift();
@@ -233,7 +247,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
             const body=units()[0];if(!body||units().length!==1||q.status!==QueueStatus.Idle)throw Error("Did not deliver one paid unit");
             produced={quote,committed,bankAtOrder:paid.credits,bankAfter:local.credits,paid:body.purchaseValue,id:body.id,owner:body.owner.name,hp:body.healthTrait.getHitPoints(),birth:game.currentTick};
         }
-        return {mode,two,...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
+        return {mode,two,...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay,...(queueProbe.blockStaging?{initialBlockers}:{})}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
             general:[game.rules.general.harvesterTooFarDistance,game.rules.general.chronoHarvTooFarDistance],loaded,reserved,jump,paid,final:read(),maxCargo,transitions,
             unload:unloads[0]??null,dockTile:nearTile,farTile,distance:reserved?Math.hypot(reserved.position[0]-(reserved.farReserved?farTile!:nearTile)[0],reserved.position[1]-(reserved.farReserved?farTile!:nearTile)[1]):null};
     }finally{turns.dispose();game.dispose();}
