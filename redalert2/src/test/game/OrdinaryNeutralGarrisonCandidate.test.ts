@@ -134,6 +134,7 @@ function qualify(mode:GarrisonCase){
             expect(boundIntermediate.map(v=>v.tick)).toEqual([907,1026,1027,1146]);
             for(const held of boundIntermediate)verifyActualEasyHeld(held);
             negativePrewrite(mode,mid,after,first,before);
+            verifyEarlyEasyDescriptorGuards(mid);
             verifyActualViewer(mode,mid);
         }
         // Print only compact authored observations, not any actual owner
@@ -399,6 +400,51 @@ function verifyEarlyOfferedDescriptorGuards(cp:Checkpoint){
         expect(unsafeCalls).toBe(0);receipts.push({label:"direct nested pending getter",actualError:message,tick:cp.actual.tick,noWrite:true,unsafeCalls});
     }finally{direct.dispose();}
     console.log("AUTHORED_GARRISON_OFFERED_DESCRIPTOR_GUARDS "+JSON.stringify({unsafeCalls,receipts}));
+}
+function verifyEarlyEasyDescriptorGuards(cp:Checkpoint){
+    // This is the genuinely autonomous decoded Easy active checkpoint.
+    // Its actual history is empty; never fabricate a recorded AI action.
+    let unsafeCalls=0;
+    const mutate:[string,(r:Replay)=>void][]=[
+        ["nested pendingSoloCampaignSelections getter",r=>{
+            Object.defineProperty(r.extensionState,"pendingSoloCampaignSelections",{enumerable:true,configurable:true,get(){
+                unsafeCalls++;return undefined;
+            }});
+        }],
+        ["offered world version getter",r=>{
+            const w=r.worldState as any,version=w.version;
+            Object.defineProperty(w,"version",{enumerable:true,configurable:true,get(){unsafeCalls++;return version;}});
+        }],
+        ["empty history extra accessor",r=>{
+            Object.defineProperty(r.actionRecords,"unexpected",{enumerable:true,configurable:true,get(){unsafeCalls++;return undefined;}});
+        }],
+        ["empty history own toJSON",r=>{
+            Object.defineProperty(r.actionRecords,"toJSON",{enumerable:true,configurable:true,value:()=>{unsafeCalls++;return [];}});
+        }]
+    ];
+    const receipts:any[]=[];
+    for(const viewer of [false,true])for(const [label,change] of mutate){
+        const bad=replayCopy(cp);expect(bad.actionRecords.length).toBe(0);change(bad);
+        let early:any,message:string|undefined;
+        try{
+            const impossible=fixture("easy-neutral",bad,false,r=>early=r,viewer,false,true);
+            impossible.dispose();
+        }catch(e){message=rejectedError(e);}
+        expect(message,label).toBeDefined();check(early,"actual Easy manager rejected offered malformed raw descriptors before catch-up");
+        expect(early.calls).toEqual({world:0,extension:0});expect(early.before.tick).toBe(0);
+        expect(canonicalNoWrite(early.after)).toEqual(canonicalNoWrite(early.before));
+        expect(unsafeCalls,label).toBe(0);
+        receipts.push({label,viewer,actualError:message,tick:0,preCallbacks:0,unsafeCalls,recordCount:0});
+    }
+    const direct=fixture("easy-neutral",cp.decoded,true);
+    try{
+        direct.resumeFrontier();const expected=canonicalNoWrite(direct.read());
+        const bad=replayCopy(cp);mutate[0][1](bad);let message:string|undefined;
+        try{direct.restoreDirectExtension(bad.extensionState);}catch(e){message=rejectedError(e);}
+        expect(message).toBeDefined();expect(canonicalNoWrite(direct.read())).toEqual(expected);
+        expect(unsafeCalls).toBe(0);receipts.push({label:"direct nested pending getter",actualError:message,tick:cp.actual.tick,noWrite:true,unsafeCalls,recordCount:0});
+    }finally{direct.dispose();}
+    console.log("AUTHORED_GARRISON_EASY_OFFERED_DESCRIPTOR_GUARDS "+JSON.stringify({unsafeCalls,receipts}));
 }
 function verifyActualEasyHeld(held:{cp:Checkpoint;kind:string;tick:number;detail:string}){
     // Valid actual saved intermediate, not a corrupted fake. Original genuine
