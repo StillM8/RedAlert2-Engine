@@ -50,6 +50,8 @@ const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
 const coreEconomy = process.env.PLAYTEST_CORE_ECONOMY === "1";
 const ownedNaval = process.env.PLAYTEST_OWNED_NAVAL === "1";
 const ownedHostile = process.env.PLAYTEST_OWNED_HOSTILE === "1";
+const ownedHostileNavalOnly = process.env.PLAYTEST_OWNED_HOSTILE_NAVAL_ONLY === "1";
+if(ownedHostileNavalOnly&&!ownedHostile)throw Error("Targeted hostile naval-only requires the separate owned stock hostile gate.");
 if(ownedHostile&&(!ownedNaval||retailProfile!=="ra2"))throw Error("Hostile coastal qualification requires its separate owned stock RA2 naval gate.");
 const noAudio = coreEconomy || ownedNaval || process.env.PLAYTEST_NO_AUDIO === "1";
 if(ownedNaval&&(!process.env.PLAYTEST_RETAIL_DIR||retailProfile==="mo-3.3.6"||coreEconomy||referenceMod||saveOutcome||campaign||process.env.PLAYTEST_STOCK_YR==="1"||process.env.PLAYTEST_MO_UNITS==="1"))
@@ -325,7 +327,7 @@ async function playtest() {
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
     if(ownedNaval){
-        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr",ownedHostile);verifyIsolation();}
+        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr",ownedHostile,ownedHostileNavalOnly);verifyIsolation();}
         catch(error){
             const state=await page.evaluate(()=>{
                 const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
