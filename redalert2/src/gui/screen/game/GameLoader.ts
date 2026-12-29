@@ -1,4 +1,4 @@
-import { resolveNpatchWaterBodyArt } from "@/extensions/npatch/WaterArt";
+import { resolveVehicleWaterBodyArt } from "@/extensions/ares/AresWaterImage";
 import { IniFile } from '@/data/IniFile';
 import { DataStream } from '@/data/DataStream';
 import { Palette } from '@/data/Palette';
@@ -549,8 +549,8 @@ export class GameLoader {
                 const filesToAdd: string[] = [];
                 if (obj.type !== ObjectType.Building) {
                     filesToAdd.push(`${imageName}.vxl`);
-                    const waterArt = resolveNpatchWaterBodyArt(rules, art, obj, artObj);
-                    if (waterArt) filesToAdd.push(`${waterArt.imageName.toLowerCase()}.vxl`);
+                    const waterBody = resolveVehicleWaterBodyArt(rules, art, obj, artObj);
+                    if (waterBody) filesToAdd.push(`${waterBody.art.imageName.toLowerCase()}.vxl`);
                     if (obj.spawns && obj.noSpawnAlt) {
                         filesToAdd.push(`${imageName}wo.vxl`);
                     }
