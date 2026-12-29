@@ -179,8 +179,12 @@ or release routes.
   were rejected. The optional acceptance runner for installed Mental
   Omega 3.3.6's Knightframe requires original unit artwork, paid factory
   production, movement, actual weapon damage, and the same AI's production
-  progress, but no accepted original-data run of this new gate is yet
-  available.
+  progress. The frozen run above did not include original data; a later
+  [actual installed 3.3.6 qualification](MO_UNIT_QUALIFICATION.md) on the
+  Deadline8 runtime passed genuine paid Foehn buildings and Knightframe
+  production, original scene-attached art, ordinary movement, an exact
+  authored 50 HP hit, and opponent AI production. This does not establish
+  full mod parity, native interoperability, or a physical LAN match.
 - [Elite garrison weapon](ARES_ELITE_GARRISON_GATE.md): eight independent
   Chromium authored skirmishes used the real garrison/attack/damage paths.
   The selected authored rookie weapon did 20 damage and its elite
