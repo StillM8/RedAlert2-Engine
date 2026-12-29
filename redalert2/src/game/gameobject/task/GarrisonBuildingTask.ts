@@ -66,7 +66,7 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
         const origin=captureEasyNeutralGarrisonOrigin(this.game,this.easyNeutralBinding,this.easyNeutralStartedTick,actor,host);
         if(!origin)return undefined;
         const base=super.getDeterministicState(),child=(this.children[0] as MoveInsideTask).captureEasyNeutralGarrisonInside(actor,host);
-        if(!supportedEasyNeutralGarrisonInside(child,actor,host))return undefined;
+        if(!supportedEasyNeutralGarrisonInside(child,actor,host,this.game,origin))return undefined;
         return {...base,type:EASY_NEUTRAL_GARRISON_TASK,version:1,actor:actor.id,host:host.id,origin,
             lastOutsideTile:captureTaskCell(this.lastOutsideTile),children:[child]};
     }

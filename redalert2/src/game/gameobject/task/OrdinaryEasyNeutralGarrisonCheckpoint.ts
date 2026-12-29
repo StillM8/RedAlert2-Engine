@@ -1,6 +1,6 @@
 import {TaskStatus} from "./system/TaskStatus";
 import {supportsOrdinaryNeutralGarrisonGeometry} from "./PlayerNeutralGroundGarrisonCheckpoint";
-import {supportedExplicitInsidePath} from "./PlayerGroundTransportCheckpoint";
+import {supportedExplicitInsidePath,supportedEasyNeutralRetainedInsidePath} from "./PlayerGroundTransportCheckpoint";
 import {samePlayerNeutralGarrisonWire} from "@/game/state/PlayerNeutralGarrisonWireEquality";
 import type {TaskStateContext} from "./TaskStateRegistry";
 import type {EasyNeutralGarrisonAdmission,EasyNeutralGarrisonBinding} from "./OrdinaryEasyNeutralGarrisonOrigin";
@@ -71,8 +71,18 @@ export function captureEasyNeutralGarrisonOrigin(game:any,binding:EasyNeutralGar
             creationTick:binding.creationTick,startedTick};
     }catch{return undefined;}
 }
-export function supportedEasyNeutralGarrisonInside(child:any,actor:any,host:any):boolean{
-    return supportedExplicitInsidePath(child,actor,host,EASY_NEUTRAL_GARRISON_INSIDE_TASK,false);
+export function supportedEasyNeutralGarrisonInside(child:any,actor:any,host:any,game:any,origin:EasyNeutralGarrisonOrigin|undefined):boolean{
+    if(supportedExplicitInsidePath(child,actor,host,EASY_NEUTRAL_GARRISON_INSIDE_TASK,false))return true;
+    // This alternate is permitted only after the real isolated parent has
+    // captured its actual origin (or a strict factory has recaptured that
+    // same live parent). A delayed start followed immediately by a fresh
+    // inside child can retain the cancelled movement's exact foot state.
+    return !!origin&&origin.version===1&&origin.actor===actor.id&&origin.host===host.id&&
+        origin.actorOwner===actor.owner.playerListIndex&&origin.neutralOwner===host.owner.playerListIndex&&origin.capacity===3&&
+        natural(origin.emittedTick)&&natural(origin.admissionTick)&&natural(origin.creationTick)&&natural(origin.startedTick)&&
+        natural(game?.currentTick)&&origin.emittedTick+1===origin.admissionTick&&origin.admissionTick<=origin.creationTick&&
+        origin.creationTick<origin.startedTick&&game.currentTick===origin.startedTick+1&&
+        supportedEasyNeutralRetainedInsidePath(child,actor,host);
 }
 export function validateEasyNeutralGarrisonParent(payload:any,context:TaskStateContext,actor:any,host:any):void{
     const order=context.checkpointOrders as any,last=payload?.lastOutsideTile,live=actor?.unitOrderTrait?.getCurrentTask?.();
@@ -86,6 +96,6 @@ export function validateEasyNeutralGarrisonParent(payload:any,context:TaskStateC
         payload.waitingForChildrenToFinish!==false||payload.preventOpportunityFire!==true||payload.preventLanding!==true||
         payload.isAttackMove!==false||(last!==null&&(!last||last.rx!==host.tile.rx||last.ry!==host.tile.ry||actor.tile!==host.tile))||
         !Array.isArray(payload.children)||payload.children.length!==1||
-        !supportedEasyNeutralGarrisonInside(payload.children[0],actor,host))
+        !supportedEasyNeutralGarrisonInside(payload.children[0],actor,host,context.game,actual.origin))
         throw Error("Invalid ordinary Easy neutral ground garrison checkpoint");
 }
