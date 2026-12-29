@@ -70,3 +70,8 @@ first attainable common normal replay checkpoint; completing one plant is an
 optional follow-on. No artificial simulation tick advancement, fake peer or
 memory guard relaxation is warranted. The verified authored mixed-force
 relay match and earlier single-renderer owned stock evidence remain separate.
+
+A separate later exact-source [owned stock movement scope](OWNED_STOCK_LAN_MOVEMENT_68196B58.md)
+completed the two-player original MCV movement and normal common checkpoint
+acceptance. That does not retroactively certify completion of this paid
+production attempt.
