@@ -1,4 +1,5 @@
 import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildupPreflight";
+import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonWorld} from "./PlayerNeutralGroundGarrisonPreflight";
 import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
 import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
@@ -1118,8 +1119,10 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 }
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
-    const parsed = parseWorldState(state);
     const strict = options.strict === true;
+    const neutralGarrison=strict?requirePlayerNeutralGarrisonWitness(game,state):undefined;
+    const parsed = parseWorldState(state);
+    validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
     const redeploy=preflightCampaignRedeploy(game.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,strict);
     if ([...parsed.objects,...parsed.limboObjects].some(o=>o.core.npatchGarrisonFiringPending===true) ||
         game?.world?.getAllObjects?.().some((o:any)=>o.isProjectile?.() && o.npatchGarrisonFiring))

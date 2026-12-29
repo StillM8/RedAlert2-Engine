@@ -129,6 +129,11 @@ export class BotManager {
             }
         }
     }
+    /** The proven player-neutral ordinary slice has no autonomous controller.
+     * This is only read-only admission evidence, not a change to bot setup. */
+    isPlayerNeutralGarrisonHumanOnly(game:any):boolean{
+        return game===this.initializedGame&&game?.botManager===this&&!!this.gameApi&&this.bots.size===0;
+    }
     /** Narrow authority for the ordinary paid BuildUp codec, not a general
      * bot-state serialization API. Validate every occupied lobby AI slot and
      * actual controller, including defeated houses omitted by getCombatants.

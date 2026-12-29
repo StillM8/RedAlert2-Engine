@@ -1,18 +1,30 @@
 import {PLAYER_GARRISON_TASK,supportsPlayerGroundGarrison,supportedPlayerGarrisonInside,validatePlayerGarrisonParent} from "./PlayerGroundGarrisonCheckpoint";
 import {registerTaskStateFactory,captureTaskCell,type TaskStateContext} from "./TaskStateRegistry";
+import {PLAYER_NEUTRAL_GARRISON_TASK,capturePlayerNeutralGarrisonOrigin,startPlayerNeutralGarrisonBinding,
+    supportedPlayerNeutralGarrisonInside,validatePlayerNeutralGarrisonParent} from "./PlayerNeutralGroundGarrisonCheckpoint";
+import type {NeutralGarrisonBinding} from "./PlayerNeutralGarrisonOrderOrigin";
 import {TaskStatus} from "./system/TaskStatus";
 import {MoveInsideTask} from "./move/MoveInsideTask";
 import { BuildingGarrisonEvent } from "@/game/event/BuildingGarrisonEvent";
 import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class GarrisonBuildingTask extends EnterBuildingTask {
     private checkpointActor?:any;
-    constructor(game:any,target:any,private readonly playerOrder=false){super(game,target);}
-    static forPlayerOrder(game:any,target:any):GarrisonBuildingTask{return new GarrisonBuildingTask(game,target,true);}
-    onStart(actor:any):void{if(this.playerOrder)this.checkpointActor=actor;}
+    private neutralStartedTick?:number;
+    constructor(game:any,target:any,private readonly playerOrder=false,private readonly neutralBinding?:NeutralGarrisonBinding){super(game,target);}
+    static forPlayerOrder(game:any,target:any,neutralBinding?:NeutralGarrisonBinding):GarrisonBuildingTask{
+        return new GarrisonBuildingTask(game,target,true,neutralBinding);
+    }
+    /** The binding can exist before the task is isolated or even started. A
+     * strict checkpoint may not lose that actual accepted authority. */
+    hasPlayerNeutralGarrisonOrigin():boolean{return !!this.neutralBinding;}
+    onStart(actor:any):void{
+        if(this.playerOrder)this.checkpointActor=actor;
+        if(this.neutralBinding)this.neutralStartedTick=startPlayerNeutralGarrisonBinding(this.game,this.neutralBinding,actor,this.target);
+    }
     /** Exact ordinary, explicit, single, already-started empty-host approach. */
     capturePlayerGroundGarrisonCheckpoint():Record<string,unknown>|undefined{
         const actor=this.checkpointActor,host=this.target;
-        if(!this.playerOrder||this.status!==TaskStatus.Running||this.aborted||!this.movePerformed||
+        if(!this.playerOrder||this.neutralBinding||this.status!==TaskStatus.Running||this.aborted||!this.movePerformed||
             !actor?.unitOrderTrait?.isIsolatedTask?.(this)||!supportsPlayerGroundGarrison(this.game,actor,host)||
             this.children.length!==1||this.children[0].constructor!==MoveInsideTask||
             (this.lastOutsideTile&&(this.lastOutsideTile!==host.tile||actor.tile!==host.tile)))return undefined;
@@ -21,7 +33,35 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
         return {...base,type:PLAYER_GARRISON_TASK,version:1,actor:actor.id,host:host.id,
             lastOutsideTile:captureTaskCell(this.lastOutsideTile),children:[child]};
     }
-    getDeterministicState():Record<string,unknown>{return this.capturePlayerGroundGarrisonCheckpoint()??super.getDeterministicState();}
+    capturePlayerNeutralGroundGarrisonCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.checkpointActor,host=this.target;
+        if(!this.playerOrder||!this.neutralBinding||this.status!==TaskStatus.Running||this.aborted||!this.movePerformed||
+            !actor?.unitOrderTrait?.isIsolatedTask?.(this)||this.children.length!==1||this.children[0].constructor!==MoveInsideTask||
+            (this.lastOutsideTile&&(this.lastOutsideTile!==host.tile||actor.tile!==host.tile)))return undefined;
+        const origin=capturePlayerNeutralGarrisonOrigin(this.game,this.neutralBinding,this.neutralStartedTick,actor,host);
+        if(!origin)return undefined;
+        const base=super.getDeterministicState(),child=(this.children[0] as MoveInsideTask).capturePlayerNeutralGarrisonInside(actor,host);
+        if(!supportedPlayerNeutralGarrisonInside(child,actor,host))return undefined;
+        return {...base,type:PLAYER_NEUTRAL_GARRISON_TASK,version:1,actor:actor.id,host:host.id,origin,
+            lastOutsideTile:captureTaskCell(this.lastOutsideTile),children:[child]};
+    }
+    getDeterministicState():Record<string,unknown>{
+        return this.capturePlayerGroundGarrisonCheckpoint()??this.capturePlayerNeutralGroundGarrisonCheckpoint()??super.getDeterministicState();
+    }
+    static fromPlayerNeutralGroundGarrison(payload:any,context:TaskStateContext):GarrisonBuildingTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),live=actor?.unitOrderTrait?.getCurrentTask?.();
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor||live?.constructor!==GarrisonBuildingTask||
+            !live.neutralBinding||live.neutralStartedTick===undefined)throw Error("Invalid player neutral ground garrison replay source");
+        validatePlayerNeutralGarrisonParent(payload,context,actor,host);
+        // Actual independently replayed task still owns the unmodified origin.
+        // Restore does not invoke onStart / onEnter or adopt a serialized receipt.
+        const task=GarrisonBuildingTask.forPlayerOrder(context.game,host,live.neutralBinding);
+        task.checkpointActor=actor;
+        task.neutralStartedTick=live.neutralStartedTick;
+        task.movePerformed=true;
+        task.lastOutsideTile=payload.lastOutsideTile?host.tile:undefined;
+        return task;
+    }
     static fromPlayerGroundGarrison(payload:any,context:TaskStateContext):GarrisonBuildingTask{
         const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
         if(!host||context.resolveObjectById?.(payload?.actor)!==actor)throw Error("Invalid player ground garrison actor or host");
@@ -73,3 +113,4 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
 }
 
 registerTaskStateFactory(PLAYER_GARRISON_TASK,GarrisonBuildingTask.fromPlayerGroundGarrison);
+registerTaskStateFactory(PLAYER_NEUTRAL_GARRISON_TASK,GarrisonBuildingTask.fromPlayerNeutralGroundGarrison);

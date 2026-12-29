@@ -1,3 +1,4 @@
+import {offersPlayerNeutralGarrison,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
@@ -63,6 +64,8 @@ export class SoloPlayTurnManager {
         resume?: SoloResumeData
     ) {
         if (resume) {
+            if(offersPlayerNeutralGarrison(resume.worldState))
+                validatePlayerNeutralGarrisonHistory(game,resume.untilTick,[resume.records]);
             if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
                 validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
@@ -298,6 +301,8 @@ export class SoloPlayTurnManager {
             // Independently replayed campaign permission and active paid exit
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
+            preflightPlayerNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
