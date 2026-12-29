@@ -6,6 +6,12 @@ power-system qualification.** This follows the independent
 The separate installed MO 3.3.6 [healthy Bio Reactor boarding/evacuation gate](MO_UNIT_QUALIFICATION.md#actual-epsilon-archer--bio-reactor-correction-29-december-2026)
 did not damage or temporally warp that reactor.
 
+The separate subsequently qualified
+[ordinary temporal-warp power correction](ORDINARY_POWER_WARP_GATE.md)
+addresses the unresolved warp lifecycle recorded at this historical
+health-only checkpoint. The original seven-case health receipt below
+retains its exact source and scope.
+
 ## Reproduced ordinary failure and correction
 
 On the prior exact combined source tree

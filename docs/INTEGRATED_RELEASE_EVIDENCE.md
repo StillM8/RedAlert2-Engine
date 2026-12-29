@@ -339,3 +339,37 @@ that installed Epsilon opening, native/client interoperability, packaged
 full-game, original audio or physical-device LAN qualification. See
 [MO evidence](MO_UNIT_QUALIFICATION.md) and
 [battery casualty evidence](BIO_REACTOR_CASUALTY_POWER_GATE.md).
+
+## December 29 ordinary positive-generator temporal warp focused qualification
+
+The separate [ordinary power warp gate](ORDINARY_POWER_WARP_GATE.md)
+reproduced a genuine paid damaged generator producing ghost power while
+temporally warped and even after ordinary attributed temporal erasure.
+The prior health-only exact tree had six genuine failures and 17 controls
+passing (23 cases, 1,387 assertions). The narrowed correction does not
+activate unrelated world warp subscribers. The initial affected run
+passed 137 tests in 13 files (2,666 assertions), and eight unchanged
+cross-build event/hash projections agreed across 642 tick samples.
+
+Following the type-safe call-only refinement, rebase on published
+`28cb3d3f52ba992cdb52c7f54444f0954533548a` (tree
+`4ac3d8e760b3797263ca3029701d7161e4c53cab`), and the independent MO
+packaging README correction, the exact combined tree
+`612d05f64a575b23daab0db83f5e7b395ffb72ad` passed both TypeScript
+configurations, all 27 final focused core/ExtraPower tests (1,673
+assertions), 60 Python packaging/workflow tests and five fresh
+Chromium 147.0.7727.0 gates:
+
+- Ordinary health/warp: 12 authored cases, 1,017 matching repeat ticks.
+- Ares EMP/temporal: 13 cases, 942 attached/detached simulation samples.
+- Phobos power plants: 15 worlds, 295 strict continuation ticks.
+- Real local relay terminal: tick 16, hash 658491211 equal across two peers,
+  delayed consume, identical final replay/Score flow and transport close.
+- Real local relay mixed-force: complete authored ordinary combat and
+  outcome, 1,587 matching authoritative tick hashes, final hash 3492891749.
+
+The separated evidence documents do not change the validated runtime/test
+or package-source files. These are source-only authored focused gates;
+the older full exact `da2976c` run remains independent. Neither the actual
+stock paid power health probe nor the original MO healthy reactor probe
+is an installed-content temporal-warp qualification.
