@@ -1,6 +1,7 @@
 import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
 import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
 import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
+import { resolveNpatchTrueConversionSelectionPair } from "@/extensions/npatch/TrueConversionSelection";
 import * as THREE from 'three';
 import { equals } from '@/util/array';
 import { rectContainsPoint } from '@/util/geometry';
@@ -288,7 +289,25 @@ export class UnitSelectionHandler {
             .map(unit => this.getTypeSelectionGroup(unit)));
         const baseSeeds = selected.filter(unit => this.isNpatchBaseTypeSelectSeed(unit) &&
             !explicitGroups.has(this.getTypeSelectionGroup(unit)));
-        const matches = (unit: any) => selectedNames.has(this.getTypeSelectionGroup(unit)) &&
+        // F01 reciprocal Type Select is an additive local-owner-only group.
+        // Keep the original ID/explicit GroupAs/factory matches exactly as
+        // before, including foreign-inspection and observer behavior. Pair
+        // keys have their own namespace, so no authored GroupAs can collide.
+        const pairKeys = new Set<string>();
+        if (this.npatchEdition === "extended-169" && this.player &&
+            !this.player.isObserver && !this.player.isNeutral && !this.player.isAi &&
+            selected.length && selected.every(unit => unit.owner === owner)) {
+            for (const unit of selected) {
+                const key = resolveNpatchTrueConversionSelectionPair(this.game, unit);
+                if (key !== undefined) pairKeys.add(key);
+            }
+        }
+        const matchesPair = (unit: any): boolean => {
+            if (!pairKeys.size || unit.owner !== owner) return false;
+            const key = resolveNpatchTrueConversionSelectionPair(this.game, unit);
+            return key !== undefined && pairKeys.has(key);
+        };
+        const matches = (unit: any) => (selectedNames.has(this.getTypeSelectionGroup(unit)) || matchesPair(unit)) &&
             (this.unitSelection.isSelected(unit) ||
                 !baseSeeds.some(seed => seed.type === unit.type && seed.name === unit.name));
         let candidates: any[] = [];
