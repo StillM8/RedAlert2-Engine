@@ -92,8 +92,8 @@ function describeCompactRoomState(roomSnapshot: LanRoomSnapshot): string {
     if (roomSnapshot.canStart) {
         return 'All connected';
     }
-    if (roomSnapshot.roomState && !roomSnapshot.roomState.gameOpts.mapOfficial) {
-        return 'Waiting for map sync';
+    if (roomSnapshot.roomState && roomSnapshot.members.some(member => member.mapTransfer.status !== "complete")) {
+        return 'Waiting for map verification';
     }
     return 'Waiting for members to connect';
 }
@@ -105,15 +105,13 @@ function describeMemberRoleTone(member: LanRoomSnapshot['members'][number]): 'go
     return member.isConnected ? 'warn' : 'bad';
 }
 
-function describeCustomMapTransfer(roomSnapshot: LanRoomSnapshot): { text: string; tone: 'good' | 'warn' | 'bad' } | undefined {
-    if (!roomSnapshot.roomState || roomSnapshot.roomState.gameOpts.mapOfficial) {
-        return undefined;
-    }
+function describeMapTransfer(roomSnapshot: LanRoomSnapshot): { text: string; tone: 'good' | 'warn' | 'bad' } | undefined {
+    if (!roomSnapshot.roomState) return undefined;
 
     const failedMember = roomSnapshot.members.find((member) => member.mapTransfer.status === 'error');
     if (failedMember) {
         return {
-            text: `Map sync failed: ${failedMember.name}`,
+            text: `Map sync failed: ${failedMember.name}${failedMember.mapTransfer.error ? " — " + failedMember.mapTransfer.error : ""}`,
             tone: 'bad',
         };
     }
@@ -446,7 +444,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const selfAssignment = roomSnapshot.roomState?.humanAssignments.find((assignment) => assignment.peerId === meshSnapshot.self.id);
     const activeSlotIndex = selfAssignment?.slotIndex ?? 0;
     const selfMember = roomSnapshot.members.find((member) => member.isSelf);
-    const customMapTransfer = describeCustomMapTransfer(roomSnapshot);
+    const customMapTransfer = describeMapTransfer(roomSnapshot);
     const latestRecentSession = recentSessions[0];
     const waitingStatusStrip = waitingMode ? (
         <div className="lan-room-status-strip">
@@ -482,7 +480,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         pregameController.hydrate({
             gameOpts: roomSnapshot.roomState.gameOpts,
             slotsInfo: roomSnapshot.roomState.slotsInfo,
-            currentMapFile: roomSession.getResolvedCustomMapFile(),
+            currentMapFile: roomSession.getResolvedMapFile(),
         });
 
         const baseProps = pregameController.createLobbyFormProps({

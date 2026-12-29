@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LanRoomSession } from "@/network/lan/LanRoomSession";
+import { authoredLanFile,createLanMapFixture } from "../helpers/LanMapRoom";
 
 function createMeshSession() {
     const appMessageHandlers = new Set<(entry: any, source: any) => void>();
@@ -134,28 +135,17 @@ describe("LAN content identity validation", () => {
         expect(launches).toHaveLength(0);
     });
 
-    test("accepts a start-game descriptor with matching content identity", () => {
-        const { room } = createRoomSession("identity-a");
-        const launches: any[] = [];
-        room.onLaunch.subscribe((_source, descriptor) => launches.push(descriptor));
-        (room as any).handleStartGame(
-            { id: "peer", name: "Peer" },
-            {
-                type: "start-game",
-                descriptor: {
-                    contentIdentity: "identity-a",
-                    gameId: "g1",
-                    timestamp: Date.now(),
-                    hostPeerId: "peer",
-                    localPeerId: "peer",
-                    localPlayerName: "Peer",
-                    gameOpts: {},
-                    humanAssignments: [],
-                    mapTransferStateByPeerId: {},
-                    returnRoute: { screenType: 0 },
-                },
-            },
-        );
-        expect(launches).toHaveLength(1);
+    test("accepts a matching content identity from the verified room host", async () => {
+        const room = createLanMapFixture();
+        try {
+            room.initial(authoredLanFile("test.map","same"));room.connect();await room.flush();
+            const launches:any[]=[];
+            room.guest.onLaunch.subscribe(descriptor=>launches.push(descriptor));
+            const descriptor=room.host.startGame({screenType:0});
+            await room.flush();
+            expect(launches).toHaveLength(1);
+            expect(launches[0].contentIdentity).toBe(descriptor.contentIdentity);
+            expect(launches[0].mapSelectionId).toBe(descriptor.mapSelectionId);
+        } finally { room.dispose(); }
     });
 });

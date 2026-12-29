@@ -46,6 +46,8 @@ export interface LanMapTransferPeerState {
 
 export interface LanRoomState {
     version: 1;
+    /** A new selection gets a distinct token even when returning A→B→A. */
+    mapSelectionId: string;
     hostPeerId: string;
     memberOrder: string[];
     humanAssignments: LanHumanAssignment[];
@@ -62,6 +64,7 @@ export interface LanLaunchDescriptor {
     roomId: string;
     gameId: string;
     timestamp: number;
+    mapSelectionId: string;
     hostPeerId: string;
     localPeerId: string;
     localPlayerName: string;
@@ -122,6 +125,7 @@ type LanRoomMessage =
     | {
         type: 'map-offer';
         peerId: string;
+        mapSelectionId: string;
         filename: string;
         digest: string;
         sizeBytes: number;
@@ -130,6 +134,7 @@ type LanRoomMessage =
     | {
         type: 'map-chunk';
         peerId: string;
+        mapSelectionId: string;
         digest: string;
         index: number;
         totalChunks: number;
@@ -138,6 +143,7 @@ type LanRoomMessage =
     | {
         type: 'map-complete';
         peerId: string;
+        mapSelectionId: string;
         digest: string;
         ok: boolean;
         error?: string;
@@ -152,6 +158,8 @@ type LanRoomMessage =
     };
 
 interface IncomingMapTransfer {
+    mapSelectionId: string;
+    finishing?: boolean;
     filename: string;
     digest: string;
     totalChunks: number;
@@ -229,6 +237,7 @@ function cloneMapTransferState(state: Record<string, LanMapTransferPeerState>): 
 function cloneRoomState(state: LanRoomState): LanRoomState {
     return {
         version: 1,
+        mapSelectionId: state.mapSelectionId,
         hostPeerId: state.hostPeerId,
         memberOrder: [...state.memberOrder],
         humanAssignments: state.humanAssignments.map((assignment) => ({ ...assignment })),
@@ -288,7 +297,9 @@ function createDefaultHumanPlayer(name: string, mustAlly: boolean) {
 
 export class LanRoomSession {
     private roomState?: LanRoomState;
-    private currentCustomMapFile?: VirtualFile;
+    private currentMapFile?: VirtualFile;
+    private verifiedMapSelection?: string;
+    private localVerificationSelection?: string;
     private incomingTransfers = new Map<string, IncomingMapTransfer>();
     private lastMeshSnapshot: LanMeshSnapshot;
     private launchDescriptor?: LanLaunchDescriptor;
@@ -326,16 +337,52 @@ export class LanRoomSession {
         return this.createSnapshot();
     }
 
+    getResolvedMapFile(): VirtualFile | undefined {
+        return this.roomState && this.verifiedMapSelection === this.roomState.mapSelectionId
+            ? this.currentMapFile : undefined;
+    }
+
     getResolvedCustomMapFile(): VirtualFile | undefined {
-        return this.currentCustomMapFile;
+        return this.roomState && !this.roomState.gameOpts.mapOfficial ? this.getResolvedMapFile() : undefined;
+    }
+
+    private matchesMap(opts: GameOpts, file: VirtualFile | undefined): boolean {
+        return !!file && file.filename === opts.mapName && file.getSize() === opts.mapSizeBytes &&
+            MapDigest.compute(file) === opts.mapDigest;
+    }
+
+    private sameMap(left: GameOpts, right: GameOpts): boolean {
+        return left.mapName === right.mapName && left.mapDigest === right.mapDigest &&
+            left.mapSizeBytes === right.mapSizeBytes && left.mapOfficial === right.mapOfficial;
+    }
+
+    private clearSelectedMap(): void {
+        this.currentMapFile = undefined;
+        this.verifiedMapSelection = undefined;
+        this.localVerificationSelection = undefined;
+        this.incomingTransfers.clear();
+        this.launchDescriptor = undefined;
+    }
+
+    private resolveHostMap(snapshot: {gameOpts: GameOpts; currentMapFile?: any}): void {
+        if (!this.roomState || this.getResolvedMapFile() || !snapshot.currentMapFile) return;
+        const file = VirtualFile.fromBytes(snapshot.currentMapFile.getBytes().slice(), snapshot.gameOpts.mapName);
+        if (this.matchesMap(snapshot.gameOpts, file)) {
+            this.currentMapFile = file;
+            this.verifiedMapSelection = this.roomState.mapSelectionId;
+            this.roomState.mapTransferStateByPeerId[this.meshSession.getSelf().id] =
+                createTransferState("complete", file.getSize(), file.getSize());
+        }
     }
 
     startHosting(snapshot: { gameOpts: GameOpts; slotsInfo: SlotInfo[]; currentMapFile?: any }): void {
         const meshSnapshot = this.meshSession.ensureLocalRoom();
         this.lastMeshSnapshot = meshSnapshot;
         const self = meshSnapshot.self;
+        this.clearSelectedMap();
         const state: LanRoomState = {
             version: 1,
+            mapSelectionId: generateId(),
             hostPeerId: self.id,
             memberOrder: [self.id],
             humanAssignments: [{ peerId: self.id, slotIndex: 0, name: self.name }],
@@ -343,33 +390,35 @@ export class LanRoomSession {
             slotsInfo: cloneSlotsInfo(snapshot.slotsInfo),
             readyStateByPeerId: { [self.id]: false },
             mapTransferStateByPeerId: {
-                [self.id]: snapshot.gameOpts.mapOfficial
-                    ? createTransferState('complete', snapshot.gameOpts.mapSizeBytes, snapshot.gameOpts.mapSizeBytes)
-                    : createTransferState('complete', snapshot.gameOpts.mapSizeBytes, snapshot.gameOpts.mapSizeBytes),
+                [self.id]: createTransferState("pending", snapshot.gameOpts.mapSizeBytes, 0),
             },
             contentIdentity: this.contentIdentity,
         };
-        this.currentCustomMapFile = snapshot.gameOpts.mapOfficial || !snapshot.currentMapFile
-            ? undefined
-            : VirtualFile.fromBytes(snapshot.currentMapFile.getBytes(), snapshot.gameOpts.mapName);
         this.roomState = state;
+        this.resolveHostMap(snapshot);
         this.reconcileRoomStateWithMesh();
         this.broadcastStateSync();
+        this.scheduleCustomMapTransfers();
+        void this.ensureLocalMapIfNeeded();
         this.dispatchSnapshot();
     }
 
     applyHostPregameSnapshot(snapshot: { gameOpts: GameOpts; slotsInfo: SlotInfo[]; currentMapFile?: any }): void {
-        if (!this.roomState || !this.isHost()) {
-            return;
-        }
+        if (!this.roomState || !this.isHost()) return;
+        const changed = !this.sameMap(this.roomState.gameOpts, snapshot.gameOpts);
         this.roomState.gameOpts = cloneGameOpts(snapshot.gameOpts);
         this.roomState.slotsInfo = cloneSlotsInfo(snapshot.slotsInfo);
-        this.currentCustomMapFile = snapshot.gameOpts.mapOfficial || !snapshot.currentMapFile
-            ? undefined
-            : VirtualFile.fromBytes(snapshot.currentMapFile.getBytes(), snapshot.gameOpts.mapName);
+        if (changed) {
+            this.clearSelectedMap();
+            this.roomState.mapSelectionId = generateId();
+            this.roomState.mapTransferStateByPeerId = {};
+            this.roomState.readyStateByPeerId = {};
+        }
+        this.resolveHostMap(snapshot);
         this.reconcileRoomStateWithMesh();
         this.broadcastStateSync();
         this.scheduleCustomMapTransfers();
+        void this.ensureLocalMapIfNeeded();
         this.dispatchSnapshot();
     }
 
@@ -415,9 +464,7 @@ export class LanRoomSession {
             }
         }
         this.roomState = undefined;
-        this.currentCustomMapFile = undefined;
-        this.incomingTransfers.clear();
-        this.launchDescriptor = undefined;
+        this.clearSelectedMap();
         this.dispatchSnapshot();
     }
 
@@ -434,6 +481,7 @@ export class LanRoomSession {
             roomId: this.lastMeshSnapshot.roomId ?? '',
             gameId: generateId(),
             timestamp: Date.now(),
+            mapSelectionId: this.roomState.mapSelectionId,
             hostPeerId: this.roomState.hostPeerId,
             localPeerId: self.id,
             localPlayerName: self.name,
@@ -454,12 +502,11 @@ export class LanRoomSession {
     }
 
     private handleMeshSnapshot(snapshot: LanMeshSnapshot): void {
+        const previous = this.lastMeshSnapshot;
         this.lastMeshSnapshot = snapshot;
         if (!snapshot.isInRoom) {
             this.roomState = undefined;
-            this.currentCustomMapFile = undefined;
-            this.incomingTransfers.clear();
-            this.launchDescriptor = undefined;
+            this.clearSelectedMap();
             this.dispatchSnapshot();
             return;
         }
@@ -469,6 +516,15 @@ export class LanRoomSession {
         }
 
         const previousHostPeerId = this.roomState.hostPeerId;
+        if (this.isHost()) {
+            for (const member of snapshot.members.filter(m => !m.isSelf)) {
+                if (previous.members.find(m => m.id === member.id)?.status !== member.status) {
+                    this.roomState.mapTransferStateByPeerId[member.id] =
+                        createTransferState("pending", this.roomState.gameOpts.mapSizeBytes, 0);
+                    this.roomState.readyStateByPeerId[member.id] = false;
+                }
+            }
+        }
         this.reconcileRoomStateWithMesh();
 
         if (previousHostPeerId !== this.roomState.hostPeerId && this.isHost()) {
@@ -480,6 +536,7 @@ export class LanRoomSession {
         if (this.isHost()) {
             this.broadcastStateSync();
             this.scheduleCustomMapTransfers();
+            void this.ensureLocalMapIfNeeded();
         }
         this.dispatchSnapshot();
     }
@@ -513,7 +570,7 @@ export class LanRoomSession {
                 this.handleStartGame(entry.from, message);
                 return;
             case 'host-handover':
-                this.handleHostHandover(message);
+                this.handleHostHandover(entry.from, message);
                 return;
             default:
                 return;
@@ -530,8 +587,21 @@ export class LanRoomSession {
             this.log('error', `Content identity mismatch with host: local=${this.contentIdentity}, remote=${message.state.contentIdentity}`);
             return;
         }
+        if (!message.state.mapSelectionId || typeof message.state.mapSelectionId !== "string") {
+            this.log("error", "Incompatible LAN map-sync protocol; update both clients.");
+            return;
+        }
+        if (from.id !== message.state.hostPeerId) return;
         const selfPeerId = this.meshSession.getSelf().id;
-        const previousLocalTransferState = this.roomState?.mapTransferStateByPeerId[selfPeerId];
+        const sameSelection = this.roomState?.mapSelectionId === message.state.mapSelectionId;
+        if (sameSelection && !this.sameMap(this.roomState!.gameOpts, message.state.gameOpts)) {
+            this.log("error", "LAN host changed map bytes without a new map selection.");
+            return;
+        }
+        const previousLocalTransferState = sameSelection
+            ? this.roomState?.mapTransferStateByPeerId[selfPeerId] : undefined;
+        const hostTransferState = message.state.mapTransferStateByPeerId[selfPeerId];
+        if (!sameSelection) this.clearSelectedMap();
         this.roomState = cloneRoomState(message.state);
         this.reconcileRoomStateWithMesh();
         if (!this.isHost() && previousLocalTransferState) {
@@ -543,7 +613,19 @@ export class LanRoomSession {
                 this.roomState.mapTransferStateByPeerId[selfPeerId] = { ...previousLocalTransferState };
             }
         }
-        void this.ensureLocalCustomMapIfNeeded();
+        // Never display or acknowledge a host's claimed completion without
+        // this client's own matching bytes for the current selection.
+        if (!this.isHost() && !this.getResolvedMapFile() &&
+            this.roomState.mapTransferStateByPeerId[selfPeerId]?.status === "complete") {
+            this.roomState.mapTransferStateByPeerId[selfPeerId] = createTransferState("pending", this.roomState.gameOpts.mapSizeBytes, 0);
+        }
+        if (!this.isHost() && this.getResolvedMapFile() && hostTransferState?.status === "pending") {
+            // A reconnected peer may already hold the verified bytes, but its
+            // host must receive a fresh acknowledgement for the connection.
+            this.reportLocalMapReady(true);
+        } else {
+            void this.ensureLocalMapIfNeeded();
+        }
         this.dispatchSnapshot();
     }
 
@@ -580,101 +662,102 @@ export class LanRoomSession {
         this.dispatchSnapshot();
     }
 
+    private acceptsMapMessage(from: LanPeerIdentity, message: {peerId: string; mapSelectionId: string; digest: string}): boolean {
+        return !this.isHost() && !!this.roomState &&
+            from.id === this.roomState.hostPeerId && message.peerId === this.meshSession.getSelf().id &&
+            message.mapSelectionId === this.roomState.mapSelectionId && message.digest === this.roomState.gameOpts.mapDigest;
+    }
+
     private handleMapOffer(from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'map-offer' }>): void {
-        if (this.isHost() || !this.roomState || message.peerId !== this.meshSession.getSelf().id) {
+        if (!this.acceptsMapMessage(from, message) || this.roomState!.gameOpts.mapOfficial) return;
+        if (this.getResolvedMapFile()) {
+            this.reportLocalMapReady(true);
             return;
         }
+        const opts = this.roomState!.gameOpts;
+        if (message.filename !== opts.mapName || message.sizeBytes !== opts.mapSizeBytes ||
+            message.sizeBytes <= 0 || message.totalChunks !== Math.ceil(4 * Math.ceil(message.sizeBytes / 3) / MAP_CHUNK_SIZE) ||
+            !Number.isSafeInteger(message.totalChunks)) return;
         this.incomingTransfers.set(from.id, {
-            filename: message.filename,
-            digest: message.digest,
-            totalChunks: message.totalChunks,
-            sizeBytes: message.sizeBytes,
-            chunks: new Array(message.totalChunks),
+            mapSelectionId: message.mapSelectionId, filename: message.filename, digest: message.digest,
+            totalChunks: message.totalChunks, sizeBytes: message.sizeBytes, chunks: new Array(message.totalChunks),
         });
-        this.updateLocalMapTransferState('receiving', message.sizeBytes, 0);
+        this.updateLocalMapTransferState("receiving", message.sizeBytes, 0);
         this.dispatchSnapshot();
     }
 
     private async handleMapChunk(from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'map-chunk' }>): Promise<void> {
-        if (this.isHost() || !this.roomState || message.peerId !== this.meshSession.getSelf().id) {
-            return;
-        }
+        if (!this.acceptsMapMessage(from, message)) return;
         const transfer = this.incomingTransfers.get(from.id);
-        if (!transfer || transfer.digest !== message.digest) {
-            return;
-        }
+        if (!transfer || transfer.finishing || transfer.mapSelectionId !== message.mapSelectionId ||
+            transfer.digest !== message.digest || message.totalChunks !== transfer.totalChunks ||
+            !Number.isInteger(message.index) || message.index < 0 || message.index >= transfer.totalChunks ||
+            typeof message.data !== "string" || !message.data.length || message.data.length > MAP_CHUNK_SIZE) return;
         transfer.chunks[message.index] = message.data;
         const receivedCount = transfer.chunks.filter(Boolean).length;
-        const receivedBytes = Math.min(transfer.sizeBytes, receivedCount * MAP_CHUNK_SIZE);
-        this.updateLocalMapTransferState('receiving', transfer.sizeBytes, receivedBytes);
+        this.updateLocalMapTransferState("receiving", transfer.sizeBytes,
+            Math.min(transfer.sizeBytes, Math.floor(receivedCount * MAP_CHUNK_SIZE * 3 / 4)));
         this.dispatchSnapshot();
-
-        if (receivedCount !== transfer.totalChunks) {
-            return;
-        }
-
+        if (receivedCount !== transfer.totalChunks) return;
+        transfer.finishing = true;
+        const isCurrent = () => this.acceptsMapMessage(from, message) && this.incomingTransfers.get(from.id) === transfer;
         try {
-            const bytes = base64StringToUint8Array(transfer.chunks.join(''));
-            const file = VirtualFile.fromBytes(bytes, transfer.filename);
-            if (MapDigest.compute(file) !== transfer.digest) {
-                throw new Error('Received custom map digest does not match.');
-            }
-            this.currentCustomMapFile = file;
+            const file = VirtualFile.fromBytes(base64StringToUint8Array(transfer.chunks.join("")), transfer.filename);
+            if (!this.matchesMap(this.roomState!.gameOpts, file)) throw new Error("Received custom map digest or size does not match.");
             await this.persistCustomMap(file);
+            if (!isCurrent()) return;
+            this.currentMapFile = file;
+            this.verifiedMapSelection = transfer.mapSelectionId;
             this.incomingTransfers.delete(from.id);
-            this.updateLocalMapTransferState('complete', transfer.sizeBytes, transfer.sizeBytes);
-            this.meshSession.sendAppMessage(this.roomState.hostPeerId, {
-                type: 'map-complete',
-                peerId: this.meshSession.getSelf().id,
-                digest: transfer.digest,
-                ok: true,
-            } satisfies LanRoomMessage);
-            this.dispatchSnapshot();
-        }
-        catch (error) {
-            const errorText = (error as Error).message;
-            this.updateLocalMapTransferState('error', transfer.sizeBytes, undefined, errorText);
-            this.meshSession.sendAppMessage(this.roomState.hostPeerId, {
-                type: 'map-complete',
-                peerId: this.meshSession.getSelf().id,
-                digest: transfer.digest,
-                ok: false,
-                error: errorText,
-            } satisfies LanRoomMessage);
-            this.dispatchSnapshot();
+            this.reportLocalMapReady(true);
+        } catch (error) {
+            if (!isCurrent()) return;
+            this.incomingTransfers.delete(from.id);
+            this.reportLocalMapReady(false, (error as Error).message);
         }
     }
 
     private handleMapComplete(from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'map-complete' }>): void {
-        if (!this.roomState || !this.isHost() || message.peerId !== from.id) {
-            return;
+        if (!this.roomState || !this.isHost() || message.peerId !== from.id ||
+            !this.lastMeshSnapshot.members.some(member => member.id === from.id && !member.isSelf && member.status === "connected")) return;
+        if (!message.mapSelectionId) {
+            this.roomState.mapTransferStateByPeerId[from.id] = createTransferState("error",
+                this.roomState.gameOpts.mapSizeBytes, undefined, "Incompatible LAN map-sync protocol; update both clients.");
+        } else {
+            if (message.mapSelectionId !== this.roomState.mapSelectionId || message.digest !== this.roomState.gameOpts.mapDigest) return;
+            this.roomState.mapTransferStateByPeerId[from.id] = message.ok
+                ? createTransferState("complete", this.roomState.gameOpts.mapSizeBytes, this.roomState.gameOpts.mapSizeBytes)
+                : createTransferState("error", this.roomState.gameOpts.mapSizeBytes, undefined, message.error);
         }
-        this.roomState.mapTransferStateByPeerId[from.id] = message.ok
-            ? createTransferState('complete', this.roomState.gameOpts.mapSizeBytes, this.roomState.gameOpts.mapSizeBytes)
-            : createTransferState('error', this.roomState.gameOpts.mapSizeBytes, undefined, message.error);
         this.broadcastStateSync();
         this.dispatchSnapshot();
     }
 
-    private handleStartGame(_from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'start-game' }>): void {
-        // Never launch a lockstep match with mismatched simulation content.
-        if (message.descriptor.contentIdentity !== this.contentIdentity) {
-            this.log('error', `Rejecting LAN launch with mismatched content identity: local=${this.contentIdentity}, remote=${message.descriptor.contentIdentity}`);
+    private handleStartGame(from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'start-game' }>): void {
+        const advertised = message.descriptor;
+        if (advertised.contentIdentity !== this.contentIdentity) {
+            this.log("error", `Rejecting LAN launch with mismatched content identity: local=${this.contentIdentity}, remote=${advertised.contentIdentity}`);
             return;
         }
-        const descriptor = {
-            ...message.descriptor,
-            localPeerId: this.meshSession.getSelf().id,
-            localPlayerName: this.meshSession.getSelf().name,
-            returnRoute: message.descriptor.returnRoute,
-        };
+        const state = this.roomState, self = this.meshSession.getSelf();
+        const assignment = advertised.humanAssignments.find(member => member.peerId === self.id);
+        if (!state || from.id !== state.hostPeerId || advertised.hostPeerId !== state.hostPeerId ||
+            advertised.roomId !== this.lastMeshSnapshot.roomId || advertised.mapSelectionId !== state.mapSelectionId ||
+            !this.sameMap(advertised.gameOpts, state.gameOpts) || !assignment ||
+            !this.matchesMap(advertised.gameOpts, this.getResolvedMapFile())) {
+            this.log("error", "Rejected LAN launch: host or verified selected map does not match this room.");
+            return;
+        }
+        if (this.launchDescriptor?.gameId === advertised.gameId) return;
+        const descriptor = {...advertised, localPeerId: self.id, localPlayerName: assignment.name};
         this.launchDescriptor = descriptor;
         this.onLaunch.dispatch(this, descriptor);
         this.dispatchSnapshot();
     }
 
-    private handleHostHandover(message: Extract<LanRoomMessage, { type: 'host-handover' }>): void {
-        if (!this.roomState) {
+    private handleHostHandover(from: LanPeerIdentity, message: Extract<LanRoomMessage, { type: 'host-handover' }>): void {
+        if (!this.roomState || from.id !== this.roomState.hostPeerId ||
+            !this.lastMeshSnapshot.members.some(member => member.id === message.hostPeerId)) {
             return;
         }
         this.roomState.hostPeerId = message.hostPeerId;
@@ -715,11 +798,9 @@ export class LanRoomSession {
         activeMembers.forEach((member) => {
             readyStateByPeerId[member.id] = this.roomState!.readyStateByPeerId[member.id] ?? false;
             mapTransferStateByPeerId[member.id] = this.roomState!.mapTransferStateByPeerId[member.id] ??
-                (this.roomState!.gameOpts.mapOfficial
-                    ? createTransferState('complete', this.roomState!.gameOpts.mapSizeBytes, this.roomState!.gameOpts.mapSizeBytes)
-                    : member.id === this.meshSession.getSelf().id && this.currentCustomMapFile
-                        ? createTransferState('complete', this.roomState!.gameOpts.mapSizeBytes, this.roomState!.gameOpts.mapSizeBytes)
-                        : createTransferState('pending', this.roomState!.gameOpts.mapSizeBytes, 0));
+                (member.id === this.meshSession.getSelf().id && this.getResolvedMapFile()
+                    ? createTransferState("complete", this.roomState!.gameOpts.mapSizeBytes, this.roomState!.gameOpts.mapSizeBytes)
+                    : createTransferState("pending", this.roomState!.gameOpts.mapSizeBytes, 0));
         });
         this.roomState.readyStateByPeerId = readyStateByPeerId;
         this.roomState.mapTransferStateByPeerId = mapTransferStateByPeerId;
@@ -868,82 +949,82 @@ export class LanRoomSession {
     }
 
     private scheduleCustomMapTransfers(): void {
-        if (!this.roomState || !this.isHost() || this.roomState.gameOpts.mapOfficial || !this.currentCustomMapFile) {
-            return;
-        }
-        this.lastMeshSnapshot.members
-            .filter((member) => !member.isSelf && member.status === 'connected')
-            .forEach((member) => {
-                const transferState = this.roomState!.mapTransferStateByPeerId[member.id];
-                if (transferState?.status === 'complete' || transferState?.status === 'sending') {
-                    return;
-                }
-                void this.sendMapToPeer(member.id);
-            });
+        if (!this.roomState || !this.isHost() || !this.getResolvedCustomMapFile()) return;
+        this.lastMeshSnapshot.members.filter(member => !member.isSelf && member.status === "connected").forEach(member => {
+            const transferState = this.roomState!.mapTransferStateByPeerId[member.id];
+            if (transferState?.status === "complete" || transferState?.status === "sending" || transferState?.status === "error") return;
+            void this.sendMapToPeer(member.id);
+        });
     }
 
     private async sendMapToPeer(peerId: string): Promise<void> {
-        if (!this.roomState || !this.currentCustomMapFile || !this.isHost()) {
-            return;
-        }
-        const bytes = this.currentCustomMapFile.getBytes();
-        const base64 = uint8ArrayToBase64String(bytes);
-        const chunks: string[] = [];
-        for (let offset = 0; offset < base64.length; offset += MAP_CHUNK_SIZE) {
-            chunks.push(base64.slice(offset, offset + MAP_CHUNK_SIZE));
-        }
-        this.roomState.mapTransferStateByPeerId[peerId] = createTransferState('sending', this.roomState.gameOpts.mapSizeBytes, 0);
+        const state = this.roomState, file = this.getResolvedCustomMapFile();
+        if (!state || !file || !this.isHost()) return;
+        const { mapSelectionId } = state, opts = state.gameOpts, base64 = uint8ArrayToBase64String(file.getBytes());
+        const isCurrent = () => this.roomState === state && state.mapSelectionId === mapSelectionId && this.isHost() &&
+            this.lastMeshSnapshot.members.some(member => member.id === peerId && member.status === "connected");
+        const chunks = Math.ceil(base64.length / MAP_CHUNK_SIZE);
+        state.mapTransferStateByPeerId[peerId] = createTransferState("sending", opts.mapSizeBytes, 0);
         this.broadcastStateSync();
         this.meshSession.sendAppMessage(peerId, {
-            type: 'map-offer',
-            peerId,
-            filename: this.roomState.gameOpts.mapName,
-            digest: this.roomState.gameOpts.mapDigest,
-            sizeBytes: this.roomState.gameOpts.mapSizeBytes,
-            totalChunks: chunks.length,
+            type: "map-offer", peerId, mapSelectionId, filename: opts.mapName, digest: opts.mapDigest,
+            sizeBytes: opts.mapSizeBytes, totalChunks: chunks,
         } satisfies LanRoomMessage);
-        for (let index = 0; index < chunks.length; index += 1) {
+        for (let index = 0; index < chunks; index++) {
+            if (!isCurrent() || state.mapTransferStateByPeerId[peerId]?.status !== "sending") return;
             this.meshSession.sendAppMessage(peerId, {
-                type: 'map-chunk',
-                peerId,
-                digest: this.roomState.gameOpts.mapDigest,
-                index,
-                totalChunks: chunks.length,
-                data: chunks[index],
+                type: "map-chunk", peerId, mapSelectionId, digest: opts.mapDigest,
+                index, totalChunks: chunks, data: base64.slice(index * MAP_CHUNK_SIZE, (index + 1) * MAP_CHUNK_SIZE),
             } satisfies LanRoomMessage);
-            this.roomState.mapTransferStateByPeerId[peerId] = createTransferState(
-                'sending',
-                this.roomState.gameOpts.mapSizeBytes,
-                Math.min(this.roomState.gameOpts.mapSizeBytes, Math.floor(((index + 1) / chunks.length) * this.roomState.gameOpts.mapSizeBytes))
-            );
+            if (!isCurrent() || state.mapTransferStateByPeerId[peerId]?.status !== "sending") return;
+            state.mapTransferStateByPeerId[peerId] = createTransferState("sending", opts.mapSizeBytes,
+                Math.min(opts.mapSizeBytes, Math.floor((index + 1) / chunks * opts.mapSizeBytes)));
             this.broadcastStateSync();
             await Promise.resolve();
         }
     }
 
-    private async ensureLocalCustomMapIfNeeded(): Promise<void> {
-        if (!this.roomState || this.roomState.gameOpts.mapOfficial || this.currentCustomMapFile) {
-            return;
-        }
+    private async ensureLocalMapIfNeeded(): Promise<void> {
+        const state = this.roomState;
+        if (!state || this.getResolvedMapFile()) return;
+        const { mapSelectionId, hostPeerId } = state, opts = state.gameOpts;
+        const verification = `${mapSelectionId}:${hostPeerId}`;
+        if (this.localVerificationSelection === verification) return;
+        this.localVerificationSelection = verification;
+        const isCurrent = () => this.roomState?.mapSelectionId === mapSelectionId &&
+            this.roomState.hostPeerId === hostPeerId && this.sameMap(this.roomState.gameOpts, opts);
         try {
-            const localFile = await this.mapFileLoader.load(this.roomState.gameOpts.mapName);
-            const localVirtualFile = VirtualFile.fromBytes(localFile.getBytes(), this.roomState.gameOpts.mapName);
-            if (MapDigest.compute(localVirtualFile) === this.roomState.gameOpts.mapDigest) {
-                this.currentCustomMapFile = localVirtualFile;
-                this.updateLocalMapTransferState('complete', this.roomState.gameOpts.mapSizeBytes, this.roomState.gameOpts.mapSizeBytes);
-                if (!this.isHost()) {
-                    this.meshSession.sendAppMessage(this.roomState.hostPeerId, {
-                        type: 'map-complete',
-                        peerId: this.meshSession.getSelf().id,
-                        digest: this.roomState.gameOpts.mapDigest,
-                        ok: true,
-                    } satisfies LanRoomMessage);
-                }
-                this.dispatchSnapshot();
-            }
+            const localFile = await this.mapFileLoader.load(opts.mapName);
+            if (!isCurrent()) return;
+            const file = VirtualFile.fromBytes(localFile.getBytes().slice(), opts.mapName);
+            if (!this.matchesMap(opts, file)) throw new Error("Local map bytes do not match the selected map.");
+            this.currentMapFile = file;
+            this.verifiedMapSelection = mapSelectionId;
+            this.incomingTransfers.clear();
+            this.reportLocalMapReady(true);
+        } catch (error) {
+            // Custom guests can receive the exact bytes from the host. Official
+            // maps must exist locally and match, and are never transferred.
+            if (!isCurrent() || (!opts.mapOfficial && !this.isHost())) return;
+            this.reportLocalMapReady(false, (error as Error).message);
         }
-        catch {
+    }
+
+    private reportLocalMapReady(ok: boolean, error?: string): void {
+        const state = this.roomState;
+        if (!state) return;
+        this.updateLocalMapTransferState(ok ? "complete" : "error", state.gameOpts.mapSizeBytes,
+            ok ? state.gameOpts.mapSizeBytes : undefined, error);
+        if (this.isHost()) {
+            this.broadcastStateSync();
+            this.scheduleCustomMapTransfers();
+        } else {
+            this.meshSession.sendAppMessage(state.hostPeerId, {
+                type: "map-complete", peerId: this.meshSession.getSelf().id, mapSelectionId: state.mapSelectionId,
+                digest: state.gameOpts.mapDigest, ok, error,
+            } satisfies LanRoomMessage);
         }
+        this.dispatchSnapshot();
     }
 
     private updateLocalMapTransferState(status: LanMapTransferPeerState['status'], totalBytes?: number, receivedBytes?: number, error?: string): void {
@@ -985,10 +1066,8 @@ export class LanRoomSession {
         if (connectedMembers.length !== this.lastMeshSnapshot.members.length) {
             return false;
         }
-        if (!this.roomState.gameOpts.mapOfficial) {
-            return this.lastMeshSnapshot.members.every((member) => this.roomState!.mapTransferStateByPeerId[member.id]?.status === 'complete');
-        }
-        return true;
+        return !!this.getResolvedMapFile() && !this.launchDescriptor &&
+            this.lastMeshSnapshot.members.every(member => this.roomState!.mapTransferStateByPeerId[member.id]?.status === "complete");
     }
 
     private canInvite(): boolean {
@@ -1034,7 +1113,7 @@ export class LanRoomSession {
             hostPeerId,
             roomState,
             members,
-            localMapFileReady: roomState ? roomState.gameOpts.mapOfficial || Boolean(this.currentCustomMapFile) : false,
+            localMapFileReady: Boolean(this.getResolvedMapFile()),
             canInvite: this.canInvite(),
             canStart: this.canStart(),
             launchDescriptor: this.launchDescriptor,
