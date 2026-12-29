@@ -4,6 +4,7 @@ import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
 import { canonicalLanReplayHistory, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { hasOrdinaryNavalAiMarker } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
@@ -259,6 +260,7 @@ export class ReplayScreen extends RootScreen {
         const campaignReplay = isOfflineSoloCampaignReplayOpts(gameOpts);
         const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(gameOpts);
         const preparedLan = hasLanCanonicalHashMarker(gameOpts);
+        const preparedNavalAi=hasOrdinaryNavalAiMarker(gameOpts);
         const preparedReplay = campaignReplay || preparedSkirmish || preparedLan;
         let errorMessage: string | undefined;
         if (engineVersion !== this.engineVersion) {
@@ -268,7 +270,7 @@ export class ReplayScreen extends RootScreen {
             try { canonicalLanReplayHistory(params.replay); }
             catch { errorMessage = this.strings.get("GUI:ReplayError"); }
         }
-        else if (hasSkirmishReplayContentMarker(gameOpts) && !preparedSkirmish) {
+        else if ((hasSkirmishReplayContentMarker(gameOpts)||preparedNavalAi) && !preparedSkirmish) {
             errorMessage = this.strings.get("GUI:ReplayError");
         }
         else if (!preparedReplay && modHash !== this.engineModHash) {
@@ -298,8 +300,9 @@ export class ReplayScreen extends RootScreen {
                 return;
             }
             if (preparedReplay) {
-                const preparedIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
+                const rawIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
                     : await Engine.prepareCampaignReplayContentIdentity();
+                const preparedIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(rawIdentity,gameOpts);
                 if (!preparedIdentity || modHash !== preparedIdentity) {
                     this.messageBoxApi.show(this.strings.get("GUI:ReplayModMismatch"), this.strings.get("GUI:Ok"), () => this.leaveAction());
                     return;
@@ -308,14 +311,17 @@ export class ReplayScreen extends RootScreen {
             const {input}=Engine.prepareProfileMapInput(mapFileData,!preparedLan,{digest:gameOpts.phobosEffectiveMapDigest});
             const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
             gameData = await this.gameLoader.load(gameId, replaySeedTimestamp(gameId, gameTimestamp, gameOpts), gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
-            if (preparedLan) {
+            if (preparedLan || preparedNavalAi) {
                 // GameLoader can mount further archive layers. As with live
                 // LAN admission, refresh the actual generation, not merely
                 // read the cached identity that preceded game construction.
                 try {
                     await Engine.prepareMatchContent();
-                    if (Engine.getLanMatchContentIdentity() !== modHash)
-                        throw new Error("LAN content identity changed while constructing the replay");
+                    const currentIdentity=preparedLan ? Engine.getLanMatchContentIdentity()
+                        : Engine.resolveOrdinaryNavalAiReplayIdentity(Engine.getContentIdentity(),gameOpts);
+                    if (currentIdentity !== modHash)
+                        throw new Error(preparedLan ? "LAN content identity changed while constructing the replay"
+                            : "Skirmish content identity changed while constructing the replay");
                 }
                 catch (error) {
                     (gameData.game as any).dispose();

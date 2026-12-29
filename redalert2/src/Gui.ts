@@ -512,8 +512,9 @@ export class Gui {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
             }
-            const currentModHash = isOfflineSoloCampaignReplayOpts(replay.gameOpts) || preparedSkirmish
+            const preparedHash = isOfflineSoloCampaignReplayOpts(replay.gameOpts) || preparedSkirmish
                 ? await Engine.prepareCampaignReplayContentIdentity() : Engine.getContentIdentity();
+            const currentModHash=Engine.resolveOrdinaryNavalAiReplayIdentity(preparedHash,replay.gameOpts);
             if (replay.modHash !== currentModHash) {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;

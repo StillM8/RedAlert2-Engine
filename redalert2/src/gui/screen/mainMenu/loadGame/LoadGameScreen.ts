@@ -177,6 +177,7 @@ export class LoadGameScreen extends MainMenuScreen {
             if (typeof currentIdentity !== 'string' || !currentIdentity.trim()) {
                 throw new Error('Current match content identity unavailable');
             }
+            currentIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(currentIdentity,replay.gameOpts);
             if (replay.modHash !== currentIdentity) {
                 this.messageBoxApi.show(this.strings.get('GUI:ReplayModMismatch'), this.strings.get('GUI:Ok'));
                 return;

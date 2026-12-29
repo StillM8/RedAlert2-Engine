@@ -35,6 +35,7 @@ import { createAresPcxCameoAssetManifest, isAresPcxCameoSize, normalizeAresPcxCa
 import { TextureUtils } from '@/engine/gfx/TextureUtils';
 import { Rules } from '@/game/rules/Rules';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { assertOrdinaryNavalAiPolicy, hasOrdinaryNavalAiMarker, ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { resolveCampaignLoadingBriefing } from '@/campaign/CampaignLoadingBriefing';
 import { CampaignCatalogService } from '@/campaign/CampaignService';
 // Bound speculative catalog-wide work; on-demand SHP builders already
@@ -349,6 +350,12 @@ export class GameLoader {
     }> {
         // Campaigns use the profile rules plus scenario overrides, never a multiplayer playlist.
         const campaign = isCampaignGameOpts(gameOptions) || Boolean(mapFile.isCampaign);
+        if (hasOrdinaryNavalAiMarker(gameOptions)) {
+            assertOrdinaryNavalAiPolicy(gameOptions, isSinglePlayer && !campaign &&
+                ordinaryNavalAiSupportedProfile(Engine.getActiveProfile().id, Engine.getActiveMod(),
+                    Engine.getNpatchEdition(), Engine.getPhobosEdition()) &&
+                ordinaryNavalAiStandardMode(gameOptions.gameMode,this.gameModes.getById(gameOptions.gameMode)));
+        }
         const rulesIni = campaign ? new IniFile() : Engine.getIni(this.gameModes.getById(gameOptions.gameMode).rulesOverride);
         const mixinRulesInis = (campaign ? [] : MixinRules.getTypes(gameOptions))
             .map(type => Engine.mixinRulesFileNames.get(type))

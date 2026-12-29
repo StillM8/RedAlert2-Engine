@@ -26,7 +26,7 @@ test("unknown, incomplete, invalid or conflicting LAN marker cannot become a leg
         {...opts,lanSeedMillis:"1798543331456"},{...opts,humanPlayers:[opts.humanPlayers[0]]},
         {...opts,humanPlayers:[]},{...opts,humanPlayers:Array(2)},{...opts,humanPlayers:[opts.humanPlayers[0],opts.humanPlayers[0]]},{...opts,humanPlayers:[{name:""},opts.humanPlayers[1]]},
         {...opts,isCampaign:true},{...opts,cncNetSession:{gameId:2}},{...opts,cncNetInitialAlliances:{}},
-        {...opts,offlineSkirmishContentIdentity:"prepared-v1"},{...opts,phobosEffectiveMapDigest:"1"},
+        {...opts,offlineSkirmishContentIdentity:"prepared-v1"},{...opts,phobosEffectiveMapDigest:"1"},{...opts,ordinaryNavalAi:"coastal-v1"},{...opts,ordinaryNavalAi:undefined},
         {...opts,mapDigest:""},{...opts,mapDigest:"not-hex"},{...opts,mapSizeBytes:0},{...opts,mapSizeBytes:1.5},
         {...opts,mapName:""},
     ]) {

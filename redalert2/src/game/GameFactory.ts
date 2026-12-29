@@ -15,6 +15,7 @@ import { World } from './World';
 import { GameMap } from './GameMap';
 import { GameOpts } from './gameopts/GameOpts';
 import { hasLanCanonicalHashMarker, assertCanonicalLanLaunch } from "./gameopts/LanCanonicalHashPolicy";
+import { assertOrdinaryNavalAiPolicy, hasOrdinaryNavalAiMarker, ordinaryNavalAiStandardMode } from "./gameopts/OrdinaryNavalAiPolicy";
 import { OBS_COUNTRY_ID, RANDOM_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_START_POS } from './gameopts/constants';
 import { isNotNullOrUndefined } from '../util/typeGuard';
 import { Alliances } from './Alliances';
@@ -51,6 +52,8 @@ import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/Mult
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
+    id?: number;
+    mapFilter?: string;
 }
 interface GameModeRegistry {
     getById(modeId: number): GameMode;
@@ -95,6 +98,10 @@ export class GameFactory {
         if (hasLanCanonicalHashMarker(gameOpts)) {
             assertCanonicalLanLaunch(gameOpts, randomSeed2);
             if (isSinglePlayer || campaignMode) throw new Error("Canonical LAN hash policy requires a real multiplayer match or replay");
+        }
+        if (hasOrdinaryNavalAiMarker(gameOpts)) {
+            assertOrdinaryNavalAiPolicy(gameOpts, isSinglePlayer && !campaignMode && npatchEdition === "none" && phobosEdition === "none" &&
+                ordinaryNavalAiStandardMode(gameOpts.gameMode,gameModeRegistry.getById(gameOpts.gameMode)));
         }
         // Old replays and map-only campaign callers may bypass the menu adapter.
         // Match the existing campaign provider-grant policy for construction too,

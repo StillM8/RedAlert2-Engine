@@ -356,10 +356,11 @@ export class ReplaySelScreen extends MainMenuScreen {
                 throw new Error("Invalid offline skirmish replay content marker");
             }
             const preparedLan = canonicalLanReplaySeed(opts, replayHeader.gameTimestamp) !== undefined;
-            const currentIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
+            const preparedIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
                 : isOfflineSoloCampaignReplayOpts(opts) || preparedSkirmish
                     ? await Engine.prepareCampaignReplayContentIdentity()
                     : this.engineModHash;
+            const currentIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(preparedIdentity,opts);
             if (!isCurrent()) return;
             if (!currentIdentity || replayHeader.modHash !== currentIdentity) {
                 this.messageBoxApi!.show(this.strings!.get("GUI:ReplayModMismatch"), this.strings!.get("GUI:Ok"));

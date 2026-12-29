@@ -60,6 +60,7 @@ import { assertCanonicalLanLaunch, assertCanonicalLanAssignments, hasLanCanonica
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
     isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
+import { hasOrdinaryNavalAiMarker, ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode, ORDINARY_NAVAL_AI_STANDARD_MODE, resolveOrdinaryNavalAiOptions } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -232,6 +233,7 @@ export class GameScreen extends RootScreen {
         let mapFile: any;
         let campaignReplayIdentity: string | undefined;
         let skirmishReplayIdentity: string | undefined;
+        let skirmishReplayBaseIdentity: string | undefined;
         let lanPreparedIdentity: string | undefined;
         try {
             if (isLanGame && isSinglePlayer) throw new Error("Canonical LAN launch cannot be a solo match");
@@ -309,12 +311,22 @@ export class GameScreen extends RootScreen {
                     (saved && saved.gameOpts.mapDigest !== rawDigest)) {
                     throw new Error("Selected skirmish map differs from the recorded match");
                 }
-                skirmishReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
-                if (!skirmishReplayIdentity || (saved && (saved.engineVersion !== this.engineVersion ||
-                    saved.modHash !== skirmishReplayIdentity))) {
-                    throw new Error("Skirmish replay content identity differs from the prepared match");
-                }
+                skirmishReplayBaseIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (!skirmishReplayBaseIdentity) throw new Error("Skirmish replay content identity unavailable");
                 gameOpts = {...gameOpts, mapDigest: rawDigest, offlineSkirmishContentIdentity: SKIRMISH_PREPARED_CONTENT_IDENTITY};
+            }
+            gameOpts = resolveOrdinaryNavalAiOptions(gameOpts, saved?.gameOpts, !saved,
+                offlineSkirmish && gameOpts.gameMode === ORDINARY_NAVAL_AI_STANDARD_MODE &&
+                    ordinaryNavalAiSupportedProfile(Engine.getActiveProfile().id, Engine.getActiveMod(),
+                        Engine.getNpatchEdition(), Engine.getPhobosEdition()) &&
+                    ordinaryNavalAiStandardMode(gameOpts.gameMode,Engine.getMpModes().getAll().find(mode=>mode.id===gameOpts.gameMode)));
+            // Mark first, then bind the exact policy identity on both new
+            // matches and saved resumes. Older prepared saves keep the bare
+            // graph and cannot be silently upgraded by a fresh lobby rule.
+            if (skirmishReplayBaseIdentity !== undefined) {
+                skirmishReplayIdentity = Engine.resolveOrdinaryNavalAiReplayIdentity(skirmishReplayBaseIdentity,gameOpts);
+                if (saved && (saved.engineVersion !== this.engineVersion || saved.modHash !== skirmishReplayIdentity))
+                    throw new Error("Skirmish replay content identity differs from the prepared match");
             }
             const mapSupportError = MapSupport.check(mapFile, this.strings, gameOpts);
             if (mapSupportError) {
@@ -356,11 +368,15 @@ export class GameScreen extends RootScreen {
                 }
             }
             const preparedReplayIdentity = campaignReplayIdentity ?? skirmishReplayIdentity;
-            if (preparedReplayIdentity !== undefined && Engine.getContentIdentity() !== preparedReplayIdentity) {
-                gameLoadResult.game.dispose();
-                throw new Error(campaignReplayIdentity !== undefined
-                    ? "Campaign content identity changed while constructing the match"
-                    : "Skirmish content identity changed while constructing the match");
+            if (preparedReplayIdentity !== undefined) {
+                try {
+                    if (hasOrdinaryNavalAiMarker(gameOpts)) await Engine.prepareMatchContent();
+                    const currentIdentity=Engine.resolveOrdinaryNavalAiReplayIdentity(Engine.getContentIdentity(),gameOpts);
+                    if(currentIdentity !== preparedReplayIdentity) throw new Error(campaignReplayIdentity !== undefined
+                        ? "Campaign content identity changed while constructing the match"
+                        : "Skirmish content identity changed while constructing the match");
+                }
+                catch(error){gameLoadResult.game.dispose();throw error;}
             }
         }
         catch (error) {

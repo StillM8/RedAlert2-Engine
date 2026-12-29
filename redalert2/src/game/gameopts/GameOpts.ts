@@ -144,6 +144,9 @@ export interface GameOpts {
      * simulation content identity. Unmarked legacy/network records retain
      * their original shell hash admission policy. */
     offlineSkirmishContentIdentity?: "prepared-v1";
+    /** New unmodded Standard solo matches only. Omitted legacy recordings
+     * retain the previous deterministic AI policy. */
+    ordinaryNavalAi?: "coastal-v1";
     /** New LAN-only authoritative ordered command-selection hash and exact
      * host launch seed. These are paired; historical records omit both. */
     lanCanonicalOrderHash?: "ordered-v1";

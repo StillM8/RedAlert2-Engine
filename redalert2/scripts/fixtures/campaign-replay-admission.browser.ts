@@ -226,7 +226,7 @@ function rawMix(entries:Record<string,string>){
     });
     return bytes;
 }
-async function deferredMount(strength:number, authoredMap?:string, extraMaps:Record<string,string>={}){
+async function deferredMount(strength:number, authoredMap?:string, extraMaps:Record<string,string>={}, stockStandardModes?:string){
     const launchDef=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"})!,name=launchDef.mapFile;
     const data=rawMix({...extraMaps,[name]:authoredMap??authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
     const rfs:any={async *getEntriesRecursive(){yield "authored.yro";},async openFile(n:string){
@@ -240,6 +240,7 @@ async function deferredMount(strength:number, authoredMap?:string, extraMaps:Rec
         Engine.customMpModesFileName,Engine.shroudFileName,...Engine.mixinRulesFileNames.values(),
         ...Engine.theaterSettings.get(EngineType.YurisRevenge)!.map(t=>t.theaterIni)]) files[n]="";
     files["rulesmd.ini"]=rules.toString();files["artmd.ini"]=art.toString();
+    if(stockStandardModes!==undefined){files[Engine.customMpModesFileName]=stockStandardModes;files["fixture.ini"]="";}
     mountIniFiles(vfs,"synthetic-shell",files);
     // The GUI calls this before capturing its consumer identities; maps
     // are still deferred until the actual map-file loader runs.

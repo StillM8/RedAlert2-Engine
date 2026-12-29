@@ -29,7 +29,8 @@ export function isCanonicalLanHashOpts(value: unknown): value is {
     lanCanonicalOrderHash: typeof LAN_CANONICAL_ORDER_HASH; lanSeedMillis: number;
 } {
     if (!value || typeof value !== "object" || !hasLanCanonicalHashMarker(value) ||
-        isCampaignGameOpts(value) || hasSkirmishReplayContentMarker(value)) return false;
+        isCampaignGameOpts(value) || hasSkirmishReplayContentMarker(value) ||
+        Object.prototype.hasOwnProperty.call(value, "ordinaryNavalAi")) return false;
     const opts = value as Record<string, any>;
     const humans = Array.isArray(opts.humanPlayers) ? Array.from(opts.humanPlayers) : [];
     return Object.prototype.hasOwnProperty.call(opts, "lanCanonicalOrderHash") &&

@@ -1,5 +1,8 @@
 import { MapDigest } from "./MapDigest";
 import { composeLanCanonicalHashIdentity } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { assertOrdinaryNavalAiPolicy, composeOrdinaryNavalAiReplayIdentity, hasOrdinaryNavalAiMarker,
+    ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode } from "@/game/gameopts/OrdinaryNavalAiPolicy";
+import type { GameOpts } from "@/game/gameopts/GameOpts";
 import { resolvePhobosInclude, resolvePhobosInheritance } from "@/extensions/phobos/IniOptions";
 import { resolvePhobosEdition, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
@@ -272,6 +275,17 @@ export class Engine {
      * or legacy replay fingerprints are not invalidated by this suffix. */
     static getLanMatchContentIdentity(): string {
         return composeLanCanonicalHashIdentity(this.getContentIdentity());
+    }
+    /** Derive a replay-specific identity ONLY for the validated new ready-yard
+     * policy. Call with the prepared base graph, never a prior replay hash;
+     * ordinary legacy/campaign and independent marked LAN identities pass through. */
+    static resolveOrdinaryNavalAiReplayIdentity(baseIdentity: string, opts: unknown): string {
+        if (!hasOrdinaryNavalAiMarker(opts)) return baseIdentity;
+        const options=opts as GameOpts;
+        assertOrdinaryNavalAiPolicy(options,ordinaryNavalAiSupportedProfile(this.getActiveProfile().id,this.getActiveMod(),
+            this.getNpatchEdition(),this.getPhobosEdition()) &&
+            ordinaryNavalAiStandardMode(options.gameMode,this.getMpModes().getAll().find(mode=>mode.id===options.gameMode)));
+        return composeOrdinaryNavalAiReplayIdentity(baseIdentity,opts);
     }
     private static phobosInclude=false;
     static getPhobosInclude():boolean {
