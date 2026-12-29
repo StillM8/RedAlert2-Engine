@@ -199,6 +199,7 @@ describe("campaign score routing", () => {
         expect(harness.rootCalls[0].screenType).toBe(ScreenType.Game);
         expect(harness.rootCalls[0].params.campaignLaunch.mapFile).toBe("two.map");
         expect(harness.rootCalls[0].params.campaignLaunch.difficulty).toBe("hard");
+        expect(harness.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
         expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
     });
 
@@ -220,6 +221,7 @@ describe("campaign score routing", () => {
         expect(harness.buttons.map((button) => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
         harness.buttons[0].onClick();
         expect(harness.rootCalls[0].params.campaignLaunch).toBe(current);
+        expect(harness.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
         expect(harness.rootCalls[0].params.saveMissionStart).toBeUndefined();
     });
 

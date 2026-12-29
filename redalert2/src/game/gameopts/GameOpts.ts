@@ -1,5 +1,5 @@
 import type { CnCNetMatchSession } from "@/network/cncnet/CnCNetSession";
-import type { CampaignLaunch as CatalogCampaignLaunch } from "@/campaign/CampaignTypes";
+import type { CampaignLaunch as CatalogCampaignLaunch, CampaignDifficultyValue } from "@/campaign/CampaignTypes";
 
 export interface CampaignSession {
     campaignId?: string;
@@ -149,6 +149,9 @@ export interface GameOpts {
     session?: CampaignSession;
     campaignSession?: CampaignSession;
     isCampaign?: boolean;
+    /** Selected difficulty for authored mission trigger masks. Legacy
+     * record headers may omit this option; absence keeps normal behavior. */
+    difficulty?: CampaignDifficultyValue;
     /**
      * The C&C Net session the match is played in, read from the
      * `spawn.ini` the C&C Net client writes beside the game.

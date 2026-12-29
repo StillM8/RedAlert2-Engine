@@ -69,3 +69,27 @@ test("only a matching explicit solo saved campaign provides navigation, without 
         {...opts, campaign:undefined}, {...opts, campaign:{scenario:opts.mapName}}, undefined,
     ]) expect(getSavedCampaignNavigation(input)).toBeUndefined();
 });
+
+
+test("fresh mission launch uses menu difficulty, legacy resume retains exact recorded field", () => {
+    for (const [picked,expected] of [["easy","easy"],["normal","normal"],["hard","hard"],
+        [0,"easy"],[1,"normal"],[2,"hard"]] as const) {
+        const launch = createCampaignLaunch(catalog().campaigns[0], {difficulty:picked})!;
+        const params = campaignLaunchToGameScreenParams(launch,{gameOptions:{difficulty:"normal"}});
+        expect(params.gameOpts.difficulty).toBe(expected);
+        expect(applyCampaignLaunchToParams(params).gameOpts.difficulty).toBe(expected);
+    }
+    const launch=createCampaignLaunch(catalog().campaigns[0],{difficulty:"hard"})!;
+    const fresh=campaignLaunchToGameScreenParams(launch);
+    const oldOpts={...fresh.gameOpts};delete oldOpts.difficulty;
+    const oldReplay={gameOpts:oldOpts};
+    const explicit=applyCampaignLaunchToParams({...fresh,gameOpts:oldOpts,resumeReplay:oldReplay});
+    expect("difficulty" in explicit.gameOpts).toBe(false);
+    expect("difficulty" in oldReplay.gameOpts).toBe(false);
+    const recorded={...fresh.gameOpts,difficulty:"easy"};
+    const resumed=applyCampaignLaunchToParams({...fresh,resumeReplay:{gameOpts:recorded}});
+    expect(resumed.gameOpts.difficulty).toBe("easy");
+    expect(recorded.difficulty).toBe("easy");
+    const ordinary={gameOpts:{humanPlayers:[],difficulty:2}};
+    expect(applyCampaignLaunchToParams(ordinary)).toBe(ordinary);
+});

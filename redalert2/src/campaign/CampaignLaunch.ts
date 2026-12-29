@@ -6,6 +6,8 @@ import {
     CAMPAIGN_LAUNCH_KIND,
     type CampaignCatalog,
     type CampaignDefinition,
+    type CampaignDifficulty,
+    type CampaignDifficultyValue,
     type CampaignLaunch,
     type CampaignLaunchPresentation,
     type CampaignMissionIdentity,
@@ -131,6 +133,15 @@ function defaultGameOptions(launch: CampaignLaunch): Partial<GameOpts> {
     };
 }
 
+/** The campaign menu's numeric 0/1/2 convention is Easy/Normal/Hard.
+ * TriggerManager's legacy numeric flags are different, so persist the
+ * explicit string, not a numeric lobby/AI difficulty. */
+function selectedMissionDifficulty(value: CampaignDifficultyValue): CampaignDifficulty {
+    if (value === 0 || value === "easy") return "easy";
+    if (value === 2 || value === "hard") return "hard";
+    return "normal";
+}
+
 export function campaignLaunchToGameOptions(
     launch: CampaignLaunch,
     overrides: Partial<GameOpts> = {},
@@ -140,6 +151,9 @@ export function campaignLaunchToGameOptions(
         ...overrides,
         // The lobby's superweapon toggle is not a campaign option.
         superWeapons: true,
+        // TriggerManager consumes the top-level match option, not the
+        // nested catalog descriptor used for menu and score navigation.
+        difficulty: selectedMissionDifficulty(launch.difficulty),
         mapName: overrides.mapName ?? launch.mapFile,
         mapTitle: overrides.mapTitle ?? launch.presentation.title,
         buildOffAlly: overrides.buildOffAlly ?? launch.buildOffAlly,
@@ -192,6 +206,16 @@ export function applyCampaignLaunchToParams(params: any): any {
         returnTo: params?.returnTo,
         gameOptions: params?.gameOpts,
     });
+    // A direct resume can also supply a launch descriptor. Never upgrade
+    // a historical replay's effective difficulty from that descriptor:
+    // a missing old field meant Normal to the actual simulation.
+    const recorded = params?.resumeReplay?.gameOpts;
+    if (recorded) {
+        if (Object.prototype.hasOwnProperty.call(recorded, "difficulty"))
+            normalized.gameOpts.difficulty = recorded.difficulty;
+        else
+            delete normalized.gameOpts.difficulty;
+    }
     return {
         ...params,
         ...normalized,

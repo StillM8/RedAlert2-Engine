@@ -48,6 +48,7 @@ describe("campaign selection screen", () => {
         expect(launch?.difficulty).toBe("hard");
         expect(rootController.calls[0].screenType).toBe(ScreenType.Game);
         expect(rootController.calls[0].params.campaignLaunch).toBe(launch);
+        expect(rootController.calls[0].params.gameOpts.difficulty).toBe("hard");
         expect(MainMenuScreenType.CampaignSelection).toBe(23);
     });
 });
