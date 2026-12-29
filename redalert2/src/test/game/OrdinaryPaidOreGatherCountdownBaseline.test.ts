@@ -4,6 +4,7 @@ import {expect,test} from "bun:test";
 import {createHash} from "node:crypto";
 import {paidHarvestScenario as scenario,type PaidHarvestScenarioOptions} from "../helpers/OrdinaryPaidHarvestScenario";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherType";
+import {sameOrdinaryPaidGatherWire} from "@/game/gameobject/task/harvester/OrdinaryPaidGatherWireEquality";
 import {ActionType} from "@/game/action/ActionType";
 import {UpdateQueueAction,UpdateType} from "@/game/action/UpdateQueueAction";
 import {QueueType} from "@/game/player/production/ProductionQueue";
@@ -414,12 +415,45 @@ test("actual first-load paired/direct strict prewrite rejection, no callback or 
         const good=save(hot),anchor=snapshot(hot);exclusiveQualified(good.worldState,row);
         const historyReplay=unpack(good.serialize());historyReplay.worldState=undefined;historyReplay.extensionState=undefined;
         const direct=newWorld(historyReplay);let unsafeCalls=0;
+        // Actual decoded recorded bytes, with a malicious own accessor
+        // installed only in a rejection probe. Exercise comparison itself,
+        // not just the earlier structural guard.
+        const forgedArray=unpack(good.serialize()).actionRecords[0].data,canonicalArray=good.actionRecords[0].data;
+        Object.defineProperty(forgedArray,"length",{get:()=>{unsafeCalls++;return 9;},enumerable:true});
+        expect(sameOrdinaryPaidGatherWire(forgedArray,canonicalArray)).toBe(false);
+        expect(unsafeCalls).toBe(0);
         const cases:[string,Bad,"world"|"extension"|"paired"][]=[
             ["NaN-only world",(_r,x)=>{expect(x.ord.state.currentWaypointIndex).toBeNull();x.ord.state.currentWaypointIndex=NaN;},"world"],
             ["NaN world + sentinel",(_r,x)=>{x.ord.state.currentWaypointIndex=NaN;x.other.credits+=73;},"world"],
             ["NaN-only extension",(_r,x)=>{expect(x.move.state.currentWaypoint).toBeNull();x.move.state.currentWaypoint=NaN;},"extension"],
             ["NaN extension + sentinel",(_r,x)=>{x.move.state.currentWaypoint=NaN;x.other.credits+=73;},"paired"],
             ["getter",(_r,x)=>{Object.defineProperty(x.ord.state,"currentWaypointIndex",{get:()=>{unsafeCalls++;return null;},enumerable:true});},"world"],
+            ["extension pending selection getter",(_r,x)=>{
+                Object.defineProperty(x.e,"pendingSoloCampaignSelections",{get:()=>{unsafeCalls++;return undefined;},enumerable:true,configurable:true});
+            },"extension"],
+            ["typed extension own length getter",(r,x)=>{
+                const bytes=new Uint8Array(r.actionRecords[0].data);
+                Object.defineProperty(bytes,"length",{get:()=>{unsafeCalls++;return 9;},enumerable:true});
+                x.e.rejectionOnlyBytes=bytes;
+            },"extension"],
+            ["raw recorded tick getter",r=>{
+                const record=r.actionRecords[0],tick=record.tick;
+                Object.defineProperty(record,"tick",{get:()=>{unsafeCalls++;return tick;},enumerable:true,configurable:true});
+            },"paired"],
+            ["raw recorded data getter",r=>{
+                const record=r.actionRecords[0],bytes=record.data;
+                Object.defineProperty(record,"data",{get:()=>{unsafeCalls++;return bytes;},enumerable:true,configurable:true});
+            },"paired"],
+            ["raw recorded toJSON",r=>{
+                Object.defineProperty(r.actionRecords[0],"toJSON",{value:()=>{unsafeCalls++;return {};},enumerable:true});
+            },"paired"],
+            ["typed recorded own length getter",r=>{
+                Object.defineProperty(r.actionRecords[0].data,"length",{get:()=>{unsafeCalls++;return 9;},enumerable:true});
+            },"paired"],
+            ["recorded array entry getter",r=>{
+                const record=r.actionRecords[0];
+                Object.defineProperty(r.actionRecords,"0",{get:()=>{unsafeCalls++;return record;},enumerable:true,configurable:true});
+            },"paired"],
             ["toJSON",(_r,x)=>{Object.defineProperty(x.root,"toJSON",{value:()=>{unsafeCalls++;return {};},enumerable:true});},"world"],
             ["cycle",(_r,x)=>{x.root.extra=x.root;},"world"],
             ["extra undefined",(_r,x)=>{x.root.extra=undefined;},"world"],
@@ -502,6 +536,22 @@ test("actual first-load paired/direct strict prewrite rejection, no callback or 
         try{unexpected=newWorld(forged,{onEarlyRejection:r=>{early=r;}});}catch(e){reason=rejectError(e);}finally{unexpected?.dispose();}
         expect(reason).toBeDefined();expect(early.calls).toEqual({world:0,extension:0});expect(early.after).toEqual(early.before);
         outcomes.push({label:"malformed forged marker pre-purchase",pairedCallbacks:0,tick:0,message:reason});
+        // Genuine no-local viewer: both offered envelopes and the original
+        // recorded input must be guarded in the constructor, before any
+        // manager-specific pending selection read or history iteration.
+        const earlyViewerLabels=new Set(["extension pending selection getter","typed extension own length getter",
+            "raw recorded tick getter","raw recorded data getter","raw recorded toJSON",
+            "typed recorded own length getter","recorded array entry getter"]);
+        for(const [label,mutate] of cases.filter(([label])=>earlyViewerLabels.has(label))){
+            const bad=unpack(good.serialize());mutate(bad,parts(bad));
+            let receipt:any,impossible:Scenario|undefined,message:string|undefined;
+            try{impossible=newWorld(bad,{viewer:true,onEarlyRejection:r=>{receipt=r;}});}
+            catch(e){message=rejectError(e);}finally{impossible?.dispose();}
+            expect(message,label).toBeDefined();expect(receipt,label).toBeDefined();
+            expect(receipt.calls).toEqual({world:0,extension:0});expect(receipt.after).toEqual(receipt.before);
+            expect(receipt.before.tick).toBe(0);expect(unsafeCalls).toBe(0);
+            outcomes.push({label:"actual viewer early "+label,pairedCallbacks:0,tick:0,message});
+        }
         // Genuine no-local viewer malformed extension with unrelated sentinel.
         const viewerBad=unpack(good.serialize()),vx=parts(viewerBad);vx.e.version=99;vx.other.credits+=73;
         const viewer=newWorld(viewerBad,{viewer:true});
@@ -511,6 +561,7 @@ test("actual first-load paired/direct strict prewrite rejection, no callback or 
             expect(message).toBeDefined();expect(viewer.restoreCalls).toEqual({world:0,extension:0});expect(snapshot(viewer)).toEqual(anchor);
             outcomes.push({label:"actual viewer malformed extension",pairedCallbacks:0,message});
         }finally{viewer.dispose();}
-        console.log("GATHER_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({outcomes,unsafeCalls}));
+        expect(unsafeCalls).toBe(0);
+        console.log("GATHER_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({outcomes,unsafeCalls,typedComparisonRejected:true}));
     }finally{hot.dispose();}
 },180000);
