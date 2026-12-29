@@ -295,15 +295,20 @@ export class UnitSelectionHandler {
         // keys have their own namespace, so no authored GroupAs can collide.
         const pairKeys = new Set<string>();
         if (this.npatchEdition === "extended-169" && this.player &&
-            !this.player.isObserver && !this.player.isNeutral && !this.player.isAi &&
+            this.game?.localPlayer === this.player &&
+            !this.player.isObserver && !this.player.isNeutral && !this.player.isAi && !this.player.defeated &&
             selected.length && selected.every(unit => unit.owner === owner)) {
             for (const unit of selected) {
+                if (!this.isSelectable(unit)) continue;
                 const key = resolveNpatchTrueConversionSelectionPair(this.game, unit);
                 if (key !== undefined) pairKeys.add(key);
             }
         }
         const matchesPair = (unit: any): boolean => {
-            if (!pairKeys.size || unit.owner !== owner) return false;
+            // A newly linked but still undelivered member must not count
+            // as an addable on-screen alias and delay the existing immediate
+            // map fallback. This gate is only for the additive pair route.
+            if (!pairKeys.size || unit.owner !== owner || !this.isSelectable(unit)) return false;
             const key = resolveNpatchTrueConversionSelectionPair(this.game, unit);
             return key !== undefined && pairKeys.has(key);
         };
