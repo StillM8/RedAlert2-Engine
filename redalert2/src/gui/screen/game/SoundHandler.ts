@@ -656,6 +656,26 @@ export class SoundHandler {
             if (!sound && target.isBuilding()) {
                 sound = SoundKey.BuildingDieSound as any;
             }
+        } else if (this.game.rules?.phobosEdition === "0.4.0.2" &&
+            this.game.rules?.npatchEdition === "none" && target.isTerrain() &&
+            target.isSpawned === true && target.isDestroyed === true &&
+            target.healthTrait?.getHitPoints() === 0 &&
+            event.attackerInfo?.ordinaryProjectileImpact === true &&
+            event.attackerInfo?.obj?.isTechno?.() === true &&
+            Number.isFinite(killingWeapon?.rules?.damage) && killingWeapon.rules.damage > 0 &&
+            killingWeapon?.warhead?.rules?.cellSpread === 0 &&
+            !killingWeapon.warhead.rules.temporal && !target.rules.isAnimated) {
+            // Phobos TerrainTypeExt::PlayDestroyEffects emits a spatial sound
+            // at immediate terrain death. Authored crumble/flammable routes
+            // are not immediate-death parity; leave them unqualified. Do not
+            // create an animation or mutate any game object/state here.
+            const ini = target.rules.ini;
+            const ordinaryFlag = (key: string) => /^(?:|no|false|0)$/i.test(ini?.getString(key)?.trim() ?? "");
+            const cue = ini?.getString("DestroySound")?.trim();
+            if (ordinaryFlag("HasCrumblingFrames") && ordinaryFlag("IsFlammable") &&
+                cue && !/^(?:none|<none>)$/i.test(cue)) {
+                sound = cue;
+            }
         }
         if (sound) {
             this.worldSound.playEffect(sound, target.position.worldPosition, target.owner);
