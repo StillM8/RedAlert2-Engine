@@ -715,6 +715,14 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-refinery-staging-recovery-v1"));
         // An ordinary paid infantry delivery can retry a statically invalidated exit.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-blocked-infantry-exit-retry-v1"));
+        // Health/repair updates the live positive-generator ledger, including EMP-suppressed nominal output.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-positive-generator-health-output-v1"));
+        // An explicit reactor ExtraPower changes the authored energy-occupant bonus.
+        crc.append(stringUtils.binaryStringToUint8Array("|yr-bio-reactor-extra-power-v1"));
+        // A surviving ordinary energy host refreshes its power after an occupant's death.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-energy-occupant-death-power-v1"));
+        // Kill attribution on the Ares urban-combat route receives the concrete fired Weapon.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-uc-concrete-fired-weapon-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));
