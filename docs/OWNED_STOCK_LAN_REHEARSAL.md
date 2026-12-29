@@ -118,6 +118,67 @@ the separate paid construction or full unit-production qualification a
 prerequisite. It retains the same time/memory bounds, normal graphics
 option and genuine simulation.
 
+## Separate actual stock competitive ground combat scope
+
+Set `PLAYTEST_LAN_SCOPE=competitive` and `PLAYTEST_LAN_START_UNITS=5`
+(or another explicit integer 1–10 supported by the deployed stock
+lobby). The normal visible stock slider, not a spawn/reset helper,
+configures this opening army; both independent actual same-country
+starting rosters must agree and contain their original MCV and armed
+Grizzly tanks (`MTNK`, `105mm`). A read-only check of owned original
+stock rules suggests the 5-budget setting gives 3 Grizzlies and 1 GI
+plus MCV, but the live prepared rules/map/mode are authoritative and
+the test requires actual ownership, type, health and equivalent roster.
+
+Use the explicitly verified original two-slot Standard candidate
+El Dorado, `mp14t2.map`, installed official catalog, CRC `5828f4d5`,
+112,234 bytes, SHA-256
+`419d7990175599152546d2baacc24667bcbf06ad9cc0943eef5d7c89ba49f926`.
+Its original two publicly chosen starting waypoints are 61 Manhattan /
+32 Chebyshev cells apart, compared with the previously tested
+`mp21s2.map` 89 / 68; smaller map with fewer civilian building
+obstacles than Urban Rush. This is metadata-based selection only:
+actual live passable routes and contact are independently required.
+
+```sh
+export PLAYTEST_LAN_SCOPE=competitive PLAYTEST_LAN_START_UNITS=5
+export PLAYTEST_LAN_LOW_GFX=1 PLAYTEST_LAN_MAP=mp14t2.map
+export PLAYTEST_LAN_EXPECTED_MAP_SHA256=419d7990175599152546d2baacc24667bcbf06ad9cc0943eef5d7c89ba49f926
+timeout --kill-after=20s 17m bun scripts/playtest-owned-lan.ts
+```
+
+The two local humans each command their actual starting combat units
+through normal recorded Move orders toward a rendezvous derived from
+the publicly selected map starts. A bounded normal engine route
+preflight checks the actual map, with an ordinary eligible visible
+waypoint fallback if the unit cannot enter shroud. Both armies must
+physically move their own units. Each human independently selects an
+actually visible eligible hostile Grizzly via the ordinary AttackOrder
+selector, authentic authored stock weapon/warhead/armor/Verses,
+committed selected unit IDs and exact nonqueued object-target
+Attack wire. The read-only event witness requires attributed fire
+and positive hostile HP loss from each player's commanded original
+units, identical actual events observed on both real engines, then a
+normal shared replay checkpoint after both impacts and the matching
+committed record stream. No forced reveal, simulated actors, fabricated
+HP, artificial ticks, hidden target IDs or forced friendly fire.
+
+If there is enough time after reciprocal combat and a common
+checkpoint, both real players continue legal visible targeting and
+ordinary moves towards the other publicly chosen original start.
+A genuine military victory is optional; it is only reported when
+both independent natural terminal worlds/replays agree with a single
+living winner and defeated nonresigned/nondropped loser, matched
+actual hostile lethal impact against the loser's original MCV,
+and normal actual Score → Continue → inactive LAN route on both.
+No Observe, Quit/Resign, DropPlayer or debug action may manufacture
+a competitive win. If no military victory is attained before the
+same bounded deadline, the receipt explicitly identifies a reciprocal
+hostile combat/common-checkpoint partial outcome. Any failure to establish
+those named combat prerequisites retains the intermediate real evidence
+but does not pass that scope. Separate paid production and voluntary
+surrender qualifications are not substituted for competitive combat.
+
 The full/default scope below remains the longer unit-production gate.
 The harness uses the actual menu router and enabled canvas sidebar callbacks,
 ordinary installed map selector, real React local relay modal, visible country,

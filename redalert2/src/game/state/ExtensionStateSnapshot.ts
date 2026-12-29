@@ -1,5 +1,9 @@
+import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildupProduction} from "./OrdinaryPaidBuildingBuildupPreflight";
+import {validatePlayerNeutralGarrisonExtension,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
+import {validateEasyNeutralGarrisonExtension} from "./OrdinaryEasyNeutralGarrisonPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "./OrdinaryPaidDepotRepairPreflight";
+import {assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherExtension} from "./OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "./OrdinaryPaidOreUnloadPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "./PaidVehicleExitPreflight";
@@ -680,7 +684,13 @@ export function restoreExtensionState(
     snapshot: unknown,
     options: ExtensionStateRestoreOptions = {},
 ): void {
+    const {neutralGarrison,paidInitialGather,easyNeutralGarrison}=options.strict===true?requireExclusiveOrdinaryPersistenceWitnesses(game,undefined):{neutralGarrison:undefined,paidInitialGather:undefined,easyNeutralGarrison:undefined};
+    if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
+    if(paidInitialGather)assertOrdinaryPaidGatherWire(snapshot);
     const parsed = parseSnapshot(snapshot);
+    validatePlayerNeutralGarrisonExtension(parsed,neutralGarrison,()=>captureExtensionState(game));
+    validateOrdinaryPaidOreGatherExtension(parsed,paidInitialGather,()=>captureExtensionState(game));
+    validateEasyNeutralGarrisonExtension(parsed,easyNeutralGarrison,()=>captureExtensionState(game));
     preflightCampaignRedeploy(game?.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,options.strict===true);
     const pendingSelections=parsePendingSoloCampaignSelections(parsed.pendingSoloCampaignSelections);
     const strict = options.strict === true;

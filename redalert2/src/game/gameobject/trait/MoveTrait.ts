@@ -246,6 +246,7 @@ const isMoveTask = (task: Task): boolean => {
         (!!task.children?.[0] && isMoveTask(task.children[0]));
 };
 export class MoveTrait {
+    readonly deterministicStateKey: string = "MoveTrait";
     private gameObject: GameObject;
     private tileOccupation: TileOccupation;
     private disabled: boolean = false;

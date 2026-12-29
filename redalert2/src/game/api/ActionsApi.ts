@@ -1,4 +1,5 @@
 import { ActionType } from '@/game/action/ActionType';
+import {beginOrdinaryEasyGarrisonPair,observeOrdinaryEasyGarrisonPushedRef,recordOrdinaryEasyGarrisonPair} from "@/game/gameobject/task/OrdinaryEasyGarrisonEmission";
 import { UpdateType } from '@/game/action/UpdateQueueAction';
 import { DebugCommand, DebugCommandType } from '@/game/action/DebugAction';
 import { TargetBridgeMode } from '@/game/Target';
@@ -198,9 +199,11 @@ export class ActionsApi {
     }
 
     orderUnits(unitIds: any[], orderType: any, targetX?: any, targetY?: any, useBridge?: boolean): void {
-        this.createAndPushAction(ActionType.SelectUnits, (action) => {
+        beginOrdinaryEasyGarrisonPair(this,unitIds,orderType,targetX,targetY,useBridge);
+        const selectAction=this.createAndPushAction(ActionType.SelectUnits, (action) => {
             action.unitIds = unitIds;
         });
+        observeOrdinaryEasyGarrisonPushedRef(this,selectAction,"select");
         let target: Target | undefined;
         if (targetX !== undefined) {
             let targetObject: any;
@@ -232,10 +235,12 @@ export class ActionsApi {
                 : TargetBridgeMode.Auto;
             target = this.game.createTarget(targetObject, targetTile, bridgeMode);
         }
-        this.createAndPushAction(ActionType.OrderUnits, (action) => {
+        const orderAction=this.createAndPushAction(ActionType.OrderUnits, (action) => {
             action.orderType = orderType;
             action.target = target;
         });
+        observeOrdinaryEasyGarrisonPushedRef(this,orderAction,"order");
+        recordOrdinaryEasyGarrisonPair(this,this.game,selectAction,orderAction);
     }
     sayAll(message: string): void {
         this.chatApi?.sayAll(this.localPlayer.name, message);
@@ -273,10 +278,11 @@ export class ActionsApi {
         // lookup. Never reinterpret a multiplayer nickname as a map house.
         return this.game.getPlayerByName(this.localPlayer.name);
     }
-    private createAndPushAction(actionType: ActionType, configureAction?: (action: any) => void): void {
+    private createAndPushAction(actionType: ActionType, configureAction?: (action: any) => void): any {
         const action = this.actionFactory.create(actionType);
         action.player = this.resolveActionPlayer();
         configureAction?.(action);
         this.actionQueue.push(action);
+        return action;
     }
 }

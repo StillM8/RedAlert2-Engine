@@ -37,6 +37,7 @@ export enum AttackState {
     JustFired = 5
 }
 export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
+    readonly deterministicStateKey: string = "AttackTrait";
     private disabled: boolean = false;
     private attackState: AttackState = AttackState.Idle;
     private passiveScanCooldownTicks: number = 0;

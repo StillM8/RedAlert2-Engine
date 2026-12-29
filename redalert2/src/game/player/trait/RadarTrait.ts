@@ -1,4 +1,5 @@
 export class RadarTrait {
+    readonly deterministicStateKey: string = "RadarTrait";
     private disabled: boolean;
     private activeEvents: any[];
     constructor() {

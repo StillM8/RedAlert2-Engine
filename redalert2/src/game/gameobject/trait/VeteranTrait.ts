@@ -95,6 +95,7 @@ interface Weapon {
     };
 }
 export class VeteranTrait implements NotifyTargetDestroy {
+    readonly deterministicStateKey: string = "VeteranTrait";
     private gameObject: GameObject;
     private veteranRules: VeteranRules;
     private veteranLevel: VeteranLevel;

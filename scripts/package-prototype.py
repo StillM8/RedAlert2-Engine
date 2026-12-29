@@ -236,6 +236,16 @@ data. For Mental Omega, select your own complete compatible, already-patched
 YR + MO folder so the profile can be detected; a MO-only patch is not a base
 installation. Wait for the import to finish.
 
+With a complete combined YR + MO folder, the first Home may still show stock
+RA2 because the profile was chosen before the import. After import finishes,
+close the browser session and stop the launcher with Ctrl+C. Start the same
+launcher again and reopen the same launcher URL (same hostname and port) in the
+same browser profile. The automatic detection can select Mental Omega from the
+installed files. Do not clear site data or select the folder again just because
+the first Home shows stock RA2. Verify the installed profile before a skirmish;
+if it is not detected, check that your complete patched folder was imported and
+inspect the normal Mods list for the installed Mental Omega row and Load.
+
 You can also import your own compatible mod separately after the YR base:
 open Mods > Import..., choose ONE local archive containing the complete mod
 files, then select its installed row and Load. The browser archive picker is

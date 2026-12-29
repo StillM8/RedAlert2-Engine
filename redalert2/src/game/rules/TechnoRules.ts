@@ -904,9 +904,12 @@ export class TechnoRules extends ObjectRules {
         this.bunker = this.ini.getBool("Bunker");
         this.canBeOccupied = this.ini.getBool("CanBeOccupied");
         this.maxNumberOccupants = this.ini.getNumber("MaxNumberOccupants");
-        // Yuri's Bio Reactor battery is hardcoded in the retail exe: rulesmd.ini
-        // gives YAPOWR no occupancy keys at all, yet it holds 5 infantry at
-        // +100 power each.
+        // Stock YR has no occupancy keys for YAPOWR: preserve its five
+        // batteries and +100 each. Explicit positive integral ExtraPower
+        // in the reactor's own BuildingType definition (e.g. MO 3.3.6's 50)
+        // changes only the amount, not the existing energy-occupant role.
+        // Missing, nonpositive, malformed, inherited-only or unsafe values
+        // retain the positive stock default, never becoming firing garrisons.
         this.occupantsPowerBonus = 0;
         if (this.name === "YAPOWR") {
             this.canBeOccupied = true;
@@ -914,6 +917,15 @@ export class TechnoRules extends ObjectRules {
                 this.maxNumberOccupants = 5;
             }
             this.occupantsPowerBonus = 100;
+            if (this.type === ObjectType.Building &&
+                this.ini.sourceSectionFor?.("ExtraPower") === this.ini) {
+                const raw = this.ini.getString("ExtraPower").trim();
+                const extra = /^\+?\d+$/.test(raw) ? Number(raw) : NaN;
+                if (Number.isSafeInteger(extra) && extra > 0 && extra <= 0x7fffffff &&
+                    Number.isSafeInteger(extra * this.maxNumberOccupants)) {
+                    this.occupantsPowerBonus = extra;
+                }
+            }
         }
         this.leaveRubble = this.ini.getBool("LeaveRubble");
         this.undeploysInto = this.ini.getString("UndeploysInto");

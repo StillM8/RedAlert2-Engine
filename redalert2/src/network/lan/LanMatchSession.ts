@@ -174,7 +174,8 @@ export class LanMatchSession {
 
     constructor(
         private readonly transport: LanMatchTransport,
-        descriptor: LanLaunchDescriptor
+        descriptor: LanLaunchDescriptor,
+        private readonly traceTurns = false
     ) {
         this.descriptor = cloneLaunchDescriptor(descriptor);
         this.orderedAssignments = sortAssignments(this.descriptor.humanAssignments);
@@ -329,14 +330,18 @@ export class LanMatchSession {
 
         this.localTurnIdByTick.set(tick, turnId);
         this.storeBatch(batch);
-        logLanMatch('submit-local-turn', {
-            localPeerId,
-            tick,
-            turnId,
-            controlPeerId: this.getControlPeerId(),
-            dropPeerIds,
-            activePeerIds: this.getOrderedActivePeerIds(),
-        });
+        // Ordinary frame-by-frame trace is opt-in, including construction of
+        // its detail arrays. Keep exceptional control/drop diagnostics visible.
+        if (this.traceTurns || dropPeerIds.length || this.suspectedDropPeerIds.size) {
+            logLanMatch('submit-local-turn', {
+                localPeerId,
+                tick,
+                turnId,
+                controlPeerId: this.getControlPeerId(),
+                dropPeerIds,
+                activePeerIds: this.getOrderedActivePeerIds(),
+            });
+        }
         this.transport.broadcastAppMessage({
             type: 'lan-game-turn',
             gameId: this.descriptor.gameId,
@@ -380,13 +385,15 @@ export class LanMatchSession {
 
         this.turnBatchesByTick.delete(tick);
         this.commitDrops(dropPeerIds);
-        logLanMatch('resolve-turn', {
-            localPeerId: this.transport.getSelf().id,
-            tick,
-            controlPeerId,
-            dropPeerIds,
-            peerIds: resolvedBatches.map((batch) => batch.peerId),
-        });
+        if (this.traceTurns || dropPeerIds.length || protectedControlBatch || this.suspectedDropPeerIds.size) {
+            logLanMatch('resolve-turn', {
+                localPeerId: this.transport.getSelf().id,
+                tick,
+                controlPeerId,
+                dropPeerIds,
+                peerIds: resolvedBatches.map((batch) => batch.peerId),
+            });
+        }
 
         const localTurnId = this.localTurnIdByTick.get(tick);
         if (localTurnId) {
@@ -471,13 +478,15 @@ export class LanMatchSession {
             dropPeerIds: this.getSortedPeerIds(new Set((message.dropPeerIds ?? []).filter((peerId) => this.activePeerIds.has(peerId)))),
             receivedAt: entry.timestamp,
         });
-        logLanMatch('receive-turn', {
-            localPeerId: this.transport.getSelf().id,
-            fromPeerId: message.fromPeerId,
-            tick: message.tick,
-            turnId: message.turnId,
-            dropPeerIds: message.dropPeerIds ?? [],
-        });
+        if (this.traceTurns || message.dropPeerIds?.length || this.suspectedDropPeerIds.size) {
+            logLanMatch('receive-turn', {
+                localPeerId: this.transport.getSelf().id,
+                fromPeerId: message.fromPeerId,
+                tick: message.tick,
+                turnId: message.turnId,
+                dropPeerIds: message.dropPeerIds ?? [],
+            });
+        }
     }
 
     private storeBatch(batch: LanMatchTurnBatch): void {

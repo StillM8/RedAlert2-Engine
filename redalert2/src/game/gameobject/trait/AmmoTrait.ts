@@ -13,6 +13,7 @@ export interface AmmoTraitState {
  * maxAmmo is authored rules and is deliberately not part of the fingerprint.
  */
 export class AmmoTrait implements DeterministicStateOwner<AmmoTraitState> {
+    readonly deterministicStateKey: string = "AmmoTrait";
     private _ammo: number;
     private maxAmmo: number;
     private elapsedReloadTicks = 0;

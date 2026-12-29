@@ -22,7 +22,7 @@ const canonical=(game:any,o:any)=>!!o&&Number.isSafeInteger(o.id)&&o.id>=0&&o.is
     game.world.hasObjectId(o.id)&&game.world.getObjectById(o.id)===o;
 const ground=(game:any,t:any)=>!!t&&game.map.tiles.getByMapCoords(t.rx,t.ry)===t&&game.map.mapBounds.isWithinBounds(t)&&
     game.map.getTileZone(t)===ZoneType.Ground&&!game.map.tileOccupation.getBridgeOnTile(t);
-function ordinaryMiner(game:any,actor:any):boolean{
+export function ordinaryMiner(game:any,actor:any):boolean{
     const r=actor?.rules,o=actor?.owner;
     return canonical(game,actor)&&o?.getOwnedObjects?.(true)?.includes(actor)&&!o.isNeutral&&!o.isAi&&!o.isObserver&&
         actor.isVehicle?.()&&r.harvester===true&&r.locomotor===LocomotorType.Vehicle&&r.movementZone===MovementZone.Normal&&r.speedType===SpeedType.Track&&
@@ -31,7 +31,7 @@ function ordinaryMiner(game:any,actor:any):boolean{
         !actor.moveTrait?.isDisabled?.()&&!actor.mindControllableTrait?.isActive?.()&&!actor.mindControllerTrait?.isActive?.()&&
         !!actor.harvesterTrait&&Number.isSafeInteger(r.storage)&&r.storage>0;
 }
-function paidFactory(game:any,actor:any,paid:PaidHarvesterOrigin|undefined):any|undefined{
+export function paidFactory(game:any,actor:any,paid:PaidHarvesterOrigin|undefined):any|undefined{
     if(!ordinaryMiner(game,actor)||!paid||paid.version!==1||paid.actor!==actor.id||paid.owner!==actor.owner.playerListIndex||
         !Number.isSafeInteger(paid.factory)||!game.world.hasObjectId(paid.factory)||!Number.isSafeInteger(paid.price)||paid.price<=0||
         actor.purchaseValue!==paid.price||!Number.isSafeInteger(paid.tick)||paid.tick<0||paid.tick>=game.currentTick||
@@ -45,7 +45,7 @@ function paidFactory(game:any,actor:any,paid:PaidHarvesterOrigin|undefined):any|
         owner.getOwnedObjects(true).some((x:any)=>x.factoryTrait?.isCloningVats))return;
     return host;
 }
-function oreAt(game:any,tile:any):any|undefined{
+export function oreAt(game:any,tile:any):any|undefined{
     if(!ground(game,tile))return;
     const overlays=game.map.tileOccupation.getGroundObjectsOnTile(tile).filter((o:any)=>o.isOverlay?.()&&o.isTiberium?.());
     const ore=overlays[0],tib=ore?.traits?.find(TiberiumTrait);

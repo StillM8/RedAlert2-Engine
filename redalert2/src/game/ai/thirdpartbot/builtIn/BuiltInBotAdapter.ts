@@ -21,6 +21,12 @@ export class BuiltInBotAdapter extends Bot {
     private lastInnerBotErrorTick: number = -Infinity;
     /** Ticks the real bot gets to act before the failsafe considers it stalled. */
     private static readonly FAIL_SAFE_GRACE_TICKS = 900;
+    getOrdinaryEasyNeutralGarrisonMission(actorId:number,hostId:number,neutralName:string){
+        // Guard the actual canonical inner instance and no recorded inner
+        // error; not a general claim that all bot actions have no fallback.
+        if(this.innerBot.constructor!==BuiltInBot||this.lastInnerBotErrorTick!==-Infinity)return;
+        return this.innerBot.getOrdinaryEasyNeutralGarrisonMission(actorId,hostId,neutralName);
+    }
 
     private static readonly ALLIED_COUNTRIES = [
         'Americans', 'British', 'French', 'Germans', 'Koreans', 'Alliance',

@@ -18,6 +18,7 @@ import { RadialTileFinder } from '../../map/tileFinder/RadialTileFinder';
 import { AttackTask } from '../task/AttackTask';
 const getRockingTicks = (): number => ROCKING_TICKS + 2;
 export class ParasiteableTrait implements NotifyTick, NotifyHeal, NotifyDamage, NotifyAttack, NotifyDestroy, NotifyTeleport {
+    readonly deterministicStateKey: string = "ParasiteableTrait";
     private gameObject: any;
     private beingBoarded: boolean = false;
     private parasite?: any;

@@ -1,7 +1,7 @@
 // Opt-in, actual owned stock RA2/YR match. Only ordinary lobby handlers,
 // real sidebar clicks and replay-recorded player commands. No state injection,
 // forced visibility, debug ticks, clocks, fabricated damage, or native game.
-import type { Page } from "@playwright/test";
+import type { JSHandle, Page } from "@playwright/test";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { OrderType } from "../src/game/order/OrderType";
 import { ActionType } from "../src/game/action/ActionType";
@@ -137,15 +137,59 @@ async function observeOreDeposit(page:Page,refineryId:number){
     console.log("CORE actual miner cargo and ore credits",JSON.stringify(receipt));return receipt;
 }
 
-async function damageAndRepair(page:Page,yardId:number,tankId:number) {
-    const observation=await page.evaluateHandle(({yardId,tankId,fire,damage,health,repair,stopOrder})=>{
-        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,target=g.getObjectById(yardId),
+// The optional actual stock RA2 generator gate reads the same house ledger
+// used by production/UI. It independently computes the expected generation
+// from the current installed rule and actual integer HP, rather than calling
+// the production power calculator or modifying any game state.
+interface StockPowerReading {
+    tick:number;
+    total:number;
+    drain:number;
+    generators:{id:number;name:string;hp:number;maxHp:number;rulePower:number;nominal:number|null;expected:number}[];
+}
+type PowerReader=JSHandle<()=>StockPowerReading>;
+async function observeStockPower(page:Page):Promise<PowerReader>{
+    return page.evaluateHandle(()=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+        return ()=>{
+            const ledger=p.powerTrait.captureState();
+            const generators=p.getOwnedObjects(true).filter((o:any)=>o.isSpawned&&!o.isDestroyed&&!o.isDisposed&&
+                o.rules.power>0&&!o.warpedOutTrait?.isActive()).map((o:any)=>{
+                const hp=o.healthTrait.getHitPoints(),maxHp=o.healthTrait.getMaxHitPoints(),rulePower=o.rules.power;
+                return {id:o.id,name:o.name,hp,maxHp,rulePower,nominal:p.powerTrait.powerByObject.get(o)??null,
+                    expected:Math.ceil(rulePower*hp/maxHp)};
+            }).sort((a:any,b:any)=>a.id-b.id);
+            return {tick:g.currentTick,total:ledger.power,drain:ledger.drain,generators};
+        };
+    });
+}
+function verifyStockPower(reading:StockPowerReading,phase:string){
+    const expectedTotal=reading.generators.reduce((total,generator)=>total+generator.expected,0);
+    if(reading.total!==expectedTotal||reading.generators.some(o=>o.nominal!==o.expected||o.hp<=0||o.maxHp<=0))
+        throw Error("Actual stock power ledger does not follow current HP at "+phase+": "+JSON.stringify({reading,expectedTotal}));
+}
+function verifyPaidHealthyPlant(before:StockPowerReading,after:StockPowerReading,plantId:number){
+    verifyStockPower(before,"before paid plant");verifyStockPower(after,"healthy paid plant");
+    const plant=after.generators.find(o=>o.id===plantId);
+    if(!plant||plant.name!==eraUnits.power||plant.hp!==plant.maxHp||plant.expected<=0||
+        after.total!==before.total+plant.rulePower||after.drain!==before.drain||
+        JSON.stringify(after.generators.filter(o=>o.id!==plantId))!==JSON.stringify(before.generators))
+        throw Error("Healthy paid plant did not add its authored generation: "+JSON.stringify({before,after,plantId}));
+    console.log("CORE actual paid healthy power plant and house generation",JSON.stringify({before,after,plantId}));
+}
+
+async function damageAndRepair(page:Page,targetId:number,tankId:number,powerReader?:PowerReader) {
+    const observation=await page.evaluateHandle(({targetId,tankId,fire,damage,health,repair,stopOrder,powerEvent,readPower})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,target=g.getObjectById(targetId),
             tank=g.getObjectById(tankId),weapon=tank.primaryWeapon;
         if(!target?.rules.repairable||!target.rules.clickRepairable||target.owner!==p||tank.owner!==p||!weapon?.rules.name)
-            throw Error("Actual yard/tank not an eligible stock repair/attack pair");
+            throw Error("Actual building/tank not an eligible stock repair/attack pair");
         const r={start:{hp:target.healthTrait.getHitPoints(),maxHp:target.healthTrait.maxHitPoints,credits:p.credits,
-            tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,weapon:weapon.rules.name},
-            fires:[] as any[],damage:[] as any[],health:[] as any[],repair:[] as any[],stopTick:null as number|null,stop:()=>{}};
+            tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,weapon:weapon.rules.name,
+            playerId:g.getPlayerNumber(p),power:readPower?.()},
+            fires:[] as any[],damage:[] as any[],health:[] as any[],repair:[] as any[],powerChanges:[] as any[],stopTick:null as number|null,stop:()=>{}};
+        if(readPower&&(target.name!=="GAPOWR"||target.healthTrait.getHitPoints()!==target.healthTrait.getMaxHitPoints()))
+            throw Error("Power/health gate requires the healthy paid owned plant");
         const subs=[
             g.events.subscribe(fire,(e:any)=>{if(e.gameObject===tank&&e.weapon===weapon)
                 r.fires.push({tick:g.currentTick,source:tank.id,weapon:weapon.rules.name});}),
@@ -157,61 +201,120 @@ async function damageAndRepair(page:Page,yardId:number,tankId:number) {
                 const attacker=e.attacker?.obj,impactWeapon=e.attacker?.weapon,
                     ownTank=attacker===tank&&impactWeapon===weapon&&r.fires.some(f=>f.tick<=g.currentTick);
                 r.damage.push({tick:g.currentTick,attacker:attacker?.id,weapon:impactWeapon?.rules?.name,
-                    ownTank,damage:e.damageHitPoints,hp:target.healthTrait.getHitPoints()});
+                    ownTank,damage:e.damageHitPoints,hp:target.healthTrait.getHitPoints(),power:readPower?.()});
                 // Stop by the ordinary recorded command after the first
                 // actual hurt, even if attribution fails; never continue
                 // destroying the test structure while polling the browser.
                 if(r.stopTick===null){r.stopTick=g.currentTick;d.actionsApi.orderUnits([tankId],stopOrder);}
             }),
             g.events.subscribe(health,(e:any)=>{if(e.target===target)r.health.push({tick:g.currentTick,previous:e.prevHealth,
-                current:e.currentHealth,hp:target.healthTrait.getHitPoints(),credits:p.credits});}),
+                current:e.currentHealth,hp:target.healthTrait.getHitPoints(),credits:p.credits,power:readPower?.()});}),
             g.events.subscribe(repair,(e:any)=>{if(e.target===target)r.repair.push({tick:g.currentTick,
-                hp:target.healthTrait.getHitPoints(),credits:p.credits});}),
+                hp:target.healthTrait.getHitPoints(),credits:p.credits,power:readPower?.()});}),
+            g.events.subscribe(powerEvent,(e:any)=>{if(readPower&&e.target===p)r.powerChanges.push({tick:g.currentTick,
+                total:e.power,drain:e.drain,power:readPower()});}),
         ];r.stop=()=>subs.forEach(s=>s());return r;
-    },{yardId,tankId,fire:EventType.WeaponFire,damage:EventType.InflictDamage,health:EventType.HealthChange,
-        repair:EventType.BuildingRepairStart,stopOrder:OrderType.Stop});
+    },{targetId,tankId,fire:EventType.WeaponFire,damage:EventType.InflictDamage,health:EventType.HealthChange,
+        repair:EventType.BuildingRepairStart,stopOrder:OrderType.Stop,powerEvent:EventType.PowerChange,readPower:powerReader});
     try{
-        // Ctrl-force-fire at the owned yard is an ordinary recorded combat
-        // command. The durable yard gives the delivered tank time to stop after
+        // Ctrl-force-fire at the owned structure is an ordinary recorded combat
+        // command. The delivered tank stops after
         // a real damage event. No synthetic HP mutation or artificial attacker.
-        await page.evaluate(({tankId,yardId,order})=>(window as any).__ra2debug.actionsApi.orderUnits([tankId],order,yardId),
-            {tankId,yardId,order:OrderType.ForceAttack});
-        const damaged=await page.waitForFunction(({observation,yardId,orderAction})=>{
+        await page.evaluate(({tankId,targetId,order})=>(window as any).__ra2debug.actionsApi.orderUnits([tankId],order,targetId),
+            {tankId,targetId,order:OrderType.ForceAttack});
+        const damaged=await page.waitForFunction(({observation,targetId,orderAction})=>{
             const d=(window as any).__ra2debug,g=d.game;
-            if(!g.getWorld().hasObjectId(yardId))throw Error("Yard destroyed before ordinary damage/repair proof");
-            const y=g.getObjectById(yardId);
-            if(y.isDestroyed)throw Error("Yard destroyed before ordinary damage/repair proof");
+            if(!g.getWorld().hasObjectId(targetId))throw Error("Owned repair target destroyed before ordinary damage/repair proof");
+            const y=g.getObjectById(targetId);
+            if(y.isDestroyed)throw Error("Owned repair target destroyed before ordinary damage/repair proof");
             if(observation.damage.length&&!observation.damage.some((v:any)=>v.ownTank&&v.damage>0))
                 throw Error("Observed positive damage without delivered tank/weapon provenance: "+JSON.stringify(observation.damage));
             if(!observation.damage.some((v:any)=>v.ownTank&&v.damage>0)||y.healthTrait.getHitPoints()>=observation.start.maxHp||
                 d.gameScreen.replay.actionRecords.slice(observation.start.actions).filter((r:any)=>r.actionType===orderAction).length<2)return false;
             return {tick:g.currentTick,hp:y.healthTrait.getHitPoints(),credits:d.localPlayer.credits};
-        },{observation,yardId,orderAction:ActionType.OrderUnits},wait);
+        },{observation,targetId,orderAction:ActionType.OrderUnits},wait);
         const damageBoundary=await damaged.jsonValue();
         await page.waitForFunction(tankId=>{
             const t=(window as any).__ra2debug.game.getObjectById(tankId);return t?.unitOrderTrait?.isIdle();
         },tankId,wait);
-        await page.evaluate(yardId=>(window as any).__ra2debug.actionsApi.toggleRepairWrench(yardId),yardId);
-        const repaired=await page.waitForFunction(({observation,yardId,repairAction})=>{
-            const d=(window as any).__ra2debug,g=d.game,y=g.getObjectById(yardId);
-            if(!y||y.isDestroyed)throw Error("Yard lost before wrench recovery");
+        await page.evaluate(targetId=>(window as any).__ra2debug.actionsApi.toggleRepairWrench(targetId),targetId);
+        const repaired=await page.waitForFunction(({observation,targetId,repairAction,full})=>{
+            const d=(window as any).__ra2debug,g=d.game,y=g.getObjectById(targetId);
+            if(!y||y.isDestroyed)throw Error("Owned repair target lost before wrench recovery");
             const started=observation.repair[0];if(!started)return false;
             const heals=observation.health.filter((v:any)=>v.tick>=started.tick&&v.current>v.previous);
             // Other queues are idle. A positive HP pulse with a lower balance
             // than the previous repair event proves paid healing even when
             // the refinery occasionally adds cash in the background.
             const paid=heals.some((v:any,i:number)=>v.credits<(i?heals[i-1].credits:started.credits));
-            if(!paid||y.healthTrait.getHitPoints()<=started.hp||
+            if(!paid||y.healthTrait.getHitPoints()<=started.hp||full&&y.healthTrait.getHitPoints()!==observation.start.maxHp||
                 !d.gameScreen.replay.actionRecords.slice(observation.start.actions).some((r:any)=>r.actionType===repairAction))return false;
             return {tick:g.currentTick,hp:y.healthTrait.getHitPoints(),credits:d.localPlayer.credits,paid,heals};
-        },{observation,yardId,repairAction:ActionType.ToggleRepair},wait);
-        const result={damageBoundary,repaired:await repaired.jsonValue(),events:await observation.evaluate(r=>({
-            start:r.start,fires:r.fires,damage:r.damage,repair:r.repair,health:r.health,stopTick:r.stopTick}))};
+        },{observation,targetId,repairAction:ActionType.ToggleRepair,full:!!powerReader},wait);
+        const repairedValue=await repaired.jsonValue();
+        if(typeof repairedValue!=="object"||!repairedValue)throw Error("Missing actual repair receipt");
+        const result={damageBoundary,repaired:repairedValue,events:await observation.evaluate(r=>({
+            start:r.start,fires:r.fires,damage:r.damage,repair:r.repair,health:r.health,powerChanges:r.powerChanges,stopTick:r.stopTick}))};
         console.log("CORE actual force-fire health and paid wrench repair",JSON.stringify(result));
+        if(powerReader){
+            const wire=await page.evaluate(({start,targetId,tankId,select,order,force,stop,repair})=>{
+                const d=(window as any).__ra2debug,rows=d.gameScreen.replay.actionRecords.slice(start.actions)
+                    .filter((r:any)=>r.playerId===start.playerId);
+                const view=(r:any)=>new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength);
+                const commands=rows.flatMap((r:any,i:number)=>{
+                    const prev=rows[i-1];
+                    if(r.actionType!==order||prev?.actionType!==select||prev.tick!==r.tick||
+                        prev.data.byteLength!==4||view(prev).getUint32(0,true)!==tankId)return [];
+                    if(r.data.byteLength===11&&r.data[0]===force&&r.data[1]===4&&r.data[6]===0&&view(r).getUint32(7,true)===targetId)
+                        return [{kind:"force",tick:r.tick}];
+                    if(r.data.byteLength===2&&r.data[0]===stop&&r.data[1]===0)return [{kind:"stop",tick:r.tick}];
+                    return [];
+                });
+                const wrench=rows.filter((r:any)=>r.actionType===repair&&r.data.byteLength===4&&view(r).getUint32(0,true)===targetId)
+                    .map((r:any)=>r.tick);
+                return {commands,wrench};
+            },{start:result.events.start,targetId,tankId,select:ActionType.SelectUnits,order:ActionType.OrderUnits,
+                force:OrderType.ForceAttack,stop:OrderType.Stop,repair:ActionType.ToggleRepair});
+            const finalPower=await powerReader.evaluate(read=>read());
+            const receipt={targetId,tankId,wire,finalPower,...result};
+            console.log("CORE actual generator health and power receipt",JSON.stringify(receipt));
+            const events=result.events,startPower=events.start.power as StockPowerReading;
+            verifyStockPower(startPower,"healthy before force-fire");
+            const healthy=startPower.generators.find(o=>o.id===targetId);
+            const strike=events.damage[0];
+            if(!healthy||healthy.hp!==healthy.maxHp||events.fires.length!==1||events.damage.length!==1||!strike?.ownTank||
+                strike.hp!==healthy.hp-strike.damage||strike.hp<=0||events.stopTick!==strike.tick||
+                wire.commands.length!==2||wire.commands[0].kind!=="force"||wire.commands[0].tick>events.fires[0].tick||
+                wire.commands[1].kind!=="stop"||wire.commands[1].tick<strike.tick||wire.wrench.length!==1||
+                wire.wrench[0]!==events.repair[0]?.tick||wire.wrench[0]<wire.commands[1].tick)
+                throw Error("Power gate lacks one actual exact recorded force-fire/Stop/paid wrench sequence");
+            const stablePeers=(reading:StockPowerReading)=>reading.drain===startPower.drain&&
+                JSON.stringify(reading.generators.filter(o=>o.id!==targetId))===JSON.stringify(startPower.generators.filter(o=>o.id!==targetId));
+            const check=(reading:StockPowerReading,phase:string)=>{
+                verifyStockPower(reading,phase);
+                if(!stablePeers(reading))throw Error("Other generators or house drain changed during controlled plant probe: "+phase);
+            };
+            check(strike.power,"actual attributed damage");
+            if(strike.power.total>=startPower.total)throw Error("Positive damage did not lower actual house generation");
+            let previous=startPower;
+            for(const event of events.health){
+                const current=event.power as StockPowerReading;
+                check(current,"health event tick "+event.tick);
+                if(current.total!==previous.total&&!events.powerChanges.some((v:any)=>v.tick===event.tick&&v.total===current.total&&v.drain===current.drain))
+                    throw Error("Changed stock generation lacks its actual same-tick PowerChange notification");
+                previous=current;
+            }
+            check(finalPower,"fully repaired plant");
+            if(!result.repaired.paid||finalPower.total!==startPower.total||
+                finalPower.generators.find(o=>o.id===targetId)?.hp!==healthy.maxHp||
+                !result.repaired.heals.some((h:any)=>h.power?.total>strike.power.total))
+                throw Error("Paid actual HP restoration did not restore stock plant and house generation");
+            console.log("PASS owned stock RA2 actual healthy paid generator, one real hit, full paid repair, and health-scaled house power.");
+        }
         return result;
     }catch(error){
         console.error("CORE damage/repair observation",JSON.stringify(await observation.evaluate(r=>({
-            start:r.start,fires:r.fires,damage:r.damage,repair:r.repair,health:r.health,stopTick:r.stopTick})).catch(()=>null)));
+            start:r.start,fires:r.fires,damage:r.damage,repair:r.repair,health:r.health,powerChanges:r.powerChanges,stopTick:r.stopTick})).catch(()=>null)));
         throw error;
     }finally{await observation.evaluate(r=>r.stop()).catch(()=>{});await observation.dispose();}
 }
@@ -281,6 +384,7 @@ export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
     const start=await initial.jsonValue();
     if(start.opponents.length!==1)throw Error("No exact opponent in actual match");
     const terminal=await observeCoreMatchEnd(page);
+    let powerReader:PowerReader|undefined;
     try{
     const lobby=requestedCoreLobby();
     const liveStarts=await page.evaluate(()=>{
@@ -305,14 +409,20 @@ export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
         return {id:y.id,tick:g.currentTick,point:[y.tile.rx,y.tile.ry],hp:y.healthTrait.getHitPoints()};
     },{name:eraUnits.yard,before:start.actions,action:ActionType.OrderUnits},wait);
     const yard=await yardHandle.jsonValue();
+    if(typeof yard!=="object"||!yard)throw Error("Missing actual deployed yard receipt");
     console.log("CORE ordinary MCV deployment",JSON.stringify({start,yard}));
     const structures=[];
-    for(const name of [eraUnits.power,eraUnits.barracks,eraUnits.refinery])structures.push(await buildOwnedStructure(page,name,yard.id));
+    const testPower=process.env.PLAYTEST_CORE_POWER_HEALTH==="1";
+    if(testPower)powerReader=await observeStockPower(page);
+    const beforePlant=await powerReader?.evaluate(read=>read());
+    structures.push(await buildOwnedStructure(page,eraUnits.power,yard.id));
+    if(powerReader&&beforePlant)verifyPaidHealthyPlant(beforePlant,await powerReader.evaluate(read=>read()),structures[0].object.id);
+    for(const name of [eraUnits.barracks,eraUnits.refinery])structures.push(await buildOwnedStructure(page,name,yard.id));
     const deposit=await observeOreDeposit(page,structures[2].object.id);
     structures.push(await buildOwnedStructure(page,eraUnits.factory,yard.id));
     const infantry=await trainPaidUnit(page,eraUnits.infantry,ObjectType.Infantry,QueueType.Infantry);
     const vehicle=await trainPaidUnit(page,eraUnits.vehicle,ObjectType.Vehicle,QueueType.Vehicles);
-    const repair=await damageAndRepair(page,yard.id,vehicle.delivered.id);
+    const repair=await damageAndRepair(page,testPower?structures[0].object.id:yard.id,vehicle.delivered.id,powerReader);
     const final=await page.evaluate(()=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
         return {tick:g.currentTick,hash:g.getHash(),credits:p.credits,buildings:p.getOwnedObjects().filter((o:any)=>o.isBuilding()&&o.isSpawned&&!o.isDestroyed)
@@ -325,6 +435,7 @@ export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
     if(pageErrors.length)throw Error("Uncaught error during final match outcome gate: "+pageErrors.join("; "));
     console.log("PASS owned stock skirmish deploy, paid buildings and units, earned ore credits, real damage and paid repair.");
     }finally{
+        await powerReader?.dispose();
         const terminalReceipt=await terminal.evaluate(r=>({end:r.end,defeats:r.defeats})).catch(()=>({terminalContextGone:true}));
         console.log("CORE retained actual terminal observation",JSON.stringify(terminalReceipt));
         await terminal.evaluate(r=>r.stop()).catch(()=>{});await terminal.dispose();

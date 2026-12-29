@@ -23,11 +23,14 @@ export class PowerTrait {
         this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyHealthChange.onChange](entity: any, timestamp: number): void {
-        if (entity.isTechno() &&
-            entity.rules.power &&
+        // Health scales surviving positive generators only. A consuming
+        // building keeps its authored drain; a lethal hit is settled by the
+        // existing unspawn removal, not a second health removal event.
+        if (entity.isTechno() && entity.rules.power > 0 && entity.isSpawned &&
+            !entity.isDestroyed && !entity.isDisposed && entity.healthTrait.health > 0 &&
             !entity.warpedOutTrait.isActive() &&
             !this.isCapturablePower(entity, entity.owner)) {
-            entity.owner.powerTrait?.updateFrom(entity, "update", timestamp);
+            entity.owner.powerTrait?.refreshHealthOutput(entity, timestamp);
         }
     }
     [NotifyOwnerChange.onChange](entity: any, oldOwner: any, timestamp: number): void {
@@ -43,8 +46,16 @@ export class PowerTrait {
         this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyWarpChange.onChange](entity: any, timestamp: number, isWarping: boolean): void {
-        if (entity.rules.power && !this.isCapturablePower(entity, entity.owner)) {
-            entity.owner.powerTrait?.updateFrom(entity, isWarping ? "remove" : "add", timestamp);
+        this.updatePositiveWarpPower(entity, timestamp, isWarping);
+    }
+    updatePositiveWarpPower(entity: any, timestamp: any, isWarping: boolean): void {
+        // Positive generators are absent from the ledger while warped;
+        // unspawn and owner-change already skip the warped entry. The
+        // existing negative-power route is intentionally unchanged.
+        if (entity.isTechno() && entity.rules.power > 0 &&
+            entity.isSpawned && !entity.isDestroyed && !entity.isDisposed &&
+            entity.healthTrait.health > 0 && !this.isCapturablePower(entity, entity.owner)) {
+            entity.owner.powerTrait?.updateWarpOutput(entity, isWarping, timestamp);
         }
     }
     [NotifyTick.onTick](game: any): void {

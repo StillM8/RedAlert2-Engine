@@ -103,7 +103,8 @@ export class LanSetupScreen extends MainMenuScreen {
         private gameModes: GameModes,
         private readonly localPrefs: LocalPrefs,
         private readonly messageBoxApi: MessageBoxApi,
-        private readonly mapDir?: MapDirectory
+        private readonly mapDir?: MapDirectory,
+        private readonly traceMatchTurns = false
     ) {
         super();
         this.title = '';
@@ -212,7 +213,7 @@ export class LanSetupScreen extends MainMenuScreen {
             return;
         }
         this.activeMatchSession?.dispose();
-        this.activeMatchSession = new LanMatchSession(this.meshSession, descriptor);
+        this.activeMatchSession = new LanMatchSession(this.meshSession, descriptor, this.traceMatchTurns);
         this.recordRecentPlay(descriptor);
         const currentCustomMap = this.roomSession.getResolvedCustomMapFile();
         this.rootController.goToScreen(ScreenType.Game, {

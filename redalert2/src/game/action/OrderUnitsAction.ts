@@ -1,4 +1,9 @@
 import { DockOrder } from "@/game/order/DockOrder";
+import {OccupyOrder} from "@/game/order/OccupyOrder";
+import {preparePlayerNeutralGarrisonAdmission} from "@/game/gameobject/task/PlayerNeutralGroundGarrisonCheckpoint";
+import {rememberNeutralGarrisonOrder,type NeutralGarrisonAdmission} from "@/game/gameobject/task/PlayerNeutralGarrisonOrderOrigin";
+import {prepareEasyNeutralGarrisonAdmission} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonCheckpoint";
+import {rememberEasyNeutralGarrisonOrder,type EasyNeutralGarrisonAdmission} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonOrigin";
 import { AttackOrder } from "@/game/order/AttackOrder";
 import {EnterTransportOrder} from "@/game/order/EnterTransportOrder";
 import { DataStream } from "@/data/DataStream";
@@ -130,7 +135,9 @@ export class OrderUnitsAction extends Action {
                 return;
             }
         }
-        const validatedOrders = this.validateOrders(player).slice(0, ORDER_UNIT_LIMIT);
+        const neutralCandidates=new Map<object,NeutralGarrisonAdmission>();
+        const easyNeutralCandidates=new Map<object,EasyNeutralGarrisonAdmission>();
+        const validatedOrders = this.validateOrders(player,neutralCandidates,easyNeutralCandidates).slice(0, ORDER_UNIT_LIMIT);
         const processedOrders: any[] = [];
         const moveOrders: any[] = [];
         const scatterOrders: any[] = [];
@@ -249,10 +256,16 @@ export class OrderUnitsAction extends Action {
                 this.game.events.dispatch(new CheerEvent(player));
             }
         }
-        processedOrders.forEach((order: any) => order.sourceObject.unitOrderTrait.addOrder(order, this.queue));
+        processedOrders.forEach((order: any) => {
+            order.sourceObject.unitOrderTrait.addOrder(order, this.queue);
+            // Only the direct explicitly allowed candidate, and only if the
+            // same real order was actually admitted by the ordinary queue.
+            rememberNeutralGarrisonOrder(this.game,order,neutralCandidates.get(order));
+            rememberEasyNeutralGarrisonOrder(this.game,order,easyNeutralCandidates.get(order));
+        });
         this.updateWaypointPaths(processedOrders);
     }
-    private validateOrders(player: any): any[] {
+    private validateOrders(player: any,neutralCandidates:Map<object,NeutralGarrisonAdmission>,easyNeutralCandidates:Map<object,EasyNeutralGarrisonAdmission>): any[] {
         const selection = this.orderActionContext.getOrCreateSelection(player);
         const selectedUnits = selection.getSelectedUnits();
         const baseOrder = this.orderFactory.create(this.orderType, selection);
@@ -310,6 +323,15 @@ export class OrderUnitsAction extends Action {
                 const order = this.orderFactory.create(this.orderType, selection);
                 order.set(unit, this.target);
                 validOrders.push(order);
+                // This is the direct valid+allowed branch, never the priority
+                // fallbacks below. A fallback Occupy cannot gain provenance.
+                if(this.orderType===OrderType.Occupy&&!this.queue&&selectedUnits.length===1&&
+                    order.constructor===OccupyOrder&&order.sourceObject===unit&&!!this.target?.obj&&order.target?.obj===this.target.obj){
+                    const origin=preparePlayerNeutralGarrisonAdmission(this.game,player,unit,order.target.obj);
+                    if(origin)neutralCandidates.set(order,origin);
+                    const easyOrigin=prepareEasyNeutralGarrisonAdmission(this.game,this,player,unit,order.target.obj);
+                    if(easyOrigin)easyNeutralCandidates.set(order,easyOrigin);
+                }
             }
             else {
                 if (this.orderType === OrderType.Carryall) continue;

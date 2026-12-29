@@ -20,6 +20,7 @@ import {
  * disagree about them release their weapons at different times.
  */
 export class AresWarheadEffectTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "AresWarheadEffectTrait";
     private state: AresWarheadEffectState = createAresWarheadEffectState();
 
     constructor(private readonly gameObject: any) {}

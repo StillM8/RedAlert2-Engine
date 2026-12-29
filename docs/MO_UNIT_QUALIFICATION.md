@@ -166,3 +166,96 @@ This is a qualification-harness correction, not by itself an engine
 gameplay result. The separate actual named run above passed. Private
 installation manifests, exact map fingerprints, raw logs, screenshots and
 owner archive contents remain unbundled.
+
+### Actual Epsilon Archer / Bio Reactor correction (29 December 2026)
+
+For a separate installed 3.3.6 gameplay gate, select
+`PLAYTEST_MO_SCENARIO=epsilon-archer-reactor`, keep `PLAYTEST_MO_UNITS=1`,
+`PLAYTEST_NO_AUDIO=1` and use the exact installed Standard map above. The
+existing default `foehn-knightframe` scenario remains available. The new
+scenario selects PsiCorps (Epsilon) against Pacific AI via the normal lobby,
+with the same MCV-only start and 10,000 credits. It requires original `HARP`
+(Archer) absent from stock YR: cost 200, HP 150, `Longbow`/`UCLongbow`,
+`YABRCK` prerequisite; the actual source has `Longbow` damage 55 and warhead
+`ARROWWH`. The gate follows the ordinary exact recorded `PCV` deployment,
+paid and placed `YAPOWR` and `YABRCK`, prerequisite admission, paid Archer
+delivery and installed original scene art.
+
+The actual original `YAPOWR` rule in `expandmo99.mix` has Power 150,
+ExtraPower 50, InfantryAbsorb yes, UnitAbsorb no, 5 passengers and HP 750.
+The original runtime's legacy `YAPOWR` special case hardcoded +100 per
+occupant. The isolated verifier
+requires a normal single actor Occupy order into the actual fully paid,
+healthy reactor; the same Archer in the real limbo/occupant roster and the
+exact owner's power event; a normal DeploySelected evacuation from the same
+reactor; the same surviving spawned Archer and recorded evacuation event;
+and the exact +50/-50 changes in both the reactor's nominal contribution and
+house's live power ledger while drain, health, and other producers remain
+unchanged. It fails explicitly after both events if the actual deltas differ.
+If the reactor gate passes it continues through real ordinary movement,
+legitimate visible-target scouting and attempted attributed `Longbow` damage.
+No credit, actor, shroud, damage or other state is injected. No soundtrack
+or original media is played or exported.
+
+#### Actual red and corrected positive stage
+
+Both silent local Chromium runs used the exact owner-provided 3.3.6
+installation, original installed `MapsMO/Standard/burningstreets.map`
+(112,554 bytes, exact live map CRC/length matched the source), real PsiCorps
+against Pacific easy AI, 10,000 credits and MCV-only start. The exact
+original map and file fingerprints remain private. The baseline runtime was
+`da2976c0` plus test-only fixture `994d972`; the corrected candidate was
+`85b19bb`. No original data file was changed.
+
+| Genuine observed live milestone | Unchanged runtime | Corrected runtime |
+| --- | --- | --- |
+| PCV→YACNST (HP 2500) | Exact DeploySelected tick 292; morph 318 | Exact DeploySelected tick 234; morph 260 |
+| Paid and placed reactor (cost 600, HP 750) | Add 594; paid 875; placed 905 | Add 511; paid 783; placed 814 |
+| Paid and placed barracks (cost 500, HP 900) | Add 1055; paid 1274; placed 1295 | Add 995; paid 1231; placed 1246 |
+| Paid HARP (HP 150) | Add 1475; exact paid delivery tick 1530, 200 credits | Add 1445; exact paid delivery tick 1500, 200 credits |
+| Original art | `harp.shp`, 638 frames, 216,836 bytes, installed `expandmo95.mix` | Same original non-placeholder scene-attached art and provenance |
+| Empty control | House power 210/drain 10, reactor 150 | House power 210/drain 10, reactor 150 |
+| Actual Occupy and PowerChange | Order 1744, event 1854; house 310, reactor 250 (**+100**, incorrect) | Order 1685, event 1795; house 260, reactor 200 (**+50**, authored) |
+| Actual DeploySelected, BuildingEvacuate and PowerChange | Order/events 1895; house 210, reactor 150 (**−100**, incorrect) | Order/events 1825; house 210, reactor 150 (**−50**, authored) |
+
+In both runs the actual paid Archer was the sole reactor occupant and then
+the same live evacuated object. Reactor and Archer HP, other producers and
+owner drain were unchanged. The baseline verifier failed exactly on the
+observed +100/−100 versus authored +50/−50 discrepancy, with the ordinary
+board and exit events already proved. The corrected run **passed the full
+reactor lifecycle stage**, then the same paid, evacuated original Archer
+reached (32,82) tick 1950 and five additional normal scout waypoints toward
+the known opposing start, reaching (72,48) tick 3185. The subsequent strict
+combat gate did not find a visible, legitimately attackable ground target
+using its exact `Longbow` primary within the bounded scout run, so the overall
+runner exited 1; **no attributed Archer combat/AI-production or full match
+qualification is claimed**. This does not negate the completed corrected
+power and movement receipts. Both runs had no terminal event, zero attempted
+off-origin HTTP/WebSocket traffic, zero uncaught page errors and no music
+playback; local development HMR remained on the same application origin.
+
+#### Narrow correction and non-regression
+
+Only the existing exact `YAPOWR` BuildingType battery's amount now reads an
+explicit own-section positive decimal integer `ExtraPower`. It must fit
+signed 32 bits and a safe integer capacity product. Absent, inherited-only,
+empty, malformed, fractional, percentage, exponent/hex, zero, negative or
+out-of-range fields retain the original +100; the positive battery role,
+existing occupancy and capacity, all unrelated building and image aliases,
+base/health power calculations and normal order/event paths are unchanged.
+There is no change to `PowerTrait`, save/replay schema or checkpoint format.
+The actual changed authored amount intentionally changes the simulated
+power/hash when occupied; prior occupied mod checkpoints/replays and native
+client parity are not requalified.
+
+The unchanged-runtime narrow test run had 3 passing and 2 expected failing
+tests against authored +50. The corrected candidate passed **81/81 tests**
+(4,213 assertions, 11 files), including the new strict parsing and bounded
+explicit-value cases, actual repeated entry/evacuation in asset-free worlds,
+identical repeat-run hashes, unchanged no-tag/zero/malformed +100 gameplay
+hashes, adjacent garrison/occupancy and power paths. Both entry and e2e
+TypeScript checks passed. The authored control is deliberately distinct from
+the actual owned-file Chromium evidence above. Garrison weapons, authored
+Archer combat, Nanofiber Sync / Kingsframe conversion, full campaigns/matches,
+physical devices, native-client interoperability and original soundtrack
+remain independent requirements.

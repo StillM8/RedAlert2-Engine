@@ -307,6 +307,7 @@ function isBusyPrismTower(tower: any): boolean {
 }
 
 export class PrismSupportTrait implements NotifyTick, DeterministicStateOwner<PrismSupportTraitStateV1> {
+    readonly deterministicStateKey: string = "PrismSupportTrait";
     private readonly host: any;
     private readonly rulesEngine: any;
     private supportCooldownTicks = 0;

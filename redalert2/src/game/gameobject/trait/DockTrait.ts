@@ -98,6 +98,7 @@ interface GameContext {
     changeObjectOwner(obj: Unit, newOwner: any): void;
 }
 export class DockTrait implements NotifyDestroy, NotifyOwnerChange, NotifySell, NotifyTick, NotifySpawn, NotifyUnspawn {
+    readonly deterministicStateKey: string = "DockTrait";
     private building: Building;
     private tiles: Tiles;
     private numberOfDocks: number;

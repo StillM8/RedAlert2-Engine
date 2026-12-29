@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { clickLogicalViewportPoint } from "./playtest-pointer";
 import { verifyNamedOwnedViewport } from "./playtest-owned-camera";
+import { verifyActualMentalOmegaBioReactor } from "./playtest-mo-bioreactor";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { OrderType } from "../src/game/order/OrderType";
 import { ActionType } from "../src/game/action/ActionType";
@@ -14,7 +15,16 @@ import { SlotOccupation } from "../src/gui/screen/mainMenu/lobby/component/viewm
 import { ZoneType } from "../src/game/gameobject/unit/ZoneType";
 
 const wait = {timeout: 180_000, polling: 100};
-const unitName = "KNIGHT"; // installed MO Knightframe, not a vanilla substitute
+// Both scenarios are exact named MO-only authored entries. Neither permits
+// substituting a convenient stock unit or changing authored prerequisites.
+const scenarios = {
+    "foehn-knightframe":{country:"guild2",mcv:"FMCV",yard:"FACNST",power:"FATRAP",barracks:"FABARR",unit:"KNIGHT",cost:450,hp:270,primary:"KnightGun",garrison:"UCKnightGun",bioReactor:false},
+    "epsilon-archer-reactor":{country:"psicorps",mcv:"PCV",yard:"YACNST",power:"YAPOWR",barracks:"YABRCK",unit:"HARP",cost:200,hp:150,primary:"Longbow",garrison:"UCLongbow",bioReactor:true},
+} as const;
+const requestedScenario=process.env.PLAYTEST_MO_SCENARIO??"foehn-knightframe";
+if(!Object.hasOwn(scenarios,requestedScenario))throw Error("Unknown exact MO unit qualification scenario");
+export const mentalOmegaUnitsScenario=scenarios[requestedScenario as keyof typeof scenarios];
+const spec=mentalOmegaUnitsScenario,unitName=spec.unit;
 
 export async function configureMentalOmegaUnitsLobby(page: Page) {
     const requestedMap=process.env.PLAYTEST_MO_MAP?.trim();
@@ -43,12 +53,12 @@ export async function configureMentalOmegaUnitsLobby(page: Page) {
                 d.skirmishLobby.gameOpts?.mapName.toLowerCase()===name.toLowerCase();
         },requestedMap,wait);
     }
-    const setup = await page.evaluate(({occupied, closed}) => {
+    const setup = await page.evaluate(({occupied, closed, country}) => {
         const d = (window as any).__ra2debug, lobby = d.mainMenuController.getCurrentScreen();
         const props = () => lobby.buildFormProps();
-        const human = props().availablePlayerCountries.find((v: string) => v.toLowerCase() === "guild2");
+        const human = props().availablePlayerCountries.find((v: string) => v.toLowerCase() === country);
         const ai = props().availablePlayerCountries.find((v: string) => v.toLowerCase() === "pacific");
-        if (!human || !ai) throw Error("MO Foehn/Pacific Front countries not available: " + props().availablePlayerCountries.join());
+        if (!human || !ai) throw Error("Named MO human/Pacific Front countries not available: " + props().availablePlayerCountries.join());
         props().playerSlots.forEach((_v: unknown, index: number) => {
             if (_v && index > 1) props().onSlotChange(closed, index);
         });
@@ -65,7 +75,7 @@ export async function configureMentalOmegaUnitsLobby(page: Page) {
             throw Error("Could not configure the exact MO skirmish through the normal lobby");
         }
         return { map: opts.mapName, mode: opts.gameMode, human, ai, start: [0,1], credits:opts.credits };
-    }, {occupied:SlotOccupation.Occupied, closed:SlotOccupation.Closed});
+    }, {occupied:SlotOccupation.Occupied, closed:SlotOccupation.Closed,country:spec.country});
     console.log("MO unit skirmish lobby:", JSON.stringify(setup));
     return setup;
 }
@@ -214,12 +224,12 @@ export async function buildOwnedStructure(page: Page, name: string, yardId: numb
  * explore towards the other authored starting waypoint through ordinary
  * recorded Move orders. The waypoint comes from the lobby's known start
  * assignment, never hidden enemy positions or synthetic visibility. */
-async function scoutForVisibleKnightPrimary(page: Page, id: number, primary: string) {
+async function scoutForVisibleNamedPrimary(page: Page, id: number, primary: string) {
     const visited: number[][]=[];
     for(let attempt=0;attempt<5;attempt++) {
         const next=await page.evaluate(({id,primary,air,move,visited})=>{
             const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
-            if(!u?.isSpawned||u.isDestroyed||u.owner!==p||p.defeated)throw Error("Produced Knightframe lost before the primary-hit gate");
+            if(!u?.isSpawned||u.isDestroyed||u.owner!==p||p.defeated)throw Error("Produced named infantry lost before the primary-hit gate");
             const shroud=g.mapShroudTrait.getPlayerShroud(p);
             const eligible=g.world.getAllObjects().some((o:any)=>{
                 if(!o.isTechno?.()||!o.isSpawned||o.isDestroyed||o.owner===p||
@@ -258,7 +268,7 @@ async function scoutForVisibleKnightPrimary(page: Page, id: number, primary: str
         const moved=await page.waitForFunction(({id,next,orderAction})=>{
             const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
             if(!u?.isSpawned||u.isDestroyed||u.owner!==d.localPlayer||d.localPlayer.defeated)
-                throw Error("Produced Knightframe lost during ordinary target scouting");
+                throw Error("Produced named infantry lost during ordinary target scouting");
             const advanced=u.tile.rx!==next.from![0]||u.tile.ry!==next.from![1];
             const reached=u.tile.rx===next.to![0]&&u.tile.ry===next.to![1];
             const recorded=d.gameScreen.replay.actionRecords.slice(next.records).some((r:any)=>r.actionType===orderAction&&r.playerId===d.game.getPlayerNumber(d.localPlayer));
@@ -289,12 +299,12 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
 }
 
 async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
-    const initial = await page.evaluate(async ({unitName,infantry,building}) => {
+    const initial = await page.evaluate(async ({unitName,infantry,building,spec}) => {
         const enginePath="/src/engine/Engine.ts";
         const { Engine }=await import(enginePath);
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
-        if(g.campaignMode || d.matchContent?.profile !== "mental-omega" || p.country.id.toLowerCase()!=="guild2" || p.isAi ||
-            !g.rules.hasObject(unitName,infantry)) throw Error("Live match did not start as MO's Foehn with the Knightframe");
+        if(g.campaignMode || d.matchContent?.profile !== "mental-omega" || p.country.id.toLowerCase()!==spec.country || p.isAi ||
+            !g.rules.hasObject(unitName,infantry)) throw Error("Live match did not start with the named MO faction/infantry");
         // Compare the actual profile source and original base registry, not just
         // the rendered label or presence of an ID in the merged runtime.
         const authored=Engine.getRequiredIni("rulesmo.ini").getSection(unitName);
@@ -302,15 +312,22 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
         const rule=g.rules.getObject(unitName,infantry);
         if(!authored || !vanilla.getSection("E1") || vanilla.getSection(unitName) ||
             !authored.getString("Primary") || !authored.getString("OccupyWeapon") ||
-            !(authored.getNumber("Cost")>0) || rule.cost!==authored.getNumber("Cost") ||
+            authored.getNumber("Cost")!==spec.cost || authored.getNumber("Strength")!==spec.hp || authored.getString("Primary")!==spec.primary ||
+            authored.getString("OccupyWeapon")!==spec.garrison || authored.getString("Prerequisite")!==spec.barracks ||
+            rule.cost!==authored.getNumber("Cost") ||
             rule.strength!==authored.getNumber("Strength") || rule.primary!==authored.getString("Primary") ||
             rule.occupyWeapon!==authored.getString("OccupyWeapon") || rule.occupier!==authored.getBool("Occupier"))
-            throw Error("Knightframe rules do not agree with the installed MO-only definition");
+            throw Error("Named infantry rules do not agree with the installed MO-only definition");
         const source=Engine.vfs.explain("rulesmo.ini").winner;
-        const mcv=p.getOwnedObjects().find((o:any)=>g.rules.general.baseUnit.includes(o.name) && o.rules.deploysInto?.toUpperCase()==="FACNST");
+        if(spec.bioReactor){
+            const weapon=Engine.getRequiredIni("rulesmo.ini").getSection(spec.primary);
+            if(source?.archive?.toLowerCase()!=="expandmo99.mix"||weapon?.getNumber("Damage")!==55||weapon?.getString("Warhead")!=="ARROWWH")
+                throw Error("Named Archer source weapon identity does not match MO 3.3.6");
+        }
+        const mcv=p.getOwnedObjects().find((o:any)=>g.rules.general.baseUnit.includes(o.name) && o.name===spec.mcv && o.rules.deploysInto?.toUpperCase()===spec.yard);
         const ai=g.getCombatants().find((v:any)=>v.isAi && v.country.id.toLowerCase()==="pacific");
         if(!source || !mcv || !ai || !mcv.isSpawned || !mcv.rules.deploysInto || p.getOwnedObjects().some((o:any)=>o.isBuilding()))
-            throw Error("No clean Foehn/Pacific Front MCV-only skirmish");
+            throw Error("No clean named faction/Pacific Front MCV-only skirmish");
         if(p.production.isAvailableForProduction(rule)) throw Error(unitName+" is purchasable without its authored factory");
         const evidencePath="/src/test/helpers/OwnedMapEvidence.ts";
         const {verifyOwnedMapEvidence}=await import(evidencePath);
@@ -320,31 +337,46 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
             mcv:mcv.name,id:mcv.id,unit:{name:rule.name,cost:rule.cost,strength:rule.strength,
                 primary:rule.primary,garrison:rule.occupyWeapon,prerequisite:rule.prerequisite},
             ai:{slot:ai.playerListIndex,buildings:ai.getUnitsBuilt(building),mobiles:ai.getUnitsBuilt()-ai.getUnitsBuilt(building)}};
-    },{unitName,infantry:ObjectType.Infantry,building:ObjectType.Building});
+    },{unitName,infantry:ObjectType.Infantry,building:ObjectType.Building,spec});
     console.log("MO loaded mod-only unit and correctly locked it before its factory:",JSON.stringify(initial));
-    await page.evaluate(({id,order})=>(window as any).__ra2debug.actionsApi.orderUnits([id],order),{id:initial.id,order:OrderType.DeploySelected});
-    const yardHandle=await page.waitForFunction(()=>{
-        const d=(window as any).__ra2debug,p=d.localPlayer;
-        const y=p.getOwnedObjects().find((o:any)=>o.name==="FACNST"&&o.isSpawned&&!o.isDestroyed);
-        return y&&{id:y.id,tick:d.game.currentTick};
-    },undefined,wait);
-    const yard=await yardHandle.jsonValue() as {id:number,tick:number};
-    await buildOwnedStructure(page,"FATRAP",yard.id);
-    await buildOwnedStructure(page,"FABARR",yard.id);
+    const deployReceipt=await page.evaluateHandle(async ({id,order,yardName,action,selection,morph})=>{
+        const path="/src/test/helpers/OwnedUntargetedOrderEvidence.ts";
+        const {findOwnedUntargetedOrderTick}=await import(path);
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,actor=g.getObjectById(id);
+        const record=d.gameScreen.replay.actionRecords.length;
+        const binding={playerId:g.getPlayerNumber(p),minimumTick:g.currentTick,actorId:id,selectionAction:selection,orderAction:action,order};
+        const receipt={event:null as any,orderTick:()=>findOwnedUntargetedOrderTick(d.gameScreen.replay.actionRecords.slice(record),binding),close:()=>{}};
+        receipt.close=g.events.subscribe(morph,(e:any)=>{
+            if(e.from===actor&&e.to?.owner===p&&e.to.name===yardName)receipt.event={tick:g.currentTick,from:e.from.id,to:e.to.id};
+        });
+        d.actionsApi.orderUnits([id],order);return receipt;
+    },{id:initial.id,order:OrderType.DeploySelected,yardName:spec.yard,action:ActionType.OrderUnits,selection:ActionType.SelectUnits,morph:EventType.ObjectMorph});
+    let yard:{id:number,tick:number};
+    try{
+        const handle=await page.waitForFunction(({v,yardName})=>{
+            const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+            const orderTick=v.orderTick(),ev=v.event;if(orderTick===undefined||!ev||orderTick>ev.tick)return false;
+            const y=g.getObjectById(ev.to);return y?.owner===p&&y.name===yardName&&y.isSpawned&&!y.isDestroyed&&y.factoryTrait&&
+                {id:y.id,tick:g.currentTick,orderTick,morphTick:ev.tick,from:ev.from,hp:y.healthTrait.getHitPoints(),factory:y.factoryTrait.type};
+        },{v:deployReceipt,yardName:spec.yard},wait);
+        yard=await handle.jsonValue();console.log("MO ordinary exact MCV→construction yard",JSON.stringify(yard));
+    }finally{await deployReceipt.evaluate(v=>v.close()).catch(()=>{});await deployReceipt.dispose();}
+    const power=await buildOwnedStructure(page,spec.power,yard.id);
+    await buildOwnedStructure(page,spec.barracks,yard.id);
 
-    console.log("MO Knightframe offer diagnostic",JSON.stringify(await ownedProductionSnapshot(page,unitName,ObjectType.Infantry)));
+    console.log("MO named infantry offer diagnostic",JSON.stringify(await ownedProductionSnapshot(page,unitName,ObjectType.Infantry)));
     let ready;
-    try{ready=await page.waitForFunction(({unitName,infantry})=>{
+    try{ready=await page.waitForFunction(({unitName,infantry,barracksName})=>{
         const d=(window as any).__ra2debug,p=d?.localPlayer,g=d?.game;
         if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while preparing named infantry",tick:g?.currentTick,
             screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name};
         const r=g.rules.getObject(unitName,infantry),q=p.production.getQueueForObject(r);
         const items=d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t:any)=>t.items);
-        const barracks=p.getOwnedObjects().find((o:any)=>o.name==="FABARR"&&o.isSpawned&&!o.isDestroyed);
+        const barracks=p.getOwnedObjects().find((o:any)=>o.name===barracksName&&o.isSpawned&&!o.isDestroyed);
         if(!barracks||!p.production.isAvailableForProduction(r)||!items.some((i:any)=>!i.disabled&&i.target?.rules?.name===unitName))return false;
         return {tick:g.currentTick,credits:p.credits,priorIds:p.getOwnedObjects(true).map((o:any)=>o.id),built:p.getUnitsBuilt(infantry),
             playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type};
-    },{unitName,infantry:ObjectType.Infantry},{timeout:30_000,polling:100});}
+    },{unitName,infantry:ObjectType.Infantry,barracksName:spec.barracks},{timeout:30_000,polling:100});}
     catch(error){console.error("MO named infantry offer timeout",JSON.stringify(await ownedProductionSnapshot(page,unitName,ObjectType.Infantry).catch(()=>null)));throw error;}
     const purchase=await ready.jsonValue() as {tick:number;credits:number;priorIds:number[];built:number;playerId:number;queueType:number;
         technoIndex:number;objectType:number;failed?:string};
@@ -391,7 +423,7 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
             const o=g.getObjectById(event.id);
             if(!o?.isSpawned||o.isDestroyed||o.owner!==p||o.name!==unitName||p.getUnitsBuilt(infantry)<=built ||
                 event.progress!==1||event.price<=0||event.paid!==event.price)
-                throw Error("Factory delivery does not agree with live Knightframe identity, production count and fully paid queue");
+                throw Error("Factory delivery does not agree with live named infantry identity, production count and fully paid queue");
             return {id:o.id,tick:event.tick,price:event.price,paid:event.paid};
         },{observation:observe,priorIds:purchase.priorIds,unitName,infantry:ObjectType.Infantry,built:purchase.built,paidTick:paid.tick},wait);
         const delivered=await spawned.jsonValue() as {id:number;tick:number};
@@ -404,7 +436,7 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
         if(!r?.mainObject)return false;
         const sprite=r.shpRenderable, image=r.imageFinder.findByObjectArt(r.objectArt);
         if(r.placeholder || !sprite || sprite.builder?.shpFile!==image || sprite.get3DObject()!==r.mainObject || !r.mainObject.parent ||
-            !image?.filename || image.numImages<=0 || !image.images?.length) throw Error("Knightframe has no scene-attached original sprite");
+            !image?.filename || image.numImages<=0 || !image.images?.length) throw Error("Named infantry has no scene-attached original sprite");
         return {file:image.filename,frames:image.numImages,imageName:r.objectArt.imageName};
     },newId,wait);
     const rendered=await art.jsonValue() as {file:string;frames:number;imageName:string};
@@ -413,17 +445,26 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
         const {Engine}=await import(enginePath);
         const winner=Engine.vfs.explain(filename).winner;
         if(!winner || ![winner.archive,...winner.provenance].some((v:string)=>/expandmo\d+\.mix/i.test(v)))
-            throw Error("Live Knightframe sprite could not be attributed to the mod archive: "+filename);
+            throw Error("Live named infantry sprite could not be attributed to the mod archive: "+filename);
         return {archive:winner.archive,provenance:winner.provenance,bytes:Engine.vfs.openFile(filename).getSize()};
     },rendered.file);
     console.log("MO original art attached to delivered unit:",JSON.stringify({...rendered,...artSource}));
-    if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe.png")});
+    if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,spec.bioReactor?"mo-archer.png":"mo-knightframe.png")});
 
     await page.waitForFunction(id=>{
         const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
         return u?.isSpawned && !u.isDestroyed && u.unitOrderTrait?.isIdle() &&
             !d.localPlayer.getOwnedObjects().some((b:any)=>b.factoryTrait?.deliveringUnit===u);
     },newId,wait);
+    if(spec.bioReactor){
+        await verifyActualMentalOmegaBioReactor(page,newId,power.object.id);
+        // Ordinary evacuation adds a real Scatter task. Wait for it to finish
+        // rather than replacing it while the unit exits the reactor.
+        await page.waitForFunction(id=>{
+            const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
+            return u?.isSpawned&&!u.isDestroyed&&u.owner===d.localPlayer&&u.unitOrderTrait?.isIdle();
+        },newId,wait);
+    }
     if(process.env.PLAYTEST_MO_VIEWPORT==="1")await verifyNamedOwnedViewport(page,newId,yard.id);
     const movement=await page.evaluate(({id,move})=>{
         const d=(window as any).__ra2debug,g=d.game,u=g.getObjectById(id),from=u.tile;
@@ -436,7 +477,7 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
                 return {from:[from.rx,from.ry],to:[t.rx,t.ry],tick:g.currentTick,previous:d.gameScreen.replay.actionRecords.length};
             }
         }
-        throw Error("No nearby passable tile for delivered Knightframe");
+        throw Error("No nearby passable tile for delivered named infantry");
     },{id:newId,move:OrderType.Move});
     const moved=await page.waitForFunction(({id,movement,action})=>{
         const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
@@ -445,8 +486,8 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
             d.gameScreen.replay.actionRecords.slice(movement.previous).some((r:any)=>r.actionType===action) &&
             {tick:d.game.currentTick,tile:[u.tile.rx,u.tile.ry]};
     },{id:newId,movement,action:ActionType.OrderUnits},wait);
-    console.log("MO delivered Knightframe followed normal movement order:",JSON.stringify(await moved.jsonValue()));
-    await scoutForVisibleKnightPrimary(page,newId,initial.unit.primary);
+    console.log("MO delivered named infantry followed normal movement order:",JSON.stringify(await moved.jsonValue()));
+    await scoutForVisibleNamedPrimary(page,newId,initial.unit.primary);
 
     // Require an actual hostile/neutral visible object and positive health
     // damage attributed to this very unit; not a global damage counter or AI kill.
@@ -475,6 +516,9 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
         const armorId=target.rules.armor, armor=g.rules.armorRegistry?.get(armorId), warhead=selectedWeapon.warhead?.rules;
         const authored=Engine.getRequiredIni("rulesmo.ini");
         const rawTarget=authored.getSection(target.name),rawWarhead=authored.getSection(warhead?.name??"");
+        const rawWeapon=authored.getSection(primary);
+        if(!rawWeapon||selectedWeapon.rules.damage!==rawWeapon.getNumber("Damage")||warhead?.name!==rawWeapon.getString("Warhead"))
+            throw Error("Actual selected primary weapon/warhead does not match its installed authored entry");
         const evidence={target:target.id,targetName:target.name,tick:g.currentTick,fireTick:null as number|null,
             step:0,recordedActionTick:null as number|null,hit:null as any,
             armor:{id:armorId,name:armor?.name??null,inheritedFrom:armor?.inheritedFrom??null,
@@ -513,8 +557,8 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
             return {target:e.target,targetName:e.targetName,tick:e.step,orderTick:e.recordedActionTick,fireTick:e.fireTick,baseDamage:e.baseDamage,
                 armor:e.armor,...e.hit};
         },{e:hit,expected:initial.unit.primary},wait);
-        console.log("MO actual primary hit attributed to the produced Knightframe (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));
-        if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe-hit.png")});
+        console.log("MO actual primary hit attributed to the produced named infantry (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));
+        if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,spec.bioReactor?"mo-archer-hit.png":"mo-knightframe-hit.png")});
     } finally { await hit.evaluate(e=>e.stop()).catch(()=>{}); await hit.dispose(); }
 
     const opponent=await page.waitForFunction(({ai,building})=>{
@@ -525,14 +569,14 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
     if(process.env.PLAYTEST_MO_GARRISON==="1") {
         const target = await page.evaluate(({id,occupy})=>{
             const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
-            if(!u?.isSpawned||!u.rules.occupier)throw Error("Produced Knightframe is unavailable or has no authored garrison capability");
+            if(!u?.isSpawned||!u.rules.occupier)throw Error("Produced named infantry is unavailable or has no authored garrison capability");
             const shroud=g.mapShroudTrait.getPlayerShroud(p);
             const candidates=g.world.getAllObjects().filter((b:any)=>b.isBuilding?.()&&b.owner?.isNeutral&&b.isSpawned&&!b.isDestroyed &&
                 !shroud.isShrouded(b.tile,b.tileElevation)&&b.garrisonTrait?.getAvailableOccupantSlots()>0&&
                 b.garrisonTrait.canAcceptOccupant(u,g));
             candidates.sort((a:any,b:any)=>Math.hypot(a.tile.rx-u.tile.rx,a.tile.ry-u.tile.ry)-Math.hypot(b.tile.rx-u.tile.rx,b.tile.ry-u.tile.ry)||a.id-b.id);
             const b=candidates[0];
-            if(!b)throw Error("No visible neutral building accepts the produced Knightframe; urban map needed for garrison gate");
+            if(!b)throw Error("No visible neutral building accepts the produced named infantry; urban map needed for garrison gate");
             d.actionsApi.orderUnits([id],occupy,b.id);
             return {id:b.id,tick:g.currentTick,name:b.name,records:d.gameScreen.replay.actionRecords.length};
         },{id:newId,occupy:OrderType.Occupy});
@@ -541,12 +585,12 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
             if(!b?.isSpawned||!b.garrisonTrait?.captureState().occupantObjectIds.includes(id))return false;
             const weapons=[b.primaryWeapon?.rules?.name,b.secondaryWeapon?.rules?.name];
             if(!weapons.includes(expected) || !d.gameScreen.replay.actionRecords.slice(target.records).some((r:any)=>r.actionType===action))
-                throw Error("Knightframe occupied the target but authored garrison weapon/order is missing");
+                throw Error("Named infantry occupied the target but authored garrison weapon/order is missing");
             return {tick:g.currentTick,target:target.name,occupant:id,weapons};
         },{target,id:newId,expected:initial.unit.garrison,action:ActionType.OrderUnits},wait);
-        console.log("PASS: normal MO Knightframe garrison with authored occupancy weapon:",JSON.stringify(await occupied.jsonValue()));
+        console.log("PASS: normal MO named infantry garrison with authored occupancy weapon:",JSON.stringify(await occupied.jsonValue()));
     }
     if(pageErrors.length)throw Error("MO unit playtest browser failure: "+pageErrors[0]);
-    console.log("PASS: MO Knightframe prerequisite, actual paid production, original scene art, movement, attributed weapon damage, and same AI production",
+    console.log("PASS: MO "+unitName+" prerequisite, actual paid production, original scene art, movement, attributed weapon damage, and same AI production",
         JSON.stringify(await opponent.jsonValue()));
 }

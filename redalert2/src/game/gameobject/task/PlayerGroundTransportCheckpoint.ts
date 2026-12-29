@@ -1,5 +1,5 @@
 import {TaskStatus} from "./system/TaskStatus";
-import {MoveState,CollisionState} from "../trait/MoveTrait";
+import {MoveState,CollisionState,MoveResult,type MoveTraitState} from "../trait/MoveTrait";
 import {ZoneType} from "../unit/ZoneType";
 import {LocomotorType} from "@/game/type/LocomotorType";
 import {MovementZone} from "@/game/type/MovementZone";
@@ -40,6 +40,36 @@ export function supportedPlayerBoardingInside(child:any,actor:any,host:any):bool
 /** Shared shape only for explicitly whitelisted concrete inside parents,
  * not a registry or permission to classify arbitrary movement subclasses. */
 export function supportedExplicitInsidePath(child:any,actor:any,host:any,type:string,blocking:boolean):boolean{
+    return supportedExplicitInsidePathShape(child,actor,host,type,blocking,false);
+}
+
+/** Shape-only companion for the independently proven delayed Easy neutral
+ * origin. Its sole caller must establish actual parent/admission/start.
+ * No other inside type or Running path gets the cancellation alternative. */
+export function supportedEasyNeutralRetainedInsidePath(child:any,actor:any,host:any):boolean{
+    return child?.status===TaskStatus.NotStarted&&
+        supportedExplicitInsidePathShape(child,actor,host,"ordinary-easy-neutral-ground-garrison-inside",false,true);
+}
+
+/** Exact residual ordinary foot cancellation handoff, not a new codec.
+ * The existing MoveTrait wire and strict ground codec already retain these
+ * vectors and private foot phase. Never reset or synthesize movement. */
+function supportedEasyRetainedCancellation(move:MoveTraitState):boolean{
+    const velocity=move.velocity as {x:number;y:number;z:number}|undefined;
+    const foot=move.locomotorState as {currentMoveDirection?:unknown;distanceToWaypoint?:unknown;endPauseFrames?:number}|undefined;
+    const vector=(v:unknown):boolean=>!!v&&typeof v==="object"&&!Array.isArray(v)&&
+        Object.keys(v).length===2&&Number.isFinite((v as {x:number}).x)&&Number.isFinite((v as {y:number}).y);
+    return move.moveState===MoveState.ReachedNextWaypoint&&move.locomotorKind==="foot"&&
+        move.lastMoveResult===MoveResult.Cancel&&move.lastTargetOffset===undefined&&move.lastVelocity===undefined&&
+        move.currentWaypoint===null&&Array.isArray(move.reservedPathNodes)&&move.reservedPathNodes.length===0&&
+        move.pathIdentity?.waypointLayer===null&&move.pathIdentity.waypointReservationIndex===-1&&
+        Array.isArray(move.pathIdentity.reservationLayers)&&move.pathIdentity.reservationLayers.length===0&&
+        !!velocity&&Object.keys(velocity).length===3&&Number.isFinite(velocity.x)&&velocity.y===0&&Number.isFinite(velocity.z)&&
+        (velocity.x!==0||velocity.z!==0)&&!!foot&&Object.keys(foot).length===3&&
+        vector(foot.currentMoveDirection)&&vector(foot.distanceToWaypoint)&&(foot.endPauseFrames===0||foot.endPauseFrames===1);
+}
+
+function supportedExplicitInsidePathShape(child:any,actor:any,host:any,type:string,blocking:boolean,retainedEasyCancellation:boolean):boolean{
     const opt=child?.options,move=actor.moveTrait.captureState();
     const safeLayer=(v:any)=>["unset","absent","null",false].includes(v);
     if(!child||child.type!==type||child.version!==1||
@@ -61,12 +91,14 @@ export function supportedExplicitInsidePath(child:any,actor:any,host:any,type:st
         child.pathOnBridge.some((x:any)=>x!==false)||child.pathOnBridge.length!==child.path.length||
         move.disabled!==false||move.collisionState!==CollisionState.Resolved)return false;
     if(child.status===TaskStatus.NotStarted){
-        // The real first tick is a new child with no path or locomotor.
+        // All first children share the original empty-path shape. The old
+        // idle/absent-locomotor requirement remains the default everywhere.
         return !child.plainMoveState&&!child.path.length&&child.targetOffset===null&&
             child.destinationLeptons?.x===0&&child.destinationLeptons?.y===0&&
             child.currentWaypointLeptons?.x===0&&child.currentWaypointLeptons?.y===0&&
             child.targetLinesConfig?.isRecalc===false&&child.targetLinesConfig.pathNodes?.length===0&&
-            move.moveState===MoveState.Idle&&move.locomotorKind===null&&!move.currentWaypoint&&move.reservedPathNodes.length===0;
+            (retainedEasyCancellation?supportedEasyRetainedCancellation(move):
+                move.moveState===MoveState.Idle&&move.locomotorKind===null&&!move.currentWaypoint&&move.reservedPathNodes.length===0);
     }
     const plain=child.plainMoveState,binding=plain?.binding,offset=child.targetOffset;
     return child.status===TaskStatus.Running&&move.moveState===MoveState.Moving&&move.locomotorKind==="foot"&&

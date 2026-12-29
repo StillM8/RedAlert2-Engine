@@ -11,6 +11,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { startRetailSource } from './playtest-retail-source';
 import { startLanRelay } from './lan-relay';
 import { buildOwnedStructure, clickCameo } from './playtest-mo-units';
+import { exerciseOwnedGroundCompetition } from './playtest-owned-lan-competitive';
 import { MainMenuScreenType } from '../src/gui/screen/ScreenType';
 import { ObjectType } from '../src/engine/type/ObjectType';
 import { OrderType } from '../src/game/order/OrderType';
@@ -60,9 +61,12 @@ function settings() {
     const expectedMapSha=process.env.PLAYTEST_LAN_EXPECTED_MAP_SHA256;
     if(expectedMapSha!==undefined && !/^[a-f0-9]{64}$/.test(expectedMapSha))throw Error('Expected map SHA-256 must be 64 lowercase hexadecimal characters.');
     const scope=process.env.PLAYTEST_LAN_SCOPE??'full';
-    if(scope!=='full'&&scope!=='movement'&&scope!=='movement-plant'&&scope!=='move-deploy-surrender')throw Error('PLAYTEST_LAN_SCOPE must be full, movement, movement-plant, or move-deploy-surrender.');
+    if(scope!=='full'&&scope!=='movement'&&scope!=='movement-plant'&&scope!=='move-deploy-surrender'&&scope!=='competitive')throw Error('PLAYTEST_LAN_SCOPE must be full, movement, movement-plant, move-deploy-surrender, or competitive.');
+    const startingUnits=scope==='competitive'?Number(process.env.PLAYTEST_LAN_START_UNITS??5):0;
+    if(scope==='competitive'&&(!Number.isInteger(startingUnits)||startingUnits<1||startingUnits>10))throw Error('PLAYTEST_LAN_START_UNITS must be an integer from 1 to 10 for competitive scope.');
+    if(scope!=='competitive'&&process.env.PLAYTEST_LAN_START_UNITS!==undefined)throw Error('PLAYTEST_LAN_START_UNITS applies only to competitive scope.');
     const lowGfx=process.env.PLAYTEST_LAN_LOW_GFX==='1';
-    return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha,scope,lowGfx};
+    return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha,scope,startingUnits,lowGfx};
 }
 async function bounded<T>(promise:Promise<T>,ms:number,label:string):Promise<T>{
     let timer:ReturnType<typeof setTimeout>|undefined;
@@ -187,13 +191,17 @@ async function setRange(page:Page,name:string,key:'Home'|'End'){
     const slider=page.locator(`input[type=range][name="${name}"]`);
     await slider.focus();await slider.press(key);
 }
-async function sessionOptions(host:Page,guest:Page){
+async function sessionOptions(host:Page,guest:Page,startingUnits=0){
     // Same stock country with separate teams and start positions. The actual
     // mounted LobbyForm controls submit host settings and guest requests.
     const hostTeams=host.locator('input[name="hostTeams"]');if(await hostTeams.count())await hostTeams.setChecked(false);
     await host.locator('input[name="cratesAppear"]').setChecked(false);
     await host.locator('input[name="superWeapons"]').setChecked(false);
-    await setRange(host,'unitCount','Home');await setRange(host,'credits','End');
+    await setRange(host,'unitCount','Home');
+    const count=host.locator('input[type=range][name="unitCount"]');
+    for(let i=0;i<startingUnits;i++)await count.press('ArrowRight');
+    assert.equal(Number(await count.inputValue()),startingUnits,'Normal stock starting-unit slider must support the requested value.');
+    await setRange(host,'credits','End');
     const speed=host.locator('input[type=range][name="gameSpeed"]');await speed.focus();await speed.press('Home');for(let i=0;i<5;i++)await speed.press('ArrowRight');
     const country=await stockCountry(host,0);
     await stockCountry(guest,1);
@@ -236,7 +244,7 @@ async function sessionOptions(host:Page,guest:Page){
         const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',localMap.getBytes())),b=>b.toString(16).padStart(2,'0')).join('');
         return {roomId:mesh.roomId,transport:mesh.transport,transportPeers:mesh.directPeerCount,ready:r.localMapFileReady,
             content:s.contentIdentity,selection:s.mapSelectionId,map:g.mapName,official:g.mapOfficial,crc:g.mapDigest,size:g.mapSizeBytes,mapSha:sha,
-            credits:g.credits,units:g.unitCount,speed:g.gameSpeed,crates:g.cratesAppear,superWeapons:g.superWeapons,
+            credits:g.credits,units:g.unitCount,speed:g.gameSpeed,crates:g.cratesAppear,superWeapons:g.superWeapons,shortGame:g.shortGame,
             humans:g.humanPlayers.map((h:any)=>({name:h.name,countryId:h.countryId,colorId:h.colorId,startPos:h.startPos,teamId:h.teamId})),
             ai:g.aiPlayers.filter(Boolean).length,members:r.members.map((m:any)=>({name:m.name,ready:m.ready,isHost:m.isHost,mapStatus:m.mapTransfer.status})),canStart:r.canStart};
     });
@@ -248,7 +256,7 @@ async function sessionOptions(host:Page,guest:Page){
     for(const r of rows){
         assert.equal(r.transport,'relay');assert.equal(r.transportPeers,1);assert.equal(r.ready,true);
         assert(r.official&&r.crc&&r.size>0&&r.content&&r.selection&&r.roomId);assert.equal(r.ai,0);
-        assert.equal(r.units,0);assert(r.credits>=5000);assert.equal(r.speed,5);assert.equal(r.crates,false);assert.equal(r.superWeapons,false);
+        assert.equal(r.units,startingUnits);assert(r.credits>=5000);assert.equal(r.speed,5);assert.equal(r.crates,false);assert.equal(r.superWeapons,false);
         assert.deepEqual(r.humans.map(h=>[h.name,h.countryId,h.startPos,h.teamId]),[[names[0],country,0,0],[names[1],country,1,1]]);
         assert(r.humans.every(h=>h.colorId>=0)&&r.humans[0].colorId!==r.humans[1].colorId);
     }
@@ -258,23 +266,26 @@ async function sessionOptions(host:Page,guest:Page){
     assert.deepEqual(canon(first),canon(second),'LAN admission differs before launch');
     return first;
 }
-async function waitLive(page:Page,name:string){
+async function waitLive(page:Page,name:string,startingUnits=0){
     await page.waitForFunction(({name,started})=>{
         const d=(window as any).__ra2debug,g=d?.game,l=d?.lanMatch;
         return g?.status===started&&g.currentTick>0&&d.localPlayer?.name===name&&l?.allPeersLoaded&&l.activePeerIds.length===2;
     },{name,started:GameStatus.Started},BOOT);
-    return page.evaluate(async({name,building,vehicle})=>{
+    return page.evaluate(async({name,building,vehicle,startingUnits})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
         if(d.matchContent?.profile!=='ra2'||d.matchContent?.mod!==null||g.campaignMode||p.isAi||p.isObserver||g.getCombatants().length!==2||g.getCombatants().some((x:any)=>x.isAi||x.defeated))throw Error('Expected clean two-human stock RA2 game.');
         const mcv=p.getOwnedObjects().find((o:any)=>o.isSpawned&&o.type===vehicle&&o.rules.deploysInto?.toUpperCase()==='GACNST');
-        if(!mcv||p.getOwnedObjects().some((o:any)=>o.type===building)||p.name!==name)throw Error('Expected clean Allied MCV-only stock start.');
+        if(!mcv||p.getOwnedObjects().some((o:any)=>o.type===building)||p.name!==name||g.gameOpts.unitCount!==startingUnits)throw Error('Expected clean Allied stock starting force and exact lobby unit count.');
+        const initialForce=p.getOwnedObjects().filter((o:any)=>o.isSpawned&&!o.isDestroyed).map((o:any)=>({id:o.id,name:o.name,type:o.type,zone:o.zone,owner:g.getPlayerNumber(o.owner),cell:[o.tile.rx,o.tile.ry],hp:o.healthTrait?.getHitPoints(),maxHP:o.healthTrait?.getMaxHitPoints(),primary:o.primaryWeapon?.rules?.name}));
+        if(startingUnits===0&&initialForce.length!==1)throw Error('Expected clean MCV-only stock start.');
+        if(startingUnits>0&&!initialForce.some((o:any)=>o.name==='MTNK'&&o.primary==='105mm'&&o.hp===o.maxHP&&o.hp>0))throw Error('Expected actual stock Grizzly starting force from the normal unit slider.');
         const enginePath='/src/engine/Engine.ts';const {Engine}=await import(enginePath);
         const evidencePath='/src/test/helpers/OwnedMapEvidence.ts';const {verifyOwnedMapEvidence}=await import(evidencePath);
         const opts=g.gameOpts,mapEvidence=await verifyOwnedMapEvidence(opts.mapName,opts.mapDigest,opts.mapSizeBytes,d.gameScreen.debugMapFile,(filename:string)=>Engine.vfs.openFileWithRfs(filename));
         if(!opts.mapOfficial)throw Error('Custom map transfer is not permitted in this owned stock test.');
         return {profile:d.matchContent.profile,mod:d.matchContent.mod,map:opts.mapName,mapEvidence,gameId:d.lanMatch.gameId,local:name,
-            playerId:g.getPlayerNumber(p),mcvId:mcv.id,engineVersion:d.gameScreen.replay.engineVersion,modHash:d.gameScreen.replay.modHash};
-    },{name,building:ObjectType.Building,vehicle:ObjectType.Vehicle});
+            playerId:g.getPlayerNumber(p),mcvId:mcv.id,...(startingUnits>0?{initialForce,shortGame:g.gameOpts.shortGame}:{}),engineVersion:d.gameScreen.replay.engineVersion,modHash:d.gameScreen.replay.modHash};
+    },{name,building:ObjectType.Building,vehicle:ObjectType.Vehicle,startingUnits});
 }
 async function deploy(page:Page,mcvId:number){
     const before=await page.evaluate(({id,order})=>{
@@ -570,6 +581,7 @@ async function main(){
     const memoryAbort=new Promise<never>((_,reject)=>{abort=reject;});
     const errors:string[]=[],external:string[]=[],actualSockets:string[][]=[[],[]],silentHits=[0,0];
     const run=async()=>{
+        const runDeadline=Date.now()+900_000;
         const origin=s.url.origin;
         const relayUrl=`ws://127.0.0.1:${relay!.server.port}/lan`,contentOrigin=new URL(retail!.url).origin;
         async function context(i:number):Promise<BrowserContext>{
@@ -617,12 +629,12 @@ async function main(){
         const guest=await open(1);await relayConnect(guest,relay!.guestCode);
         const joined=await resolvedMapPhase(guest,'guest actual relay and local official map verified',s.map,s.expectedMapSha);
         assert.equal(joined.transport,'relay');assert.equal(joined.roomId,hosted.roomId);assert.equal(joined.sha,hosted.sha);assert.equal(joined.profileContent,hosted.profileContent);
-        const pages=[host,guest],admission=await sessionOptions(host,guest);
+        const pages=[host,guest],admission=await sessionOptions(host,guest,s.startingUnits);
         if(s.expectedMapSha)assert.equal(admission.mapSha,s.expectedMapSha,'Installed stock map differs from expected owned map SHA-256 before match load.');
         console.log('Owned LAN real room',JSON.stringify(admission));
         requireMemory('both prepared lobbies before match renderers',MATCH_MIB);
         await sidebar(host,'Start Game');
-        const live=await Promise.all(pages.map((p,i)=>waitLive(p,names[i])));
+        const live=await Promise.all(pages.map((p,i)=>waitLive(p,names[i],s.startingUnits)));
         assert(live.every(r=>r.map.toLowerCase()===s.map.toLowerCase()));
         assert.equal(live[0].gameId,live[1].gameId);assert.equal(live[0].engineVersion,live[1].engineVersion);assert.equal(live[0].modHash,live[1].modHash);assert.equal(live[0].modHash,admission.content);
         assert.equal(live[0].mapEvidence.digest,admission.mapSha);assert.equal(live[0].mapEvidence.digest,live[1].mapEvidence.digest);assert.equal(live[0].mapEvidence.crc,admission.crc);assert.equal(live[1].mapEvidence.bytes,admission.size);
@@ -631,7 +643,9 @@ async function main(){
         console.log('Owned LAN actual independently loaded stock worlds',JSON.stringify(live));
         const players=live.map(r=>r.playerId);
         let gameplay:any;
-        if(s.scope!=='full'){
+        if(s.scope==='competitive'){
+            gameplay=await exerciseOwnedGroundCompetition(pages,live,runDeadline-35_000);
+        }else if(s.scope!=='full'){
             // Short real order gate first: both original, independently
             // initialized stock MCVs reach personally chosen legal cells.
             const movement=await Promise.all(pages.map(async(p,i)=>{
@@ -690,6 +704,6 @@ async function main(){
         try{if(browser)await bounded(browser.close(),15_000,'Closing owned LAN Chromium');}
         finally{try{relay?.close();}finally{if(retail)await bounded(retail.close(),5_000,'Closing private stock source');}}
     }
-    console.log(`PASS two independent real owned stock RA2 GameScreens, official identical map and real movement with paired normal replay checkpoints (${s.scope} scope); no physical-LAN/packaged import/full-match claim.`);
+    console.log(s.scope==='competitive'?'PASS actual stock two-human ground combat named scope; terminal military victory only if explicitly reported in the receipt; no physical-LAN/packaged import/full-compatibility claim.':`PASS two independent real owned stock RA2 GameScreens, official identical map and real movement with paired normal replay checkpoints (${s.scope} scope); no physical-LAN/packaged import/full-match claim.`);
 }
 await main();

@@ -44,6 +44,7 @@ function isCanonicalPlayerIndex(value: unknown): value is number {
 }
 
 export class GarrisonTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "GarrisonTrait";
     private building: Building;
     private evacThreshold: number;
     private maxOccupants: number;
@@ -300,8 +301,19 @@ export class GarrisonTrait implements NotifyTick {
         const index = this.units.indexOf(unit);
         if (index < 0) return;
         this.units.splice(index, 1);
-        if (!(this.building as any).isDestroyed) {
+        const building: any = this.building;
+        const owner = building.owner;
+        // A normal same-owner energy occupant died in a surviving reactor.
+        // Temporary occupation/owner reversion and destroyed/warped hosts
+        // have their own power lifecycle; do not add a second update there.
+        const refreshBattery = !this.temporaryOccupation && owner === (unit as any).owner && !owner?.isNeutral &&
+            building.isSpawned && !building.isDestroyed && !building.isDisposed && !building.warpedOutTrait?.isActive?.() &&
+            building.rules.occupantsPowerBonus > 0 && building.rules.power > 0;
+        if (!building.isDestroyed) {
             this.restoreTemporaryOwnerIfEmpty(context);
+            if (refreshBattery && building.owner === owner) {
+                owner.powerTrait?.updateFrom(building, "update", context);
+            }
             this.updateOccupantWeapons(context);
         }
     }

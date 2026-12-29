@@ -9,6 +9,7 @@ import { World } from '@/game/World';
 import { applyAresChronoPrison } from '@/extensions/ares/AresChronoPrisonIntegration';
 import { resolveAresTemporalEraseTicks } from '@/extensions/ares/AresTemporalHealthFactor';
 export class TemporalTrait {
+    readonly deterministicStateKey: string = "TemporalTrait";
     private gameObject: GameObject;
     private ticksWhenWarpedOut: boolean = true;
     private attackers: Set<GameObject> = new Set();

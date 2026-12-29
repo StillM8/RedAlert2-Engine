@@ -22,6 +22,7 @@ interface DisableableTrait {
  * the EMP implementation depend on those systems.
  */
 export class EmpTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "EmpTrait";
     private gameObject: any;
     private remainingFrames = 0;
     private stateApplied = false;

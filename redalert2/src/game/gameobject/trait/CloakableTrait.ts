@@ -6,6 +6,7 @@ import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import type { AresCloakRules } from "@/extensions/ares/AresTechnoUnitRules";
 export class CloakableTrait {
+    readonly deterministicStateKey: string = "CloakableTrait";
     private gameObject: any;
     private cloakDelayMinutes: number;
     private readonly initiallyCloakable: boolean;

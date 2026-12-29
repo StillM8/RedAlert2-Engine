@@ -11,6 +11,7 @@ export enum PowerLevel {
     Normal = 1
 }
 export class PowerTrait {
+    readonly deterministicStateKey: string = "PowerTrait";
     private player: any;
     private power: number;
     private drain: number;
@@ -155,7 +156,7 @@ export class PowerTrait {
         return drain.amount;
     }
 
-    updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any) {
+    updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any, notifyUnchanged = true) {
         const power = object.rules.power;
         if (!power) {
             // A building that only drains still changes the house's power.
@@ -174,17 +175,11 @@ export class PowerTrait {
         else {
             // A building may produce power and drain it at the same time.
             this.updateAresDrain(object, action, world);
-            // Bio Reactor: each garrisoned infantry acts as a battery on top of
-            // the health-scaled base output.
-            const occupantBonus = (object.rules.occupantsPowerBonus &&
-                object.garrisonTrait?.units.length)
-                ? object.rules.occupantsPowerBonus * object.garrisonTrait.units.length
-                : 0;
             const modifiers = collectPowerPlantModifiers(this.player, world);
             const output = (value: number) => this.getEffectivePowerOutput(object, enhancedOutput(object, value, modifiers));
             let powerDelta = 0;
             if (action === 'add') {
-                const powerValue = this.computePowerOutput(object, power, occupantBonus);
+                const powerValue = this.computeObjectPowerOutput(object);
                 this.powerByObject.set(object, powerValue);
                 powerDelta = output(powerValue);
             }
@@ -194,7 +189,7 @@ export class PowerTrait {
                     throw new Error("Cannot update power before add.");
                 }
                 if (action === 'update') {
-                    const newPowerValue = this.computePowerOutput(object, power, occupantBonus);
+                    const newPowerValue = this.computeObjectPowerOutput(object);
                     this.powerByObject.set(object, newPowerValue);
                     powerDelta = output(newPowerValue) -
                         output(oldPowerValue);
@@ -205,7 +200,37 @@ export class PowerTrait {
                 }
             }
             this.power += powerDelta;
+            if (powerDelta || notifyUnchanged) this.notifyPowerChanged(world);
+            return;
         }
+        this.notifyPowerChanged(world);
+    }
+    /** Register a positive generator exactly once on release, at its then
+     * current health/occupants, or remove its registered entry on warp.
+     * The normal EMP gate applies to either delta without a redundant event
+     * if the resulting effective contribution is already zero. */
+    updateWarpOutput(object: any, isWarping: boolean, world: any): void {
+        if (object.owner !== this.player || object.rules.power <= 0 ||
+            this.powerByObject.has(object) !== isWarping) return;
+        this.updateFrom(object, isWarping ? "remove" : "add", world, false);
+    }
+    /** Refresh only the nominal health-sensitive output of an already
+     * registered positive generator. While EMP suppresses the output the
+     * nominal cache still needs the new health value, so expiry restores
+     * the damaged output. Do not emit an unchanged effective-power event
+     * or reapply the independent Ares drain on a health update. */
+    refreshHealthOutput(object: any, world: any): void {
+        if (object.owner !== this.player || object.rules.power <= 0) return;
+        const oldPowerValue = this.powerByObject.get(object);
+        if (oldPowerValue === undefined) return;
+        const newPowerValue = this.computeObjectPowerOutput(object);
+        if (newPowerValue === oldPowerValue) return;
+        this.powerByObject.set(object, newPowerValue);
+        const modifiers = collectPowerPlantModifiers(this.player, world);
+        const output = (value: number) => this.getEffectivePowerOutput(object, enhancedOutput(object, value, modifiers));
+        const powerDelta = output(newPowerValue) - output(oldPowerValue);
+        if (!powerDelta) return;
+        this.power += powerDelta;
         this.notifyPowerChanged(world);
     }
     /**
@@ -285,6 +310,14 @@ export class PowerTrait {
         this.drain += upgradeDrain - this.upgradeDrain;
         this.upgradeDrain = upgradeDrain;
         this.notifyPowerChanged(world);
+    }
+    private computeObjectPowerOutput(object: any): number {
+        // The reactor's energy occupants add their full bonus on top of the
+        // health-scaled base generator, not subject to that health scaling.
+        const occupantBonus = (object.rules.occupantsPowerBonus && object.garrisonTrait?.units.length)
+            ? object.rules.occupantsPowerBonus * object.garrisonTrait.units.length
+            : 0;
+        return this.computePowerOutput(object, object.rules.power, occupantBonus);
     }
     private computePowerOutput(object: any, power: number, occupantBonus: number): number {
         return Math.ceil((power * object.healthTrait.health) / 100) + occupantBonus;

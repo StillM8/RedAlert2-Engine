@@ -20,7 +20,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureRetailCoreEconomyLobby,playRetailCoreEconomy } from "./playtest-core-economy";
-import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits } from "./playtest-mo-units";
+import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits, mentalOmegaUnitsScenario } from "./playtest-mo-units";
 import { prepareOwnedViewportPointer,observeInitialOwnedViewport } from "./playtest-owned-camera";
 import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
 import { verifyRetailCampaign } from "./playtest-campaign";
@@ -48,8 +48,12 @@ if (referenceMod && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile === "mo-3
 if (referenceMod && saveOutcome) throw new Error("Run the artwork/AI and save/outcome gates separately.");
 const campaign = process.env.PLAYTEST_CAMPAIGN === "1";
 const coreEconomy = process.env.PLAYTEST_CORE_ECONOMY === "1";
+if(process.env.PLAYTEST_CORE_POWER_HEALTH==="1"&&(!coreEconomy||retailProfile!=="ra2"))
+    throw Error("Actual stock power/health qualification requires the separate owned RA2 core economy gate.");
 const ownedNaval = process.env.PLAYTEST_OWNED_NAVAL === "1";
 const ownedHostile = process.env.PLAYTEST_OWNED_HOSTILE === "1";
+const ownedHostileNavalOnly = process.env.PLAYTEST_OWNED_HOSTILE_NAVAL_ONLY === "1";
+if(ownedHostileNavalOnly&&!ownedHostile)throw Error("Targeted hostile naval-only requires the separate owned stock hostile gate.");
 if(ownedHostile&&(!ownedNaval||retailProfile!=="ra2"))throw Error("Hostile coastal qualification requires its separate owned stock RA2 naval gate.");
 const noAudio = coreEconomy || ownedNaval || process.env.PLAYTEST_NO_AUDIO === "1";
 if(ownedNaval&&(!process.env.PLAYTEST_RETAIL_DIR||retailProfile==="mo-3.3.6"||coreEconomy||referenceMod||saveOutcome||campaign||process.env.PLAYTEST_STOCK_YR==="1"||process.env.PLAYTEST_MO_UNITS==="1"))
@@ -58,6 +62,7 @@ if(coreEconomy && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile==="mo-3.3.6
     throw Error("Core economy qualification requires a separate owned stock RA2 or YR skirmish.");
 const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
 const moViewport=process.env.PLAYTEST_MO_VIEWPORT==="1";
+if(process.env.PLAYTEST_MO_SCENARIO&&(!moUnits||!noAudio))throw Error("Named MO scenario selection requires the silent owned unit gate.");
 if(moViewport&&(!moUnits||!noAudio))throw Error("MO viewport qualification requires the named silent owned unit gate.");
 if ((process.env.PLAYTEST_MO_MAP || process.env.PLAYTEST_MO_GARRISON === "1") && !moUnits)
     throw new Error("MO map/garrison controls require the opt-in MO unit gate.");
@@ -293,18 +298,19 @@ async function playtest() {
         }, undefined, {timeout:65_000});
         try {
             if(moViewport){
-                const mcvId=await page.evaluate(()=>{
+                const mcvId=await page.evaluate(spec=>{
                     const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
                     const m=p.getOwnedObjects().find((o:any)=>o.isSpawned&&!o.isDestroyed&&
-                        g.rules.general.baseUnit.includes(o.name)&&o.rules.deploysInto?.toUpperCase()==="FACNST");
-                    if(!m)throw Error("No actual initial Foehn MCV for ordinary camera qualification");return m.id;
-                });
+                        g.rules.general.baseUnit.includes(o.name)&&o.name===spec.mcv&&o.rules.deploysInto?.toUpperCase()===spec.yard);
+                    if(!m)throw Error("No actual initial named MCV for ordinary camera qualification");return m.id;
+                },mentalOmegaUnitsScenario);
                 await observeInitialOwnedViewport(page,mcvId);
             }
             await playMentalOmegaUnits(page,pageErrors);
         }
         catch(error){ for(const message of errors.slice(-6)) console.error("  "+message.slice(0,180)); throw error; }
-        verifyIsolation();
+        finally { verifyIsolation(); if(pageErrors.length)throw Error("MO qualification observed uncaught page error: "+pageErrors[0]);
+            console.log("MO qualification isolation checked: zero off-origin HTTP/WebSocket attempts and uncaught page errors"); }
         return;
     }
     if (process.env.PLAYTEST_RETAIL_DIR) {
@@ -325,7 +331,7 @@ async function playtest() {
     }
     if (referenceBaseline) await verifyReferenceInMatch(page, referenceBaseline);
     if(ownedNaval){
-        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr",ownedHostile);verifyIsolation();}
+        try {await playOwnedNaval(page,pageErrors,retailProfile as "ra2"|"yr",ownedHostile,ownedHostileNavalOnly);verifyIsolation();}
         catch(error){
             const state=await page.evaluate(()=>{
                 const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;

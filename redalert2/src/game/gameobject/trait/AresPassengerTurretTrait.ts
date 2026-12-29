@@ -21,6 +21,7 @@ export interface AresPassengerTurretState {
  * authored turret count; no Mental Omega unit identity is involved.
  */
 export class AresPassengerTurretTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "AresPassengerTurretTrait";
     private lastTurretIndex = -1;
 
     [NotifyTick.onTick](gameObject: any): void {

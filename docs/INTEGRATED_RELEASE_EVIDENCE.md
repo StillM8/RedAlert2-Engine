@@ -213,8 +213,8 @@ included in this source update.
 
 ## December 29 exact delivered prototype full source regression
 
-The engine-only desktop rehearsal delivered on December 29 is source commit
-`e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
+The previous engine-only desktop rehearsal delivered on December 29 was source
+commit `e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
 `aa90ced52c8240f40785b13ac6f08779d5973fa8`. An independent full serial run
 against a clean detached checkout of this exact source with locked Bun 1.3.10
 completed with **6,335 passes, 21 optional owner-content skips, zero failures,
@@ -238,8 +238,200 @@ authored mixed-force LAN match was also qualified independently. See the
 [showcase matrix](JAN1_SHOWCASE_QUALIFICATION.md) for the precise scope and
 operator prerequisites.
 
-The later published evidence/test-harness changes did not alter the tested
-production runtime. These counts are not a claim of full retail/Mental Omega
-parity, completed original-stock multiplayer matches, actual physical-device
-LAN, native gameplay or stock CnCNet interoperability. No original media or
-game archives were included in the distributable package or regression suite.
+The evidence/test-harness changes before the terminal synchronization
+correction did not alter this tested production runtime. The later correction
+changed the LAN runtime, so the preceding counts are retained as a distinct
+historical result rather than carried forward to the replacement package.
+These counts are not a claim of full retail/Mental Omega parity, completed
+original-stock multiplayer matches, actual physical-device LAN, native
+gameplay or stock CnCNet interoperability. No original media or game archives
+were included in the distributable package or regression suite.
+
+## December 29 corrected prototype full source regression
+
+The replacement engine-only rehearsal is source commit
+`da2976c03cd2ff0cf22587f9bb15297459cb2ec8`, exact tree
+`44a28a303c1a0a4619c96ee4b0781abf49d0cf3e`. A fresh complete serial run on a
+clean detached checkout of this exact source, using locked Bun 1.3.10,
+completed with **6,345 passes, 21 optional owner-content skips, zero failures,
+and 133,026 assertions**. All 786 distinct tracked test files were observed
+exactly once across 23 disjoint shards (22 groups of 35, final group of 16),
+with no missing or duplicate files. Each test used a 60-second timeout;
+owner-content environment variables were omitted. All 51 evidence checksums
+were independently verified after completion, and the source identity and
+tracked cleanliness were rechecked. The coverage, plan and evidence checksum
+manifest SHA-256 values are respectively
+`d40625e70cff2d26c0f32dbedb815dc7b0224562596b56b8d20338dcb6af3b97`,
+`1a6e704fc813493da8d2879aa65a5fd8d7aef6cd1b13e0d20c5460de728f7c54` and
+`dccf798bb7c714652ea278f27b8bd12738d001d9a0866470175622cf6ec9455b`.
+
+The run includes all ten new LAN terminal barrier tests (82 assertions),
+accounting for the exact difference from the separate prior `e23ae0ef`
+full run above. The corrected actual-stock voluntary surrender and normal
+score/return flow were qualified separately: see the
+[original stock LAN terminal red/green result](OWNED_STOCK_LAN_TERMINAL_8B1A7EA4.md).
+The new source-only run does not requalify older named original-content or
+CI runs on different exact source identities, bundle original assets, or
+establish complete game/mod parity, physical LAN, native installations or
+stock CnCNet interoperability. See the
+[showcase qualification](JAN1_SHOWCASE_QUALIFICATION.md) for the precise
+operator scope and remaining boundaries.
+
+## December 29 exact published Bio Reactor and fired-Weapon focused qualification
+
+The exact subsequently published beta commit
+`e1f2d489a06ebed44f1b342d2e10a9639d41f730`, tree
+`27300b3e58bc32e6488203ad38745d6972d6a6bf`, was independently fetched and
+matched byte-for-byte at the Git tree level to the locally validated combined
+source. It includes the existing Bio Reactor `ExtraPower` correction, the
+separate battery-occupant fatal casualty power update and the concrete fired
+`Weapon` attribution correction. All validation below used that same combined
+local source tree with Bun 1.3.10; tracked files were unchanged during the
+gates. This is a focused affected-surface run, **not** a new complete source
+regression or a newly delivered portable ZIP. The earlier 6,345-test full run
+at `da2976c` remains independent.
+
+Three non-overlapping focused sets completed with **166 passes, zero failures,
+5,713 assertions across 26 distinct test files**, and both TypeScript entry and
+e2e configurations passed:
+
+| Set | Files | Passes | Assertions |
+| --- | ---: | ---: | ---: |
+| Bio Reactor authored amount, actual authored paid casualty and concrete weapon attribution, owned ordinary order/hit, urban projectile hook | 5 | 19 | 992 |
+| Projectile animation/extensions, warhead parity/damage, trench traversal, owned map/source validation | 7 | 43 | 247 |
+| Garrison/checkpoints, authored power/occupancy, child/ripple impacts, actual authored LAN outcome and terminal barrier, owned queue/camera | 14 | 104 | 4,474 |
+| Total | 26 | 166 | 5,713 |
+
+Seven independent Chromium 147.0.7727.0 browser gates also completed with
+exit code 0 each, using original test-authored data, bounded local execution
+and no external requests or uncaught page errors:
+
+- `qualify-lan-terminal.ts`: real local WebSocket host/guest, delayed final
+  turn consumption, identical committed terminal tick 16 and hash 1630350254,
+  ordinary Score route and graceful transport close.
+- `qualify-lan-relay-combat.ts`: real local WebSocket, two independent
+  browser contexts, eight paid mixed-force deliveries, ordinary ground,
+  naval and air damage/dock repair, consistent victory/defeat, 1,587 matching
+  tick hashes, final hash 556294032, no external/page errors. This complete
+  match uses original test-authored content, not the original stock assets.
+- `qualify-npatch-bunker-penetration.ts`: all 15 authored bunker matches,
+  including battery occupants and shield/attach-effect/status-only controls.
+- `qualify-npatch-garrison-experience.ts`: nine actual authored firing and
+  occupant-credit cases with 133 settled continuation hashes.
+- `qualify-npatch-last-occupant.ts`: seven authored last-garrison-occupant
+  scenarios, including 134 matching strict continuation hashes.
+- `qualify-npatch-impact-airburst.ts`: 23 authored child-impact scenarios,
+  including the existing concrete fired child weapon kill/experience path.
+- `qualify-npatch-impact-ripple.ts`: eight authored offline F17 scenes,
+  ordinary actual damage and GPU framebuffer ripple displacement.
+
+The actual installed 3.3.6 **Epsilon** evidence is separately scoped to the
+prior corrected runtime `85b19bb`: paid normal PCV→yard, reactor, barracks and
+Archer, original sprite, same paid actor entering and evacuating, authored
++50/−50 owner/reactor power instead of erroneous +100/−100, and five real
+ordinary scout movements. Its later strictly bounded primary-hit probe found
+no eligible visible target and the overall runner did not pass; no attributed
+Archer attack result or original-content victory is asserted. The earlier
+Foehn Knightframe combat receipt remains distinct. The new casualty and
+concrete-weapon corrections were verified with **authored** paid casualty
+fixtures and these exact combined affected gates; they are not a rerun of
+that installed Epsilon opening, native/client interoperability, packaged
+full-game, original audio or physical-device LAN qualification. See
+[MO evidence](MO_UNIT_QUALIFICATION.md) and
+[battery casualty evidence](BIO_REACTOR_CASUALTY_POWER_GATE.md).
+
+## December 29 ordinary positive-generator temporal warp focused qualification
+
+The separate [ordinary power warp gate](ORDINARY_POWER_WARP_GATE.md)
+reproduced a genuine paid damaged generator producing ghost power while
+temporally warped and even after ordinary attributed temporal erasure.
+The prior health-only exact tree had six genuine failures and 17 controls
+passing (23 cases, 1,387 assertions). The narrowed correction does not
+activate unrelated world warp subscribers. The initial affected run
+passed 137 tests in 13 files (2,666 assertions), and eight unchanged
+cross-build event/hash projections agreed across 642 tick samples.
+
+Following the type-safe call-only refinement, rebase on published
+`28cb3d3f52ba992cdb52c7f54444f0954533548a` (tree
+`4ac3d8e760b3797263ca3029701d7161e4c53cab`), and the independent MO
+packaging README correction, the exact combined tree
+`612d05f64a575b23daab0db83f5e7b395ffb72ad` passed both TypeScript
+configurations, all 27 final focused core/ExtraPower tests (1,673
+assertions), 60 Python packaging/workflow tests and five fresh
+Chromium 147.0.7727.0 gates:
+
+- Ordinary health/warp: 12 authored cases, 1,017 matching repeat ticks.
+- Ares EMP/temporal: 13 cases, 942 attached/detached simulation samples.
+- Phobos power plants: 15 worlds, 295 strict continuation ticks.
+- Real local relay terminal: tick 16, hash 658491211 equal across two peers,
+  delayed consume, identical final replay/Score flow and transport close.
+- Real local relay mixed-force: complete authored ordinary combat and
+  outcome, 1,587 matching authoritative tick hashes, final hash 3492891749.
+
+The separated evidence documents do not change the validated runtime/test
+or package-source files. These are source-only authored focused gates;
+the older full exact `da2976c` run remains independent. Neither the actual
+stock paid power health probe nor the original MO healthy reactor probe
+is an installed-content temporal-warp qualification.
+
+## December 29 exact published 112dc complete source-only regression
+
+The exact published source commit
+`112dc0d5eadff5ac2b23eee2228b3c2204b51c99`, tree
+`12c37e1ac597c1b9adbab5b0a8b94f289a54b29f`, includes the separate
+Bio Reactor amount, paid occupant casualty and concrete fired-weapon
+corrections; ordinary generation health and temporal warp corrections;
+LAN diagnostic trace improvements; and the separate MO operator README
+update. A fresh detached checkout of this exact source, with Bun 1.3.10
+and frozen dependencies, completed a full source-only regression:
+
+| Metric | Exact observed result |
+| --- | ---: |
+| Unique tracked test files, observed exactly once | 790 |
+| Disjoint serial shards | 23 (22 × 35 + 20) |
+| Tests passed | 6,376 |
+| Optional owned-content tests skipped | 21 |
+| Tests failed | 0 |
+| Assertions | 138,392 |
+| Evidence checksum entries verified | 51 |
+
+Every shard completed successfully with the expected distinct file
+headers, matching Bun summary/footer, zero failures and exact recorded
+log hash. Final coverage had no missing or duplicate files and no
+pending shards. All 790 per-file SHA-256 checks and tracked source
+identity were independently rechecked after the run. Owner-content
+and diagnostic environment switches (`RA2_*`, `MO_*`, `PLAYTEST_*`)
+were removed from the source-only test environment. No original game
+archives, music, media, native execution or browser renderer were
+used in the full regression.
+
+An earlier run was interrupted by cloud workspace replacement before
+completion. Its unavailable historical records were **not** counted:
+this qualification was restarted from zero on a fresh exact source
+checkout. The new run backed up stable verified shard checkpoints,
+then resumed only its own checksum-validated completed records.
+The final source-only evidence archive was saved privately and
+independently re-materialized, matched byte-for-byte and all 51 evidence
+checksum entries verified again after extraction. No private logs or
+archive contents are included in the repository.
+
+Exact integrity receipts (SHA-256):
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Frozen Bun lockfile | `b1d056fe48416908ef2fe4bb05e846e9fdab1c24b3107efe247031532ab15fa5` |
+| Pinned Bun executable | `3632a4fae998deaad2358e22ae74d1fd6c673b9be760a470e3a0044267cb4438` |
+| Disjoint test plan | `363ef663cea3c2ab2a2c5730dd247d450b94f7a144e438b226c49b3fa4baecc4` |
+| Per-file test checksum manifest | `9bca719ed95c68485916361dcf530edf9bc2819416a4a7ab0e69bbb5ea9cd43c` |
+| Complete coverage receipt | `b85399dc3fa8590e40d6ddb189c51d646ef914f59140f520875353f5ecb3ab2e` |
+| Evidence checksum list | `63ca1804a028e0a9df30ac927f684c4bca77a761d243ec577cbfa381c1d7eddd` |
+| Privately retained final evidence archive | `d1222323de63bc9cf3e9a3d2451227f98e317974f1330c4daf21777f9958acc9` |
+
+This is a new complete automated qualification of the exact source,
+not a claim of native parity, original-content temporal combat,
+physical-device LAN, arbitrary map/mod behavior or qualification of a
+particular packaged ZIP. Earlier full passes on `da2976c`
+(6,345/21/0, 133,026 assertions, 786 files) and `e23ae0e`
+(6,335/21/0, 132,944 assertions, 785 files) remain separately scoped
+to their exact runtimes; none of their counts were merged into this
+receipt.

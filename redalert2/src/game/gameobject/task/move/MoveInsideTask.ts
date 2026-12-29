@@ -1,6 +1,8 @@
 import {PLAYER_NEUTRAL_CAPTURE_INSIDE_TASK,validatePlayerNeutralCaptureParent} from "../PlayerNeutralCaptureCheckpoint";
 import {PLAYER_ENGINEER_INSIDE_TASK,validatePlayerEngineerParent} from "../PlayerEngineerRepairCheckpoint";
 import {PLAYER_GARRISON_INSIDE_TASK,validatePlayerGarrisonParent} from "../PlayerGroundGarrisonCheckpoint";
+import {PLAYER_NEUTRAL_GARRISON_INSIDE_TASK,validatePlayerNeutralGarrisonParent} from "../PlayerNeutralGroundGarrisonCheckpoint";
+import {EASY_NEUTRAL_GARRISON_INSIDE_TASK,validateEasyNeutralGarrisonParent} from "../OrdinaryEasyNeutralGarrisonCheckpoint";
 import {PLAYER_BOARDING_INSIDE_TASK,validatePlayerBoardingParent} from "../PlayerGroundTransportCheckpoint";
 import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
 import {TaskStatus} from "../system/TaskStatus";
@@ -40,6 +42,12 @@ export class MoveInsideTask extends MoveTask {
     capturePlayerGarrisonInside(actor:any,host:any):Record<string,unknown>|undefined{
         return this.captureExplicitInside(actor,host,PLAYER_GARRISON_INSIDE_TASK);
     }
+    capturePlayerNeutralGarrisonInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,PLAYER_NEUTRAL_GARRISON_INSIDE_TASK);
+    }
+    captureEasyNeutralGarrisonInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,EASY_NEUTRAL_GARRISON_INSIDE_TASK);
+    }
     capturePlayerEngineerInside(actor:any,host:any):Record<string,unknown>|undefined{
         return this.captureExplicitInside(actor,host,PLAYER_ENGINEER_INSIDE_TASK);
     }
@@ -65,6 +73,20 @@ export class MoveInsideTask extends MoveTask {
         if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
             throw Error("Invalid player ground garrison inside parent");
         validatePlayerGarrisonParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    static fromPlayerNeutralGarrisonInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid player neutral ground garrison inside parent");
+        validatePlayerNeutralGarrisonParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    static fromEasyNeutralGarrisonInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid ordinary Easy neutral garrison inside parent");
+        validateEasyNeutralGarrisonParent(parent,context,actor,host);
         return MoveInsideTask.restoreExplicitInside(payload,context,host);
     }
     static fromPlayerEngineerInside(payload:any,context:TaskStateContext):MoveInsideTask{
@@ -108,6 +130,8 @@ export class MoveInsideTask extends MoveTask {
 registerTaskStateFactory(PLAYER_BOARDING_INSIDE_TASK,MoveInsideTask.fromPlayerGroundBoardingInside);
 
 registerTaskStateFactory(PLAYER_GARRISON_INSIDE_TASK,MoveInsideTask.fromPlayerGarrisonInside);
+registerTaskStateFactory(PLAYER_NEUTRAL_GARRISON_INSIDE_TASK,MoveInsideTask.fromPlayerNeutralGarrisonInside);
+registerTaskStateFactory(EASY_NEUTRAL_GARRISON_INSIDE_TASK,MoveInsideTask.fromEasyNeutralGarrisonInside);
 
 registerTaskStateFactory(PLAYER_ENGINEER_INSIDE_TASK,MoveInsideTask.fromPlayerEngineerInside);
 

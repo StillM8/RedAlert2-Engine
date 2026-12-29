@@ -1,4 +1,6 @@
 import { TaskRunner } from "@/game/gameobject/task/system/TaskRunner";
+import {hasNeutralGarrisonOrderOrigin} from "@/game/gameobject/task/PlayerNeutralGarrisonOrderOrigin";
+import {hasEasyNeutralGarrisonOrderOrigin} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonOrigin";
 import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
 import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -56,6 +58,7 @@ interface WaypointPath {
     units: GameObject[];
 }
 export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTeleport {
+    readonly deterministicStateKey: string = "UnitOrderTrait";
     private gameObject: GameObject;
     private orders: Order[] = [];
     private queuedOrders = new Set<Order>();
@@ -344,6 +347,18 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
     }
     getCurrentTask(): Task | undefined {
         return this.tasks[0];
+    }
+    /** Exact actual order identity, observed only after normal admission
+     * or during its own ordinary processing (still the queue head). */
+    hasActualNeutralGarrisonOrder(order:object,head:boolean):boolean{
+        const actual=order as Order;
+        return (head?this.orders[0]===actual:this.orders.includes(actual))&&!this.queuedOrders.has(actual);
+    }
+    hasAdmittedNeutralGarrisonOrder():boolean{
+        return this.orders.some(order=>hasNeutralGarrisonOrderOrigin(order));
+    }
+    hasAdmittedEasyNeutralGarrisonOrder():boolean{
+        return this.orders.some(order=>hasEasyNeutralGarrisonOrderOrigin(order));
     }
     /** A bounded task codec may require no companion or queued order. */
     isIsolatedTask(task:Task):boolean {
