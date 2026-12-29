@@ -115,3 +115,38 @@ including explicit rejection of optional theme archives in silent mode.
 The harness builds to the Bun target. No owned assets or recordings are
 committed. These are actual play observations with separately identified
 unfinished evidence, not a whole-game or native-parity completion claim.
+
+## Next YR rerun: legitimate alternative stock lobby
+
+The failed YR attempt ended its observation during the refinery READY wait.
+The prior game references are cleared by GameScreen.onLeave; that is
+consistent with a normal match leaving its screen, but the original probe
+did not retain the score/defeat event. It cannot distinguish an unanswered
+queue click, early match defeat or another route from this evidence. The
+next harness preserves real PlayerDefeated and game-end observations before
+the production/score screen disposes its debug bridge.
+
+For the stock ground/economy rerun choose the actual installed Standard
+map xmp03t4.map through the real normal map picker, closing the unused
+player slots and selecting opposite start waypoints 0 and 2:
+
+    PLAYTEST_CORE_MAP=xmp03t4.map PLAYTEST_CORE_AI_START=2 \
+    PLAYTEST_RETAIL_PROFILE=yr PLAYTEST_CORE_ECONOMY=1 PLAYTEST_CORE_OUTCOME=1 \
+    PLAYTEST_NO_AUDIO=1 PLAYTEST_URL=http://127.0.0.1:4000/ \
+    PLAYTEST_RETAIL_DIR=/path/to/owned/install PLAYTEST_CHROME=/path/to/chromium \
+      bun scripts/playtest-match.ts
+
+Read-only analysis of the provided expansion's missionsmd.pkt and map
+metadata (not a playthrough) confirmed this is a four-player Standard
+map in its installed catalog, with starts [28,88] and [141,81] for
+indices 0 and 2. Their straight map-coordinate separation is about 113
+compared with about 78 for the default xmp29u2. Interpreting actual map
+overlay IDs using the merged stock list order reports 45 tiberium overlay
+cells within Chebyshev distance 10 of start 0, nearest 5, compared with
+zero within 10 and nearest 12 on the previous map. This is an ordinary
+choice of a larger battlefield with a closer ore field, not a guarantee
+of defense or pathfinding. Allied/Soviet Easy opponent, credits, rules
+and gameplay remain unchanged. Actual runtime map identity, recorded
+queues, paid damage/repair and terminal outcome still must pass the
+real browser gate. The RA2 repair rerun uses its earlier proven scenario
+and the corrected combat provenance/ordinary first-hit Stop.

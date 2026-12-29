@@ -13,8 +13,43 @@ import { buildOwnedStructure,clickCameo } from "./playtest-mo-units";
 const wait={timeout:180_000,polling:100};
 const eraUnits={yard:"GACNST",power:"GAPOWR",barracks:"GAPILE",refinery:"GAREFN",factory:"GAWEAP",infantry:"E1",vehicle:"MTNK"};
 
+function requestedCoreLobby(){
+    const map=process.env.PLAYTEST_CORE_MAP?.trim();
+    const aiStart=Number(process.env.PLAYTEST_CORE_AI_START??1);
+    if(map&&!/^[a-z0-9_-]+\.map$/i.test(map))throw Error("PLAYTEST_CORE_MAP must be an installed stock map filename");
+    if(!Number.isSafeInteger(aiStart)||aiStart<1||aiStart>7)throw Error("PLAYTEST_CORE_AI_START must be a nonzero waypoint index 1–7");
+    return {map,aiStart};
+}
+
 export async function configureRetailCoreEconomyLobby(page:Page) {
-    const setup=await page.evaluate(({occupied,closed})=>{
+    const {map,aiStart}=requestedCoreLobby();
+    if(map){
+        // As in the real menu, use Choose Map and its normal selection
+        // handler. Membership and start indices must come from the current
+        // installed Standard-mode catalog; never substitute map bytes.
+        await page.evaluate(()=>{
+            const c=(window as any).__ra2debug.mainMenuController,s=c.getCurrentScreen();
+            const b=c.mainMenu.sidebarButtonsRawConfigs.find((v:any)=>v.label===s.strings.get("GUI:ChooseMap"));
+            if(!b||b.disabled)throw Error("Choose Map unavailable in stock lobby");
+            b.onClick();
+        });
+        await page.waitForFunction(()=>{
+            const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen();
+            return s?.constructor?.name==="MapSelScreen"&&s.form&&s.allMaps?.length;
+        },undefined,wait);
+        await page.evaluate(({name,aiStart})=>{
+            const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen();
+            const found=s.computeAvailableMaps().find((m:any)=>m.mapName.toLowerCase()===name.toLowerCase()&&m.maxSlots>aiStart);
+            if(!found)throw Error("Requested stock map/start absent from actual mode catalog: "+name+" / "+aiStart);
+            s.handleSelectMap(found.mapName,true);
+        },{name:map,aiStart});
+        await page.waitForFunction(name=>{
+            const d=(window as any).__ra2debug;
+            return d.mainMenuController.getCurrentScreen()?.constructor?.name==="SkirmishScreen"&&
+                d.skirmishLobby.gameOpts?.mapName.toLowerCase()===name.toLowerCase();
+        },map,wait);
+    }
+    const setup=await page.evaluate(({occupied,closed,aiStart})=>{
         const d=(window as any).__ra2debug,lobby=d.mainMenuController.getCurrentScreen(),props=()=>lobby.buildFormProps();
         const human=props().availablePlayerCountries.find((s:string)=>s.toLowerCase()==="americans");
         const ai=props().availablePlayerCountries.find((s:string)=>s.toLowerCase()==="russians");
@@ -22,18 +57,19 @@ export async function configureRetailCoreEconomyLobby(page:Page) {
         props().playerSlots.forEach((s:any,i:number)=>{if(s&&i>1)props().onSlotChange(closed,i);});
         props().onSlotChange(occupied,1,2);
         props().onCountrySelect(human,0);props().onCountrySelect(ai,1);
-        props().onStartPosSelect(0,0);props().onStartPosSelect(1,1);
+        if(aiStart>=lobby.pregameController.getGameOpts().maxSlots)throw Error("Requested opposing waypoint is not in the selected map");
+        props().onStartPosSelect(0,0);props().onStartPosSelect(aiStart,1);
         props().onChangeCredits(10000);props().onChangeUnitCount(0);props().onChangeGameSpeed(5);
         props().onToggleShortGame(true);props().onToggleCratesAppear(false);
         props().onToggleSuperWeapons(false);
         const opts=lobby.pregameController.getGameOpts(),form=props();
         if(opts.unitCount!==0||opts.credits!==10000||opts.gameSpeed!==5||opts.cratesAppear||opts.superWeapons||!opts.shortGame||
             opts.aiPlayers.filter(Boolean).length!==1||opts.humanPlayers.filter(Boolean).length!==1||
-            opts.humanPlayers[0].startPos!==0||opts.aiPlayers[1]?.startPos!==1||
+            opts.humanPlayers[0].startPos!==0||opts.aiPlayers[1]?.startPos!==aiStart||
             form.playerSlots[0].country!==human||form.playerSlots[1].country!==ai)
             throw Error("Could not configure actual stock skirmish lobby: "+JSON.stringify(opts));
-        return {map:opts.mapName,mode:opts.gameMode,human,ai,credits:opts.credits,unitCount:opts.unitCount};
-    },{occupied:SlotOccupation.Occupied,closed:SlotOccupation.Closed});
+        return {map:opts.mapName,mode:opts.gameMode,human,ai,starts:[0,aiStart],credits:opts.credits,unitCount:opts.unitCount};
+    },{occupied:SlotOccupation.Occupied,closed:SlotOccupation.Closed,aiStart});
     console.log("CORE actual stock lobby",JSON.stringify(setup));
 }
 
@@ -212,6 +248,24 @@ async function finishByOrdinarySale(page:Page) {
     }finally{await observed.evaluate(r=>r.stop()).catch(()=>{});await observed.dispose();}
 }
 
+async function observeCoreMatchEnd(page:Page){
+    return page.evaluateHandle(({defeat})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+        const receipt={defeats:[] as any[],end:null as any,stop:()=>{}};
+        const getLocal=()=>({slot:p.playerListIndex,defeated:p.defeated,credits:p.credits,
+            structures:p.getOwnedObjects(true).filter((o:any)=>o.isBuilding()&&!o.isDestroyed)
+                .map((o:any)=>({id:o.id,name:o.name,hp:o.healthTrait?.getHitPoints()}))});
+        const onDefeat=(e:any)=>receipt.defeats.push({tick:g.currentTick,slot:e.target?.playerListIndex,
+            local:e.target===p,ai:e.target?.isAi});
+        const unsubscribeDefeat=g.events.subscribe(defeat,onDefeat);
+        const onEnd=()=>{receipt.end={tick:g.currentTick,status:g.status,local:getLocal(),
+            surviving:g.getCombatants().map((who:any)=>({slot:who.playerListIndex,ai:who.isAi,name:who.country?.id})),
+            actions:d.gameScreen?.replay?.actionRecords?.length??null};};
+        g.onEnd.subscribe(onEnd);
+        receipt.stop=()=>{unsubscribeDefeat();g.onEnd.unsubscribe(onEnd);};
+        return receipt;
+    },{defeat:EventType.PlayerDefeated});
+}
 export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
     const initial=await page.waitForFunction(({ids,infantry,vehicle})=>{
         const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
@@ -226,13 +280,23 @@ export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
     },{ids:eraUnits,infantry:ObjectType.Infantry,vehicle:ObjectType.Vehicle},wait);
     const start=await initial.jsonValue();
     if(start.opponents.length!==1)throw Error("No exact opponent in actual match");
+    const terminal=await observeCoreMatchEnd(page);
+    try{
+    const lobby=requestedCoreLobby();
+    const liveStarts=await page.evaluate(()=>{
+        const opts=(window as any).__ra2debug.game.gameOpts;
+        return {map:opts.mapName,official:opts.mapOfficial,human:opts.humanPlayers[0]?.startPos,ai:opts.aiPlayers.filter(Boolean).map((a:any)=>a.startPos)};
+    });
+    if(liveStarts.human!==0||liveStarts.ai.length!==1||liveStarts.ai[0]!==lobby.aiStart||
+        lobby.map&&(!liveStarts.official||liveStarts.map.toLowerCase()!==lobby.map.toLowerCase()))
+        throw Error("Actual map/start selection differs from lobby: "+JSON.stringify(liveStarts));
     const ownedMap=await page.evaluate(async()=>{
         const d=(window as any).__ra2debug,g=d.game,enginePath="/src/engine/Engine.ts",evidencePath="/src/test/helpers/OwnedMapEvidence.ts";
         const {Engine}=await import(enginePath),{verifyOwnedMapEvidence}=await import(evidencePath);
         return verifyOwnedMapEvidence(g.gameOpts.mapName,g.gameOpts.mapDigest,g.gameOpts.mapSizeBytes,
             d.gameScreen.debugMapFile,(filename:string)=>Engine.vfs.openFileWithRfs(filename));
     });
-    console.log("CORE actual owned map identity",JSON.stringify(ownedMap));
+    console.log("CORE actual owned map identity",JSON.stringify({ownedMap,liveStarts}));
     await page.evaluate(({id,order})=>(window as any).__ra2debug.actionsApi.orderUnits([id],order),{id:start.mcv.id,order:OrderType.DeploySelected});
     const yardHandle=await page.waitForFunction(({name,before,action})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
@@ -256,8 +320,13 @@ export async function playRetailCoreEconomy(page:Page,pageErrors:string[]){
             actions:d.gameScreen.replay.actionRecords.map((r:any)=>({tick:r.tick,type:r.actionType,player:r.playerId}))};
     });
     if(pageErrors.length)throw Error("Uncaught error during real core economy gate: "+pageErrors.join("; "));
-    console.log("CORE receipt",JSON.stringify({start,ownedMap,yard,structures,deposit,infantry,vehicle,repair,final}));
+    console.log("CORE receipt",JSON.stringify({start,ownedMap,liveStarts,yard,structures,deposit,infantry,vehicle,repair,final}));
     if(process.env.PLAYTEST_CORE_OUTCOME==="1")await finishByOrdinarySale(page);
     if(pageErrors.length)throw Error("Uncaught error during final match outcome gate: "+pageErrors.join("; "));
     console.log("PASS owned stock skirmish deploy, paid buildings and units, earned ore credits, real damage and paid repair.");
+    }finally{
+        const terminalReceipt=await terminal.evaluate(r=>({end:r.end,defeats:r.defeats})).catch(()=>({terminalContextGone:true}));
+        console.log("CORE retained actual terminal observation",JSON.stringify(terminalReceipt));
+        await terminal.evaluate(r=>r.stop()).catch(()=>{});await terminal.dispose();
+    }
 }
