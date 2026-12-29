@@ -1,6 +1,10 @@
+import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
+import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
+import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
+import {offersEasyNeutralGarrison,preflightEasyNeutralGarrisonResume,validateEasyNeutralGarrisonHistory} from "@/game/state/OrdinaryEasyNeutralGarrisonPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
@@ -63,6 +67,14 @@ export class SoloPlayTurnManager {
         resume?: SoloResumeData
     ) {
         if (resume) {
+            guardExclusiveOrdinaryPersistenceOffer(resume);
+            const offeredNeutral=guardOfferedNeutralGarrisonResume(resume,"records","untilTick");
+            if(offeredNeutral)
+                validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
+            guardOfferedOrdinaryPaidOreGatherResume(game,resume,"untilTick","records");
+            const offeredEasy=guardOfferedNeutralGarrisonResume(resume,"records","untilTick",offersEasyNeutralGarrison);
+            if(offeredEasy)
+                validateEasyNeutralGarrisonHistory([offeredEasy.records]);
             if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
                 validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
@@ -298,6 +310,13 @@ export class SoloPlayTurnManager {
             // Independently replayed campaign permission and active paid exit
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
+            preflightExclusiveOrdinaryPersistenceResume(this.game,this.resumeWorldState,this.resumeExtensionState);
+            preflightPlayerNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
+            preflightOrdinaryPaidOreGatherResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
+            preflightEasyNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);

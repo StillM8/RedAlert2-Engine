@@ -44,6 +44,7 @@ export interface TransportRestoreContext {
 }
 
 export class TransportTrait implements NotifyDestroy, NotifyCrash {
+    readonly deterministicStateKey: string = "TransportTrait";
     private obj: GameObject;
     public units: GameObject[] = [];
     private loadQueue: GameObject[] = [];

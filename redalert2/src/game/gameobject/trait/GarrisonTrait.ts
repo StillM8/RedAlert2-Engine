@@ -44,6 +44,7 @@ function isCanonicalPlayerIndex(value: unknown): value is number {
 }
 
 export class GarrisonTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "GarrisonTrait";
     private building: Building;
     private evacThreshold: number;
     private maxOccupants: number;

@@ -32,6 +32,7 @@ export function canAresHarvestWithoutRefinery(unit: any): boolean {
 }
 
 export class HarvesterTrait {
+    readonly deterministicStateKey: string = "HarvesterTrait";
     private storage: number;
     private ore: number;
     private gems: number;
@@ -60,7 +61,7 @@ export class HarvesterTrait {
     [NotifySpawn.onSpawn](unit: any, world: any): void {
         if (unit.owner.isCombatant()) {
             world.afterTick(() => {
-                unit.unitOrderTrait.addTask(new GatherOreTask(world, undefined));
+                unit.unitOrderTrait.addTask(GatherOreTask.forInitialPaidSpawnGather(world,unit,this.getPaidOrdinaryOrigin()));
             });
             unit.attackTrait?.increasePassiveScanCooldown(1);
         }

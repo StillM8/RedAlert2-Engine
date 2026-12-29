@@ -49,6 +49,7 @@ export interface AresFirestormWallState {
  * keep the presentation-facing connection mask up to date.
  */
 export class AresFirestormWallTrait implements NotifySpawn, NotifyUnspawn, NotifyOwnerChange, NotifyTick {
+    readonly deterministicStateKey: string = "AresFirestormWallTrait";
     private active = false;
     /**
      * The animation slots the wall holds.

@@ -6,6 +6,9 @@ import { LoadGameScreen } from '@/gui/screen/mainMenu/loadGame/LoadGameScreen';
 import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
 import { Replay } from '@/network/gamestate/Replay';
 import { version as appVersion } from '@/version';
+import { blockedExitIdentityBefore, blockedExitIdentityAfter } from '../helpers/BlockedInfantryExitIdentity';
+import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from '../helpers/PowerWeaponIdentity';
+import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities } from '../helpers/TemporalWarpPowerIdentity';
 
 const initialIdentity = composeContentIdentity('11223344', 'ra2', 'fixture', undefined);
 const preparedIdentity = composeContentIdentity('aabbccdd', 'ra2', 'fixture', undefined);
@@ -149,6 +152,60 @@ describe('Load Game verifies the serialized replay identity', () => {
                 expect(fixture.routes).toEqual([]);
                 expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
             });
+        }
+    });
+
+    test('same-version saves from before ordinary blocked infantry retry are fenced by prepared identity', async () => {
+        for (const matching of [false, true]) {
+            const identity = matching ? blockedExitIdentityAfter : blockedExitIdentityBefore;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(blockedExitIdentityAfter);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: blockedExitIdentityAfter });
+        }
+    });
+
+    test('same-version saves missing any power or weapon revision cannot enter the current prepared match', async () => {
+        for (const identity of [...powerWeaponIncompatibleIdentities, powerWeaponIdentityAfter]) {
+            const matching = identity === powerWeaponIdentityAfter;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(powerWeaponIdentityAfter);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: powerWeaponIdentityAfter });
+        }
+    });
+
+    test('same-version saves missing any power, weapon or temporal warp revision cannot enter the current prepared match', async () => {
+        for (const identity of [...temporalWarpPowerIncompatibleIdentities, temporalWarpPowerIdentityAfter]) {
+            const matching = identity === temporalWarpPowerIdentityAfter;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(temporalWarpPowerIdentityAfter);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: temporalWarpPowerIdentityAfter });
         }
     });
 

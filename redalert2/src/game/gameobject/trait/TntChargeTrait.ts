@@ -103,6 +103,7 @@ const VANILLA_BOMB_RULES = {
 };
 
 export class TntChargeTrait implements NotifyDestroy, NotifySell, NotifyTick {
+    readonly deterministicStateKey: string = "TntChargeTrait";
     private timer: Timer;
     private attackerInfo?: any;
     private bombRules?: AresIvanBombChargeRules;

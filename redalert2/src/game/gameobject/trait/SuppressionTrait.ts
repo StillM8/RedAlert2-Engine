@@ -1,5 +1,6 @@
 import { NotifyTick } from './interface/NotifyTick';
 export class SuppressionTrait {
+    readonly deterministicStateKey: string = "SuppressionTrait";
     private suppressionTicks: number = 0;
     private enabled: boolean = true;
     disable(): void {

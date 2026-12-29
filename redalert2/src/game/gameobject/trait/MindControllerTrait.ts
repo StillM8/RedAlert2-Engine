@@ -18,6 +18,7 @@ export interface MindControllerTraitRestoreContext {
 }
 
 export class MindControllerTrait {
+    readonly deterministicStateKey: string = "MindControllerTrait";
     private gameObject: GameObject;
     private maxCapacity: number;
     private targets: GameObject[];

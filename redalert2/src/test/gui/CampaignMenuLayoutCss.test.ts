@@ -40,3 +40,18 @@ test("campaign list and details can independently scroll without clipping labels
     const button = rule("#ra2web-root .campaign-selection-form .campaign-selection-details > button");
     expect(button).toMatch(/min-height:\s*30px/);
 });
+
+test("mission briefing uses readable authored text and an accessible focusable detail scroller", () => {
+    const title = rule("#ra2web-root .campaign-selection-form .campaign-mission-briefing-title");
+    expect(title).toMatch(/font-size:\s*inherit/);
+    expect(title).toMatch(/font-weight:\s*bold/);
+    const text = rule("#ra2web-root .campaign-selection-form .campaign-mission-briefing-text");
+    expect(text).toMatch(/white-space:\s*pre-wrap/);
+    expect(text).toMatch(/overflow-wrap:\s*anywhere/);
+    const focus = rule('#ra2web-root .campaign-selection-form .campaign-selection-details > div[tabindex="0"]:focus-visible');
+    expect(focus).toMatch(/outline:\s*2px\s+solid\s+yellow/);
+    expect(focus).toMatch(/outline-offset:\s*-2px/);
+    const detail = rule("#ra2web-root .campaign-selection-form .campaign-selection-details > div");
+    expect(detail).toMatch(/overflow-y:\s*auto/);
+    expect(detail).toMatch(/touch-action:\s*pan-y/);
+});

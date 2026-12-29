@@ -6,6 +6,7 @@ import { BuildStatus } from '@/game/gameobject/Building';
 // place until a center comes back online.
 const CHECK_INTERVAL_TICKS = 15;
 export class RobotControlTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "RobotControlTrait";
     private gameObject: any;
     private offline: boolean = false;
     private ticksUntilCheck: number = 0;

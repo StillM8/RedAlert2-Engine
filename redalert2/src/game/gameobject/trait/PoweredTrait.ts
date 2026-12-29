@@ -1,6 +1,7 @@
 import { PowerLevel } from '@/game/player/trait/PowerTrait';
 import { GameObject } from '@/game/gameobject/GameObject';
 export class PoweredTrait {
+    readonly deterministicStateKey: string = "PoweredTrait";
     private obj: GameObject;
     private turnedOn: boolean;
     constructor(obj: GameObject) {

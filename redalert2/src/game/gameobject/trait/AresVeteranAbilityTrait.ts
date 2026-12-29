@@ -64,6 +64,7 @@ interface GameObjectLike {
 }
 
 export class AresVeteranAbilityTrait implements NotifySpawn, NotifyTick {
+    readonly deterministicStateKey: string = "AresVeteranAbilityTrait";
     private guardArea = false;
     private crusher = false;
     private readonly gameObject: GameObjectLike;

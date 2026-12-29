@@ -125,7 +125,7 @@ test("malformed dynamic garrison source, slot, rank and cooldown never mutate th
     }finally{a.dispose();}
 },30000);
 
-test("strict garrison preflight follows actual captured trait identities when a bundler renames constructors",()=>{
+test("strict garrison preflight retains stable captured trait identities when a bundler renames constructors",()=>{
     const a=occupiedGarrisonCheckpoint();let b:typeof a|undefined;
     const renamed:{ctor:Function;descriptor:PropertyDescriptor}[]=[];
     try{
@@ -134,20 +134,30 @@ test("strict garrison preflight follows actual captured trait identities when a 
         // constructor objects, not forged saved key strings. The browser
         // bundle independently produces a real AttackTrait2.
         const actual=[a.host.garrisonTrait,a.host.armedTrait,a.host.attackTrait,a.host.unitOrderTrait,a.entrants[0].aresGarrisonOccupantTrait];
+        const expected=["GarrisonTrait","ArmedTrait","AttackTrait","UnitOrderTrait","AresGarrisonOccupantTrait"];
+        const before=clone(captureWorldState(a.game)),beforeExtension=clone(captureExtensionState(a.game));
+        expect(actual.map(trait=>trait.deterministicStateKey)).toEqual(expected);
         for(const trait of actual){
             const ctor=trait.constructor as Function,descriptor=Object.getOwnPropertyDescriptor(ctor,"name")!;
             renamed.push({ctor,descriptor});Object.defineProperty(ctor,"name",{...descriptor,value:"Bundled"+descriptor.value+"2"});
         }
         const world=captureWorldState(a.game),extension=captureExtensionState(a.game),saved=a.read(),save=new Replay();
         const keys=world.objects.find(o=>o.id===a.host.id)!.traits.map(t=>t.key);
-        for(const trait of actual.slice(0,4))expect(keys).toContain(trait.constructor.name);
-        expect(world.limboObjects.find(o=>o.id===a.entrants[0].id)!.traits.map(t=>t.key)).toContain(actual[4].constructor.name);
+        // Real constructor spellings changed, but the persisted wire keys and
+        // all captured state must remain byte-equivalent to the pre-rename capture.
+        expect(actual.map(trait=>trait.constructor.name)).toEqual(renamed.map(({descriptor})=>"Bundled"+descriptor.value+"2"));
+        expect(actual.map(trait=>trait.deterministicStateKey)).toEqual(expected);
+        for(const key of expected.slice(0,4))expect(keys).toContain(key);
+        expect(keys.some(key=>key.startsWith("Bundled"))).toBe(false);
+        const occupantKeys=world.limboObjects.find(o=>o.id===a.entrants[0].id)!.traits.map(t=>t.key);
+        expect(occupantKeys).toContain(expected[4]);expect(occupantKeys.some(key=>key.startsWith("Bundled"))).toBe(false);
+        expect(clone(world)).toEqual(before);expect(clone(extension)).toEqual(beforeExtension);
         save.unserialize(a.save());b=occupiedGarrisonCheckpoint(true,save);b.step(saved.tick);
         expect(b.read()).toEqual(saved);expect(captureWorldState(b.game)).toEqual(world);expect(captureExtensionState(b.game)).toEqual(extension);
         a.hit();b.hit();
         for(let i=0;i<40;i++){a.step();b.step();expect(b.read()).toEqual(a.read());}
         expect(a.read().hp).toBe(920);expect(b.events.at(-1)).toEqual(a.events.at(-1));
-        console.log("RENAMED_BUNDLE_IDENTITIES",keys.filter(k=>k.startsWith("Bundled")),a.events.at(-1));
+        console.log("RENAMED_BUNDLE_STABLE_IDENTITIES",expected,a.events.at(-1));
     }finally{
         a.dispose();b?.dispose();
         for(const {ctor,descriptor} of renamed.reverse())Object.defineProperty(ctor,"name",descriptor);

@@ -10,6 +10,7 @@ const SCAN_RANGE_TILES = 8;
 // Berserk state from Psychedelic warheads (Chaos Drone gas): the unit becomes
 // uncontrollable and force-attacks the nearest techno regardless of ownership.
 export class BerserkTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "BerserkTrait";
     private gameObject: any;
     private remainingTicks: number = 0;
     private retargetCooldown: number = 0;

@@ -14,6 +14,7 @@ const DEFAULT_CHECK_INTERVAL_TICKS = 15;
  * stay in the Ares adapters, so this path has no Mental Omega object names.
  */
 export class AresPoweredByTrait implements NotifyTick, NotifyPower {
+    readonly deterministicStateKey: string = "AresPoweredByTrait";
     private gameObject: any;
     private offline = false;
     private powered = false;

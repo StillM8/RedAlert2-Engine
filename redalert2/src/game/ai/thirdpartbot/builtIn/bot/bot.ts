@@ -10,7 +10,8 @@ import { IncrementalGridCache } from "./logic/map/incrementalGridCache";
 import { SupabotContext } from "./logic/common/context";
 import { Strategy } from "./strategy/strategy";
 import { DefaultStrategy } from "./strategy/defaultStrategy";
-import { BOT_PERSONALITIES, BotProfile, NORMAL_BOT_PROFILE, resolveBotConfig } from "../botProfiles";
+import { BOT_PERSONALITIES, BotProfile, NORMAL_BOT_PROFILE, EASY_BOT_PROFILE, resolveBotConfig } from "../botProfiles";
+import {GarrisonMission} from "./logic/mission/missions/garrisonMission";
 import { BaseBuildingMission } from "./logic/mission/missions/baseBuildingMission";
 import { SuperweaponOfficer } from "./logic/superweapons";
 import { AttackMission, AttackMissionState } from "./logic/mission/missions/attackMission";
@@ -42,6 +43,13 @@ export class BuiltInBot extends Bot {
     private deployAttemptCount: number = 0;
 
     private missionController: MissionController | null = null;
+    getOrdinaryEasyNeutralGarrisonMission(actorId:number,hostId:number,neutralName:string):GarrisonMission|undefined{
+        if(this.profile!==EASY_BOT_PROFILE||!this.missionController)return;
+        const claimed=this.missionController.getMissions().filter(m=>m.getUnitIds().includes(actorId));
+        const mission=claimed[0];
+        return claimed.length===1&&mission?.constructor===GarrisonMission&&(mission as GarrisonMission).isActive()&&
+            (mission as GarrisonMission).matchesOrdinaryEasyNeutralGarrison(actorId,hostId,neutralName)?mission as GarrisonMission:undefined;
+    }
     private matchAwareness: MatchAwareness | null = null;
     private strategy: Strategy;
     private superweaponOfficer: SuperweaponOfficer | null = null;

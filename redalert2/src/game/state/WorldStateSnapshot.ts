@@ -1,6 +1,10 @@
+import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildupPreflight";
+import {validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
+import {validateEasyNeutralGarrisonWorld} from "./OrdinaryEasyNeutralGarrisonPreflight";
 import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
 import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
+import {assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherWorld} from "./OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
 import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
@@ -1118,8 +1122,14 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 }
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
-    const parsed = parseWorldState(state);
     const strict = options.strict === true;
+    const {neutralGarrison,paidInitialGather,easyNeutralGarrison}=strict?requireExclusiveOrdinaryPersistenceWitnesses(game,state):{neutralGarrison:undefined,paidInitialGather:undefined,easyNeutralGarrison:undefined};
+    if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(state);
+    if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
+    const parsed = parseWorldState(state);
+    validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
+    validateOrdinaryPaidOreGatherWorld(parsed,paidInitialGather,()=>captureWorldState(game));
+    validateEasyNeutralGarrisonWorld(parsed,easyNeutralGarrison,()=>captureWorldState(game));
     const redeploy=preflightCampaignRedeploy(game.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,strict);
     if ([...parsed.objects,...parsed.limboObjects].some(o=>o.core.npatchGarrisonFiringPending===true) ||
         game?.world?.getAllObjects?.().some((o:any)=>o.isProjectile?.() && o.npatchGarrisonFiring))

@@ -45,6 +45,13 @@ export const CampaignSelection: React.FC<CampaignSelectionProps> = ({
     onLaunch,
 }) => {
     const [showDetails, setShowDetails] = useState(true);
+    const missionBriefing = selected?.mission?.briefing;
+    // Use the catalog's resolved mission field, including its existing
+    // LSLoadBriefing fallback. Do not display unresolved CSF identifiers.
+    const briefing = missionBriefing?.resolved && missionBriefing.value.trim()
+        ? missionBriefing.value : undefined;
+    const briefingTitle = briefing ? strings.get("GUI:MissionBriefing") || "Mission briefing" : undefined;
+    const differsFromBriefing = (value: string): boolean => !briefing || value !== briefing;
     return (
         <div className="campaign-selection-form">
             <div className="campaign-selection-title">{strings.get("GUI:Campaign") || "Campaign"}</div>
@@ -75,15 +82,27 @@ export const CampaignSelection: React.FC<CampaignSelectionProps> = ({
                     <button type="button" onClick={() => setShowDetails((value) => !value)}>
                         {showDetails ? "-" : "+"}
                     </button>
-                    {showDetails && (
-                        <div>
-                            <div>{selected.presentation.description}</div>
-                            {selected.presentation.longDescription && (
-                                <div>{selected.presentation.longDescription}</div>
+                    {(showDetails || briefing) && (
+                        <div tabIndex={briefing ? 0 : undefined}
+                            role={briefing ? "region" : undefined}
+                            aria-label={briefingTitle}>
+                            {briefing && (
+                                <section className="campaign-mission-briefing">
+                                    <h2 className="campaign-mission-briefing-title">{briefingTitle}</h2>
+                                    <div className="campaign-mission-briefing-text">{briefing}</div>
+                                </section>
                             )}
-                            {selected.presentation.summary && (
-                                <div>{selected.presentation.summary}</div>
-                            )}
+                            {showDetails && (<>
+                                {differsFromBriefing(selected.presentation.description) && (
+                                    <div>{selected.presentation.description}</div>
+                                )}
+                                {selected.presentation.longDescription && differsFromBriefing(selected.presentation.longDescription) && (
+                                    <div>{selected.presentation.longDescription}</div>
+                                )}
+                                {selected.presentation.summary && differsFromBriefing(selected.presentation.summary) && (
+                                    <div>{selected.presentation.summary}</div>
+                                )}
+                            </>)}
                         </div>
                     )}
                     <label>

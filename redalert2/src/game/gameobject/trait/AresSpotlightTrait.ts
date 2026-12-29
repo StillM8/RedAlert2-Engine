@@ -15,6 +15,7 @@ import { AresSpotlightDiscoveryEvent } from "@/game/event/AresSpotlightDiscovery
  * "is it in the spotlight now" are answered by the live check.
  */
 export class AresSpotlightTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "AresSpotlightTrait";
     /** The enemies the spotlight has found and not lost again. */
     private readonly found = new Set<number>();
 

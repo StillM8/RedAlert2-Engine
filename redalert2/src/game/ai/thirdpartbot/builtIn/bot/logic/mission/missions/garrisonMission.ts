@@ -1,4 +1,5 @@
 import { GameApi, OrderType, Vector2 } from "../../../../game-api";
+import {withOrdinaryEasyGarrisonEmission} from "@/game/gameobject/task/OrdinaryEasyGarrisonEmission";
 import { Mission, MissionAction, disbandMission, noop, requestUnits } from "../mission";
 import { MissionController } from "../missionController";
 import { DebugLogger, toVector2 } from "../../common/utils";
@@ -68,13 +69,22 @@ export class GarrisonMission extends Mission {
         }
         if (currentTick > this.lastOrderAt + GARRISON_ORDER_INTERVAL_TICKS) {
             this.lastOrderAt = currentTick;
-            context.player.actions.orderUnits(unitIds, OrderType.Occupy, this.buildingId);
+            // Private optional provenance only: same original order call,
+            // original cadence/target, no command or queue behavior change.
+            withOrdinaryEasyGarrisonEmission(context.player.actions,this,currentTick,unitIds,this.buildingId,
+                ()=>context.player.actions.orderUnits(unitIds,OrderType.Occupy,this.buildingId));
         }
         // Units that make it inside are limboed and drop out of the roster
         // automatically; when the building flips to us we disband above.
         return noop();
     }
 
+    /** Narrow read-only origin identity for the ordinary Easy checkpoint. */
+    matchesOrdinaryEasyNeutralGarrison(actorId:number,hostId:number,neutralName:string):boolean{
+        const units=this.getUnitIds();
+        return this.buildingId===hostId&&units.length===1&&units[0]===actorId&&this.neutralOwner===neutralName;
+    }
+    getOrdinaryGarrisonLastOrderTick():number{return this.lastOrderAt;}
     /**
      * The infantry this building will actually accept.
      *

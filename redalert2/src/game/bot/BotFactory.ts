@@ -10,6 +10,8 @@ export class BotFactory {
     // Only the explicit Normal lobby branch mints this runtime identity.
     // The Custom fallback can also create BuiltInBotAdapter, but is not
     // autonomous Normal checkpoint authority.
+    private readonly canonicalEasyBots=new WeakSet<Bot>();
+    isCanonicalEasyBot(bot:Bot):boolean{return this.canonicalEasyBots.has(bot);}
     private readonly canonicalNormalBots = new WeakSet<Bot>();
     isCanonicalNormalBot(bot: Bot): boolean {
         return this.canonicalNormalBots.has(bot);
@@ -50,7 +52,9 @@ export class BotFactory {
             return new BuiltInBotAdapter(player.name, player.country.name);
         }
         if (player.aiDifficulty === AiDifficulty.Easy) {
-            return new BuiltInBotAdapter(player.name, player.country.name, EASY_BOT_PROFILE);
+            const bot=new BuiltInBotAdapter(player.name,player.country.name,EASY_BOT_PROFILE);
+            this.canonicalEasyBots.add(bot);
+            return bot;
         }
         if (player.aiDifficulty === AiDifficulty.Normal) {
             const bot = new BuiltInBotAdapter(player.name, player.country.name, NORMAL_BOT_PROFILE);

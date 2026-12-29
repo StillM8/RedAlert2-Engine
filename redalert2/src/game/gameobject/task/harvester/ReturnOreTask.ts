@@ -18,6 +18,7 @@ import { MoveTrait, MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Vector2 } from "@/game/math/Vector2";
 import { SpeedType } from "@/game/type/SpeedType";
+import { MovementZone } from "@/game/type/MovementZone";
 import { getNearestFoundationCell } from "@/game/art/Foundation";
 export class ReturnOreTask extends Task {
     private game: any;
@@ -130,7 +131,8 @@ export class ReturnOreTask extends Task {
                     this.paidHarvestRefineryId=refinery.id;
                 }
             }
-            let dockNumber = this.target.dockTrait.getFirstAvailableDockNumber();
+            const firstAvailableDock = this.target.dockTrait.getFirstAvailableDockNumber();
+            let dockNumber = firstAvailableDock;
             let needsReservation = false;
             if (dockNumber === undefined) {
                 dockNumber = this.target.dockTrait.getFirstEmptyDockNumber();
@@ -140,17 +142,34 @@ export class ReturnOreTask extends Task {
             }
             const dockingTile = this.findRefineryDockingTile(this.target);
             const distance = this.rangeHelper.tileDistance(unit, dockingTile);
+            const threshold = this.resolveTooFarDistance(unit);
             if (dockNumber === undefined ||
                 needsReservation ||
-                (distance > this.resolveTooFarDistance(unit) && !this.explicitOrder)) {
+                (distance > threshold && !this.explicitOrder)) {
                 this.paidHarvestRouteValid=false;
-                const queueingTile = this.findReachableQueueingTile(unit);
+                let queueingTile = this.findReachableQueueingTile(unit);
                 if (!queueingTile)
                     return true;
+                // A stationary authored staging point outside the reservation
+                // radius otherwise loops forever even with a genuinely free dock.
+                // Move normally to a legal nearer staging cell; the next tick
+                // still applies the original distance and dock reservation rules.
+                let recoveringQueuePoint = false;
+                if (queueingTile === unit.tile && firstAvailableDock === 0 && !needsReservation &&
+                    !this.explicitOrder && this.forceTarget === undefined &&
+                    Number.isFinite(threshold) && threshold > 0 && distance > threshold) {
+                    const nearer = this.findNearFreeRefineryQueuePoint(unit, dockingTile, threshold);
+                    if (nearer) {
+                        queueingTile = nearer;
+                        recoveringQueuePoint = true;
+                    }
+                }
                 if (unit.tile !== queueingTile) {
                     this.children.push(unit.rules.teleporter
                         ? new TeleportMoveToRefineryTask(this.game, dockingTile, queueingTile, () => this.chronoMinerCanTeleport(unit, dockingTile, this.target))
-                        : new MoveTask(this.game, queueingTile, false), new CallbackTask(() => {
+                        : recoveringQueuePoint
+                            ? new MoveTask(this.game, queueingTile, false, { closeEnoughTiles: 0, strictCloseEnough: true })
+                            : new MoveTask(this.game, queueingTile, false), new CallbackTask(() => {
                         if (unit.moveTrait.lastMoveResult === MoveResult.Fail) {
                             harvesterTrait.status = HarvesterStatus.LookingForRefinery;
                         }
@@ -311,6 +330,36 @@ export class ReturnOreTask extends Task {
         const dockingTile = this.findRefineryDockingTile(refinery);
         return unit.rules.teleporter ||
             islandIdMap?.get(dockingTile, false) === islandIdMap?.get(unit.tile, unit.onBridge);
+    }
+    private findNearFreeRefineryQueuePoint(unit: any, dockingTile: any, threshold: number): any {
+        const host = this.target, map = this.game.map, offset = host.art.queueingCell;
+        const foundation = host.getFoundation();
+        const flat = (tile: any) => !!tile && tile.z === 0 && tile.rampType === 0 && !tile.onBridgeLandType;
+        if (!offset || map.tiles.getByMapCoords(host.tile.rx + offset.x, host.tile.ry + offset.y) !== unit.tile ||
+            !unit.isVehicle() || unit.zone !== ZoneType.Ground || !unit.rules.harvester ||
+            unit.rules.movementZone !== MovementZone.Normal || unit.rules.teleporter || unit.rules.naval ||
+            unit.rules.slaved || unit.rules.enslaves || unit.rules.consideredAircraft || unit.onBridge ||
+            !flat(unit.tile) || !flat(dockingTile) || host.owner !== unit.owner ||
+            !host.rules.refinery || host.rules.enslaves || host.rules.unitRepair || host.rules.numberOfDocks !== 1 ||
+            foundation.custom || foundation.outline?.length ||
+            host.dockTrait.getFirstAvailableDockNumber() !== 0 || host.dockTrait.hasReservedDockForUnit(unit) ||
+            host.dockTrait.isDocked(unit) || host.dockTrait.getDockTile(0) !== dockingTile) {
+            return undefined;
+        }
+        const speedType = unit.rules.speedType;
+        if (!(map.terrain.getPassableSpeed(unit.tile, speedType, false, false) > 0)) return undefined;
+        const islands = map.terrain.getIslandIdMap(speedType, false);
+        const currentIsland = islands?.get(unit.tile, false);
+        if (!Number.isInteger(currentIsland) || currentIsland <= 0) return undefined;
+        const distance = this.rangeHelper.tileDistance(unit, dockingTile);
+        return new RadialTileFinder(map.tiles, map.mapBounds, host.tile, foundation, 1, 1, (tile: any) =>
+            tile !== dockingTile && tile !== unit.tile && flat(tile) &&
+            map.tileOccupation.getTileZone(tile) === ZoneType.Ground &&
+            islands.get(tile, false) === currentIsland && this.isValidQueueingTile(tile, unit) &&
+            this.rangeHelper.tileDistance(tile, dockingTile) <= threshold &&
+            this.rangeHelper.tileDistance(tile, dockingTile) < distance &&
+            map.terrain.getPassableSpeed(tile, speedType, false, false) > 0 &&
+            map.tileOccupation.getObjectsOnTile(tile).length === 0).getNextTile();
     }
     private findReachableQueueingTile(unit: any): any {
         if (this.target.art.queueingCell) {

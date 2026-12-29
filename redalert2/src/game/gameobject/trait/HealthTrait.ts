@@ -11,6 +11,7 @@ import { GameObject } from '@/game/gameobject/GameObject';
 import { isLaserFenceDamageInvariant } from '@/extensions/ares/AresLaserFences';
 import { World } from '@/game/World';
 export class HealthTrait {
+    readonly deterministicStateKey: string = "HealthTrait";
     private maxHitPoints: number;
     private hitPoints: number;
     private _computedHealth: number;
