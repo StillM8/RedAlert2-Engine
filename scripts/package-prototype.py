@@ -151,7 +151,9 @@ owned game content/profile/mod version/map. Use the same game settings.
    Game. If the prototype rejects content/map identity, fix the matching
    installs; do not bypass it. Ctrl+C ends the relay; restart it for another
    match. If you deliberately changed the engine port, allow that exact
-   trusted loopback origin with --origin (see bun lan-relay.ts --help).
+   trusted loopback origin, for example:
+
+       bun lan-relay.ts --listen 192.168.1.2 --port 4001 --origin http://127.0.0.1:4002
 
 The relay uses plaintext private-network WebSocket traffic; do not use it on
 an untrusted/public network. The installed Android/iOS/Tauri shells and stock

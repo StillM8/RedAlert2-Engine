@@ -36,8 +36,29 @@ async function stop(){
     if(!server)return;
     const child=server;server=undefined;
     if(child.exitCode===null && child.signalCode===null){
-        await new Promise<void>(done=>{child.once('exit',()=>done());child.kill();});
+        await new Promise<void>((done,fail)=>{
+            const force=setTimeout(()=>child.kill('SIGKILL'),2000);
+            const timeout=setTimeout(()=>fail(Error('Local launcher did not stop')),6000);
+            child.once('exit',()=>{clearTimeout(force);clearTimeout(timeout);done();});
+            child.kill();
+        });
     }
+}
+async function bounded<T>(operation:Promise<T>,label:string,ms=15000):Promise<T>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+        return await Promise.race([operation,new Promise<T>((_,fail)=>{timer=setTimeout(()=>fail(Error(label+' timed out')),ms);})]);
+    }finally{clearTimeout(timer);}
+}
+async function closeProfile(){
+    const current=context;context=undefined;
+    if(!current)return;
+    // Close all pages before asking persistent Chromium to shut down. Some
+    // headless builds otherwise keep an in-flight UI request alive during
+    // the final browser shutdown.
+    try{
+        for(const page of current.pages())if(!page.isClosed())await bounded(page.close({runBeforeUnload:false}),'Closing prototype page');
+    }finally{await bounded(current.close(),'Closing persistent browser');}
 }
 async function freshPage(url:string):Promise<Page>{
     const origin=new URL(url).origin;
@@ -84,7 +105,7 @@ try{
         const h=await root.getFileHandle('prototype-launcher-qa-marker.txt',{create:true});
         const w=await h.createWritable();await w.write('authored persistent marker');await w.close();
     });
-    await context!.close();context=undefined;await stop();
+    await closeProfile();await stop();
     const reopened=await start(port);assert.equal(reopened,url,'engine origin must remain stable');
     const cold=await freshPage(reopened);
     assert.equal(await cold.evaluate(async()=>{
@@ -92,9 +113,15 @@ try{
         return (await (await root.getFileHandle('prototype-launcher-qa-marker.txt')).getFile()).text();
     }), 'authored persistent marker');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-    console.log('PASS portable prototype',manifest.source_sha,'LAN scripts included:',manifest.lan_relay_included,
-      'loopback isolated secure context, actual folder chooser rejection/recovery, persistent OPFS after launcher and browser restart; no external requests/page errors. No owned gameplay or physical-device claim.');
 }finally{
-    await context?.close();await stop();
-    await rm(profile,{recursive:true,force:true});await rm(incomplete,{recursive:true,force:true});
+    // Stop the server before the final page/context close, so pending
+    // requests cannot hold shutdown open; the first cold restart above
+    // already proved a clean persisted browser close.
+    try{await stop();}finally{
+        try{await closeProfile();}finally{
+            await rm(profile,{recursive:true,force:true});await rm(incomplete,{recursive:true,force:true});
+        }
+    }
 }
+console.log('PASS portable prototype',manifest.source_sha,'LAN scripts included:',manifest.lan_relay_included,
+  'loopback isolated secure context, actual folder chooser rejection/recovery, persistent OPFS after launcher and browser restart; no external requests/page errors. No owned gameplay or physical-device claim.');
