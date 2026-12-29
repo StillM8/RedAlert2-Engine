@@ -5,6 +5,10 @@ import { Replay } from "@/network/gamestate/Replay";
 import { OrderType } from "@/game/order/OrderType";
 import { getTaskStateFactory } from "@/game/gameobject/task/TaskStateRegistry";
 import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
+import { MoveState,CollisionState,MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { FootLocomotor } from "@/game/gameobject/locomotor/FootLocomotor";
+import { supportedEasyNeutralGarrisonInside,type EasyNeutralGarrisonOrigin } from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonCheckpoint";
+import { supportedExplicitInsidePath } from "@/game/gameobject/task/PlayerGroundTransportCheckpoint";
 
 type Scenario=ReturnType<typeof fixture>;
 type Checkpoint=ReturnType<Scenario["save"]>;
@@ -22,6 +26,51 @@ const compareFrame=(s:Scenario,expected:Map<number,ReturnType<typeof frame>>)=>{
     const r=s.read();expect(frame(r),"ordinary live/cold frame "+r.tick).toEqual(expected.get(r.tick));
 };
 const controls=(cp:Checkpoint)=>expect(cp.actual.graph.filter(r=>!r.registered),"before/after ordinary controls have no unsupported roots").toEqual([]);
+
+/** Observe the actual first child and ordinary retained foot state. The
+ * fixture holds these live references only in test-local variables; it never
+ * edits the move trait, parent/child, queue, provenance or clock. */
+function retainedEasyHandoff(s:Scenario,route:string){
+    const parent:any=s.actor.unitOrderTrait.getCurrentTask(),child=parent?.children?.[0],desc=parent?.getDeterministicState(),inside=desc?.children?.[0];
+    const motion=s.actor.moveTrait.captureState(),velocity=motion.velocity as {x:number;y:number;z:number},foot=motion.locomotorState as any;
+    const locomotor=Object.getOwnPropertyDescriptor(s.actor.moveTrait,"locomotor")?.value;
+    const origin=desc?.origin as EasyNeutralGarrisonOrigin;
+    expect(parent?.constructor?.name).toBe("GarrisonBuildingTask");expect(child?.constructor?.name).toBe("MoveInsideTask");
+    expect(parent.status).toBe(TaskStatus.Running);expect(child.status).toBe(TaskStatus.NotStarted);
+    expect(parent.hasEasyNeutralGarrisonOrigin()).toBe(true);expect(s.actor.unitOrderTrait.isIsolatedTask(parent)).toBe(true);
+    expect(desc.type).toBe(typedPair("easy-neutral")[0]);expect(inside.type).toBe(typedPair("easy-neutral")[1]);
+    expect(origin.creationTick).toBeLessThan(origin.startedTick);expect(s.game.currentTick).toBe(origin.startedTick+1);
+    expect(motion.moveState).toBe(MoveState.ReachedNextWaypoint);expect(motion.collisionState).toBe(CollisionState.Resolved);
+    expect(motion.locomotorKind).toBe("foot");expect(locomotor?.constructor).toBe(FootLocomotor);
+    expect(motion.lastMoveResult).toBe(MoveResult.Cancel);expect(motion.lastVelocity).toBeUndefined();expect(motion.lastTargetOffset).toBeUndefined();
+    expect(motion.currentWaypoint).toBeNull();expect(motion.reservedPathNodes).toEqual([]);
+    expect(motion.pathIdentity).toEqual({reservationLayers:[],waypointLayer:null,waypointReservationIndex:-1});
+    expect(Number.isFinite(velocity.x)&&velocity.y===0&&Number.isFinite(velocity.z)&&(velocity.x!==0||velocity.z!==0)).toBe(true);
+    expect(Object.keys(foot).sort()).toEqual(["currentMoveDirection","distanceToWaypoint","endPauseFrames"]);
+    for(const v of [foot.currentMoveDirection,foot.distanceToWaypoint])expect(Number.isFinite(v.x)&&Number.isFinite(v.y)).toBe(true);
+    expect([0,1]).toContain(foot.endPauseFrames);
+    // No qualification by the old shared shape, by missing/changed origin,
+    // or by altered/non-Easy child descriptors. Rejection-only copies, not
+    // fabricated tasks or live motion state, and no fake positive.
+    expect(supportedExplicitInsidePath(inside,s.actor,s.host,inside.type,false)).toBe(false);
+    expect(supportedEasyNeutralGarrisonInside(inside,s.actor,s.host,s.game,origin)).toBe(true);
+    for(const bad of [undefined,{...origin,creationTick:origin.startedTick},{...origin,startedTick:origin.startedTick-1},
+        {...origin,actor:origin.host},{...origin,host:origin.actor},{...origin,actorOwner:origin.neutralOwner}])
+        expect(supportedEasyNeutralGarrisonInside(inside,s.actor,s.host,s.game,bad)).toBe(false);
+    for(const bad of [{...inside,type:typedPair("human-neutral")[1]},{...inside,status:TaskStatus.Running},
+        {...inside,preventOpportunityFire:true},{...inside,targetOffset:{x:0,y:0}},{...inside,path:[inside.targetTile],pathOnBridge:[false]}])
+        expect(supportedEasyNeutralGarrisonInside(bad,s.actor,s.host,s.game,origin)).toBe(false);
+    return {route,tick:s.game.currentTick,parent,child,locomotor,motion};
+}
+function observeNaturalHandoffStart(s:Scenario,prior:ReturnType<typeof retainedEasyHandoff>){
+    const parent:any=s.actor.unitOrderTrait.getCurrentTask(),child=parent?.children?.[0],motion=s.actor.moveTrait.captureState();
+    expect(s.game.currentTick).toBe(prior.tick+1);expect(parent).toBe(prior.parent);expect(child).toBe(prior.child);
+    expect(child.status).toBe(TaskStatus.Running);expect(Object.getOwnPropertyDescriptor(s.actor.moveTrait,"locomotor")?.value).toBe(prior.locomotor);
+    expect(motion.locomotorKind).toBe("foot");expect(motion.lastMoveResult).toBeUndefined();
+    expect(motion.lastTargetOffset).toBeUndefined();expect(motion.lastVelocity).toBeUndefined();
+    console.log("AUTHORED_GARRISON_EASY_RETAINED_START "+JSON.stringify({route:prior.route,first:prior.tick,next:s.game.currentTick,
+        sameParent:true,sameChild:true,sameFootLocomotor:true,before:prior.motion,after:motion}));
+}
 
 function qualify(mode:GarrisonCase){
     const live=fixture(mode);const states:{label:string;cp:Checkpoint;active:boolean}[]=[],expected=new Map<number,ReturnType<typeof frame>>();
@@ -45,10 +94,12 @@ function qualify(mode:GarrisonCase){
         const before=live.save();controls(before);states.push({label:"before",cp:before,active:false});expected.set(before.actual.tick,frame(before.actual));
         if(mode!=="easy-neutral")live.begin(); // actual one local normal command, not injected ActionRecord
         let first:Checkpoint|undefined,mid:Checkpoint|undefined,late:Checkpoint|undefined,after:Checkpoint|undefined;
+        let liveRetained:ReturnType<typeof retainedEasyHandoff>|undefined;
         const boundIntermediate:{cp:Checkpoint;kind:string;tick:number;detail:string}[]=[];
         const start=live.game.currentTick;
         while(live.game.currentTick<start+ENTRY_LIMIT){
             live.step();const r=live.read();expected.set(r.tick,frame(r));
+            if(liveRetained){observeNaturalHandoffStart(live,liveRetained);liveRetained=undefined;}
             if(mode==="easy-neutral"&&[907,1026,1027,1146].includes(r.tick)){
                 const intermediate=live.admittedIntermediate();
                 check(intermediate,"actual observed prior admitted/pending intermediate required at "+r.tick);
@@ -64,7 +115,9 @@ function qualify(mode:GarrisonCase){
                     if(mode==="easy-neutral"&&p?.status===TaskStatus.NotStarted&&p.children.length===0){
                         check(p.target===live.host,"actual notstarted garrison target retained");
                     }else{
-                        live.assertActive(true);first=live.save();
+                        live.assertActive(true);
+                        if(mode==="easy-neutral")liveRetained=retainedEasyHandoff(live,"live");
+                        first=live.save();
                     }
                 }else if(!mid&&r.tick>=first.actual.tick+3&&c?.status===TaskStatus.Running){
                     live.assertActive(false);mid=live.save();
@@ -107,7 +160,8 @@ function qualify(mode:GarrisonCase){
                 independent.resumeFrontier();expect(actualCore(independent.read())).toEqual(actualCore(r));
                 expect(frame(independent.read())).toEqual(frame(r));expect(independent.restoreCalls).toEqual({world:0,extension:0});
                 if(label==="before"&&mode!=="easy-neutral")independent.begin(); // identical legitimate author input at agreed frontier
-                while(independent.game.currentTick<finalTick){independent.step();compareFrame(independent,expected);}
+                let retained=mode==="easy-neutral"&&label==="active-first"?retainedEasyHandoff(independent,"history-only"):undefined;
+                while(independent.game.currentTick<finalTick){independent.step();if(retained){observeNaturalHandoffStart(independent,retained);retained=undefined;}compareFrame(independent,expected);}
                 expect(canonicalNoWrite(independent.assertEntered())).toEqual(canonicalNoWrite(end));
             }finally{independent.dispose();}
             const cold=fixture(mode,cp.decoded);
@@ -116,7 +170,8 @@ function qualify(mode:GarrisonCase){
                 check(cold.preWorld,"actual strict world restorer invoked");
                 expect(actualCore(cold.preWorld)).toEqual(actualCore(r));expect(frame(cold.read())).toEqual(frame(r));
                 if(label==="before"&&mode!=="easy-neutral")cold.begin();
-                while(cold.game.currentTick<finalTick){cold.step();compareFrame(cold,expected);}
+                let retained=mode==="easy-neutral"&&label==="active-first"?retainedEasyHandoff(cold,"strict-cold"):undefined;
+                while(cold.game.currentTick<finalTick){cold.step();if(retained){observeNaturalHandoffStart(cold,retained);retained=undefined;}compareFrame(cold,expected);}
                 expect(canonicalNoWrite(cold.assertEntered())).toEqual(canonicalNoWrite(end));
                 observations.push({label,tick:r.tick,actor:r.actor,actorOwner:r.actorOwner,host:r.host,hostOwner:r.hostOwner,capacity:r.capacity,
                     pendingCount:r.pendingCount,actualPendingOperands:r.pending.ordered,rootDescriptor:r.rootDescriptor,observedTaskClock:r.observedTaskClock,
@@ -135,6 +190,8 @@ function qualify(mode:GarrisonCase){
             for(const held of boundIntermediate)verifyActualEasyHeld(held);
             negativePrewrite(mode,mid,after,first,before);
             verifyEarlyEasyDescriptorGuards(mid);
+            verifyRetainedEasyCancellationNegative(first);
+            verifyActualViewer(mode,first);
             verifyActualViewer(mode,mid);
         }
         // Print only compact authored observations, not any actual owner
@@ -154,6 +211,57 @@ function checkpointParts(r:Replay,cp:Checkpoint){
         owner=w.players.find((p:any)=>p.index===a.ownerIndex),other=w.players.find((p:any)=>p.index!==a.ownerIndex&&p.index!==h.ownerIndex);
     check(a&&h&&order&&p&&c&&roster&&move&&owner&&other,"actual candidate-negative source rows");
     return {w,e,a,h,order,p,c,roster,move,owner,other};
+}
+/** Mutate only rejection copies of the actual binary first-frontier
+ * envelopes. Paired cold preflight (and both direct strict APIs separately)
+ * must reject even a plausible normalized/other finite state before write. */
+function verifyRetainedEasyCancellationNegative(cp:Checkpoint){
+    const make=()=>{
+        const replay=replayCopy(cp),x=checkpointParts(replay,cp);
+        const world=x.a.traits.find((t:any)=>t.key==="MoveTrait")?.state,extension=x.move.state;
+        check(world&&extension,"actual retained movement twin rows");
+        expect(world).toEqual(extension);expect(world.moveState).toBe(MoveState.ReachedNextWaypoint);
+        expect(world.locomotorKind).toBe("foot");expect(world.lastMoveResult).toBe(MoveResult.Cancel);
+        return {replay,x,world,extension};
+    };
+    const normalize=(m:any)=>{m.moveState=MoveState.Idle;m.locomotorKind=null;delete m.locomotorState;delete m.lastMoveResult;m.velocity={x:0,y:0,z:0};};
+    const cases:[string,"world"|"extension"|"both",(m:any)=>void][]=[
+        ["reset retained movement to idle", "both",normalize],
+        ["wrong prior cancellation result","world",m=>{m.lastMoveResult=MoveResult.Success;}],
+        ["wrong residual motion phase","extension",m=>{m.moveState=MoveState.PlanMove;}],
+        ["changed finite current velocity","extension",m=>{m.velocity.x+=1;}],
+        ["invented optional last velocity","extension",m=>{m.lastVelocity={x:1,y:0,z:0};}],
+        ["invented optional target offset","world",m=>{m.lastTargetOffset={x:0,y:0};}],
+        ["changed exact retained foot phase","both",m=>{m.locomotorState.endPauseFrames=m.locomotorState.endPauseFrames===0?1:0;}],
+        ["nonempty retained waypoint","world",m=>{m.currentWaypoint={rx:0,ry:0,onBridge:false};}]
+    ];
+    const outcomes:any[]=[];
+    for(const [label,where,mutate] of cases){
+        const {replay,world,extension}=make();if(where!=="extension")mutate(world);if(where!=="world")mutate(extension);
+        const cold=fixture("easy-neutral",replay);
+        try{
+            let message:string|undefined;try{cold.resumeFrontier();}catch(e){message=rejectedError(e);}
+            expect(message,label).toBeDefined();expect(cold.restoreCalls).toEqual({world:0,extension:0});
+            expect(canonicalNoWrite(cold.read())).toEqual(canonicalNoWrite(cp.actual));
+            outcomes.push({label,where,actualError:message,preCallbacks:0,tick:cold.game.currentTick});
+        }finally{cold.dispose();}
+    }
+    const direct=fixture("easy-neutral",cp.decoded,true);
+    try{
+        direct.resumeFrontier();const expected=canonicalNoWrite(direct.read());expect(expected).toEqual(canonicalNoWrite(cp.actual));
+        for(const [label,where,mutate] of cases){
+            const {replay,world,extension}=make();
+            if(where!=="extension"){
+                mutate(world);let message:string|undefined;try{direct.restoreDirectWorld(replay.worldState);}catch(e){message=rejectedError(e);}
+                expect(message,label).toBeDefined();expect(canonicalNoWrite(direct.read())).toEqual(expected);outcomes.push({label,envelope:"direct-world",actualError:message,noWrite:true,tick:direct.game.currentTick});
+            }
+            if(where!=="world"){
+                mutate(extension);let message:string|undefined;try{direct.restoreDirectExtension(replay.extensionState);}catch(e){message=rejectedError(e);}
+                expect(message,label).toBeDefined();expect(canonicalNoWrite(direct.read())).toEqual(expected);outcomes.push({label,envelope:"direct-extension",actualError:message,noWrite:true,tick:direct.game.currentTick});
+            }
+        }
+    }finally{direct.dispose();}
+    console.log("AUTHORED_GARRISON_EASY_RETAINED_NEGATIVE "+JSON.stringify({tick:cp.actual.tick,outcomes}));
 }
 function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,first:Checkpoint,before:Checkpoint){
     const roles=typedPair(mode);
