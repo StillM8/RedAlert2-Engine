@@ -1374,6 +1374,7 @@ export class GameScreen extends RootScreen {
         this.gameAnimationLoop = new GameAnimationLoop(localPlayer, this.renderer, this.sound, this.gameTurnMgr, {
             skipFrames: true,
             skipBudgetMillis: 8,
+            yieldOnNoProgress: this.gameTurnMgr instanceof LanLockstepTurnManager,
             runSimulationInBackground: !this.isSinglePlayer,
             frameLimit: this.generalOptions.graphics.frameLimit,
             // Live getter, so an OS thermal transition mid-match takes effect on

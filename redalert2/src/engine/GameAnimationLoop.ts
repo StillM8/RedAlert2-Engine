@@ -26,6 +26,10 @@ interface GameTurnManager {
 interface GameAnimationLoopOptions {
     skipFrames?: boolean;
     skipBudgetMillis?: number;
+    // LAN peer input is delivered by a later event-loop task. Once a
+    // foreground turn cannot progress, retry on the next RAF rather than
+    // burning its catch-up budget rechecking the same pending batch.
+    yieldOnNoProgress?: boolean;
     // Live-readable render fps cap (0 = display rate). Sim ticks always run.
     frameLimit?: {
         value: number;
@@ -108,7 +112,7 @@ export class GameAnimationLoop {
                     deltaFrames--;
                     const elapsed = performance.now() - startTime;
                     budget = Math.max(0, budget - elapsed);
-                    if (budget <= 0) {
+                    if (budget <= 0 || (this.options.yieldOnNoProgress && this.turnMgrIsWaiting)) {
                         break;
                     }
                 }
@@ -119,6 +123,9 @@ export class GameAnimationLoop {
                     this.lastGameFrame++;
                     simulationTicks++;
                     deltaFrames--;
+                    if (this.options.yieldOnNoProgress && this.turnMgrIsWaiting) {
+                        break;
+                    }
                 }
             }
             const turnMillis = this.gameTurnMgr.getTurnMillis();
