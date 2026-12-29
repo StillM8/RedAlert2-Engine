@@ -518,6 +518,7 @@
   "GUI:Yes": "Yes",
   "gui:noserversavailable": "Server list unavailable",
   "GUI:Campaign": "Campaign",
+  "GUI:MissionBriefing": "Mission briefing",
   "GUI:Difficulty": "Difficulty",
   "GUI:Easy": "Easy",
   "GUI:Hard": "Hard",

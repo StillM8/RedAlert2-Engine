@@ -2297,6 +2297,28 @@ input[type="range"]:focus {
     touch-action: pan-y;
 }
 
+/* Mission briefing shares the bounded detail scroller; keep its authored
+   line breaks and long words readable without resizing the menu controls. */
+#ra2web-root .campaign-selection-form .campaign-mission-briefing {
+    margin-bottom: 8px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-mission-briefing-title {
+    margin: 0 0 4px;
+    font-size: inherit;
+    font-weight: bold;
+}
+
+#ra2web-root .campaign-selection-form .campaign-mission-briefing-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > div[tabindex="0"]:focus-visible {
+    outline: 2px solid yellow;
+    outline-offset: -2px;
+}
+
 #ra2web-root .campaign-selection-form .campaign-selection-details > button,
 #ra2web-root .campaign-selection-form .campaign-selection-details > label {
     flex: 0 0 auto;
