@@ -98,7 +98,7 @@ interface ClaimEvent {tick:number;host:number;owner:number;count:number;}
 
 export function makeOrdinaryGarrisonApproach(mode:GarrisonCase,resume?:Replay,historyOnly=false,
     onConstructorRejection?:(receipt:{before:any;after:any;calls:{world:number;extension:number};message:string})=>void,
-    viewer=false,intermediateControl=false){
+    viewer=false,intermediateControl=false,negativeRawHistory=false){
     if(resume)header(resume,mode);
     check(!historyOnly||!!resume,"history-only requires genuine decoded checkpoint");
     check(!viewer||!!resume&&!historyOnly&&mode==="human-neutral","actual no-local saved human-neutral viewer only");
@@ -232,7 +232,13 @@ Theater=SNOW
         const capturedBefore=owner.buildingsCaptured;
         const factory=new ActionFactory(),input=new ActionQueue();new ActionFactoryReg().register(factory,game,viewer?undefined:local.name);
         const replay=new Replay();replay.gameOpts=opts;replay.gameId=String(SEED);replay.gameTimestamp=TIMESTAMP;replay.timestamp=0;replay.name=NAME;replay.engineVersion=ENGINE;replay.modHash=mode;
-        if(resume){replay.actionRecords=resume.actionRecords.map(r=>({...r,data:r.data.slice()}));replay.eventRecords=resume.eventRecords.map(e=>({...e}));replay.hashCheckpoints=resume.hashCheckpoints.map(h=>({...h}));}
+        if(resume){
+            // Only for rejection-only constructor tests: pass the exact
+            // deliberately malformed offered input to the production manager,
+            // without the observational fixture itself reading its getters.
+            if(!negativeRawHistory)replay.actionRecords=resume.actionRecords.map(r=>({...r,data:r.data.slice()}));
+            replay.eventRecords=resume.eventRecords.map(e=>({...e}));replay.hashCheckpoints=resume.hashCheckpoints.map(h=>({...h}));
+        }
         const restoreCalls={world:0,extension:0};let preWorld:ReturnType<typeof read>|undefined;
         const events:EntryEvent[]=[],claims:ClaimEvent[]=[];
         disposeFns.push(game.events.subscribe(EventType.EnterObject,(e:any)=>{if(e.target===host&&e.source===actor)events.push({tick:game.currentTick,actor:actor.id,host:host.id,sourceOwner:game.getPlayerNumber(actor.owner),targetOwner:game.getPlayerNumber(host.owner),spawned:actor.isSpawned,count:host.garrisonTrait.getOccupantCount()});}));

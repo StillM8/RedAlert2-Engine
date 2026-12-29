@@ -136,6 +136,7 @@ function qualify(mode:GarrisonCase){
         }
         if(mode==="human-neutral"){
             negativePrewrite(mode,mid,after,first,before);
+            verifyEarlyOfferedDescriptorGuards(mid);
             verifyActualViewer(mid);
         }
         if(mode==="easy-neutral")console.log("AUTHORED_GARRISON_EASY_INTERMEDIATE_UNQUALIFIED "+
@@ -325,6 +326,64 @@ function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,fir
         outcomes.push({label:"direct NaN-only extension currentWaypoint null",message,noWrite:true,tick:firstDirect.game.currentTick});
     }finally{firstDirect.dispose();}
     console.log("AUTHORED_GARRISON_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({mode,outcomes,unsafeInvocations}));
+}
+function verifyEarlyOfferedDescriptorGuards(cp:Checkpoint){
+    // All invalid values are mutation of a real binary-decoded, genuine
+    // human-neutral checkpoint, never positive task or action fabrication.
+    let unsafeCalls=0;
+    const mutate:[string,(r:Replay)=>void][]=[
+        ["nested pendingSoloCampaignSelections getter",r=>{
+            Object.defineProperty(r.extensionState,"pendingSoloCampaignSelections",{enumerable:true,configurable:true,get(){
+                unsafeCalls++;return undefined;
+            }});
+        }],
+        ["offered world version getter",r=>{
+            const w=r.worldState as any,version=w.version;
+            Object.defineProperty(w,"version",{enumerable:true,configurable:true,get(){unsafeCalls++;return version;}});
+        }],
+        ["record tick getter",r=>{
+            const record=r.actionRecords[0],tick=record.tick;
+            Object.defineProperty(record,"tick",{enumerable:true,configurable:true,get(){unsafeCalls++;return tick;}});
+        }],
+        ["record data getter",r=>{
+            const record=r.actionRecords[0],data=record.data;
+            Object.defineProperty(record,"data",{enumerable:true,configurable:true,get(){unsafeCalls++;return data;}});
+        }],
+        ["record toJSON",r=>{
+            Object.defineProperty(r.actionRecords[0],"toJSON",{enumerable:true,configurable:true,value:()=>{unsafeCalls++;return {};}});
+        }],
+        ["own typed-array length getter",r=>{
+            const data=r.actionRecords[0].data,n=data.length;
+            Object.defineProperty(data,"length",{enumerable:true,configurable:true,get(){unsafeCalls++;return n;}});
+        }],
+        ["history array record getter",r=>{
+            const record=r.actionRecords[0];
+            Object.defineProperty(r.actionRecords,"0",{enumerable:true,configurable:true,get(){unsafeCalls++;return record;}});
+        }]
+    ];
+    const receipts:any[]=[];
+    for(const viewer of [false,true])for(const [label,change] of mutate){
+        const bad=replayCopy(cp);change(bad);
+        let early:any,message:string|undefined;
+        try{
+            const impossible=fixture("human-neutral",bad,false,r=>early=r,viewer,false,true);
+            impossible.dispose();
+        }catch(e){message=rejectedError(e);}
+        expect(message,label).toBeDefined();check(early,"actual manager rejected offered malformed raw descriptors before catch-up");
+        expect(early.calls).toEqual({world:0,extension:0});expect(early.before.tick).toBe(0);
+        expect(canonicalNoWrite(early.after)).toEqual(canonicalNoWrite(early.before));
+        expect(unsafeCalls,label).toBe(0);
+        receipts.push({label,viewer,actualError:message,tick:0,preCallbacks:0,unsafeCalls});
+    }
+    const direct=fixture("human-neutral",cp.decoded,true);
+    try{
+        direct.resumeFrontier();const expected=canonicalNoWrite(direct.read());
+        const bad=replayCopy(cp);mutate[0][1](bad);let message:string|undefined;
+        try{direct.restoreDirectExtension(bad.extensionState);}catch(e){message=rejectedError(e);}
+        expect(message).toBeDefined();expect(canonicalNoWrite(direct.read())).toEqual(expected);
+        expect(unsafeCalls).toBe(0);receipts.push({label:"direct nested pending getter",actualError:message,tick:cp.actual.tick,noWrite:true,unsafeCalls});
+    }finally{direct.dispose();}
+    console.log("AUTHORED_GARRISON_OFFERED_DESCRIPTOR_GUARDS "+JSON.stringify({unsafeCalls,receipts}));
 }
 function verifyActualViewer(cp:Checkpoint){
     const viewer=fixture("human-neutral",replayCopy(cp),false,undefined,true);
