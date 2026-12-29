@@ -37,3 +37,22 @@ test("ordinary Ares Convert.Deploy retains prior authored facing through actual 
         tile:r.before.tile,hp:r.before.hp,purchaseValue:r.before.purchaseValue});
     expect(runAresSimpleDeployDirConversion()).toEqual(r);
 },30000);
+
+test("Ares direction gate is derived only from the explicit simple unanimated case", () => {
+    const {IniSection} = require("@/data/IniSection") as typeof import("@/data/IniSection");
+    const {parseAresTypeEditingRules} = require("@/extensions/ares/AresAntaresTypeRules") as typeof import("@/extensions/ares/AresAntaresTypeRules");
+    const parse = (values: Record<string,string>) => {
+        const section = new IniSection("TURNPROBE");
+        Object.entries(values).forEach(([k,v]) => section.set(k,v));
+        return parseAresTypeEditingRules(section)?.skipUnanimatedSimpleDeployDir;
+    };
+    expect(parse({IsSimpleDeployer:"yes",DeployDir:"0"})).toBe(true);
+    expect(parse({IsSimpleDeployer:"yes",DeployDir:"0",DeployToLand:"no",DeployingAnim:""})).toBe(true);
+    expect(parse({IsSimpleDeployer:"yes"})).toBeUndefined();
+    expect(parse({Deployer:"yes",DeployDir:"0"})).toBeUndefined();
+    expect(parse({IsSimpleDeployer:"yes",DeployDir:"0",DeployingAnim:"PHASEART"})).toBeUndefined();
+    expect(parse({IsSimpleDeployer:"yes",DeployDir:"0",DeployToLand:"yes"})).toBeUndefined();
+    expect(parse({IsSimpleDeployer:"yes",DeployDir:"0",DeployToLand:"malformed"})).toBeUndefined();
+    for (const dir of ["-1","8","1.5","malformed"])
+        expect(parse({IsSimpleDeployer:"yes",DeployDir:dir})).toBeUndefined();
+});

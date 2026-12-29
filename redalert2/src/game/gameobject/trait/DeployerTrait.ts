@@ -76,7 +76,7 @@ export class DeployerTrait implements NotifyTick {
     isDeployed(): boolean {
         return this.deployed;
     }
-    setDeployed(deployed: boolean): void {
+    setDeployed(deployed: boolean, useAresSimpleDirectionGate = false): void {
         const wasDeployed = this.deployed;
         if ((this.deployed = deployed) !== wasDeployed) {
             const gameObject = this.gameObject;
@@ -85,7 +85,7 @@ export class DeployerTrait implements NotifyTick {
             }
             if (deployed) {
                 this.deployFireState = DeployFireState.PreparingToFire;
-                this.turnToDeployDir();
+                this.turnToDeployDir(useAresSimpleDirectionGate);
                 const deployWeapon = gameObject.armedTrait?.getDeployFireWeapon();
                 this.deployWeapon = deployWeapon?.rules.areaFire &&
                     (!gameObject.rules.isDesolator || gameObject.rules.immuneToRadiation)
@@ -107,8 +107,8 @@ export class DeployerTrait implements NotifyTick {
             }
         }
     }
-    toggleDeployed(): void {
-        this.setDeployed(!this.isDeployed());
+    toggleDeployed(useAresSimpleDirectionGate = false): void {
+        this.setDeployed(!this.isDeployed(), useAresSimpleDirectionGate);
     }
     /**
      * Face the direction the type declares for deploying.
@@ -119,8 +119,15 @@ export class DeployerTrait implements NotifyTick {
      * unit keeps the facing it already had, which is the behaviour vanilla
      * ships.
      */
-    private turnToDeployDir(): void {
+    private turnToDeployDir(useAresSimpleDirectionGate: boolean): void {
         const gameObject = this.gameObject as any;
+        // The ordinary simple-vehicle deploy does not need a turn when the
+        // effective type declares no deployment animation or landing request.
+        // Keep infantry and alternate extension profiles on their prior path.
+        if (useAresSimpleDirectionGate && !gameObject.isInfantry() &&
+            gameObject.rules?.aresAntaresType?.skipUnanimatedSimpleDeployDir === true) {
+            return;
+        }
         const deployDir = gameObject.rules?.aresAntaresType?.deployDir;
         if (typeof deployDir !== "number" || !Number.isFinite(deployDir)) {
             return;

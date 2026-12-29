@@ -93,6 +93,8 @@ export interface AresTypeEditingRules {
     readonly refinery: AresTypeRefineryRules;
     /** Direction the type faces when deploying: 0 is north, 7 is north-west. */
     readonly deployDir?: number;
+    /** Ares 3.0 ordinary simple deployer with no animation or landing request. */
+    readonly skipUnanimatedSimpleDeployDir?: true;
     /** Type whose price the health/veterancy selection commands use. */
     readonly fakeOf?: string;
     /** Overrides the radial indicator radius, in cells. */
@@ -239,6 +241,22 @@ export function parseAresTypeEditingRules(
         return undefined;
     }
     const deployDir = readInteger(section, "DeployDir");
+    const rawDir = getValue(section, "DeployDir");
+    const rawSimple = getValue(section, "IsSimpleDeployer");
+    const rawAnim = getValue(section, "DeployingAnim");
+    const rawLand = getValue(section, "DeployToLand");
+    const authoredDeployDir = typeof rawDir === "string" ? rawDir.trim() : undefined;
+    const simpleDeployer = typeof rawSimple === "string" ? rawSimple.trim().toLowerCase() : undefined;
+    const deployToLand = typeof rawLand === "string" ? rawLand.trim().toLowerCase() : undefined;
+    // Ares 3.0 turns a simple deployer for DeployingAnim (or DeployToLand).
+    // Restrict this correction to an explicitly directed simple deployer
+    // without an animation and an absent or explicitly false landing flag;
+    // keep the existing behavior for other/malformed combinations.
+    const skipUnanimatedSimpleDeployDir = deployDir !== undefined &&
+        authoredDeployDir !== undefined && /^[0-7]$/.test(authoredDeployDir) &&
+        simpleDeployer !== undefined && ["yes", "true", "on", "1"].includes(simpleDeployer) &&
+        (rawAnim === undefined || (typeof rawAnim === "string" && rawAnim.trim() === "")) &&
+        (rawLand === undefined || (deployToLand !== undefined && ["", "no", "false", "off", "0"].includes(deployToLand)));
     return {
         cursor: {
             move: readString(section, "Cursor.Move"),
@@ -276,6 +294,7 @@ export function parseAresTypeEditingRules(
             useStorage: readBool(section, "Refinery.UseStorage", false),
         },
         deployDir: deployDir === undefined ? undefined : clampFacing(deployDir),
+        ...(skipUnanimatedSimpleDeployDir ? { skipUnanimatedSimpleDeployDir: true as const } : {}),
         fakeOf: readString(section, "FakeOf"),
         radialIndicatorRadius: readNumber(section, "RadialIndicatorRadius"),
         gapRadiusInCells: readNumber(section, "GapRadiusInCells"),
