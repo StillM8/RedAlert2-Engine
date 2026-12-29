@@ -11,15 +11,15 @@ export class IniSection {
         this.name = name;
     }
     public fromJson(json: Record<string, any>): this {
-        for (const key in json) {
-            if (json.hasOwnProperty(key)) {
-                const value = json[key];
-                if (Array.isArray(value) || typeof value !== 'object') {
-                    this.set(key, value);
-                }
-                else {
-                    this.getOrCreateSection(key).fromJson(value);
-                }
+        // JSON keys are authored data, including hasOwnProperty. Inherited
+        // enumerable properties are not INI values or nested sections.
+        for (const key of Object.keys(json ?? {})) {
+            const value = json[key];
+            if (Array.isArray(value) || typeof value !== 'object') {
+                this.set(key, value);
+            }
+            else {
+                this.getOrCreateSection(key).fromJson(value);
             }
         }
         return this;

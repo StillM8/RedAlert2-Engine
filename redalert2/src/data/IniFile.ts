@@ -44,19 +44,19 @@ export class IniFile {
     public fromJson(sectionsObject: Record<string, any>): this {
         this.sections.clear();
         this.sectionKeys.clear();
-        for (const sectionName in sectionsObject) {
-            if (sectionsObject.hasOwnProperty(sectionName)) {
-                const sectionData = sectionsObject[sectionName];
-                if (sectionData instanceof IniSection) {
-                    this.getOrCreateSection(sectionName).mergeWith(sectionData);
-                }
-                else if (typeof sectionData === 'object' && sectionData !== null) {
-                    const newSection = this.getOrCreateSection(sectionName);
-                    newSection.fromJson(sectionData);
-                }
-                else {
-                    console.warn(`IniFile.fromJson: Section data for "${sectionName}" is not a valid object or IniSection instance.`);
-                }
+        // Only own enumerable data sections; never call a method supplied by
+        // a section name (including hasOwnProperty).
+        for (const sectionName of Object.keys(sectionsObject ?? {})) {
+            const sectionData = sectionsObject[sectionName];
+            if (sectionData instanceof IniSection) {
+                this.getOrCreateSection(sectionName).mergeWith(sectionData);
+            }
+            else if (typeof sectionData === 'object' && sectionData !== null) {
+                const newSection = this.getOrCreateSection(sectionName);
+                newSection.fromJson(sectionData);
+            }
+            else {
+                console.warn(`IniFile.fromJson: Section data for "${sectionName}" is not a valid object or IniSection instance.`);
             }
         }
         return this;
