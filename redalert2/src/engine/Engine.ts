@@ -723,6 +723,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-energy-occupant-death-power-v1"));
         // Kill attribution on the Ares urban-combat route receives the concrete fired Weapon.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-uc-concrete-fired-weapon-v1"));
+        // An ordinary positive generator leaves the ledger on temporal warp and re-registers on release.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-positive-generator-temporal-warp-output-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));

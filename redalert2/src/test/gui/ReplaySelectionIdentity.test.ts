@@ -6,6 +6,7 @@ import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { version as appVersion } from "@/version";
 import { blockedExitIdentityBefore, blockedExitIdentityAfter } from "../helpers/BlockedInfantryExitIdentity";
 import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from "../helpers/PowerWeaponIdentity";
+import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities } from "../helpers/TemporalWarpPowerIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
 const opts={mapName:"map.map",mapTitle:"Map",mapDigest:"aabbccdd",humanPlayers:[{name:"Player",countryId:0}],aiPlayers:[{difficulty:2}]};
@@ -71,6 +72,22 @@ test("marked same-version replays missing any power or weapon revision cannot en
             expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
             expect(f.errors).toEqual([]);
             if(matching)expect(f.routes[0].replay.modHash).toBe(powerWeaponIdentityAfter);
+        }
+        expect(calls()).toBe(6);
+    });
+});
+test("marked same-version replays missing any power, weapon or temporal warp revision cannot enter the current prepared match",async()=>{
+    await withIdentity(temporalWarpPowerIdentityAfter,async calls=>{
+        for(const identity of [...temporalWarpPowerIncompatibleIdentities,temporalWarpPowerIdentityAfter]){
+            const matching=identity===temporalWarpPowerIdentityAfter;
+            const r=create(true,identity);r.engineVersion=appVersion;
+            const f=selector(r);f.scr.engineVersion=appVersion;
+            expect(await new Replay().parseHeader(r.serialize())).toMatchObject({engineVersion:appVersion,modHash:identity});
+            await f.scr.loadSelectedReplay();
+            expect(f.routes).toHaveLength(matching?1:0);
+            expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
+            expect(f.errors).toEqual([]);
+            if(matching)expect(f.routes[0].replay.modHash).toBe(temporalWarpPowerIdentityAfter);
         }
         expect(calls()).toBe(6);
     });

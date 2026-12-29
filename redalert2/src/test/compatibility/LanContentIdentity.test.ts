@@ -3,6 +3,7 @@ import { LanRoomSession } from "@/network/lan/LanRoomSession";
 import { authoredLanFile,createLanMapFixture } from "../helpers/LanMapRoom";
 import { blockedExitIdentityBefore, blockedExitIdentityAfter } from "../helpers/BlockedInfantryExitIdentity";
 import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from "../helpers/PowerWeaponIdentity";
+import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities } from "../helpers/TemporalWarpPowerIdentity";
 
 function createMeshSession(initialRoom = true) {
     let inRoom = initialRoom;
@@ -217,6 +218,23 @@ test("otherwise matching local rooms missing any power or weapon revision cannot
             expect(f.guest.getSnapshot().roomState?.contentIdentity).toBe(matching?powerWeaponIdentityAfter:undefined);
             if(matching){f.host.startGame({screenType:0});await f.flush();expect(launches).toHaveLength(2);
                 expect(launches.every(d=>d.contentIdentity===powerWeaponIdentityAfter)).toBe(true);}
+            else expect(launches).toHaveLength(0);
+        }finally{f.dispose();}
+    }
+});
+
+test("otherwise matching local rooms missing any power, weapon or temporal warp revision cannot launch",async()=>{
+    for(const identity of [...temporalWarpPowerIncompatibleIdentities,temporalWarpPowerIdentityAfter]){
+        const matching=identity===temporalWarpPowerIdentityAfter;
+        const f=createLanMapFixture([temporalWarpPowerIdentityAfter,identity]);
+        try{
+            const file=authoredLanFile("prepared.map","same");
+            f.cache[1].set(file.filename,file);f.initial(file,true);f.connect();await f.flush();
+            const launches:any[]=[];f.host.onLaunch.subscribe(d=>launches.push(d));f.guest.onLaunch.subscribe(d=>launches.push(d));
+            expect(f.host.getSnapshot().canStart).toBe(matching);
+            expect(f.guest.getSnapshot().roomState?.contentIdentity).toBe(matching?temporalWarpPowerIdentityAfter:undefined);
+            if(matching){f.host.startGame({screenType:0});await f.flush();expect(launches).toHaveLength(2);
+                expect(launches.every(d=>d.contentIdentity===temporalWarpPowerIdentityAfter)).toBe(true);}
             else expect(launches).toHaveLength(0);
         }finally{f.dispose();}
     }
