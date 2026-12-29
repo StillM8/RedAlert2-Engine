@@ -210,3 +210,36 @@ The actual installed MO unit/match, owned YR-art comparison, named Reborn
 version, actual signed Apple Silicon gameplay and stock multiplayer
 remain independent acceptance gates. No original game or mod data was
 included in this source update.
+
+## December 29 exact delivered prototype full source regression
+
+The engine-only desktop rehearsal delivered on December 29 is source commit
+`e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
+`aa90ced52c8240f40785b13ac6f08779d5973fa8`. An independent full serial run
+against a clean detached checkout of this exact source with locked Bun 1.3.10
+completed with **6,335 passes, 21 optional owner-content skips, zero failures,
+and 132,944 assertions**. All 785 distinct test files were observed once across
+23 disjoint shards (22 groups of 35, final group of 15). The run used a 60-second
+per-test timeout, omitted owner-content environment variables, and verified
+all 51 evidence checksums after completion. The private coverage and plan
+SHA-256 values are respectively
+`30c7ab7ff52decfb5f467b441b1e2e14a473b602eb0ec42ca5ce0ed60b3742da` and
+`d8f5fbedd0103aeb662e0ed0218fa548e15149b2bf6403fc9f6e1d3733d5b7e7`.
+
+Three independent GitHub workflows for that exact source also succeeded:
+[asset-free browser smoke](https://github.com/StillM8/RedAlert2-Engine/actions/runs/52499050766),
+[standard checks](https://github.com/StillM8/RedAlert2-Engine/actions/runs/52499050732),
+and [native Apple Silicon candidate, not a release](https://github.com/StillM8/RedAlert2-Engine/actions/runs/52499050789).
+The exact delivered ZIP has separately verified secure local launcher,
+original stock folder import and persistent restart, ordinary MCV movement
+and deploy, and package-bound relay identity. The two-client original stock
+movement/checkpoint acceptance used the same production runtime; the complete
+authored mixed-force LAN match was also qualified independently. See the
+[showcase matrix](JAN1_SHOWCASE_QUALIFICATION.md) for the precise scope and
+operator prerequisites.
+
+The later published evidence/test-harness changes did not alter the tested
+production runtime. These counts are not a claim of full retail/Mental Omega
+parity, completed original-stock multiplayer matches, actual physical-device
+LAN, native gameplay or stock CnCNet interoperability. No original media or
+game archives were included in the distributable package or regression suite.
