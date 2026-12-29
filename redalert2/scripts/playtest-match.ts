@@ -132,10 +132,15 @@ async function playtest() {
     const errors: string[] = [];
     page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
+        // Only the actual MO qualification records timing metadata, never
+        // console arguments containing private paths or match-file contents.
+        if (moUnits && /^(?:Load (?:sounds|textures|voxels):|\[GameLoader\] Deferring texture warm-up)/.test(message.text()))
+            console.log("MO actual loader timing",message.text());
     });
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => { pageErrors.push(error.message); errors.push(`pageerror: ${error.message}`); });
 
+    const openedAt=Date.now();
     console.log(`opening ${gameUrl}`);
     await page.goto(gameUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
 
@@ -255,6 +260,7 @@ async function playtest() {
     if (coreEconomy) await configureRetailCoreEconomyLobby(page);
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
+    const matchRequestedAt=Date.now();
     await page.evaluate(() => {
         (window as any).__ra2debug.skirmishLobby.startGame();
     });
@@ -269,6 +275,7 @@ async function playtest() {
     });
     console.log("the game is running");
     if (moUnits) {
+        console.log("MO actual elapsed startup timing",JSON.stringify({appToLiveMs:Date.now()-openedAt,matchRequestToLiveMs:Date.now()-matchRequestedAt}));
         await page.waitForFunction(() => {
             const d=(window as any).__ra2debug;
             return d?.game?.currentTick>5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
