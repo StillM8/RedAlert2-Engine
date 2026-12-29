@@ -1,5 +1,5 @@
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
-import {offersOrdinaryPaidOreGather,preflightOrdinaryPaidOreGatherResume,validateOrdinaryPaidOreGatherHistory} from "@/game/state/OrdinaryPaidOreGatherPreflight";
+import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
 import { offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory } from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
@@ -44,8 +44,7 @@ export class ReplayTurnManager {
         const offeredNeutral=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick");
         if(offeredNeutral)
             validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
-        if(offersOrdinaryPaidOreGather(replay.worldState))
-            validateOrdinaryPaidOreGatherHistory(game,replay.finishedTick,[replay.actionRecords??[]]);
+        guardOfferedOrdinaryPaidOreGatherResume(game,replay,"finishedTick","actionRecords");
         if (offersOrdinaryNormalAiBuildup(game, replay.worldState))
             validateOrdinaryNormalAiBuildupHistory(game, replay.finishedTick, [replay.actionRecords ?? []]);
         // A viewer may inspect a saved future move, never execute it as history.

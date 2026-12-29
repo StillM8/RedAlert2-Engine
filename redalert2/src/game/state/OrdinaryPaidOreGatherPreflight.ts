@@ -1,6 +1,7 @@
 import {GatherOreTask} from "@/game/gameobject/task/harvester/GatherOreTask";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherType";
-import {assertOrdinaryPaidGatherWire,sameOrdinaryPaidGatherWire as same} from "@/game/gameobject/task/harvester/OrdinaryPaidGatherWireEquality";
+import {assertOrdinaryPaidGatherWire,sameOrdinaryPaidGatherWire as same,
+    copyOrdinaryPaidGatherRecordBytes} from "@/game/gameobject/task/harvester/OrdinaryPaidGatherWireEquality";
 import {isOrdinaryPaidGatherHuman} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherCheckpoint";
 import {UpdateQueueAction,UpdateType} from "@/game/action/UpdateQueueAction";
 import {ActionType} from "@/game/action/ActionType";
@@ -142,19 +143,25 @@ type Recorded={readonly tick:number;readonly playerId:number;readonly actionType
 export function validateOrdinaryPaidOreGatherHistory(game:any,frontier:number,groups:Iterable<readonly Recorded[]>,witness?:Witness):void{
     const records:Recorded[]=[];
     for(const group of groups){
+        // Check descriptors before reading record fields or byte-sequence
+        // size/iterator. Internal final grouping cannot establish validity
+        // of an originally hostile directly supplied Replay object.
+        assertOrdinaryPaidGatherWire(group);
         if(!Array.isArray(group)||records.length+group.length>1)throw Error("Invalid ordinary paid initial ore gather recorded history");
         records.push(...group);
     }
     const r=records[0],owner=game?.playerList?.getAll?.()?.[r?.playerId];
     if(!natural(frontier)||records.length!==1||!r||!natural(r.tick)||r.tick>=frontier||!natural(r.playerId)||
         !isOrdinaryPaidGatherHuman(game,owner)||r.actionType!==ActionType.UpdateQueue||
-        !(r.data instanceof Uint8Array)||r.data.byteLength!==9)
+        !object(r)||Reflect.ownKeys(r).length!==4||!["tick","playerId","actionType","data"].every(k=>Object.prototype.hasOwnProperty.call(r,k)))
         throw Error("Invalid ordinary paid initial ore gather recorded input");
-    const decoded=new UpdateQueueAction(game) as any;decoded.unserialize(r.data);
+    const bytes=copyOrdinaryPaidGatherRecordBytes(r.data);
+    if(bytes.length!==9)throw Error("Invalid ordinary paid initial ore gather recorded operand length");
+    const decoded=new UpdateQueueAction(game) as any;decoded.unserialize(bytes);
     const item=decoded.item;
     if(decoded.queueType!==QueueType.Vehicles||decoded.updateType!==UpdateType.Add||decoded.quantity!==1||
         item?.type!==ObjectType.Vehicle||item.harvester!==true||game.rules.getObject(item.name,ObjectType.Vehicle)!==item||
-        !same(Array.from(r.data),Array.from(decoded.serialize())))
+        !same(bytes,decoded.serialize()))
         throw Error("Invalid ordinary paid initial ore gather recorded paid operand");
     if(witness){
         const receipt=witness.descriptor.receipt;
@@ -163,6 +170,35 @@ export function validateOrdinaryPaidOreGatherHistory(game:any,frontier:number,gr
             r.tick>=receipt.paid.tick||receipt.paid.tick>=frontier)
             throw Error("Invalid ordinary paid initial ore gather actual paid history");
     }
+}
+/** An offered new marker requires a descriptor-safe read of every present
+ * envelope and original recorded inputs at manager construction, before the
+ * existing manager reads (including pendingSoloCampaignSelections). Do not
+ * call an accessor on the containing Replay/SoloResumeData fields either.
+ * Normal no-offer/no-envelope history remains on its original path. */
+export function guardOfferedOrdinaryPaidOreGatherResume(game:any,container:object,
+    frontierKey:"untilTick"|"finishedTick",recordsKey:"records"|"actionRecords"):void{
+    const own=(key:string):unknown=>{
+        const d=Object.getOwnPropertyDescriptor(container,key);
+        if(d&&!("value" in d))throw Error("Invalid ordinary paid initial ore gather resume accessor");
+        if(!d){
+            for(let proto:object|null=Object.getPrototypeOf(container);proto;proto=Object.getPrototypeOf(proto))
+                if(Object.getOwnPropertyDescriptor(proto,key))throw Error("Invalid ordinary paid initial ore gather inherited resume field");
+        }
+        return d?.value;
+    };
+    const world=own("worldState");
+    if(!offersOrdinaryPaidOreGather(world))return;
+    const extension=own("extensionState"),records=own(recordsKey),frontier=own(frontierKey);
+    // Guard each original present envelope before ANY structural parser or
+    // legacy manager-specific nested read. Missing companion is handled at
+    // the actual independently replayed paired frontier.
+    assertOrdinaryPaidGatherWire(world);
+    if(extension!==undefined)assertOrdinaryPaidGatherWire(extension);
+    assertOrdinaryPaidGatherWire(records);
+    if(!Array.isArray(records)||!natural(frontier))
+        throw Error("Invalid ordinary paid initial ore gather offered history");
+    validateOrdinaryPaidOreGatherHistory(game,frontier,[records]);
 }
 export function preflightOrdinaryPaidOreGatherResume(game:any,world:unknown,extension:unknown,
     validateWorld:(v:unknown)=>WorldStateSnapshot,validateExtension:(v:unknown)=>ExtensionStateSnapshot,

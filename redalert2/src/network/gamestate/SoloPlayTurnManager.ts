@@ -2,7 +2,7 @@ import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,v
 import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
-import {offersOrdinaryPaidOreGather,preflightOrdinaryPaidOreGatherResume,validateOrdinaryPaidOreGatherHistory} from "@/game/state/OrdinaryPaidOreGatherPreflight";
+import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
@@ -68,8 +68,7 @@ export class SoloPlayTurnManager {
             const offeredNeutral=guardOfferedNeutralGarrisonResume(resume,"records","untilTick");
             if(offeredNeutral)
                 validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
-            if(offersOrdinaryPaidOreGather(resume.worldState))
-                validateOrdinaryPaidOreGatherHistory(game,resume.untilTick,[resume.records]);
+            guardOfferedOrdinaryPaidOreGatherResume(game,resume,"untilTick","records");
             if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
                 validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
