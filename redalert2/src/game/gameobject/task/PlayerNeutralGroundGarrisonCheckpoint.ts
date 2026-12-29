@@ -53,12 +53,17 @@ export function isPlayerNeutralGarrisonHuman(game:any,owner:any):boolean{
 /** Ordinary empty exactly three-slot neutral host, separate from the old
  * same-owner codec; no current-task isolation check at admission/onStart. */
 export function supportsPlayerNeutralGroundGarrison(game:any,actor:any,host:any):boolean{
+    return supportsOrdinaryNeutralGarrisonGeometry(game,actor,host,true);
+}
+/** Same exact neutral geometry for separately proven roles. This helper
+ * alone supplies no command, human or autonomous authority. */
+export function supportsOrdinaryNeutralGarrisonGeometry(game:any,actor:any,host:any,requireHuman=false):boolean{
     const real=(o:any)=>natural(o?.id)&&o.isSpawned&&!o.isDestroyed&&!o.isDisposed&&!o.limboData&&
         game?.world?.hasObjectId(o.id)&&game.world.getObjectById(o.id)===o&&o.owner?.getOwnedObjects?.(true)?.includes(o);
     const tile=(o:any)=>!!o.tile&&!o.onBridge&&game.map.tiles.getByMapCoords(o.tile.rx,o.tile.ry)===o.tile&&
         game.map.mapBounds.isWithinBounds(o.tile)&&!game.map.tileOccupation.getBridgeOnTile(o.tile)&&game.map.getTileZone(o.tile)===ZoneType.Ground;
     const neutral=game?.getCivilianPlayer?.(),players=game?.playerList?.getAll?.();
-    if(!real(actor)||!real(host)||actor===host||!isPlayerNeutralGarrisonHuman(game,actor.owner)||!neutral||
+    if(!real(actor)||!real(host)||actor===host||(requireHuman&&!isPlayerNeutralGarrisonHuman(game,actor.owner))||!neutral||
         neutral!==host.owner||neutral===actor.owner||neutral.isNeutral!==true||neutral.isAi!==false||neutral.isObserver||
         !natural(neutral.playerListIndex)||players?.[neutral.playerListIndex]!==neutral||
         !actor.isInfantry?.()||actor.zone!==ZoneType.Ground||actor.rules?.locomotor!==LocomotorType.Infantry||

@@ -8,6 +8,7 @@ const recognizedApproaches = [
     ["capturePlayerGroundBoardingCheckpoint", "player-ground-enter-transport"],
     ["capturePlayerGroundGarrisonCheckpoint", "player-ground-enter-garrison"],
     ["capturePlayerNeutralGroundGarrisonCheckpoint", "player-neutral-ground-enter-garrison"],
+    ["captureEasyNeutralGroundGarrisonCheckpoint", "ordinary-easy-neutral-ground-enter-garrison"],
     ["capturePlayerEngineerRepairCheckpoint", "player-engineer-repair"],
     ["capturePlayerNeutralCaptureCheckpoint", "player-neutral-capture"],
 ] as const;

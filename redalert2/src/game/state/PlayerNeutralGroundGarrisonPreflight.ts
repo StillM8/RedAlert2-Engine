@@ -17,6 +17,10 @@ const object=(v:any):v is Record<string,any>=>!!v&&typeof v==="object";
  * or record-shaped collections so a marker cannot escape early recognition.
  * No arbitrary string search or unrestricted recursive object walk. */
 export function offersPlayerNeutralGarrison(snapshot:unknown,actualMarkerOnly=false):boolean{
+    return offersNeutralGarrisonTaskTypes(snapshot,PLAYER_NEUTRAL_GARRISON_TASK,PLAYER_NEUTRAL_GARRISON_INSIDE_TASK,actualMarkerOnly);
+}
+/** Same scoped descriptor-only raw scanner; no role grants authority. */
+export function offersNeutralGarrisonTaskTypes(snapshot:unknown,parentType:string,insideType:string,actualMarkerOnly=false):boolean{
     if(!object(snapshot))return false;
     let unsafe=false;
     const seen=[new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>()];
@@ -54,13 +58,13 @@ export function offersPlayerNeutralGarrison(snapshot:unknown,actualMarkerOnly=fa
             // State may be a malformed array or wrapper around a known task
             // field. Inspect descriptors only; never invoke a getter.
             const type=get(v,"type");
-            if(type===PLAYER_NEUTRAL_GARRISON_TASK||type===PLAYER_NEUTRAL_GARRISON_INSIDE_TASK)return true;
+            if(type===parentType||type===insideType)return true;
             if(has(v,"tasks")||has(v,"opportunity")){
                 add(get(v,"tasks"),3);add(get(v,"opportunity"),3);
             }else descend(v,2);
         }else{
             const type=get(v,"type");
-            if(type===PLAYER_NEUTRAL_GARRISON_TASK||type===PLAYER_NEUTRAL_GARRISON_INSIDE_TASK)return true;
+            if(type===parentType||type===insideType)return true;
             if(has(v,"children"))add(get(v,"children"),3);
             else if(!has(v,"type"))descend(v,3);
         }

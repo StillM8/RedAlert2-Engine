@@ -2,6 +2,8 @@ import { DockOrder } from "@/game/order/DockOrder";
 import {OccupyOrder} from "@/game/order/OccupyOrder";
 import {preparePlayerNeutralGarrisonAdmission} from "@/game/gameobject/task/PlayerNeutralGroundGarrisonCheckpoint";
 import {rememberNeutralGarrisonOrder,type NeutralGarrisonAdmission} from "@/game/gameobject/task/PlayerNeutralGarrisonOrderOrigin";
+import {prepareEasyNeutralGarrisonAdmission} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonCheckpoint";
+import {rememberEasyNeutralGarrisonOrder,type EasyNeutralGarrisonAdmission} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonOrigin";
 import { AttackOrder } from "@/game/order/AttackOrder";
 import {EnterTransportOrder} from "@/game/order/EnterTransportOrder";
 import { DataStream } from "@/data/DataStream";
@@ -134,7 +136,8 @@ export class OrderUnitsAction extends Action {
             }
         }
         const neutralCandidates=new Map<object,NeutralGarrisonAdmission>();
-        const validatedOrders = this.validateOrders(player,neutralCandidates).slice(0, ORDER_UNIT_LIMIT);
+        const easyNeutralCandidates=new Map<object,EasyNeutralGarrisonAdmission>();
+        const validatedOrders = this.validateOrders(player,neutralCandidates,easyNeutralCandidates).slice(0, ORDER_UNIT_LIMIT);
         const processedOrders: any[] = [];
         const moveOrders: any[] = [];
         const scatterOrders: any[] = [];
@@ -258,10 +261,11 @@ export class OrderUnitsAction extends Action {
             // Only the direct explicitly allowed candidate, and only if the
             // same real order was actually admitted by the ordinary queue.
             rememberNeutralGarrisonOrder(this.game,order,neutralCandidates.get(order));
+            rememberEasyNeutralGarrisonOrder(this.game,order,easyNeutralCandidates.get(order));
         });
         this.updateWaypointPaths(processedOrders);
     }
-    private validateOrders(player: any,neutralCandidates:Map<object,NeutralGarrisonAdmission>): any[] {
+    private validateOrders(player: any,neutralCandidates:Map<object,NeutralGarrisonAdmission>,easyNeutralCandidates:Map<object,EasyNeutralGarrisonAdmission>): any[] {
         const selection = this.orderActionContext.getOrCreateSelection(player);
         const selectedUnits = selection.getSelectedUnits();
         const baseOrder = this.orderFactory.create(this.orderType, selection);
@@ -325,6 +329,8 @@ export class OrderUnitsAction extends Action {
                     order.constructor===OccupyOrder&&order.sourceObject===unit&&!!this.target?.obj&&order.target?.obj===this.target.obj){
                     const origin=preparePlayerNeutralGarrisonAdmission(this.game,player,unit,order.target.obj);
                     if(origin)neutralCandidates.set(order,origin);
+                    const easyOrigin=prepareEasyNeutralGarrisonAdmission(this.game,this,player,unit,order.target.obj);
+                    if(easyOrigin)easyNeutralCandidates.set(order,easyOrigin);
                 }
             }
             else {

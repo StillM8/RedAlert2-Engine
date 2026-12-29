@@ -1,5 +1,6 @@
 import { TaskRunner } from "@/game/gameobject/task/system/TaskRunner";
 import {hasNeutralGarrisonOrderOrigin} from "@/game/gameobject/task/PlayerNeutralGarrisonOrderOrigin";
+import {hasEasyNeutralGarrisonOrderOrigin} from "@/game/gameobject/task/OrdinaryEasyNeutralGarrisonOrigin";
 import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
 import { fnv32aStrings } from "@/util/math";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
@@ -354,6 +355,9 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
     }
     hasAdmittedNeutralGarrisonOrder():boolean{
         return this.orders.some(order=>hasNeutralGarrisonOrderOrigin(order));
+    }
+    hasAdmittedEasyNeutralGarrisonOrder():boolean{
+        return this.orders.some(order=>hasEasyNeutralGarrisonOrderOrigin(order));
     }
     /** A bounded task codec may require no companion or queued order. */
     isIsolatedTask(task:Task):boolean {

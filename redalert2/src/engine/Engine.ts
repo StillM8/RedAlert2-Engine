@@ -709,6 +709,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-cell-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|player-neutral-ground-garrison-approach-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-gather-wait-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-easy-neutral-garrison-approach-v2"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));

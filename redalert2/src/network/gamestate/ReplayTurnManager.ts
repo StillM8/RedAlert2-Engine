@@ -1,6 +1,7 @@
 import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
+import {offersEasyNeutralGarrison,preflightEasyNeutralGarrisonResume,validateEasyNeutralGarrisonHistory} from "@/game/state/OrdinaryEasyNeutralGarrisonPreflight";
 import { offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory } from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
@@ -47,6 +48,9 @@ export class ReplayTurnManager {
         if(offeredNeutral)
             validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
         guardOfferedOrdinaryPaidOreGatherResume(game,replay,"finishedTick","actionRecords");
+        const offeredEasy=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick",offersEasyNeutralGarrison);
+        if(offeredEasy)
+            validateEasyNeutralGarrisonHistory([offeredEasy.records]);
         if (offersOrdinaryNormalAiBuildup(game, replay.worldState))
             validateOrdinaryNormalAiBuildupHistory(game, replay.finishedTick, [replay.actionRecords ?? []]);
         // A viewer may inspect a saved future move, never execute it as history.
@@ -117,6 +121,8 @@ export class ReplayTurnManager {
             preflightPlayerNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
             preflightOrdinaryPaidOreGatherResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
+            preflightEasyNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
             preflightOrdinaryPaidBuildingBuildupResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
