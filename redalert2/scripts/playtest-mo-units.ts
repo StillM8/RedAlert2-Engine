@@ -147,6 +147,68 @@ export async function buildOwnedStructure(page: Page, name: string, yardId: numb
     console.log("Owned structure built and placed:",JSON.stringify(result)); return result;
 }
 
+/** If the first small real movement has not uncovered an attackable target,
+ * explore towards the other authored starting waypoint through ordinary
+ * recorded Move orders. The waypoint comes from the lobby's known start
+ * assignment, never hidden enemy positions or synthetic visibility. */
+async function scoutForVisibleKnightPrimary(page: Page, id: number, primary: string) {
+    const visited: number[][]=[];
+    for(let attempt=0;attempt<5;attempt++) {
+        const next=await page.evaluate(({id,primary,air,move,visited})=>{
+            const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
+            if(!u?.isSpawned||u.isDestroyed||u.owner!==p||p.defeated)throw Error("Produced Knightframe lost before the primary-hit gate");
+            const shroud=g.mapShroudTrait.getPlayerShroud(p);
+            const eligible=g.world.getAllObjects().some((o:any)=>{
+                if(!o.isTechno?.()||!o.isSpawned||o.isDestroyed||o.owner===p||
+                    (!o.owner?.isNeutral&&g.alliances.areAllied(p,o.owner))||o.zone===air||
+                    !o.healthTrait||o.healthTrait.getHitPoints()<=0||o.rules.insignificant||
+                    shroud.isShrouded(o.tile,o.tileElevation))return false;
+                const w=u.attackTrait?.selectWeaponVersus(u,o,g,!!o.owner?.isNeutral);
+                return w===u.primaryWeapon&&w?.rules?.name===primary&&w.rules.damage>0;
+            });
+            if(eligible)return {ready:true};
+            const goal=g.map.getStartingLocation(1),from=u.tile;
+            if(!goal)return {ready:false};
+            const remaining=Math.hypot(goal.x-from.rx,goal.y-from.ry),options:any[]=[];
+            for(let dy=-8;dy<=8;dy++)for(let dx=-8;dx<=8;dx++){
+                const hop=Math.max(Math.abs(dx),Math.abs(dy));if(hop<4||hop>8)continue;
+                const t=g.map.tiles.getByMapCoords(from.rx+dx,from.ry+dy);
+                if(!t||!g.map.mapBounds.isWithinBounds(t)||t.z!==from.z||
+                    visited.some(v=>v[0]===t.rx&&v[1]===t.ry)||
+                    g.map.terrain.getPassableSpeed(t,u.rules.speedType,!!u.onBridge,false)<=0)continue;
+                const left=Math.hypot(goal.x-t.rx,goal.y-t.ry);
+                if(left+2>=remaining)continue;
+                // Check occupancy only on already visible cells, not hidden
+                // enemy objects. A blocked destination remains a real order.
+                if(!shroud.isShrouded(t,0)&&g.map.tileOccupation.getObjectsOnTile(t).length)continue;
+                options.push({t,left});
+            }
+            options.sort((a,b)=>a.left-b.left||a.t.rx-b.t.rx||a.t.ry-b.t.ry);
+            const t=options[0]?.t;if(!t)return {ready:false};
+            const before={ready:false,from:[from.rx,from.ry],to:[t.rx,t.ry],tick:g.currentTick,records:d.gameScreen.replay.actionRecords.length};
+            d.actionsApi.orderUnits([id],move,t.rx,t.ry);
+            return before;
+        },{id,primary,air:ZoneType.Air,move:OrderType.Move,visited});
+        if(next.ready)return;
+        if(!next.to)break;
+        visited.push(next.to);
+        const moved=await page.waitForFunction(({id,next,orderAction})=>{
+            const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
+            if(!u?.isSpawned||u.isDestroyed||u.owner!==d.localPlayer||d.localPlayer.defeated)
+                throw Error("Produced Knightframe lost during ordinary target scouting");
+            const advanced=u.tile.rx!==next.from![0]||u.tile.ry!==next.from![1];
+            const reached=u.tile.rx===next.to![0]&&u.tile.ry===next.to![1];
+            const recorded=d.gameScreen.replay.actionRecords.slice(next.records).some((r:any)=>r.actionType===orderAction&&r.playerId===d.game.getPlayerNumber(d.localPlayer));
+            // A blocked path can settle without reaching the requested tile;
+            // record that separately and only select a fresh ordinary waypoint.
+            if(recorded&&d.game.currentTick>next.tick!+20&&(reached||u.unitOrderTrait?.isIdle()))
+                return {tick:d.game.currentTick,tile:[u.tile.rx,u.tile.ry],advanced,reached};
+            return false;
+        },{id,next,orderAction:ActionType.OrderUnits},{timeout:90_000,polling:100});
+        console.log("MO real ordinary scout order toward known map start:",JSON.stringify({requested:next.to,actual:await moved.jsonValue()}));
+    }
+}
+
 export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
     const initial = await page.evaluate(async ({unitName,infantry,building}) => {
         const enginePath="/src/engine/Engine.ts";
@@ -285,6 +347,7 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
             {tick:d.game.currentTick,tile:[u.tile.rx,u.tile.ry]};
     },{id:newId,movement,action:ActionType.OrderUnits},wait);
     console.log("MO delivered Knightframe followed normal movement order:",JSON.stringify(await moved.jsonValue()));
+    await scoutForVisibleKnightPrimary(page,newId,initial.unit.primary);
 
     // Require an actual hostile/neutral visible object and positive health
     // damage attributed to this very unit; not a global damage counter or AI kill.
