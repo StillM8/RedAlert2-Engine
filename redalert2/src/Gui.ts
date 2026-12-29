@@ -14,6 +14,7 @@ import { Config } from './Config.js';
 import { Strings } from './data/Strings.js';
 import { Engine, EngineType } from './engine/Engine.js';
 import { isOfflineSoloCampaignReplayOpts } from './game/gameopts/CampaignReplayOpts.js';
+import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from './game/gameopts/SkirmishReplayOpts.js';
 import { mergeGameStringsFromVfs } from './engine/GameStrings.js';
 import { MusicType } from './engine/sound/Music.js';
 import { MessageBoxApi } from './gui/component/MessageBoxApi.js';
@@ -500,7 +501,12 @@ export class Gui {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
             }
-            const currentModHash = isOfflineSoloCampaignReplayOpts(replay.gameOpts)
+            const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(replay.gameOpts);
+            if (hasSkirmishReplayContentMarker(replay.gameOpts) && !preparedSkirmish) {
+                this.localPrefs.removeItem(StorageKey.BackgroundResume);
+                return undefined;
+            }
+            const currentModHash = isOfflineSoloCampaignReplayOpts(replay.gameOpts) || preparedSkirmish
                 ? await Engine.prepareCampaignReplayContentIdentity() : Engine.getContentIdentity();
             if (replay.modHash !== currentModHash) {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);

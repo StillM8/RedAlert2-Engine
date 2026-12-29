@@ -140,6 +140,10 @@ export interface GameOpts {
     mapDigest: string;
     /** Effective selected map identity for offline Phobos -Include games. */
     phobosEffectiveMapDigest?: string;
+    /** Only newly admitted offline skirmish recordings use the prepared
+     * simulation content identity. Unmarked legacy/network records retain
+     * their original shell hash admission policy. */
+    offlineSkirmishContentIdentity?: "prepared-v1";
     mapSizeBytes: number;
     maxSlots: number;
     mapOfficial: boolean;

@@ -10,6 +10,7 @@ import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
 import { ResourceLoader } from '@/engine/ResourceLoader';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
+import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
 import { StorageQuotaError } from '@/data/vfs/StorageQuotaError';
 import { Task } from '@puzzl/core/lib/async/Task';
 import { Parser } from '@/network/gameopt/Parser';
@@ -100,6 +101,7 @@ export class ReplaySelScreen extends MainMenuScreen {
     private clientVersions?: Record<string, string>;
     private currentReplayUrl?: string;
     private replayDetailsTask?: Task<void>;
+    private loadAttempt?: symbol;
     constructor(private engineVersion: string, private engineModHash: string, private activeMod?: string, private oldClientsBaseUrl?: string, private rootController?: RootController, private strings?: Strings, private jsxRenderer?: JsxRenderer, private errorHandler?: ErrorHandler, private messageBoxApi?: MessageBoxApi, private replayManager?: ReplayManager, private uiScene?: UiScene, private rules?: Rules, private sentry?: any) {
         super();
         this.title = this.strings?.get("GUI:Replays") || "Replays";
@@ -110,6 +112,7 @@ export class ReplaySelScreen extends MainMenuScreen {
         const isNewSelection = this.selectedReplay?.id !== replay.id;
         this.selectedReplay = replay;
         if (isNewSelection) {
+            this.loadAttempt = undefined;
             this.updateSidebarButtons();
         }
         this.form?.applyOptions((options: any) => {
@@ -124,6 +127,8 @@ export class ReplaySelScreen extends MainMenuScreen {
         }
     };
     async onEnter(): Promise<void> {
+        this.loadAttempt = undefined;
+        this.selectedReplay = undefined;
         this.availableReplays = [];
         this.controller?.toggleMainVideo(false);
         this.initForm();
@@ -308,72 +313,70 @@ export class ReplaySelScreen extends MainMenuScreen {
     }
     private async loadSelectedReplay(): Promise<void> {
         const replay = this.selectedReplay;
-        if (!replay)
-            return;
-        let replayHeader: ReplayHeader;
+        if (!replay || this.loadAttempt) return;
+        const attempt = this.loadAttempt = Symbol("load-replay");
+        const isCurrent = () => this.loadAttempt === attempt && this.selectedReplay === replay;
         try {
             const serialized = await this.replayManager!.loadSerializedReplay(replay);
-            replayHeader = await new Replay().parseHeader(serialized);
-        }
-        catch (error: any) {
-            this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
-            return;
-        }
-        if (replayHeader.engineVersion !== this.engineVersion) {
-            if (!this.clientVersions && this.oldClientsBaseUrl) {
-                this.messageBoxApi!.show(this.strings!.get("GUI:LoadingEx"));
-                try {
-                    const loader = new ResourceLoader(this.oldClientsBaseUrl);
-                    this.clientVersions = await loader.loadJson("versions.json");
+            const replayHeader: ReplayHeader = await new Replay().parseHeader(serialized);
+            if (!isCurrent()) return;
+            if (replayHeader.engineVersion !== this.engineVersion) {
+                if (!this.clientVersions && this.oldClientsBaseUrl) {
+                    this.messageBoxApi!.show(this.strings!.get("GUI:LoadingEx"));
+                    try {
+                        const loader = new ResourceLoader(this.oldClientsBaseUrl);
+                        const versions = await loader.loadJson("versions.json");
+                        if (!isCurrent()) return;
+                        this.clientVersions = versions;
+                    } catch (error) {
+                        console.warn("Couldn't download client version list", error);
+                    } finally {
+                        if (isCurrent()) this.messageBoxApi!.destroy();
+                    }
                 }
-                catch (error) {
-                    console.warn("Couldn't download client version list", error);
+                if (!isCurrent()) return;
+                const clientVersion = this.clientVersions?.[replayHeader.engineVersion];
+                if (clientVersion) {
+                    const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ReplayOpenOldClient", replayHeader.engineVersion), this.strings!.get("TXT_CONTINUE"), this.strings!.get("GUI:Close"));
+                    if (confirmed && isCurrent()) {
+                        const modQuery = this.activeMod
+                            ? `?${RouteHelper.modQueryStringName}=${this.activeMod}`
+                            : "";
+                        window.open(`${this.oldClientsBaseUrl}v${clientVersion}/${modQuery}#/replay/${replay.id}`, "_blank");
+                    }
+                } else {
+                    this.messageBoxApi!.show(this.strings!.get("GUI:ReplayVersionMismatch", replayHeader.engineVersion), this.strings!.get("GUI:Ok"));
                 }
-                finally {
-                    this.messageBoxApi!.destroy();
-                }
-            }
-            const clientVersion = this.clientVersions?.[replayHeader.engineVersion];
-            if (clientVersion) {
-                const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ReplayOpenOldClient", replayHeader.engineVersion), this.strings!.get("TXT_CONTINUE"), this.strings!.get("GUI:Close"));
-                if (confirmed) {
-                    const modQuery = this.activeMod
-                        ? `?${RouteHelper.modQueryStringName}=${this.activeMod}`
-                        : "";
-                    window.open(`${this.oldClientsBaseUrl}v${clientVersion}/${modQuery}#/replay/${replay.id}`, "_blank");
-                }
-            }
-            else {
-                this.messageBoxApi!.show(this.strings!.get("GUI:ReplayVersionMismatch", replayHeader.engineVersion), this.strings!.get("GUI:Ok"));
-            }
-            return;
-        }
-        let currentIdentity: string;
-        try {
-            currentIdentity = isOfflineSoloCampaignReplayOpts(JSON.parse(replayHeader.gameOptsSerialized))
-                ? await Engine.prepareCampaignReplayContentIdentity()
-                : this.engineModHash;
-        }
-        catch (error: any) {
-            this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
-            return;
-        }
-        if (this.selectedReplay !== replay) return;
-        if (replayHeader.modHash === currentIdentity) {
-            let loadedReplay: any;
-            try {
-                loadedReplay = await this.replayManager!.loadReplay(replay);
-            }
-            catch (error: any) {
-                this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
                 return;
             }
-            this.rootController!.goToScreen(ScreenType.Replay, {
-                replay: loadedReplay
-            });
-        }
-        else {
-            this.messageBoxApi!.show(this.strings!.get("GUI:ReplayModMismatch"), this.strings!.get("GUI:Ok"));
+            const opts = JSON.parse(replayHeader.gameOptsSerialized);
+            const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(opts);
+            if (hasSkirmishReplayContentMarker(opts) && !preparedSkirmish) {
+                throw new Error("Invalid offline skirmish replay content marker");
+            }
+            const currentIdentity = isOfflineSoloCampaignReplayOpts(opts) || preparedSkirmish
+                ? await Engine.prepareCampaignReplayContentIdentity()
+                : this.engineModHash;
+            if (!isCurrent()) return;
+            if (!currentIdentity || replayHeader.modHash !== currentIdentity) {
+                this.messageBoxApi!.show(this.strings!.get("GUI:ReplayModMismatch"), this.strings!.get("GUI:Ok"));
+                return;
+            }
+            const loadedReplay = await this.replayManager!.loadReplay(replay);
+            if (!isCurrent()) return;
+            // Ensure the actual record is still the one whose header and
+            // identity were checked; editing/replacing a replay during a
+            // deferred content mount must not bypass admission.
+            if (loadedReplay.engineVersion !== replayHeader.engineVersion ||
+                loadedReplay.modHash !== replayHeader.modHash ||
+                JSON.stringify(loadedReplay.gameOpts) !== JSON.stringify(opts)) {
+                throw new Error("Replay changed during preparation");
+            }
+            this.rootController!.goToScreen(ScreenType.Replay, { replay: loadedReplay });
+        } catch (error: any) {
+            if (isCurrent()) this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => {});
+        } finally {
+            if (this.loadAttempt === attempt) this.loadAttempt = undefined;
         }
     }
     private showKeepReplayBox(defaultName: string, onSubmit: (name: string) => void): void {
@@ -419,6 +422,8 @@ export class ReplaySelScreen extends MainMenuScreen {
         return this.availableReplays.find(replay => replay.id === this.selectedReplay!.id);
     }
     async onLeave(): Promise<void> {
+        this.loadAttempt = undefined;
+        this.selectedReplay = undefined;
         if (this.currentReplayUrl) {
             URL.revokeObjectURL(this.currentReplayUrl);
         }

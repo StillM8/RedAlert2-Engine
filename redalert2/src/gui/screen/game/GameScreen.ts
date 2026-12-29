@@ -57,6 +57,8 @@ import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
+import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
+    isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -239,6 +241,7 @@ export class GameScreen extends RootScreen {
         }
         let mapFile: any;
         let campaignReplayIdentity: string | undefined;
+        let skirmishReplayIdentity: string | undefined;
         try {
             const mapFileData = await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
             if (!gameOpts.mapOfficial) {
@@ -277,6 +280,32 @@ export class GameScreen extends RootScreen {
                     params.resumeReplay.modHash !== campaignReplayIdentity))
                     throw new Error("Campaign replay content identity differs from the prepared match");
             }
+            // The same shell can have different hashable INIs after its
+            // deferred map/gameplay archives mount. Bind only newly admitted
+            // offline skirmishes (and explicitly marked resumes) to that
+            // complete graph; never infer an old record's session from the
+            // fact that it happens to list one human.
+            const offlineSkirmish = isSinglePlayer && !isLanGame && !isCampaignLaunch && !isCampaignOptions &&
+                !mapFile.isCampaign && canRecordOfflineSkirmishReplayOpts(gameOpts);
+            const saved = params.resumeReplay;
+            const marked = hasSkirmishReplayContentMarker(saved?.gameOpts);
+            if ((hasSkirmishReplayContentMarker(gameOpts) && (!offlineSkirmish || (saved && !marked))) ||
+                (marked && (!offlineSkirmish || !isPreparedOfflineSkirmishReplayOpts(saved.gameOpts)))) {
+                throw new Error("Invalid offline skirmish replay content marker");
+            }
+            if (offlineSkirmish && (!saved || marked)) {
+                const rawDigest = MapDigest.compute(mapFileData);
+                if ((gameOpts.mapDigest && gameOpts.mapDigest !== rawDigest) ||
+                    (saved && saved.gameOpts.mapDigest !== rawDigest)) {
+                    throw new Error("Selected skirmish map differs from the recorded match");
+                }
+                skirmishReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (!skirmishReplayIdentity || (saved && (saved.engineVersion !== this.engineVersion ||
+                    saved.modHash !== skirmishReplayIdentity))) {
+                    throw new Error("Skirmish replay content identity differs from the prepared match");
+                }
+                gameOpts = {...gameOpts, mapDigest: rawDigest, offlineSkirmishContentIdentity: SKIRMISH_PREPARED_CONTENT_IDENTITY};
+            }
             const mapSupportError = MapSupport.check(mapFile, this.strings, gameOpts);
             if (mapSupportError) {
                 this.handleError(mapSupportError, mapSupportError);
@@ -303,9 +332,12 @@ export class GameScreen extends RootScreen {
         let gameLoadResult: any;
         try {
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
-            if (campaignReplayIdentity !== undefined && Engine.getContentIdentity() !== campaignReplayIdentity) {
+            const preparedReplayIdentity = campaignReplayIdentity ?? skirmishReplayIdentity;
+            if (preparedReplayIdentity !== undefined && Engine.getContentIdentity() !== preparedReplayIdentity) {
                 gameLoadResult.game.dispose();
-                throw new Error("Campaign content identity changed while constructing the match");
+                throw new Error(campaignReplayIdentity !== undefined
+                    ? "Campaign content identity changed while constructing the match"
+                    : "Skirmish content identity changed while constructing the match");
             }
         }
         catch (error) {
@@ -382,7 +414,7 @@ export class GameScreen extends RootScreen {
         replay.gameOpts = gameOpts.multiEngineer === game.gameOpts.multiEngineer ? gameOpts
             : { ...gameOpts, multiEngineer: game.gameOpts.multiEngineer };
         replay.engineVersion = this.engineVersion;
-        replay.modHash = campaignReplayIdentity ?? this.engineModHash;
+        replay.modHash = campaignReplayIdentity ?? skirmishReplayIdentity ?? this.engineModHash;
         replay.timestamp = Date.now();
         if (this.campaignState) {
             (replay as any).campaignState = this.campaignState;

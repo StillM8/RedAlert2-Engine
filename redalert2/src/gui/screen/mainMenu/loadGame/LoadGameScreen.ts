@@ -7,6 +7,7 @@ import { MainMenuScreen } from '@/gui/screen/mainMenu/MainMenuScreen';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
+import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
 import { version as appVersion } from '@/version';
 
 interface SaveMeta {
@@ -159,7 +160,11 @@ export class LoadGameScreen extends MainMenuScreen {
             // mounted. Compare the identity of the prepared match graph,
             // never a stale menu-only hash or a bare historical CRC.
             let currentIdentity: string;
-            if (isOfflineSoloCampaignReplayOpts(replay.gameOpts)) {
+            const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(replay.gameOpts);
+            if (hasSkirmishReplayContentMarker(replay.gameOpts) && !preparedSkirmish) {
+                throw new Error('Invalid offline skirmish replay content marker');
+            }
+            if (isOfflineSoloCampaignReplayOpts(replay.gameOpts) || preparedSkirmish) {
                 currentIdentity = await Engine.prepareCampaignReplayContentIdentity();
             } else {
                 await Engine.prepareMatchContent();
