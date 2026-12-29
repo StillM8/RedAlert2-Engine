@@ -253,17 +253,18 @@ test("unchanged generic paid nonbattery occupant casualty has no new power updat
     expect(trace(deathCycle(undefined,0,true))).toBe("458fe4f6bfb9c32f1f7387207b9564f23c045d21ff9d8c2d779431ea1372b781");
 },60_000);
 
-test("unchanged ordinary host damage without pass-through preserves roster and existing power behavior",()=>{
+test("ordinary host damage without pass-through scales base power and preserves both occupant bonuses",()=>{
     const s=scenario({bonus:100,passThrough:false});
     try{
         s.attack();s.until(()=>s.host.healthTrait.getHitPoints()<750);
         expect(s.host.healthTrait.getHitPoints()).toBe(690);expect(s.roster()).toEqual(s.paid.map(p=>p.id));
-        expect(s.deaths).toEqual([]);expect(s.hostPower()).toBe(350);expect(s.power()).toBe(1350);
+        expect(s.deaths).toEqual([]);expect(s.hostPower()).toBe(338);expect(s.power()).toBe(1338);
         s.stop();for(let i=0;i<70;i++)s.step();
-        expect(s.hostPower()).toBe(350);expect(s.power()).toBe(1350);expect(s.shots).toHaveLength(1);
-        // Separate pre-existing host-health cache behavior remains unchanged.
-        expect(s.powerEvents.slice(s.beforeEvents)).toEqual([]);
-        expect(trace(projection(s))).toBe("1d555c45ecdfc31de62b81858fdd2f434ee074260d0d02352dcd3d40936c77e4");
+        expect(s.hostPower()).toBe(338);expect(s.power()).toBe(1338);expect(s.shots).toHaveLength(1);
+        // This separate world-health correction intentionally changes the
+        // formerly stale ordinary host-damage control, not the occupant count.
+        expect(s.powerEvents.slice(s.beforeEvents).map(e=>[e.power,e.roster.length])).toEqual([[1338,2]]);
+        expect(trace(projection(s))).toBe("4c17457c9c711d6f97fdf8b7f1eafa24c798b6e294837ae946941298afa7dad1");
     }finally{s.dispose();}
 },60_000);
 

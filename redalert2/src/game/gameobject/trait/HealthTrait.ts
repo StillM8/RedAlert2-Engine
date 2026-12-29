@@ -1,6 +1,7 @@
 import { clamp } from '@/util/math';
 import { NotifyDamage, type DamageNotificationPolicy } from './interface/NotifyDamage';
 import { NotifyHealthChange } from './interface/NotifyHealthChange';
+import { NotifyHealthChange as NotifyWorldHealthChange } from '@/game/trait/interface/NotifyHealthChange';
 import { InflictDamageEvent } from '@/game/event/InflictDamageEvent';
 import { NotifyHeal } from './interface/NotifyHeal';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
@@ -107,10 +108,12 @@ export class HealthTrait {
         const oldHealth = this.health;
         this.setHitPoints(value);
         if (oldHealth !== this.health) {
+            // World and object health notifications deliberately use distinct
+            // symbols. The world power ledger subscribes to the world one.
             world.traits
-                .filter(NotifyHealthChange)
+                .filter(NotifyWorldHealthChange)
                 .forEach((trait) => {
-                trait[NotifyHealthChange.onChange](this.gameObject, world, oldHealth);
+                trait[NotifyWorldHealthChange.onChange](this.gameObject, world, oldHealth);
             });
             this.gameObject.traits
                 .filter(NotifyHealthChange)

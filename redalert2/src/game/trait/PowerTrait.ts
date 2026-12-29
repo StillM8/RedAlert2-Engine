@@ -23,11 +23,14 @@ export class PowerTrait {
         this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyHealthChange.onChange](entity: any, timestamp: number): void {
-        if (entity.isTechno() &&
-            entity.rules.power &&
+        // Health scales surviving positive generators only. A consuming
+        // building keeps its authored drain; a lethal hit is settled by the
+        // existing unspawn removal, not a second health removal event.
+        if (entity.isTechno() && entity.rules.power > 0 && entity.isSpawned &&
+            !entity.isDestroyed && !entity.isDisposed && entity.healthTrait.health > 0 &&
             !entity.warpedOutTrait.isActive() &&
             !this.isCapturablePower(entity, entity.owner)) {
-            entity.owner.powerTrait?.updateFrom(entity, "update", timestamp);
+            entity.owner.powerTrait?.refreshHealthOutput(entity, timestamp);
         }
     }
     [NotifyOwnerChange.onChange](entity: any, oldOwner: any, timestamp: number): void {
