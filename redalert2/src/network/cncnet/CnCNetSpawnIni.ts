@@ -3,8 +3,8 @@
  *
  * The client writes a `spawn.ini` beside the game and starts the game, and
  * the game reads that file to learn how to join the session. The file is
- * part of the installation the player already has, so it is read from the
- * mounted game files rather than fetched from anywhere.
+ * part of the installation the player already has. This is an explicit
+ * local inspection utility, not an ordinary game-load or network route.
  */
 
 import { IniFile } from "@/data/IniFile";
@@ -42,10 +42,9 @@ export function readCnCNetSession(ini: IniFile | undefined): CnCNetMatchSession 
 }
 
 /**
- * The session in the `spawn.ini` of a mounted game installation.
- *
- * The file is looked up in the file system layer, so it is read from the
- * installation the player imported.
+ * Explicit local inspection of the `spawn.ini` in a mounted installation.
+ * Its presence may refer to a different match and never authorizes importing
+ * it into ordinary campaign, solo, LAN or replay options.
  */
 export async function readCnCNetSessionFromVfs(
     vfs: { openFile?(name: string): any; fileExists?(name: string): boolean } | undefined,

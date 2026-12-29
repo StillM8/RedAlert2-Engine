@@ -2,6 +2,8 @@
 
 **No retail cross-play yet.** Home → **CnCNet** opens an offline match-file check. It does not join an IRC room, register on the service, launch an official binary, or play a network game. Rendering a mod and simulating it the same way as Yuri’s Revenge are different requirements.
 
+A mounted installation can contain a leftover native `spawn.ini` from another launch. Ordinary campaign, solo skirmish, project LAN and replay loading never treats that incidental file as this match's session. Only explicit caller-provided or recorded CnCNet options are preserved; the separate local match-file inspector can still examine a deliberately selected native launch file. An actual CnCNet launch would require its own explicit integration.
+
 ### Try it with your own files
 
 1. Under **Match files**, open the `spawn.ini` that your CnCNet launcher generated for a multiplayer match. Name, map, seed, game protocol and roster are shown locally. No file or player name is uploaded. The parser does not open any address or path named by a file.
