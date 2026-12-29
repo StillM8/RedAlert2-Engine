@@ -712,6 +712,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-easy-neutral-garrison-approach-v2"));
         // Persisted regular trait identifiers are independent of bundle class names.
         crc.append(stringUtils.binaryStringToUint8Array("|stable-regular-world-trait-keys-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-refinery-staging-recovery-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));
