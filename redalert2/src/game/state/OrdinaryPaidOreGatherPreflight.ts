@@ -19,7 +19,7 @@ const natural=(n:unknown):n is number=>Number.isSafeInteger(n)&&(n as number)>=0
  * malformed singleton/record/array wrappers. Never execute an accessor in
  * these scopes. Suspicious accessor offers trigger rejection/proof, not
  * authority; no whole-snapshot string search. */
-export function offersOrdinaryPaidOreGather(snapshot:unknown):boolean{
+export function offersOrdinaryPaidOreGather(snapshot:unknown,actualMarkerOnly=false):boolean{
     if(!object(snapshot))return false;
     let unsafe=false;
     const seen=[new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>()];
@@ -61,7 +61,7 @@ export function offersOrdinaryPaidOreGather(snapshot:unknown):boolean{
             if(has(v,"children"))add(get(v,"children"),3);else if(!has(v,"type"))descend(v,3);
         }
     }
-    return unsafe;
+    return !actualMarkerOnly&&unsafe;
 }
 interface Witness {actor:any;task:GatherOreTask;descriptor:any}
 function qualified(game:any):Witness|undefined{

@@ -1,7 +1,8 @@
+import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildupProduction} from "./OrdinaryPaidBuildingBuildupPreflight";
-import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonExtension,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
+import {validatePlayerNeutralGarrisonExtension,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "./OrdinaryPaidDepotRepairPreflight";
-import {requireOrdinaryPaidOreGatherWitness,assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherExtension} from "./OrdinaryPaidOreGatherPreflight";
+import {assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherExtension} from "./OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "./OrdinaryPaidOreUnloadPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "./PaidVehicleExitPreflight";
@@ -682,8 +683,7 @@ export function restoreExtensionState(
     snapshot: unknown,
     options: ExtensionStateRestoreOptions = {},
 ): void {
-    const neutralGarrison=options.strict===true?requirePlayerNeutralGarrisonWitness(game,undefined):undefined;
-    const paidInitialGather=options.strict===true?requireOrdinaryPaidOreGatherWitness(game,undefined):undefined;
+    const {neutralGarrison,paidInitialGather}=options.strict===true?requireExclusiveOrdinaryPersistenceWitnesses(game,undefined):{};
     if(neutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(snapshot);
     const parsed = parseSnapshot(snapshot);

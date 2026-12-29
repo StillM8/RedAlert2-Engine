@@ -16,7 +16,7 @@ const object=(v:any):v is Record<string,any>=>!!v&&typeof v==="object";
 /** Only traverse known task-bearing collections; tolerate malformed singleton
  * or record-shaped collections so a marker cannot escape early recognition.
  * No arbitrary string search or unrestricted recursive object walk. */
-export function offersPlayerNeutralGarrison(snapshot:unknown):boolean{
+export function offersPlayerNeutralGarrison(snapshot:unknown,actualMarkerOnly=false):boolean{
     if(!object(snapshot))return false;
     let unsafe=false;
     const seen=[new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>()];
@@ -67,7 +67,7 @@ export function offersPlayerNeutralGarrison(snapshot:unknown):boolean{
     }
     // A getter concealed in a task-bearing raw scope is suspicious, not
     // evidence of authority. Refuse it without executing it.
-    return unsafe;
+    return !actualMarkerOnly&&unsafe;
 }
 /** Before any original manager nested envelope/history access, guard the
  * raw new offered slice, including descriptors on raw action records.

@@ -1,8 +1,9 @@
+import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildupPreflight";
-import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
+import {validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
 import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
 import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
-import {requireOrdinaryPaidOreGatherWitness,assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherWorld} from "./OrdinaryPaidOreGatherPreflight";
+import {assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherWorld} from "./OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
 import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
@@ -1121,8 +1122,7 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const strict = options.strict === true;
-    const neutralGarrison=strict?requirePlayerNeutralGarrisonWitness(game,state):undefined;
-    const paidInitialGather=strict?requireOrdinaryPaidOreGatherWitness(game,state):undefined;
+    const {neutralGarrison,paidInitialGather}=strict?requireExclusiveOrdinaryPersistenceWitnesses(game,state):{};
     if(neutralGarrison)assertPlayerNeutralGarrisonWire(state);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
     const parsed = parseWorldState(state);

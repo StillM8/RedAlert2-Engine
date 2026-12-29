@@ -1,3 +1,4 @@
+import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
 import { offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
@@ -41,6 +42,7 @@ export class ReplayTurnManager {
         extensionStateRestorer?: ReplayExtensionStateRestorer,
         worldStateRestorer?: (state: unknown) => void,
     ) {
+        guardExclusiveOrdinaryPersistenceOffer(replay);
         const offeredNeutral=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick");
         if(offeredNeutral)
             validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
@@ -111,6 +113,7 @@ export class ReplayTurnManager {
         const tick = this.game.currentTick;
         const finishedTick = this.replay.finishedTick;
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
+            preflightExclusiveOrdinaryPersistenceResume(this.game,this.replay.worldState,this.replay.extensionState);
             preflightPlayerNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
             preflightOrdinaryPaidOreGatherResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
