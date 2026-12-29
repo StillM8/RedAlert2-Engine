@@ -108,7 +108,7 @@ export const ModSel: React.FC<ModSelProps> = ({ strings, mods, activeMod, select
                 onClick: () => onSelectMod(mod),
                 onDoubleClick: () => onSelectMod(mod, true),
                 style: { display: "flex" },
-            }, React.createElement("div", { className: "mod-name" }, (mod === activeMod ? "✔ " : "") +
+            }, React.createElement("div", { className: "mod-name" }, (mod.id === activeMod?.id ? "✔ " : "") +
                 mod.name +
                 (mod.supported
                     ? ""
@@ -117,7 +117,7 @@ export const ModSel: React.FC<ModSelProps> = ({ strings, mods, activeMod, select
         : React.createElement(ListItem, { style: { textAlign: "center" } }, strings.get("GUI:LoadingEx"))), selectedMod &&
         React.createElement("div", { className: "mod-details-column" },
             React.createElement(ModDetailsPane, {
-                modLoaded: activeMod === selectedMod,
+                modLoaded: activeMod?.id === selectedMod.id,
                 modStatus: selectedMod.status,
                 modDetails: selectedMod.meta,
                 strings: strings,

@@ -100,10 +100,15 @@ export class ModSelScreen extends MainMenuScreen {
         this.title = this.strings.get("GUI:Mods");
         this.disposables = new CompositeDisposable();
         this.handleSelectMod = async (mod: Mod, doubleClick: boolean) => {
+            // Ignore stale list events, or rebind the selection to the current
+            // row when an asynchronous refresh replaced the same package.
+            const current = this.availableMods.find(entry => entry.id === mod.id);
+            if (!current) return;
+            mod = current;
             const scanGeneration = ++this.scanGeneration;
             this.scanAbort?.abort();
             this.scanAbort = undefined;
-            const isNewSelection = this.selectedMod?.id !== mod.id;
+            const isNewSelection = this.selectedMod !== mod;
             this.selectedMod = mod;
             this.compatibilityScan = undefined;
             if (isNewSelection) {
@@ -129,7 +134,7 @@ export class ModSelScreen extends MainMenuScreen {
                     });
             }
             if (doubleClick &&
-                mod !== this.activeMod &&
+                !this.isActiveMod(mod) &&
                 mod.status === ModStatus.Installed &&
                 mod.supported) {
                 await this.loadOrUnloadMod(mod);
@@ -140,10 +145,18 @@ export class ModSelScreen extends MainMenuScreen {
     async onEnter(): Promise<void> {
         this.availableMods = [];
         try {
-            const selection = await this.contentRegistry.resolveSelection({
-                location: window.location,
-            });
-            this.activeModId = selection.kind === "mod" ? (selection.modId ?? "") : selection.id;
+            // Protect the content actually mounted in this running match/menu.
+            // Merely opening Mods must not persist a new route if a directory
+            // has changed since boot. The real switch is loadContent's reload.
+            const mountedMod = Engine.getActiveMod();
+            if (mountedMod) this.activeModId = mountedMod;
+            else if (Engine.vfs) this.activeModId = `builtin:${Engine.getActiveProfile().id}`;
+            else {
+                const selection = await this.contentRegistry.resolveSelection({
+                    location: window.location, persist: false,
+                });
+                this.activeModId = selection.kind === "mod" ? (selection.modId ?? "") : selection.id;
+            }
         }
         catch (error) {
             console.warn("[ModSelScreen] Could not resolve active content selection", error);
@@ -156,7 +169,7 @@ export class ModSelScreen extends MainMenuScreen {
         const mods = await this.loadAvailableMods();
         if (mods) {
             this.availableMods = mods;
-            this.activeMod = this.availableMods.find((mod) => mod.id === this.activeModId);
+            this.rebindActiveMod();
             this.selectedMod = this.activeMod;
             this.form.applyOptions((options: any) => {
                 options.mods = this.availableMods;
@@ -242,21 +255,44 @@ export class ModSelScreen extends MainMenuScreen {
         this.updateSidebarButtons();
         this.controller.showSidebarButtons();
     }
+    private isActiveMod(mod?: Mod): boolean {
+        return !!mod && mod.id === this.activeModId;
+    }
+    private rebindActiveMod(): void {
+        this.activeMod = this.availableMods.find(mod => this.isActiveMod(mod));
+    }
+    private isCurrentSelection(mod?: Mod): mod is Mod {
+        return !!mod && mod === this.selectedMod && this.availableMods.includes(mod);
+    }
+    private canUninstallMod(mod?: Mod): mod is Mod {
+        return this.isCurrentSelection(mod) && mod.isInstalled() &&
+            !mod.id.startsWith("builtin:") && !this.isActiveMod(mod) && mod.id !== Engine.getActiveMod();
+    }
+    private canUseModAction(mod?: Mod): mod is Mod {
+        // A running mod may become unsupported on disk after a replacement;
+        // unloading it to its base is still safe and should remain possible.
+        return !!mod && (mod.supported || (mod.isInstalled() &&
+            !mod.id.startsWith("builtin:") && this.isActiveMod(mod)));
+    }
     private updateSidebarButtons(): void {
+        // Capture the actual current row for any queued click/confirmation;
+        // later selections must not change which package an old action targets.
+        const selected = this.selectedMod;
         const nativeImportKinds = getNativeModImportKinds();
         this.controller?.setSidebarButtons([
             {
-                label: this.selectedMod && this.selectedMod === this.activeMod
+                label: this.selectedMod && this.isActiveMod(this.selectedMod)
                     ? this.selectedMod.id.startsWith("builtin:")
                         ? this.strings.get("GUI:LoadMod")
                         : this.strings.get("GUI:UnloadMod")
                     : this.selectedMod?.isInstalled()
                         ? this.strings.get("GUI:LoadMod")
                         : this.strings.get("GUI:ModActionInstall"),
-                disabled: !this.selectedMod || !this.selectedMod.supported,
+                disabled: !this.canUseModAction(selected),
                 onClick: async () => {
-                    const mod = this.selectedMod!;
-                    if (mod.status === ModStatus.Installed || mod === this.activeMod) {
+                    const mod = selected;
+                    if (!this.isCurrentSelection(mod) || !this.canUseModAction(mod)) return;
+                    if (mod.status === ModStatus.Installed || this.isActiveMod(mod)) {
                         await this.loadOrUnloadMod(mod);
                     }
                     else {
@@ -356,12 +392,14 @@ export class ModSelScreen extends MainMenuScreen {
             {
                 label: this.strings.get("GUI:UninstallMod"),
                 tooltip: this.strings.get("STT:UninstallMod"),
-                disabled: !(this.selectedMod?.isInstalled() &&
-                    !this.selectedMod.id.startsWith("builtin:") &&
-                    this.activeMod !== this.selectedMod),
+                disabled: !this.canUninstallMod(selected),
                 onClick: async () => {
-                    const mod = this.selectedMod!;
+                    const mod = selected;
+                    if (!this.canUninstallMod(mod)) return;
                     if (await this.messageBoxApi.confirm(this.strings.get("GUI:ConfirmUninstallMod", mod.name), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel"))) {
+                        // UI disabled state is not the destructive-action gate.
+                        // A row may have changed while the confirmation was open.
+                        if (!this.canUninstallMod(mod)) return;
                         this.messageBoxApi.show(this.strings.get("GUI:WorkingPleaseWait"));
                         try {
                             await this.modManager.deleteModFiles(mod.id);
@@ -379,10 +417,17 @@ export class ModSelScreen extends MainMenuScreen {
                         const updatedMods = await this.loadAvailableMods();
                         if (updatedMods) {
                             this.availableMods = updatedMods;
+                            this.rebindActiveMod();
                             this.selectedMod = undefined;
+                            ++this.scanGeneration;
+                            this.scanAbort?.abort();
+                            this.scanAbort = undefined;
+                            this.compatibilityScan = undefined;
                             this.form?.applyOptions((options: any) => {
                                 options.mods = this.availableMods;
+                                options.activeMod = this.activeMod;
                                 options.selectedMod = undefined;
+                                options.compatibilityScan = undefined;
                             });
                             this.updateSidebarButtons();
                         }
@@ -395,7 +440,7 @@ export class ModSelScreen extends MainMenuScreen {
                 onClick: () => {
                     this.controller?.pushScreen(MainMenuScreenType.OptionsStorage, {
                         startIn: Engine.rfsSettings.modDir +
-                            (this.selectedMod?.isInstalled() ? "/" + this.selectedMod.id : ""),
+                            (this.selectedMod?.isInstalled() && !this.selectedMod.id.startsWith("builtin:") ? "/" + this.selectedMod.id : ""),
                     });
                 },
             },
@@ -420,15 +465,17 @@ export class ModSelScreen extends MainMenuScreen {
         ]);
     }
     private async loadOrUnloadMod(mod: Mod): Promise<void> {
-        if (!mod.supported) {
-            return;
-        }
+        // A successful update can replace the old Mod instance while leaving
+        // its package ID unchanged. Recheck the current installation/status.
+        const current = this.availableMods.find(entry => entry.id === mod.id);
+        if (!this.canUseModAction(current) || !current.isInstalled()) return;
+        mod = current;
         await this.controller?.hideSidebarButtons();
         if (mod.id.startsWith("builtin:")) {
             this.modManager.loadContent(mod.id);
             return;
         }
-        if (mod !== this.activeMod) {
+        if (!this.isActiveMod(mod)) {
             this.modManager.loadContent(`mod:${mod.id}`);
             return;
         }
@@ -524,8 +571,10 @@ export class ModSelScreen extends MainMenuScreen {
         else {
             this.availableMods.unshift(mod);
         }
+        this.rebindActiveMod();
         this.form?.applyOptions((options: any) => {
             options.mods = this.availableMods;
+            options.activeMod = this.activeMod;
         });
         await this.handleSelectMod(mod, false);
         this.updateSidebarButtons();
