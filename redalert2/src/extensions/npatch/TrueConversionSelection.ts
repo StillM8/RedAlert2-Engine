@@ -7,7 +7,7 @@ function literalName(value: unknown): string {
     return typeof value === "string" ? value.trim() : "";
 }
 
-/** Initial qualified Type Select scope: the ordinary authored tracked forms
+/** Initial candidate Type Select scope: the ordinary authored tracked forms
  * already covered by the atomic #169 conversion, not the conversion itself. */
 function ordinaryPairForm(rule: any): boolean {
     const ini = rule?.ini;
@@ -33,7 +33,7 @@ function ordinaryPairForm(rule: any): boolean {
 export function resolveNpatchTrueConversionSelectionPair(game: any, unit: any): string | undefined {
     const rules = game?.rules, source = unit?.rules;
     if (rules?.npatchEdition !== "extended-169" || rules.phobosEdition !== "none" ||
-        !unit.isVehicle?.() || !ordinaryPairForm(source) || source.name !== unit.name ||
+        unit?.isVehicle?.() !== true || !ordinaryPairForm(source) || source.name !== unit.name ||
         !rules.hasObject(source.name, ObjectType.Vehicle) ||
         rules.getObject(source.name, ObjectType.Vehicle) !== source) return undefined;
 
@@ -46,8 +46,8 @@ export function resolveNpatchTrueConversionSelectionPair(game: any, unit: any): 
         literalName(target.undeploysInto) !== source.name ||
         literalName(target.unloadingClass) !== source.name ||
         rules.general?.baseUnit?.includes(source.name) || rules.general?.baseUnit?.includes(name) ||
-        !game.art?.hasObject(source.name, ObjectType.Vehicle) ||
-        !game.art?.hasObject(name, ObjectType.Vehicle)) return undefined;
+        !game.art?.hasObject?.(source.name, ObjectType.Vehicle) ||
+        !game.art?.hasObject?.(name, ObjectType.Vehicle)) return undefined;
 
     return JSON.stringify([source.name, name].sort());
 }
