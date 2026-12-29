@@ -3,6 +3,9 @@
 import {expect,test} from "bun:test";
 import {paidHarvestScenario as scenario} from "../helpers/OrdinaryPaidHarvestScenario";
 import {ActionType} from "@/game/action/ActionType";
+import {UpdateQueueAction,UpdateType} from "@/game/action/UpdateQueueAction";
+import {QueueType} from "@/game/player/production/ProductionQueue";
+import {isRestorableTaskType} from "@/game/gameobject/task/TaskStateRegistry";
 import {GameSpeed} from "@/game/GameSpeed";
 import {HarvesterStatus} from "@/game/gameobject/trait/HarvesterTrait";
 import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
@@ -22,7 +25,51 @@ const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
 const newWorld=(r?:Replay)=>scenario(r,"ordinary",-1);
 const snapshot=(g:Scenario)=>clone({view:g.view(),world:captureWorldState(g.game),extension:captureExtensionState(g.game)});
 const unpack=(raw:string)=>{const r=new Replay();r.unserialize(raw);return r;};
-const save=(g:Scenario)=>unpack(g.save());
+// The unchanged scenario helper records actual ActionsApi commands and both
+// envelopes but leaves the replay identity blank. Bind that generated replay
+// to the real live fixed-seed game before using it in any cold world.
+function assertHeader(g:Scenario,r:Replay){
+    expect(String(g.game.id)).toBe("71");
+    expect(g.game.startTimestamp).toBe(1);
+    expect(r.gameId).toBe(String(g.game.id));
+    expect(r.gameTimestamp).toBe(g.game.startTimestamp);
+    expect(r.gameOpts).toEqual(g.game.gameOpts);
+}
+function save(g:Scenario){
+    const recorded=unpack(g.save());
+    expect(recorded.gameOpts).toEqual(g.game.gameOpts);
+    expect(recorded.finishedTick).toBe(g.game.currentTick);
+    recorded.gameId=String(g.game.id);
+    recorded.gameTimestamp=g.game.startTimestamp;
+    const decoded=unpack(recorded.serialize());
+    assertHeader(g,decoded);
+    expect(decoded.finishedTick).toBe(recorded.finishedTick);
+    expect(decoded.actionRecords).toEqual(recorded.actionRecords);
+    return decoded;
+}
+function actualPaidRecord(g:Scenario,r:Replay){
+    assertHeader(g,r);
+    expect(r.actionRecords).toHaveLength(1);
+    const record=r.actionRecords[0];
+    expect({tick:record.tick,playerId:record.playerId,actionType:record.actionType})
+        .toEqual({tick:10,playerId:g.game.getPlayerNumber(g.local),actionType:ActionType.UpdateQueue});
+    expect(record.playerId).toBe(0);
+    expect(record.data.byteLength).toBe(9);
+    // Decode the actual recorded operand using the shipping action reader.
+    // Never dispatch this inspection object or replace the recorded bytes.
+    const action=new UpdateQueueAction(g.game) as any;
+    action.unserialize(record.data);
+    const item=g.game.rules.getObject("MINER",ObjectType.Vehicle);
+    expect(action.queueType).toBe(QueueType.Vehicles);
+    expect(action.updateType).toBe(UpdateType.Add);
+    expect(action.item).toBe(item);
+    expect(action.item.name).toBe("MINER");
+    expect(action.item.type).toBe(ObjectType.Vehicle);
+    expect(action.quantity).toBe(1);
+    expect(Array.from(action.serialize())).toEqual(Array.from(record.data));
+    return {tick:record.tick,playerId:record.playerId,type:record.actionType,bytes:Array.from(record.data),
+        queue:action.queueType,update:action.updateType,item:action.item.name,itemIndex:action.item.index,quantity:action.quantity};
+}
 const links=(g:Scenario)=>{const u=g.units()[0],l=u.traits.get(DockableTrait);return {dock:l.dock?.id??null,reserved:l.reservedDock?.id??null,ref:g.ref.dockTrait.captureState()};};
 const emptyLinks=(g:Scenario)=>expect(links(g)).toEqual({dock:null,reserved:null,ref:{version:1,docked:[null],reserved:[null]}});
 function paid(g:Scenario){
@@ -89,9 +136,49 @@ function witness(g:Scenario){
         credits:g.local.credits,buildLimit:g.local.captureBuildLimitState(),queue:v.queue,harvest:h,
         root:task.getDeterministicState(),wait,move,links:links(g),rng:v.rng,rngIndex:v.rngIndex,hash:v.hash});
 }
+// Inspect the actual serialized world descriptor, not merely the live class
+// name or an error substring. Scan all regular/attached unit-order and
+// opportunity-fire task trees in spawned and limbo rows, including descendants.
+function exclusiveUnknown(world:any,row:NonNullable<ReturnType<typeof witness>>){
+    expect(world.tick).toBe(row.tick);
+    const actors=world.objects.filter((o:any)=>o.id===row.actor);
+    expect(actors).toHaveLength(1);
+    expect(world.limboObjects.some((o:any)=>o.id===row.actor)).toBe(false);
+    const actor=actors[0];
+    expect(actor).toMatchObject({id:9,type:ObjectType.Vehicle,name:"MINER",ownerIndex:0,spawned:true});
+    const orders=actor.traits.filter((t:any)=>Array.isArray(t.state?.orders)&&Array.isArray(t.state?.tasks));
+    expect(orders).toHaveLength(1);
+    expect(orders[0].state.orders).toEqual([]);
+    expect(orders[0].state.tasks).toEqual([row.root]);
+    const root=orders[0].state.tasks[0];
+    expect(root.type).toBe("unclassified-task");
+    expect(root.status).toBe(TaskStatus.Running);
+    expect(root.children).toEqual([row.wait]);
+    expect(root.children[0]).toMatchObject({type:"wait-ticks",ticks:row.wait.ticks,children:[]});
+    const unknown:{actor:number;container:string;trait:string;path:string;type:string}[]=[];
+    function inspect(task:any,actorId:number,container:string,trait:string,path:string){
+        expect(typeof task?.type).toBe("string");
+        expect(Array.isArray(task.children)).toBe(true);
+        if(!isRestorableTaskType(task.type))unknown.push({actor:actorId,container,trait,path,type:task.type});
+        for(const [i,child] of task.children.entries())inspect(child,actorId,container,trait,path+".children["+i+"]");
+    }
+    for(const [container,objects] of [["world",world.objects],["limbo",world.limboObjects]] as const)
+        for(const o of objects)
+            for(const [kind,traits] of [["regular",o.traits],["attached",o.attachedTraits??[]]] as const)
+                for(const trait of traits){
+                    const state=trait.state,identity=kind+":"+trait.key;
+                    if(Array.isArray(state?.tasks))
+                        for(const [i,task] of state.tasks.entries())inspect(task,o.id,container,identity,"tasks["+i+"]");
+                    if(state?.opportunity!=null)
+                        inspect(state.opportunity,o.id,container,identity,"opportunity");
+                }
+    expect(unknown).toEqual([{actor:9,container:"world",trait:"regular:"+orders[0].key,path:"tasks[0]",type:"unclassified-task"}]);
+    return {unknown,root};
+}
 function assertSupported(g:Scenario,label:string){
     const before=snapshot(g),r=save(g),cold=newWorld(r);
     try{
+        assertHeader(cold,r);
         cold.step(g.game.currentTick);
         expect(snapshot(cold)).toEqual(before);
         console.log("GATHER_BASELINE_SUPPORTED "+JSON.stringify({label,tick:g.game.currentTick,bank:g.local.credits,
@@ -147,26 +234,43 @@ test("desired strict cold save/resume at independently witnessed natural station
                 observed.push(row.tick);
                 const anchor=snapshot(a),r=save(a);
                 expect(r.finishedTick).toBe(row.tick);
-                expect(r.actionRecords.map(x=>({tick:x.tick,playerId:x.playerId,actionType:x.actionType}))).toEqual([{tick:10,playerId:0,actionType:ActionType.UpdateQueue}]);
+                const paidRecord=actualPaidRecord(a,r);
+                const encoded=exclusiveUnknown(r.worldState,row);
+                expect(exclusiveUnknown(anchor.world,row)).toEqual(encoded);
                 // Replay the genuine recorded paid production action into an
-                // independent fresh world with NO snapshot authority.
+                // independent fresh world with NO snapshot authority. Validate
+                // the exact decoded header and operands before creating it.
                 const onlyHistory=save(a);onlyHistory.worldState=undefined;onlyHistory.extensionState=undefined;
-                const history=newWorld(unpack(onlyHistory.serialize()));
-                try{history.step(row.tick);expect(snapshot(history)).toEqual(anchor);expect(witness(history)).toEqual(row);}
-                finally{history.dispose();}
+                const historyReplay=unpack(onlyHistory.serialize());
+                expect(historyReplay.worldState).toBeUndefined();
+                expect(historyReplay.extensionState).toBeUndefined();
+                expect(historyReplay.finishedTick).toBe(row.tick);
+                expect(historyReplay.actionRecords).toEqual(r.actionRecords);
+                expect(actualPaidRecord(a,historyReplay)).toEqual(paidRecord);
+                const history=newWorld(historyReplay);
+                try{
+                    assertHeader(history,historyReplay);
+                    history.step(row.tick);
+                    expect(snapshot(history)).toEqual(anchor);
+                    expect(witness(history)).toEqual(row);
+                    expect(exclusiveUnknown(captureWorldState(history.game),row)).toEqual(encoded);
+                }finally{history.dispose();}
                 // Actual cold checkpoint through SoloPlayTurnManager, no
                 // injected data/task or stub. Preserve refusal/no-mutation
                 // evidence but express desired positive acceptance at end.
                 const cold=newWorld(r);
                 try{
+                    assertHeader(cold,r);
                     let reason:string|undefined;
                     try{cold.step(row.tick);}catch(e){reason=e instanceof Error?e.message:String(e);}
                     expect(snapshot(cold)).toEqual(anchor);expect(witness(cold)).toEqual(row);
-                    if(reason){
-                        expect(reason).toMatch(/unclassified/);
+                    expect(exclusiveUnknown(captureWorldState(cold.game),row)).toEqual(encoded);
+                    if(reason!==undefined){
+                        expect(reason).toBe("Cannot restore unit order task unclassified-task");
                         denials.push({tick:row.tick,cargo:row.cargo,remaining:row.wait.ticks,reason});
                     }
-                    console.log("GATHER_BASELINE_STRICT "+JSON.stringify({row,independentHistoryExact:true,strictCold:reason?"rejected":"accepted",unchanged:true,reason}));
+                    console.log("GATHER_BASELINE_STRICT "+JSON.stringify({row,encoded,header:{gameId:r.gameId,gameTimestamp:r.gameTimestamp,gameOpts:r.gameOpts},paidRecord,
+                        independentHistoryExact:true,strictCold:reason!==undefined?"rejected":"accepted",unchanged:true,reason}));
                 }finally{cold.dispose();}
             }
             a.step();
