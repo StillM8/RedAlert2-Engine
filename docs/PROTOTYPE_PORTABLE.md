@@ -194,3 +194,50 @@ configurations, full CnCNet folder/stock-client interoperability, actual
 physical separate-device LAN, installed mobile/native shells, or YR/MO
 interactive import. The delivered manifest remains unchanged; this is
 narrower than full retail gameplay qualification.
+
+### Prepared combined Mental Omega 3.3.6 operator qualification (not yet browser-run)
+
+For an already-patched owner-provided combined YR+MO root, the normal
+Select folder path is the intended path, not a sequence of unrelated mod
+archive imports. The exact delivered source detects MO archive signatures in
+the selected folder, imports root MIX files, and copies its profile-specific
+`INI/BattleClient.ini`, `INI/MentalOmegaMaps.ini`, and loose `MapsMO` map
+paths into private storage. The initial application profile is resolved
+**before** the first import; its first Home can therefore still be stock.
+Close/reopen the same local launcher URL/browser profile to re-resolve the
+installed built-in Mental Omega profile, or use the actual installed/ready
+Mental Omega row in Mods and its normal Load control. This source inspection
+is not proof that the entire large combined folder has imported successfully.
+
+A separate opt-in operator verifier is prepared, using the same actual
+unmodified engine-only ZIP and ordinary directory-input UI. It independently
+checks the owner source's actual MO 3.3.6 version marker (the legacy base
+importer does not copy that marker), eleven original RA2/YR/MO MIX files, two
+catalog INIs and four available Standard map files. No theme/archive music,
+standalone audio/video, stale native launch configuration or native executable
+is staged; an original nested menu-media asset that the required unmodified
+MIX importer stores privately is never decoded or played. No private data is
+bundled or exported.
+
+```sh
+cd redalert2
+RA2_PROTOTYPE_DIR=/path/to/extracted/package \
+RA2_EXPECTED_PROTOTYPE_SHA=e23ae0ef5d381b55717b47aa35aef1623e8c8a80 \
+RA2_OWNED_MO_DIR=/path/to/your/owned/combined/MentalOmega-3.3.6 \
+RA2_CHROMIUM=/path/to/chromium \
+node scripts/qualify-prototype-owned-mo.ts
+```
+
+This bounded diagnostic checks actual import, persisted original archive
+lengths and INI/map hashes, cold built-in selection, exact original Burning
+Streets lobby and loaded MO-only Knightframe rule provenance, and ordinary
+Foehn MCV movement/deployment with the real construction yard, barracks and
+Windtrap offers (Knightframe correctly still locked before a barracks). It
+requires substantial private disk and at least 5 GiB available memory before
+launch, and aborts rather than claiming success if available memory stays
+below 1,024 MiB for three consecutive one-second checks. The source-data probe and harness syntax checks completed; the
+actual browser operator gate remains **unqualified until it runs through the
+production package**. The separate already-passed [named MO gameplay
+qualification](MO_UNIT_QUALIFICATION.md) used a private owned-content source
+and demonstrated actual paid Knightframe production and damage, not this
+interactive production folder-import route.
