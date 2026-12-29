@@ -373,3 +373,65 @@ or package-source files. These are source-only authored focused gates;
 the older full exact `da2976c` run remains independent. Neither the actual
 stock paid power health probe nor the original MO healthy reactor probe
 is an installed-content temporal-warp qualification.
+
+## December 29 exact published 112dc complete source-only regression
+
+The exact published source commit
+`112dc0d5eadff5ac2b23eee2228b3c2204b51c99`, tree
+`12c37e1ac597c1b9adbab5b0a8b94f289a54b29f`, includes the separate
+Bio Reactor amount, paid occupant casualty and concrete fired-weapon
+corrections; ordinary generation health and temporal warp corrections;
+LAN diagnostic trace improvements; and the separate MO operator README
+update. A fresh detached checkout of this exact source, with Bun 1.3.10
+and frozen dependencies, completed a full source-only regression:
+
+| Metric | Exact observed result |
+| --- | ---: |
+| Unique tracked test files, observed exactly once | 790 |
+| Disjoint serial shards | 23 (22 × 35 + 20) |
+| Tests passed | 6,376 |
+| Optional owned-content tests skipped | 21 |
+| Tests failed | 0 |
+| Assertions | 138,392 |
+| Evidence checksum entries verified | 51 |
+
+Every shard completed successfully with the expected distinct file
+headers, matching Bun summary/footer, zero failures and exact recorded
+log hash. Final coverage had no missing or duplicate files and no
+pending shards. All 790 per-file SHA-256 checks and tracked source
+identity were independently rechecked after the run. Owner-content
+and diagnostic environment switches (`RA2_*`, `MO_*`, `PLAYTEST_*`)
+were removed from the source-only test environment. No original game
+archives, music, media, native execution or browser renderer were
+used in the full regression.
+
+An earlier run was interrupted by cloud workspace replacement before
+completion. Its unavailable historical records were **not** counted:
+this qualification was restarted from zero on a fresh exact source
+checkout. The new run backed up stable verified shard checkpoints,
+then resumed only its own checksum-validated completed records.
+The final source-only evidence archive was saved privately and
+independently re-materialized, matched byte-for-byte and all 51 evidence
+checksum entries verified again after extraction. No private logs or
+archive contents are included in the repository.
+
+Exact integrity receipts (SHA-256):
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Frozen Bun lockfile | `b1d056fe48416908ef2fe4bb05e846e9fdab1c24b3107efe247031532ab15fa5` |
+| Pinned Bun executable | `3632a4fae998deaad2358e22ae74d1fd6c673b9be760a470e3a0044267cb4438` |
+| Disjoint test plan | `363ef663cea3c2ab2a2c5730dd247d450b94f7a144e438b226c49b3fa4baecc4` |
+| Per-file test checksum manifest | `9bca719ed95c68485916361dcf530edf9bc2819416a4a7ab0e69bbb5ea9cd43c` |
+| Complete coverage receipt | `b85399dc3fa8590e40d6ddb189c51d646ef914f59140f520875353f5ecb3ab2e` |
+| Evidence checksum list | `63ca1804a028e0a9df30ac927f684c4bca77a761d243ec577cbfa381c1d7eddd` |
+| Privately retained final evidence archive | `d1222323de63bc9cf3e9a3d2451227f98e317974f1330c4daf21777f9958acc9` |
+
+This is a new complete automated qualification of the exact source,
+not a claim of native parity, original-content temporal combat,
+physical-device LAN, arbitrary map/mod behavior or qualification of a
+particular packaged ZIP. Earlier full passes on `da2976c`
+(6,345/21/0, 133,026 assertions, 786 files) and `e23ae0e`
+(6,335/21/0, 132,944 assertions, 785 files) remain separately scoped
+to their exact runtimes; none of their counts were merged into this
+receipt.
