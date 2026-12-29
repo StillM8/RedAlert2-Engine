@@ -1810,9 +1810,26 @@ export class GameScreen extends RootScreen {
             this.pointer?.setVisible(false);
             this.gameTurnMgr?.setErrorState?.();
             this.gameAnimationLoop?.stop?.();
-            if (this.isLanGame) {
-                this.lanMatchSession?.leaveRoom();
-            }
+            // A global LAN end can be observed while another browser has
+            // sent but not yet consumed the same turn. Keep the transport
+            // alive through both peers' committed terminal frontier, otherwise
+            // the slower peer can rewrite its last turn as a disconnect/drop.
+            // A purely local defeat in a larger continuing match is NOT a
+            // global end: retain normal immediate leave/drop semantics.
+            const terminalMatch = this.isLanGame ? this.lanMatchSession : undefined;
+            const globalLanEnd = Boolean(terminalMatch && !game.alliances.getHostilePlayers().length);
+            const terminalEventTick = game.currentTick;
+            const terminalWait = globalLanEnd
+                ? Promise.resolve().then(() => {
+                    // The end event fires inside Game.update, before its final
+                    // currentTick increment. The ordinary synchronous turn
+                    // must finish before we announce a committed frontier.
+                    if (this.game !== game || this.lanMatchSession !== terminalMatch || game.status !== GameStatus.Ended ||
+                        game.currentTick !== terminalEventTick + 1) return false;
+                    return terminalMatch!.waitForTerminalPeers(game.currentTick, game.getHash());
+                }).catch(() => false)
+                : undefined;
+            if (!globalLanEnd) terminalMatch?.leaveRoom();
 
             if (this.usesServerConnection() && this.gservCon) {
                 this.gservCon.onClose.unsubscribe(this.onGservClose);
@@ -1858,11 +1875,23 @@ export class GameScreen extends RootScreen {
                 this.logGame(game, Boolean(isVictory));
             }
 
-            await sleep(5000);
-
+            // Display the normal result for at least its existing duration,
+            // but do not close a globally-ended LAN session while a peer may
+            // still need its final committed turn. Bound unconfirmed cleanup.
+            const [, terminalConfirmed] = await Promise.all([sleep(5000), terminalWait]);
             if (gameResultPopup) {
                 this.uiScene?.remove(gameResultPopup);
                 gameResultPopup.destroy?.();
+                gameResultPopup = undefined;
+            }
+
+            if (globalLanEnd) {
+                if (this.game !== game || this.lanMatchSession !== terminalMatch) return;
+                if (!terminalConfirmed) {
+                    console.warn('[LAN] Other peers did not confirm the committed terminal frontier');
+                    this.toastApi?.push?.('LAN peers did not confirm the final turn.');
+                }
+                terminalMatch!.leaveRoom();
             }
 
             const route = localPlayer

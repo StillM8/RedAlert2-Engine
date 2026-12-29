@@ -56,6 +56,32 @@ interface LanGameLoadProgressMessage {
     loadPercent: number;
 }
 
+/** Transport-only acknowledgement of a globally finished committed world.
+ * It is not an input action and never marks a player or simulation ended. */
+interface LanGameTerminalMessage {
+    type: 'lan-game-terminal';
+    gameId: string;
+    fromPeerId: string;
+    tick: number;
+    hash: number;
+}
+
+export const LAN_TERMINAL_ACK_TIMEOUT_MS = 15_000;
+type LanTerminalFrontier = {tick: number; hash: number};
+type LanTerminalWait = {
+    frontier: LanTerminalFrontier;
+    requiredPeerIds: string[];
+    promise: Promise<boolean>;
+    resolve: (matched: boolean) => void;
+    timer: ReturnType<typeof setTimeout>;
+    settled: boolean;
+};
+
+function isTerminalFrontier(tick: unknown, hash: unknown): tick is number {
+    return typeof tick === 'number' && Number.isSafeInteger(tick) && tick >= 0 &&
+        typeof hash === 'number' && Number.isInteger(hash) && hash >= 0 && hash <= 0xffffffff;
+}
+
 export interface LanMatchTurnBatch {
     tick: number;
     peerId: string;
@@ -133,6 +159,10 @@ export class LanMatchSession {
     private readonly turnBatchesByTick = new Map<number, Map<string, LanMatchTurnBatch>>();
     private readonly localTurnIdByTick = new Map<number, string>();
     private readonly loadPercentByPeerId = new Map<string, number>();
+    // Retain early acknowledgements: another peer can finish its committed
+    // turn before this browser consumes the same already-submitted inputs.
+    private readonly terminalFrontiersByPeerId = new Map<string, LanTerminalFrontier>();
+    private terminalWait?: LanTerminalWait;
 
     private lastSnapshot: LanMatchTransportSnapshot;
     private localTurnCounter = 0;
@@ -166,6 +196,8 @@ export class LanMatchSession {
             return;
         }
         this.disposed = true;
+        this.settleTerminalWait(false);
+        this.terminalFrontiersByPeerId.clear();
         this.transport.onSnapshotChange.unsubscribe(this.handleSnapshotChange);
         this.transport.onAppMessage.unsubscribe(this.handleAppMessage);
     }
@@ -175,7 +207,70 @@ export class LanMatchSession {
             return;
         }
         this.roomLeft = true;
+        this.settleTerminalWait(false);
         this.transport.leaveRoom?.();
+    }
+
+    /**
+     * Called only after a normal globally-ended simulation turn is committed.
+     * Do not leave merely because this client finished first: a slower client
+     * may still be consuming that same turn. Acks do not change active peers,
+     * drop suspicion, batches, actions, or the authoritative simulation.
+     *
+     * A bounded false result is unconfirmed, never a fabricated agreement.
+     * The normal explicit leave/disconnect path remains unchanged.
+     */
+    waitForTerminalPeers(tick: number, hash: number, timeoutMs = LAN_TERMINAL_ACK_TIMEOUT_MS): Promise<boolean> {
+        const localPeerId = this.transport.getSelf().id;
+        if (this.disposed || this.roomLeft || !this.activePeerIds.has(localPeerId) ||
+            !isTerminalFrontier(tick, hash) || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+            return Promise.resolve(false);
+        }
+        if (this.terminalWait) {
+            const frontier = this.terminalWait.frontier;
+            return frontier.tick === tick && frontier.hash === hash
+                ? this.terminalWait.promise : Promise.resolve(false);
+        }
+
+        const frontier = {tick, hash};
+        const requiredPeerIds = this.getOrderedActivePeerIds();
+        let resolve!: (matched: boolean) => void;
+        const promise = new Promise<boolean>(r => {resolve = r;});
+        const timer = setTimeout(() => this.settleTerminalWait(false), Math.min(timeoutMs, LAN_TERMINAL_ACK_TIMEOUT_MS));
+        this.terminalWait = {frontier, requiredPeerIds, promise, resolve, timer, settled: false};
+        this.terminalFrontiersByPeerId.set(localPeerId, frontier);
+        try {
+            this.transport.broadcastAppMessage({
+                type: 'lan-game-terminal',
+                gameId: this.descriptor.gameId,
+                fromPeerId: localPeerId,
+                tick,
+                hash,
+            } satisfies LanGameTerminalMessage);
+        }
+        catch {
+            this.settleTerminalWait(false);
+            return promise;
+        }
+        this.checkTerminalWait();
+        return promise;
+    }
+
+    private checkTerminalWait(): void {
+        const wait = this.terminalWait;
+        if (!wait || wait.settled) return;
+        if (wait.requiredPeerIds.every(peerId => {
+            const f = this.terminalFrontiersByPeerId.get(peerId);
+            return f?.tick === wait.frontier.tick && f.hash === wait.frontier.hash;
+        })) this.settleTerminalWait(true);
+    }
+
+    private settleTerminalWait(matched: boolean): void {
+        const wait = this.terminalWait;
+        if (!wait || wait.settled) return;
+        wait.settled = true;
+        clearTimeout(wait.timer);
+        wait.resolve(matched);
     }
 
     getLaunchDescriptor(): LanLaunchDescriptor {
@@ -261,8 +356,13 @@ export class LanMatchSession {
             return undefined;
         }
 
-        const controlPeerId = this.getControlPeerId();
-        const controlBatch = tickBatches.get(controlPeerId);
+        // A terminal-ready peer may disconnect after our bounded hold but
+        // before this browser consumes its already-complete final turn.
+        // Preserve that real buffered input exactly once; never substitute
+        // missing batches or defer ordinary drops on subsequent turns.
+        const protectedControlBatch = this.getBufferedTerminalControlBatch(tick, tickBatches);
+        const controlPeerId = protectedControlBatch?.peerId ?? this.getControlPeerId();
+        const controlBatch = protectedControlBatch ?? tickBatches.get(controlPeerId);
         if (!controlBatch) {
             return undefined;
         }
@@ -327,11 +427,26 @@ export class LanMatchSession {
             return;
         }
 
-        const message = payload as LanGameTurnMessage | LanGameLoadProgressMessage;
+        const message = payload as LanGameTurnMessage | LanGameLoadProgressMessage | LanGameTerminalMessage;
         if (message.gameId !== this.descriptor.gameId) {
             return;
         }
         if (message.fromPeerId !== entry.from.id || !this.assignmentByPeerId.has(message.fromPeerId)) {
+            return;
+        }
+
+        if (message.type === 'lan-game-terminal') {
+            const peerId = message.fromPeerId;
+            if (this.disposed || this.roomLeft || peerId === this.transport.getSelf().id ||
+                !this.activePeerIds.has(peerId) || !isTerminalFrontier(message.tick, message.hash)) {
+                return;
+            }
+            // One immutable claim per assigned peer: an exact duplicate is
+            // harmless; a conflicting/stale claimed frontier cannot replace it.
+            if (!this.terminalFrontiersByPeerId.has(peerId)) {
+                this.terminalFrontiersByPeerId.set(peerId, {tick: message.tick, hash: message.hash});
+                this.checkTerminalWait();
+            }
             return;
         }
 
@@ -390,6 +505,28 @@ export class LanMatchSession {
         this.dispatchSnapshot();
     }
 
+    /**
+     * A received terminal marker is not a world instruction. It only prevents
+     * a transport departure from rewriting an already complete real input
+     * turn for that exact acknowledged frontier. If ANY suspected active
+     * peer lacks its marker or real batch, or the original control batch
+     * cannot resolve normally, use the existing ordinary disconnect policy.
+     */
+    private getBufferedTerminalControlBatch(tick: number, tickBatches: Map<string, LanMatchTurnBatch>): LanMatchTurnBatch | undefined {
+        const active = this.getOrderedActivePeerIds();
+        const suspected = active.filter(peerId => this.suspectedDropPeerIds.has(peerId));
+        if (!suspected.length || suspected.some(peerId =>
+            this.terminalFrontiersByPeerId.get(peerId)?.tick !== tick + 1 || !tickBatches.has(peerId))) {
+            return undefined;
+        }
+
+        const control = tickBatches.get(active[0]);
+        if (!control || suspected.some(peerId => control.dropPeerIds.includes(peerId))) return undefined;
+        const expected = active.filter(peerId => !control.dropPeerIds.includes(peerId));
+        if (expected.some(peerId => !tickBatches.has(peerId))) return undefined;
+        return control;
+    }
+
     private refreshLocalControlTurns(): void {
         const localPeerId = this.transport.getSelf().id;
         if (this.getControlPeerId() !== localPeerId) {
@@ -400,7 +537,8 @@ export class LanMatchSession {
         this.localTurnIdByTick.forEach((turnId, tick) => {
             const tickBatches = this.turnBatchesByTick.get(tick);
             const localBatch = tickBatches?.get(localPeerId);
-            if (!tickBatches || !localBatch || arePeerListsEqual(localBatch.dropPeerIds, nextDropPeerIds)) {
+            if (!tickBatches || !localBatch || this.getBufferedTerminalControlBatch(tick, tickBatches) ||
+                arePeerListsEqual(localBatch.dropPeerIds, nextDropPeerIds)) {
                 return;
             }
 
