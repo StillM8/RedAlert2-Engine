@@ -83,6 +83,7 @@ export class LanSetupScreen extends MainMenuScreen {
     private resetNonce = 0;
     private inviteNonce = 0;
     private joinNonce = 0;
+    private relayNonce = 0;
     private previewRequestId = 0;
 
     private readonly meshSession = new LanMeshSession();
@@ -254,6 +255,7 @@ export class LanSetupScreen extends MainMenuScreen {
             resetNonce: this.resetNonce,
             inviteNonce: this.inviteNonce,
             joinNonce: this.joinNonce,
+            relayNonce: this.relayNonce,
             recentSessions: this.getRecentPlays(),
             onStartGame: async () => {
                 await this.startLanGame();
@@ -359,6 +361,13 @@ export class LanSetupScreen extends MainMenuScreen {
         });
     }
 
+    private openRelayDialog(): void {
+        this.relayNonce += 1;
+        this.form?.applyOptions?.((options: any) => {
+            options.relayNonce = this.relayNonce;
+        });
+    }
+
     private async startLanGame(): Promise<void> {
         const roomSnapshot = this.roomSession.getSnapshot();
         if (!roomSnapshot.isHost) {
@@ -394,6 +403,12 @@ export class LanSetupScreen extends MainMenuScreen {
                     onClick: () => this.openJoinDialog(),
                 },
                 {
+                    label: 'Local Relay',
+                    tooltip: 'Join a private LAN relay with its guest code (no QR or public service)',
+                    disabled: meshSnapshot.relayConnecting,
+                    onClick: () => this.openRelayDialog(),
+                },
+                {
                     label: 'Back',
                     tooltip: 'Return to the main menu',
                     isBottom: true,
@@ -406,15 +421,23 @@ export class LanSetupScreen extends MainMenuScreen {
         const selfMember = roomSnapshot.members.find((member) => member.isSelf);
         const buttons: any[] = [];
 
-        if (meshSnapshot.isInRoom) {
+        if (meshSnapshot.isInRoom && meshSnapshot.transport !== 'relay') {
             buttons.push({
                 label: 'Invite Player',
                 tooltip: roomSnapshot.canInvite
                     ? 'Open the QR code invite dialog'
                     : 'No open player slots available',
-                disabled: !roomSnapshot.canInvite,
+                disabled: !roomSnapshot.canInvite || meshSnapshot.relayConnecting,
                 onClick: () => this.openInviteDialog(),
             });
+            if (roomSnapshot.isHost && meshSnapshot.members.length === 1) {
+                buttons.push({
+                    label: 'Local Relay',
+                    tooltip: 'Connect this room to your private LAN relay with its host code',
+                    disabled: meshSnapshot.relayConnecting,
+                    onClick: () => this.openRelayDialog(),
+                });
+            }
         }
 
         buttons.push({
