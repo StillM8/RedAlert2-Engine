@@ -111,6 +111,26 @@ test("genuine joint paid miner and human neutral active kinds are strict-only he
         expect(offersPlayerNeutralGarrison(good.worldState,true)).toBe(true);expect(offersOrdinaryPaidOreGather(good.worldState,true)).toBe(true);
         const actions=assertRealHeaderAndActions(live,good,miner,actor,host,occupyTick);
         const rows:any[]=[];
+        // Independently discriminate raw offer rejection from the dual live
+        // witness branch. A separate untouched authored tick-zero world has
+        // neither a paid miner nor any bound E1 neutral order or task.
+        const fresh=fixture();
+        try{
+            const freshActor=fresh.game.world.getObjectById(actor.id) as any;
+            expect(fresh.game.currentTick).toBe(0);expect(fresh.units()).toHaveLength(0);
+            expect(freshActor?.name).toBe("E1");expect(freshActor.unitOrderTrait.hasAdmittedNeutralGarrisonOrder()).toBe(false);
+            expect(freshActor.unitOrderTrait.getTasks()).toEqual([]);
+            const before=capture(fresh),offered=copy(good);
+            expect(offersPlayerNeutralGarrison(before.world,true)).toBe(false);
+            expect(offersOrdinaryPaidOreGather(before.world,true)).toBe(false);
+            expect(offersPlayerNeutralGarrison(offered.worldState,true)).toBe(true);
+            expect(offersOrdinaryPaidOreGather(offered.worldState,true)).toBe(true);
+            const error=readError(()=>fresh.restore(offered.worldState));
+            expect(error).toBe(expected);expect(capture(fresh)).toEqual(before);
+            expect(fresh.restoreCalls).toEqual(noCallbacks);expect(fresh.game.currentTick).toBe(0);
+            expect(fresh.units()).toHaveLength(0);expect(freshActor.unitOrderTrait.getTasks()).toEqual([]);
+            rows.push({path:"direct actual raw dual on fresh tick-zero world",error,tick:0,noWrite:true,callbacks:fresh.restoreCalls,digest:digest(before)});
+        }finally{fresh.dispose();}
         // Actual dual raw markers reject at manager construction BEFORE either
         // exact single-lane history count is checked, catch-up or callbacks.
         for(const viewer of [false,true]){
