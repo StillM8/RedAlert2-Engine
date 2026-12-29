@@ -27,6 +27,7 @@ const labels = {
     "FIXTURE:DETAIL": detail,
     "FIXTURE:SUMMARY": summary,
     "FIXTURE:FULL": full,
+    "FIXTURE:SPACED": ` ${full} `,
     "FIXTURE:LOAD": loading,
     "FIXTURE:LONG": long,
 };
@@ -47,7 +48,7 @@ function render(mission: string | undefined, options: { duplicates?: boolean; br
     const noop = () => {};
     const html = renderToStaticMarkup(React.createElement(CampaignSelection, {
         campaigns: catalog.campaigns, selected, difficulty: session.difficulty, buildOffAlly: session.buildOffAlly,
-        strings, onSelect: noop, onDifficultyChange: noop, onBuildOffAllyChange: noop, onLaunch: noop,
+        strings, onSelect: noop, onHover: noop, onDifficultyChange: noop, onBuildOffAllyChange: noop, onLaunch: noop,
     }));
     const detailHtml = html.split('class="campaign-selection-details"')[1];
     expect(detailHtml).toBeDefined();
@@ -102,6 +103,14 @@ describe("campaign mission briefing presentation", () => {
         expect(x.selected.presentation.summary).toBe(full);
         expect(x.detailHtml.split(full)).toHaveLength(2);
         expect(x.detailHtml).toContain(`<div class="campaign-mission-briefing-text">${full}</div>`);
+    });
+
+    test("preserves distinct authored boundary whitespace in optional summaries", () => {
+        const x = render("Briefing=FIXTURE:FULL\nSummary=FIXTURE:SPACED\n");
+        expect(x.selected.mission?.briefing?.value).toBe(full);
+        expect(x.selected.presentation.summary).toBe(` ${full} `);
+        expect(x.detailHtml).toContain(`<div class="campaign-mission-briefing-text">${full}</div>`);
+        expect(x.detailHtml).toContain(`<div> ${full} </div>`);
     });
 
     test("retains long authored line breaks and displays text rather than markup in the focusable scroller", () => {
