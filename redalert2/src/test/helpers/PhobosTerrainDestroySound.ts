@@ -7,7 +7,7 @@ import {Sound} from "@/engine/sound/Sound";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 
-export type TerrainSoundCase = "ordinary"|"stock"|"mixed"|"unset"|"none"|"nonlethal"|"crumbling"|"animated"|"direct-removal";
+export type TerrainSoundCase = "ordinary"|"stock"|"mixed"|"unset"|"none"|"nonlethal"|"crumbling"|"animated"|"direct-removal"|"flammable"|"malformed-crumble"|"malformed-flammable"|"repeated-crumble"|"repeated-flammable";
 const cue="AuthoredTerrainDestroyed";
 export function terrainDestroySoundBattle(mode:TerrainSoundCase){
     const cfg=rules.clone().mergeWith(new IniFile(`[General]
@@ -25,7 +25,8 @@ Strength=${mode==="nonlethal"?300:25}
 SnowOccupationBits=7
 TemperateOccupationBits=7
 ${mode==="unset"?"":mode==="none"?"DestroySound=<none>":"DestroySound="+cue}
-${mode==="crumbling"?"HasCrumblingFrames=yes":""}
+${mode==="crumbling"?"HasCrumblingFrames=yes":mode==="malformed-crumble"?"HasCrumblingFrames=Ycustom":mode==="repeated-crumble"?"HasCrumblingFrames[]=no\nHasCrumblingFrames[]=yes":""}
+${mode==="flammable"?"IsFlammable=yes":mode==="malformed-flammable"?"IsFlammable=ambiguous":mode==="repeated-flammable"?"IsFlammable[]=no\nIsFlammable[]=yes":""}
 IsAnimated=${mode==="animated"?"yes":"no"}
 [ROCK]
 Strength=300
@@ -130,6 +131,6 @@ Theater=SNOW
         step(100);
         const after={tick:game.currentTick,grove:read(grove),rock:read(rock),hash:game.getHash(),
             credits:[local.credits,amber.credits],scores:[local.score,amber.score]};
-        return {before,after,actorId:actor.id,shots,deaths,spatial:spatial.filter(s=>relevant(s.id)),nonspatial:nonspatial.filter(s=>relevant(s.id))};
+        return {flags:{crumble:grove.rules.ini.get("HasCrumblingFrames"),flammable:grove.rules.ini.get("IsFlammable")},before,after,actorId:actor.id,shots,deaths,spatial:spatial.filter(s=>relevant(s.id)),nonspatial:nonspatial.filter(s=>relevant(s.id))};
     }finally{for(const handler of handlers)handler.dispose();turns.dispose();game.dispose();}
 }
