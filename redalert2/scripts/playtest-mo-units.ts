@@ -288,9 +288,9 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
 
     // Require an actual hostile/neutral visible object and positive health
     // damage attributed to this very unit; not a global damage counter or AI kill.
-    const hit=await page.evaluateHandle(async ({id,attack,forceAttack,damageEvent,fireEvent,air,primary,action})=>{
+    const hit=await page.evaluateHandle(async ({id,attack,forceAttack,damageEvent,fireEvent,air,primary,action,selection})=>{
         const evidencePath="/src/test/helpers/OwnedWeaponDamageEvidence.ts";
-        const {readOwnedWeaponDamageEvidence}=await import(evidencePath);
+        const {readOwnedWeaponDamageEvidence,findOwnedTargetOrderTick}=await import(evidencePath);
         const enginePath="/src/engine/Engine.ts";
         const {Engine}=await import(enginePath);
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
@@ -314,16 +314,18 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
         const authored=Engine.getRequiredIni("rulesmo.ini");
         const rawTarget=authored.getSection(target.name),rawWarhead=authored.getSection(warhead?.name??"");
         const evidence={target:target.id,targetName:target.name,tick:g.currentTick,fireTick:null as number|null,
-            step:0,recordedAction:false,hit:null as any,
+            step:0,recordedActionTick:null as number|null,hit:null as any,
             armor:{id:armorId,name:armor?.name??null,inheritedFrom:armor?.inheritedFrom??null,
                 authored:rawTarget?.getString("Armor")||null,
                 explicitVersus:armor?.name?rawWarhead?.getString("Versus."+armor.name)||null:null,
                 effectiveVersus:warhead?.verses?.get(armorId)??1},
             baseDamage:selectedWeapon.rules.damage, stop:()=>{}};
-        const actionCount=d.gameScreen.replay.actionRecords.length;
+        const actionCount=d.gameScreen.replay.actionRecords.length,desiredOrder=target.owner?.isNeutral?forceAttack:attack;
+        const orderBinding={playerId:g.getPlayerNumber(p),minimumTick:evidence.tick,actorId:id,targetId:target.id,selectionAction:selection,orderAction:action,order:desiredOrder};
         const a=g.events.subscribe(fireEvent,(e:any)=>{
-            if(e.gameObject===u&&e.weapon===selectedWeapon&&e.weapon.rules.name===primary&&
-                g.currentTick>=evidence.tick&&evidence.fireTick===null) evidence.fireTick=g.currentTick;
+            if(e.gameObject!==u||e.weapon!==selectedWeapon||e.weapon.rules.name!==primary||evidence.fireTick!==null)return;
+            const actionTick=findOwnedTargetOrderTick(d.gameScreen.replay.actionRecords.slice(actionCount),orderBinding);
+            if(actionTick!==undefined&&actionTick<=g.currentTick)evidence.fireTick=g.currentTick;
         });
         const b=g.events.subscribe(damageEvent,(e:any)=>{
             if(evidence.hit||evidence.fireTick===null||u.owner!==p)return;
@@ -333,20 +335,20 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
             // and a genuine positive integer/clamped HP loss at this event.
             const observed=readOwnedWeaponDamageEvidence(e,u,target,selectedWeapon,primary);
             if(!observed)return;
-            const actionRecorded=d.gameScreen.replay.actionRecords.slice(actionCount).some((r:any)=>r.actionType===action);
-            if(!actionRecorded)return;
-            evidence.step=g.currentTick;evidence.hit=observed;evidence.recordedAction=true;
+            const actionTick=findOwnedTargetOrderTick(d.gameScreen.replay.actionRecords.slice(actionCount),orderBinding);
+            if(actionTick===undefined||actionTick>evidence.fireTick)return;
+            evidence.step=g.currentTick;evidence.hit=observed;evidence.recordedActionTick=actionTick;
         });
         evidence.stop=()=>{a();b();};
-        d.actionsApi.orderUnits([id],target.owner?.isNeutral?forceAttack:attack,target.id);
+        d.actionsApi.orderUnits([id],desiredOrder,target.id);
         return evidence;
     },{id:newId,attack:OrderType.Attack,forceAttack:OrderType.ForceAttack,damageEvent:EventType.InflictDamage,
-        fireEvent:EventType.WeaponFire,air:ZoneType.Air,primary:initial.unit.primary,action:ActionType.OrderUnits});
+        fireEvent:EventType.WeaponFire,air:ZoneType.Air,primary:initial.unit.primary,action:ActionType.OrderUnits,selection:ActionType.SelectUnits});
     try {
         const result=await page.waitForFunction(({e,expected})=>{
-            if(e.step<=e.tick||!e.hit||!e.recordedAction||e.fireTick===null||e.fireTick>e.step)return false;
+            if(e.step<=e.tick||!e.hit||e.recordedActionTick===null||e.fireTick===null||e.fireTick>e.step)return false;
             if(e.hit.weapon!==expected||e.hit.hpLost<=0)throw Error("Wrong live primary impact: "+JSON.stringify(e.hit));
-            return {target:e.target,targetName:e.targetName,tick:e.step,fireTick:e.fireTick,baseDamage:e.baseDamage,
+            return {target:e.target,targetName:e.targetName,tick:e.step,orderTick:e.recordedActionTick,fireTick:e.fireTick,baseDamage:e.baseDamage,
                 armor:e.armor,...e.hit};
         },{e:hit,expected:initial.unit.primary},wait);
         console.log("MO actual primary hit attributed to the produced Knightframe (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));

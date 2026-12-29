@@ -3,9 +3,13 @@ import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
 import {OrderType} from "@/game/order/OrderType";
 import {EventType} from "@/game/event/EventType";
+import {ActionType} from "@/game/action/ActionType";
+import {Replay} from "@/network/gamestate/Replay";
+import {ReplayRecorder} from "@/network/gamestate/ReplayRecorder";
+import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "@/test/helpers/AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "@/test/helpers/AuthoredNpatchSkirmish";
-import {readOwnedWeaponDamageEvidence} from "@/test/helpers/OwnedWeaponDamageEvidence";
+import {readOwnedWeaponDamageEvidence,findOwnedTargetOrderTick} from "@/test/helpers/OwnedWeaponDamageEvidence";
 
 test("owned hit qualification accepts the actual ordinary WeaponInfo source, not direct actor equality or same-named unrelated fire",()=>{
     const cfg=rules.clone().mergeWith(new IniFile(`[ArmorTypes]
@@ -84,7 +88,10 @@ Theater=SNOW
 1=Blue,PROBE,256,22,23,0,Guard,None,0,0,0,0,0,0
 2=Amber,GAUGE,256,26,22,0,Guard,None,0,0,0,0,0,0
 3=Amber,GAUGE,256,28,23,0,Guard,None,0,0,0,0,0,0`);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,"none",graphics);
+    const {game,local,actions,turns:unrecordedTurns,queue}=startAuthoredNpatchSkirmish(cfg,map,"none",graphics);
+    unrecordedTurns.dispose();
+    const replay=new Replay(),turns=new SoloPlayTurnManager(game,local,queue,undefined,new ReplayRecorder(game,replay));
+    turns.init();
     const all=game.world.getAllObjects() as any[];
     const actor=all.find(o=>o.name==="PROBE"&&o.owner===local&&o.tile.rx===23&&o.tile.ry===22),
         otherActor=all.find(o=>o.name==="PROBE"&&o.owner===local&&o!==actor),
@@ -124,6 +131,13 @@ Theater=SNOW
         expect(observed).toHaveLength(1);
         expect(fireTicks.length).toBeGreaterThan(0);
         expect(fireTicks[0]).toBeLessThanOrEqual(observed[0].tick);
+        const binding={playerId:game.getPlayerNumber(local),minimumTick:0,actorId:actor.id,targetId:target.id,
+            selectionAction:ActionType.SelectUnits,orderAction:ActionType.OrderUnits,order:OrderType.Attack};
+        expect(findOwnedTargetOrderTick(replay.actionRecords,binding)).toBe(0);
+        expect(findOwnedTargetOrderTick(replay.actionRecords,{...binding,actorId:otherActor.id})).toBeUndefined();
+        expect(findOwnedTargetOrderTick(replay.actionRecords,{...binding,targetId:otherTarget.id})).toBeUndefined();
+        expect(findOwnedTargetOrderTick(replay.actionRecords,{...binding,playerId:game.getPlayerNumber(target.owner)})).toBeUndefined();
+        expect(findOwnedTargetOrderTick(replay.actionRecords,{...binding,minimumTick:1})).toBeUndefined();
         expect(observed[0].result).toEqual({weapon:name,warhead:"EvidenceDamage",appliedDamage:20,hpBefore:200,hpAfter:180,hpLost:20,maxHp:200});
         expect(target.healthTrait.getHitPoints()).toBe(180);
         expect(otherTarget.healthTrait.getHitPoints()).toBe(200);

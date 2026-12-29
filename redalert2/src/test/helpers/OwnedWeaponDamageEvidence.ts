@@ -36,3 +36,34 @@ export function readOwnedWeaponDamageEvidence(
     return {weapon:expectedWeaponName,warhead:selectedWeapon.warhead?.rules?.name??null,
         appliedDamage:amount,hpBefore:prior,hpAfter:after,hpLost:prior-after,maxHp:max};
 }
+
+interface OwnedTargetOrderBinding {
+    playerId: number;
+    minimumTick: number;
+    actorId: number;
+    targetId: number;
+    selectionAction: number;
+    orderAction: number;
+    order: number;
+}
+
+/** Check the project's actual recorded SelectUnits + unqueued target-order
+ * pair. These are the engine's own current serialized action layouts, not
+ * native/retail events. Never accept a different human/AI target command. */
+export function findOwnedTargetOrderTick(records: readonly any[], binding: OwnedTargetOrderBinding): number | undefined {
+    let selectedAt: number | undefined;
+    for (const record of records) {
+        if (record.playerId!==binding.playerId || !Number.isSafeInteger(record.tick) || record.tick<binding.minimumTick) continue;
+        const data=record.data;
+        if (!(data instanceof Uint8Array)) continue;
+        const bytes=new DataView(data.buffer,data.byteOffset,data.byteLength);
+        if(record.actionType===binding.selectionAction){
+            selectedAt=data.byteLength===4&&bytes.getUint32(0,true)===binding.actorId?record.tick:undefined;
+        }else if(record.actionType===binding.orderAction&&selectedAt===record.tick&&
+            (data.byteLength===11||data.byteLength===12)&&data[0]===binding.order&&
+            ((data[1]===4&&data.byteLength===11)||(data[1]===5&&data.byteLength===12))&&
+            data[6]===0&&bytes.getUint32(7,true)===binding.targetId){
+            return record.tick;
+        }
+    }
+}
