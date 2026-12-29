@@ -7,6 +7,7 @@ import re
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -109,10 +110,18 @@ class EvidenceContract(unittest.TestCase):
         self.put(app + "RA2")
         self.put(app + "WebDist/index.html")
         f = self.put(app + "Info.plist", plistlib.dumps({"CFBundleExecutable": "RA2", "CFBundleSupportedPlatforms": ["iPhoneSimulator"]}))
-        self.assertIn("Unsigned iOS simulator", m.build_summary("ios", self.root, SHA))
+        with mock.patch.object(m.subprocess, "check_output", return_value="arm64 x86_64\n") as lipo:
+            self.assertIn("Unsigned iOS simulator app, arm64+x86_64", m.build_summary("ios", self.root, SHA))
+            lipo.assert_called_once_with(["xcrun", "lipo", "-archs", str(self.root / app / "RA2")], text=True, timeout=15)
+        for wrong in ("x86_64\n", "arm64\n", "x86_64 arm64 arm64e\n", "arm64 arm64\n"):
+            with mock.patch.object(m.subprocess, "check_output", return_value=wrong):
+                with self.assertRaises(ValueError):
+                    m.outputs("ios", self.root)
         f.write_bytes(plistlib.dumps({"CFBundleExecutable": "RA2", "CFBundleSupportedPlatforms": ["iPhoneOS"]}))
-        with self.assertRaises(ValueError):
-            m.outputs("ios", self.root)
+        with mock.patch.object(m.subprocess, "check_output") as lipo:
+            with self.assertRaises(ValueError):
+                m.outputs("ios", self.root)
+            lipo.assert_not_called()
 
 
 class WorkflowContract(unittest.TestCase):
@@ -128,6 +137,13 @@ class WorkflowContract(unittest.TestCase):
         self.assertEqual(workflow.count("if: github.event.repository.private == false"), 4)
         self.assertEqual(workflow.count("uses: ./.github/actions/main-local-frontend"), 4)
         self.assertEqual(workflow.count(" -- --locked"), 3)
+        self.assertIn("macOS Apple Silicon (Intel cross-compile)", workflow)
+        self.assertIn('[[ "$(uname -m)" == x86_64 ]]', workflow)
+        self.assertIn('[[ "$(lipo -archs "$BINARY")" == "$ARCH" ]]', workflow)
+        self.assertNotRegex(workflow, r"(?m)^\s*runner: macos-15\s*$|^\s*runs-on: macos-15\s*$")
+        self.assertIn('ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO', workflow)
+        self.assertIn("-sdk iphonesimulator", workflow)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", workflow)
         self.assertIn("scripts/stamp-macos-release.py", workflow)
         self.assertLess(workflow.index("scripts/stamp-macos-release.py"), workflow.index("--bundles app,dmg -- --locked"))
         for token in ("windows-2025", "macos-15-intel", "macos-15", "ubuntu-22.04",

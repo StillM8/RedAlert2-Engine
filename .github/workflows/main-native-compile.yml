@@ -46,8 +46,10 @@ jobs:
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             kind: linux
-          - label: macOS Apple Silicon
-            runner: macos-15
+          - label: macOS Apple Silicon (Intel cross-compile)
+            # Standard ARM hosted jobs repeatedly failed to acquire a runner.
+            # Reuse the existing release workflow's standard Intel cross target.
+            runner: macos-15-intel
             target: aarch64-apple-darwin
             kind: macos
             arch: arm64
@@ -123,7 +125,7 @@ jobs:
           dpkg-deb --info "${debs[0]}" > /dev/null
           rpm -qip "${rpms[0]}" > /dev/null
           python3 scripts/main-native-evidence.py linux "$OUT"
-      - name: Check packaged macOS outputs and exact binary architecture
+      - name: Check packaged macOS outputs, Intel build host and exact target architecture
         if: matrix.kind == 'macos'
         shell: bash
         env:
@@ -137,7 +139,7 @@ jobs:
           [[ "${#apps[@]}" -eq 1 ]]
           codesign --verify --deep --strict "${apps[0]}"
           BINARY="${apps[0]}/Contents/MacOS/open-rts-engine-desktop"
-          [[ "$(uname -m)" == "$ARCH" ]]
+          [[ "$(uname -m)" == x86_64 ]]
           [[ "$(lipo -archs "$BINARY")" == "$ARCH" ]]
           python3 scripts/main-native-evidence.py macos "$OUT"
       - name: Confirm locked dependencies were unchanged
@@ -194,11 +196,13 @@ jobs:
           python3 scripts/main-native-evidence.py android android/app/build/outputs/apk/debug
 
   ios-simulator:
-    name: main / iOS Simulator (unsigned)
+    name: main / universal iOS Simulator (Intel compile, unsigned)
     if: github.event.repository.private == false
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
     env:
+      # The documented Intel macOS 15 image includes Xcode 16.4 and iOS 18.5 SDK.
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       RA2_APP_NAME: Open RTS Engine
       RA2_BUNDLE_ID: io.stillm8.rtsengine.ci
       RA2_TEAM_ID: ''
@@ -221,13 +225,18 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Build iOS Simulator app without signing
+      - name: Build universal iOS Simulator app without signing
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$(uname -m)" == x86_64 ]]
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-path
           xcodebuild -project ios/RA2.xcodeproj -scheme RA2 \
-            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -configuration Release -derivedDataPath "$RUNNER_TEMP/main-ios" \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Verify simulator app (not a device IPA)
+      - name: Verify both simulator executable slices (not a device IPA)
         run: python3 scripts/main-native-evidence.py ios "$RUNNER_TEMP/main-ios/Build/Products/Release-iphonesimulator"

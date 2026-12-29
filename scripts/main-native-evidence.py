@@ -8,6 +8,7 @@ import os
 import plistlib
 import stat
 import struct
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -115,6 +116,16 @@ def verify_pe_x64(path: Path) -> None:
         check(f.read(6) == b"PE\0\0\x64\x86", "Expected x64 portable PE executable")
 
 
+def verify_universal_ios_simulator(executable: Path) -> None:
+    regular(executable)
+    # The runner's CPU alone does not establish the cross-compiled slice.
+    arches = subprocess.check_output(
+        ["xcrun", "lipo", "-archs", str(executable)], text=True, timeout=15
+    ).split()
+    check(len(arches) == 2 and set(arches) == {"arm64", "x86_64"},
+          "Expected exactly arm64 and x86_64 iOS simulator executable slices")
+
+
 def outputs(kind: str, root: Path, expected_source_sha: str | None = None) -> list[tuple[str, Path, bool]]:
     directory(root)
     if kind == "web":
@@ -158,9 +169,9 @@ def outputs(kind: str, root: Path, expected_source_sha: str | None = None) -> li
         executable = info.get("CFBundleExecutable")
         check(isinstance(executable, str) and Path(executable).name == executable, "Invalid simulator executable")
         check("iPhoneSimulator" in info.get("CFBundleSupportedPlatforms", []), "Not an iOS simulator app")
-        regular(app / executable)
+        verify_universal_ios_simulator(app / executable)
         regular(app / "WebDist/index.html")
-        return [("Unsigned iOS simulator app (tree hash)", app, True)]
+        return [("Unsigned iOS simulator app, arm64+x86_64 (tree hash)", app, True)]
     raise ValueError("Unknown platform kind")
 
 
@@ -188,7 +199,7 @@ def main() -> int:
         with path.open("a", encoding="utf-8") as f:
             f.write(summary)
         print(summary)
-    except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
+    except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException, subprocess.SubprocessError) as exc:
         p.exit(1, f"Build evidence refused: {exc}\n")
     return 0
 
