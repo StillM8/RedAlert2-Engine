@@ -27,7 +27,10 @@ simulation is used. Match startup and the final browser cleanup are bounded;
 outer `timeout` also caps the whole private session. Allow up to 15 minutes
 for source/menu loading, real-time two-player production and paired checkpoints
 (on this cloud it may be materially slower). A memory or timeout failure is
-**not** an established gameplay failure or a passed multiplayer test.
+**not** an established gameplay failure or a passed multiplayer test. The
+harness emits individually verified host-map, host-relay and guest-map/relay
+metadata before allocating the next phase, so a safe abort retains those
+partial observations without claiming the complete dual-renderer result.
 
 ## Run
 

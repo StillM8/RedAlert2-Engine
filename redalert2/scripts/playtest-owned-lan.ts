@@ -108,6 +108,25 @@ async function selectMap(host:Page,name:string){
         return r?.isHost&&r.localMapFileReady&&g?.mapName.toLowerCase()===name.toLowerCase()&&g.mapOfficial===true&&g.maxSlots===2&&g.mapDigest&&g.mapSizeBytes>0;
     },name,BOOT);
 }
+/** Print truthful partial map/relay admission evidence before the next
+ * renderer/phase, so a memory abort never erases what genuinely succeeded. */
+async function resolvedMapPhase(page:Page,phase:string,name:string,expectedMapSha?:string){
+    await page.waitForFunction(name=>{
+        const d=(window as any).__ra2debug?.lan,r=d?.roomSnapshot,g=r?.roomState?.gameOpts;
+        return r?.localMapFileReady&&g?.mapOfficial===true&&g.mapName.toLowerCase()===name.toLowerCase()&&g.maxSlots===2;
+    },name,BOOT);
+    const receipt=await page.evaluate(async()=>{
+        const d=(window as any).__ra2debug,{meshSnapshot:mesh,roomSnapshot:r}=d.lan,s=r.roomState,g=s.gameOpts;
+        const file=d.mainMenuController.getCurrentScreen().roomSession.getResolvedMapFile();
+        if(!file || file.filename!==g.mapName || file.getSize()!==g.mapSizeBytes)throw Error('Locally resolved official map missing.');
+        const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',file.getBytes())),b=>b.toString(16).padStart(2,'0')).join('');
+        return {self:mesh.self.name,roomId:mesh.roomId,transport:mesh.transport,peers:mesh.directPeerCount,profileContent:s.contentIdentity,
+            map:g.mapName,official:g.mapOfficial,maxSlots:g.maxSlots,crc:g.mapDigest,size:g.mapSizeBytes,sha};
+    });
+    assert(receipt.sha&&receipt.crc&&receipt.profileContent&&receipt.official&&receipt.maxSlots===2);
+    if(expectedMapSha)assert.equal(receipt.sha,expectedMapSha,'Expected installed stock map differs before match load.');
+    console.log('Owned LAN partial verified phase',JSON.stringify({phase,...receipt}));return receipt;
+}
 async function relayConnect(page:Page,code:string){
     await sidebar(page,'Local Relay');
     await page.locator('[data-lan-input="relay-code"]').fill(code);
@@ -363,9 +382,15 @@ async function main(){
         }
         // Boot sequentially before creating a 2nd renderer, then reserve
         // capacity again before either live full-world renderer is started.
-        const host=await open(0);await selectMap(host,s.map);await relayConnect(host,relay.hostCode);
+        const host=await open(0);await selectMap(host,s.map);
+        const selected=await resolvedMapPhase(host,'host actual catalog/map selected',s.map,s.expectedMapSha);
+        await relayConnect(host,relay!.hostCode);
+        const hosted=await resolvedMapPhase(host,'host actual relay admitted',s.map,s.expectedMapSha);
+        assert.equal(selected.sha,hosted.sha);assert.equal(hosted.transport,'relay');
         requireMemory('host prepared before guest renderer',SECOND_MIB);
-        const guest=await open(1);await relayConnect(guest,relay.guestCode);
+        const guest=await open(1);await relayConnect(guest,relay!.guestCode);
+        const joined=await resolvedMapPhase(guest,'guest actual relay and local official map verified',s.map,s.expectedMapSha);
+        assert.equal(joined.transport,'relay');assert.equal(joined.roomId,hosted.roomId);assert.equal(joined.sha,hosted.sha);assert.equal(joined.profileContent,hosted.profileContent);
         const pages=[host,guest],admission=await sessionOptions(host,guest);
         if(s.expectedMapSha)assert.equal(admission.mapSha,s.expectedMapSha,'Installed stock map differs from expected owned map SHA-256 before match load.');
         console.log('Owned LAN real room',JSON.stringify(admission));
