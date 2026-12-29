@@ -41,7 +41,9 @@ so that a mismatch is caught before a release job fails. It checks that:
 
 - the version in `redalert2/src-tauri/tauri.conf.json` agrees with
   `redalert2/src-tauri/Cargo.toml` and `redalert2/src/version.ts`;
-- the tag scheme accepts that version;
+- the tag scheme accepts that version, and the exact-source release policy
+  rejects mismatched or ambiguous live tags using local Git refs and mocked
+  GitHub commands;
 - the artifact names the checksum job requires are the ones the packaging
   jobs produce;
 - every CI artifact upload matches the download pattern the checksum and
@@ -60,7 +62,7 @@ It runs in CI as the `ci / release-contract` job.
   `redalert2/src-tauri/Cargo.toml`, `redalert2/src/version.ts`,
   `redalert2/package.json`, the Android `versionName` fallback and the iOS
   `CFBundleShortVersionString` aligned with it.
-- For a published release, the complete production signing secret set below.
+- For publication with production signatures, the complete platform signing secret set below.
   Store secrets in GitHub Actions; never put certificate material or passwords
   in the repository or workflow inputs.
 
@@ -85,8 +87,22 @@ matches `tauri.conf.json`, or manually dispatch the workflow with publishing
 enabled. A manual publish uses `engine-v<version>` as its release tag. Versions
 containing a prerelease suffix (for example `-beta.1`) are marked as
 prereleases; the manual prerelease input applies to non-prerelease versions.
-The workflow creates the release if it does not exist and updates it if the
-tag already has a release.
+The publish path requires the live tag to dereference to the exact resolved
+build commit (including annotated tags). If the version's tag already points to
+an older or different commit, publication fails before release edits or asset
+uploads; advance the engine version for a new source, rather than retagging an
+existing release. A same-source rerun may update that release. A missing tag
+can be created at the exact source only when no release record already uses it.
+The workflow preflights the tag before packaging and rechecks it at release
+creation/edit/upload, serializes publication jobs, and verifies the downloaded
+asset set against the SHA-256 manifest before writing. The write-access
+publisher runs the policy from the workflow-definition commit rather than
+executing a caller-selected build checkout.
+
+Do not move or delete release tags concurrently with publication: live checks
+reduce the race window but are not a remote transaction against unrelated
+maintainer edits. A nonpublishing validation build can reuse a version for
+testing without making a tag or release change.
 
 Do not start a publication run until the version, signing credentials, and
 release notes/asset naming have been reviewed. A validation build is the safe
@@ -94,13 +110,16 @@ path for packaging checks without release publication.
 
 ## Signing configuration
 
-For a validation build, the Android APK is signed with a temporary
-development keystore generated during the workflow, macOS is ad-hoc signed,
-and Windows artifacts are unsigned. These outputs are not suitable for the
-production update/signing line.
+When release signing secrets are absent, the Android APK is signed with a
+temporary development keystore generated during the workflow, macOS uses
+ad-hoc signing, and Windows artifacts are unsigned. These outputs are not
+suitable for the production update/signing line. A validation build can also
+exercise configured production-signing tools, without publishing.
 
-When publishing, all secrets for a platform are required together; the
-workflow fails if a partial set is configured or if the full set is missing:
+All secrets for a platform are required together; a partial set always fails.
+Manual publication without the full set requires the explicit
+`allow_unsigned` option, while tag-triggered publication allows development
+builds. The documented secret names are:
 
 | Platform | GitHub Actions secrets |
 | --- | --- |
@@ -111,7 +130,13 @@ workflow fails if a partial set is configured or if the full set is missing:
 The macOS certificate is expected to be a Developer ID Application
 certificate exported as PKCS#12. The Windows certificate must support
 Authenticode signing with `signtool.exe`. The workflow does not notarize
-macOS artifacts.
+macOS artifacts. Signing verification is platform-specific: the APK signature
+is checked, Windows Authenticode is checked in production mode, and Mac app
+code signatures are checked with the expected Developer ID authority in
+production mode. Linux package signatures and macOS notarization are not
+established. The release notes do not infer a production signature from
+secret presence or claim every artifact is signed. Check the actual platform
+verification results; checksums establish byte integrity, not publisher identity.
 
 ## Output contract
 

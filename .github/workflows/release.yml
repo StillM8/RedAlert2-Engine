@@ -19,7 +19,7 @@ on:
         type: boolean
         default: true
       allow_unsigned:
-        description: Publish a release without the platform signing secrets. The artifacts are not signed, so the operating system will warn about them.
+        description: Allow publication without all production signing secrets. Development or unverified signatures may trigger operating-system warnings.
         required: false
         type: boolean
         default: false
@@ -33,7 +33,8 @@ permissions:
 
 concurrency:
   group: ra2-all-platforms-${{ github.event_name == 'workflow_dispatch' && inputs.source_ref || github.ref }}
-  cancel-in-progress: true
+  # Never interrupt a running publication when another dispatch is queued.
+  cancel-in-progress: false
 
 env:
   BUN_VERSION: "1.3.10"
@@ -85,10 +86,11 @@ jobs:
             [[ "$VERSION" == *-* ]] && PRERELEASE=true
           fi
 
-          # A tag push publishes the release. Without the signing secrets the
-          # platform builds cannot sign, so a tagged release is published
-          # unsigned unless the caller asked for a signed one and supplied
-          # the secrets. The release notes say which it is.
+          # A tag push publishes the release, allowing platform development
+          # builds when production signing is not configured. A manually
+          # published release requires signing secrets unless opted out.
+          # Actual platform verification, not secret presence, determines
+          # which signatures are established.
           ALLOW_UNSIGNED="false"
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
             ALLOW_UNSIGNED="true"
@@ -104,6 +106,23 @@ jobs:
             echo "publish_release=$PUBLISH_RELEASE"
             echo "allow_unsigned=$ALLOW_UNSIGNED"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Check out trusted release policy
+        if: steps.release.outputs.publish_release == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-policy
+
+      - name: Preflight existing release tag
+        if: steps.release.outputs.publish_release == 'true'
+        working-directory: release-policy
+        env:
+          PUBLISH_RELEASE: ${{ steps.release.outputs.publish_release }}
+          TAG: ${{ steps.release.outputs.tag }}
+          SOURCE_SHA: ${{ steps.release.outputs.source_sha }}
+          RELEASE_POLICY_SHA: ${{ github.workflow_sha }}
+        run: python3 scripts/release-publish.py check
 
   validate:
     name: Validate once + build frontend once
@@ -746,55 +765,32 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    # Different source_ref values can resolve to the same release tag.
+    # Serialize publication itself to avoid concurrently replacing assets.
+    concurrency:
+      group: ra2-release-publication
+      cancel-in-progress: false
     steps:
+      - name: Check out trusted release policy
+        uses: actions/checkout@v5
+        with:
+          # Do not execute code from an arbitrary requested source with the
+          # release job's contents-write token.
+          ref: ${{ github.workflow_sha }}
+
       - uses: actions/download-artifact@v5
         with:
           pattern: openrts-*
           path: release-assets
           merge-multiple: true
 
-      - name: Publish release assets
-        shell: bash
+      - name: Verify source tag and publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_RELEASE: ${{ needs.prepare.outputs.publish_release }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-          ALLOW_UNSIGNED: ${{ needs.prepare.outputs.allow_unsigned }}
-        run: |
-          set -euo pipefail
-          NOTES="$RUNNER_TEMP/notes.md"
-          cat > "$NOTES" <<'NOTES'
-          Open RTS Engine build — a cross-platform engine for user-provided Red Alert 2, Yuri's Revenge and compatible mod content.
-
-          Includes Android APK, Windows portable/setup EXEs, Linux AppImage/DEB/RPM/portable archive, Intel and Apple Silicon macOS DMGs/app zips, and SHA-256 checksums.
-          NOTES
-
-          # The notes say whether the artifacts are signed, because an
-          # unsigned build makes the operating system warn about it and the
-          # player should know why.
-          SIGNED=false
-          if [[ -n "${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}" && -n "${{ secrets.MACOS_SIGNING_CERTIFICATE_BASE64 }}" && -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]]; then
-            SIGNED=true
-          fi
-          if [[ "$SIGNED" == "true" ]]; then
-            printf '\nThe platform artifacts are signed. The SHA-256 checksums are published alongside them.\n' >> "$NOTES"
-          else
-            printf '\n**The platform artifacts in this build are not signed.** The operating system will warn about them, because it cannot confirm who produced them. The SHA-256 checksums are published alongside them so the download can still be verified.\n' >> "$NOTES"
-          fi
-
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            args=(release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Open RTS Engine $VERSION" --notes-file "$NOTES")
-            [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
-            gh "${args[@]}"
-          else
-            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Open RTS Engine $VERSION" --notes-file "$NOTES")
-            [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
-            gh "${args[@]}"
-          fi
-
-          # Only the release artifacts are published; the sidecar files the
-          # platform tools leave behind are not part of the release.
-          mapfile -d '' ASSETS < <(find release-assets -maxdepth 1 -type f ! -name "*.idsig" -print0 | sort -z)
-          gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          RELEASE_POLICY_SHA: ${{ github.workflow_sha }}
+        run: python3 scripts/release-publish.py publish

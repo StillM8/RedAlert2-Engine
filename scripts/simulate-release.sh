@@ -72,10 +72,18 @@ if grep -q 'allow_unsigned' "$ROOT/.github/workflows/release.yml"; then
 else
     bad "the release workflow has no way to publish an unsigned release"
 fi
-if grep -q 'are not signed' "$ROOT/.github/workflows/release.yml"; then
-    ok "the release notes state whether the artifacts are signed"
+if grep -q 'do not establish production signing for every artifact' "$ROOT/scripts/release-publish.py"; then
+    ok "release notes qualify signing evidence rather than infer it from secrets"
 else
-    bad "the release notes do not state whether the artifacts are signed"
+    bad "release notes lack an explicit signing-evidence boundary"
+fi
+
+# Exercise the exact write boundary using local Git refs and a fake gh.
+if python3 -m unittest discover -s "$ROOT/scripts/tests" -p 'test_release_publish.py' >/dev/null 2>&1; then
+    ok "release publication rejects stale/mismatched tags without writing"
+else
+    bad "release publication safety contract tests failed"
+    python3 -m unittest discover -s "$ROOT/scripts/tests" -p 'test_release_publish.py' -v || true
 fi
 
 # The artifact names the checksum job requires.
