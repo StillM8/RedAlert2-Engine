@@ -120,3 +120,77 @@ ordinary setup chooser with an intentionally incomplete authored folder, then
 restarts server and persistent browser profile to verify stable origin-private
 storage. No retail installation, real AI match, physical LAN, Windows/mac
 native execution or full mod compatibility is established by this check.
+
+### Actual owned stock operator acceptance, exact delivered portable package
+
+A separate opt-in browser qualification now exercises the actual packaged
+launcher and its production application, not a Vite server, served-archive
+shortcut, or direct VFS injection. It requires a lawful local stock RA2 source,
+the extracted **identical** engine-only ZIP, Node 24 for the browser driver,
+and the existing Bun runtime for the source MIX parser. Nothing is downloaded.
+
+```sh
+# With the engine-only package extracted and its published checksum verified:
+cd redalert2
+RA2_PROTOTYPE_DIR=/path/to/extracted/package \
+RA2_EXPECTED_PROTOTYPE_SHA=e23ae0ef5d381b55717b47aa35aef1623e8c8a80 \
+RA2_OWNED_STOCK_DIR=/path/to/your/owned/RA2 \
+RA2_CHROMIUM=/path/to/chromium \
+node scripts/qualify-prototype-owned-stock.ts
+```
+
+The test makes a private disposable folder containing only the unmodified
+owned `language.mix`, `multi.mix`, `ra2.mix`, `maps01.mix`, and `maps02.mix`.
+It excludes unrelated/YR files, standalone soundtrack/media, native binaries,
+and native launch configuration. It uses the real **Select folder...** button
+and ordinary browser directory-input fallback (`webkitdirectory`) to select
+that folder. This is the standard browser input route, not a successful test
+of every platform-native folder picker. No owner content is sent to the
+static launcher or exported to a deliverable. The persistent browser profile
+and staged folder are private and removed on completion.
+
+**Observed 29 December 2026:** exact delivered source `e23ae0e`, 273 packaged
+checksum entries verified before and after, actual portable `serve.mjs` and
+production bundle unmodified. Node 24/headless desktop Chromium completed
+with exit code 0:
+
+- Actual folder import completed, the normal retail MIX integrity checks
+  passed, and the production Home was displayed. All five exact archive
+  lengths were present in private OPFS, including the 281,888,480-byte
+  original `ra2.mix`. The real `mp21s2.map` member in persisted `multi.mix`
+  was 181,287 bytes and matched the SHA-256 of the same original member
+  in the owner's source. The full fingerprint and raw files remain private.
+- Closed the actual persistent browser and launcher, then restarted them
+  at the same loopback origin and browser profile. The production Home
+  returned without a second folder picker, retail integrity passed again,
+  and all five persisted archive lengths and exact original map-member
+  identity matched the first successful import.
+- The actual installed Standard map catalog offered `mp21s2.map`. The
+  ordinary production lobby selected it with the exact corresponding
+  CRC/byte length, Americans vs Russian AI, 10,000 credits and MCV-only
+  start. The live stock RA2 profile/engine, world and country matched,
+  with 400 initial observed world objects and the owned `AMCV` HP 1000.
+- Actual ordinary local Select+Move record tick 160, original MCV from
+  (67,81) to (65,79); reached destination tick 293, HP still 1000.
+  Exact ordinary Select+DeploySelected record tick 293, the same actor
+  morphed through the actual ObjectMorph event at tick 313 into the
+  live `GACNST` construction yard, HP 1000, BuildingType factory.
+  These are ordinary recorded production game actions, not injected state.
+- Both browser instances were isolated secure loopback sessions, with no
+  attempted off-origin requests, WebSockets, uncaught page errors or
+  unexpected dialogs. Test-only pre-init instance/source and browser API
+  seams suppressed actual music/audio playback, and the original nested
+  RA2 menu Bink file that the normal importer stored privately was blocked
+  at playback read before decoding; no soundtrack files were accessed by
+  the music player, no media was decoded/played, and no private media was
+  exported. The packaged application and required original archives were
+  not altered for these presentation-only test seams.
+
+This qualifies the exact delivered desktop browser operator path for the
+selected actual stock RA2 installation subset, cold content persistence,
+original named match admission, ordinary MCV movement/deployment. It does not
+qualify a full AI match/outcome, original soundtrack, all maps or content
+configurations, full CnCNet folder/stock-client interoperability, actual
+physical separate-device LAN, installed mobile/native shells, or YR/MO
+interactive import. The delivered manifest remains unchanged; this is
+narrower than full retail gameplay qualification.
