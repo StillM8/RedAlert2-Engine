@@ -85,6 +85,10 @@ try {
     await page.waitForFunction(() => !(document.querySelector('main button') as HTMLButtonElement)?.disabled);
     assert.match(await page.getByRole('status').innerText(), /expected 3 bytes/);
     await choose.tap(); await reply({success:false,error:'Selected folder is unavailable'});
+    // The bridge callback resolves the picker promise; React commits the
+    // resulting message and enabled controls asynchronously.
+    await page.getByRole('status').filter({hasText:/^Selected folder is unavailable$/}).waitFor();
+    await page.waitForFunction(() => !(document.querySelector('main button') as HTMLButtonElement)?.disabled);
     assert.equal(await page.getByRole('status').innerText(),'Selected folder is unavailable');
 
     // Restore the previous generation with the same expected file sizes. A
