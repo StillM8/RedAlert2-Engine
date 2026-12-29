@@ -44,7 +44,12 @@ animation/facing and complex authored forms outside the bounded
 candidate.
 
 The private pair-key set augments the existing selected type names.
-It cannot collide with authored GroupAs or factory-category keys;
+It is enabled only for the actual local nondefeated human player,
+and both pair seeds and newly matched members must pass the existing
+live selection gate. In particular, an undelivered reciprocal vehicle
+must not prevent the immediate on-map fallback by masquerading as an
+addable on-screen alias. Existing same-type matches retain their old
+iteration and eligibility path. It cannot collide with authored GroupAs or factory-category keys;
 the ordinary matches, insertion order, screen-to-map progression,
 ownership and pre-existing concrete selection checks are unchanged.
 Foreign inspection and observer selection never enable the new pair
@@ -62,9 +67,17 @@ from the genuine red baseline. The actual T command uses the shipping
 KeyBinds, KeyboardHandler, SelectByTypeCmd, UnitSelectionHandler,
 world ownership and action codec. Explicit viewport results and
 keyboard-event ports are fixture adapters, not a native raster or
-full DOM shell. The desired test result is eighteen passed tests
+full DOM shell. The desired test result is the original eighteen passed tests
 (first/second reciprocal seed and real replacement now linked,
-all controls unchanged). Existing selection and true-conversion
+all controls unchanged). Independent review identified the
+additional held reciprocal delivery boundary, and the separate
+test-only prior-unguarded candidate bd2b8d1219672f8f92c526d715fd8d664b4c280f
+(tree b1ca5d71d83044d843b25173786ef207a1edd93f) records it as an
+UNRUN desired red: actual paid factory delivery, existing eligibility,
+immediate on-map fallback, later true footprint exit and normal
+delivered-member selection. It must witness its own baseline before
+a green claim. Both fixture files together require nineteen passing
+tests. Existing selection and true-conversion
 regressions, canonical marked-LAN unselected selection identities,
 and both declared frontend TypeScript configurations must pass
 before claiming the bounded correction. No native executable,
