@@ -37,6 +37,8 @@ function oneOverlayPack(base:number,value:number){
 }
 export interface PaidHarvestScenarioOptions {
  viewer?:boolean;
+ // Test-only additional authored map bodies for the combined refusal probe.
+ jointNeutralGarrison?:boolean;
  onEarlyRejection?:(receipt:{before:unknown;after:unknown;calls:{world:number;extension:number}})=>void;
 }
 export function paidHarvestScenario(resume?:Replay,mode:'ordinary'|'gem'|'no-refinery'|'chrono'|'partial'|'storage'|'purifier'|'multidock'|'multiple-miners'='ordinary',limit?:number,options:PaidHarvestScenarioOptions={}){
@@ -114,6 +116,64 @@ ${ov.map((name,i)=>`${102+i}=${name}`).join('\n')}
 ${gv.map((name,i)=>`${27+i}=${name}`).join('\n')}
 ${[...ov,...gv].map(name=>`[${name}]\nTiberium=yes\nLand=Tiberium`).join('\n')}`));
  ar.mergeWith(new IniFile(`[SHOP]\nFoundation=1x1\n[REFIMAGE]\nFoundation=4x3\nDockingOffset0=256,0,0\n${mode==='multidock'?"DockingOffset1=0,0,0":""}\n[MINER]\nVoxel=yes\n${[...ov,...gv].map(name=>`[${name}]`).join('\n')}`));
+ if(options.jointNeutralGarrison){
+  if(mode!=="ordinary"||limit!==-1)throw Error("Joint authored fixture requires ordinary unlimited paid miner");
+  // Same ordinary E1/neutral three-slot host authored rules as the independent
+  // garrison fixture. No live object creation, movement, ownership or task injection.
+  cfg.mergeWith(new IniFile(`[BuildingTypes]
+3=SHELTER
+[SHELTER]
+Strength=1000
+Armor=steel
+Owner=Indigo,Ochre
+CanBeOccupied=yes
+MaxNumberOccupants=3
+Sight=8
+TechLevel=-1
+CanPassiveAquire=no
+CanRetaliate=no
+[InfantryTypes]
+1=E1
+[E1]
+Strength=100
+Armor=steel
+Speed=4
+Sight=10
+Owner=Indigo,Ochre
+MovementZone=Infantry
+Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
+Occupier=yes
+Primary=PatrolShot
+OccupyWeapon=UrbanShot
+Trainable=yes
+Cost=100
+TechLevel=-1
+CanPassiveAquire=no
+CanRetaliate=no
+[PatrolShot]
+Damage=10
+Range=4
+ROF=65
+Speed=100
+Projectile=Flash
+Warhead=UrbanWH
+[UrbanShot]
+Damage=20
+Range=4
+ROF=65
+Speed=100
+Projectile=Flash
+Warhead=UrbanWH
+[Flash]
+Inviso=yes
+AG=yes
+[Warheads]
+60=UrbanWH
+[UrbanWH]
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+PreventScatter=yes`));
+  ar.mergeWith(new IniFile("[SHELTER]\nFoundation=1x1\n[E1]\n"));
+ }
  const map=new MapFile().fromString(`[Basic]
 Name=Authored paid harvester checkpoint
 MultiplayerOnly=yes
@@ -134,7 +194,7 @@ Theater=SNOW
 1=Amber,DEPOT,256,36,35,0,None,0,0,1,Guard,0,0,0,0,0
 2=Blue,DEPOT,256,25,25,0,None,0,0,1,Guard,0,0,0,0,0
 3=Blue,SHOP,256,30,23,0,None,0,0,1,Guard,0,0,0,0,0
-${mode==='multiple-miners'?"[Units]\n0=Blue,MINER,256,31,30,0,Guard,None,0,0,0,0,0":""}`);
+${mode==='multiple-miners'?"[Units]\n0=Blue,MINER,256,31,30,0,Guard,None,0,0,0,0,0":""}${options.jointNeutralGarrison?"4=Civilian,SHELTER,256,23,22,0,None,0,0,1,Guard,0,0,0,0,0\n[Infantry]\n0=Blue,E1,256,21,25,1,Guard,0,None,0,0,0,0,0":""}`);
  const terrain={getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
  const modes=new GameModes(new IniFile('[Battle]\n0=Battle,Harvest,fixture.ini,standard,yes'),()=>cfg);
  const humanPlayers=['Blue','Amber'].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
