@@ -6,7 +6,8 @@ import { art, rules, solidOverlayPack } from "./AuthoredRelayContent";
 import { startAuthoredNpatchSkirmish } from "./AuthoredNpatchSkirmish";
 
 export type SimpleDeployDirCase = "omitted" | "direction-no-animation" |
-    "direction-empty-animation" | "direction-animation" | "direction-land-control";
+    "direction-empty-animation" | "direction-animation" | "direction-land-control" |
+    "phobos-selected" | "npatch-selected";
 
 /** A stationary, map-authored ordinary ground vehicle. DeploySelected enters
  * the actual solo order queue; no direction, task, deploy or clock injection.
@@ -61,14 +62,15 @@ Theater=SNOW
 1=Amber,DEPOT,256,27,22,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
 0=Blue,TURNPROBE,256,22,22,64,Guard,None,0,0,0,0,0,0`);
-    const { game, local, actions, turns } = startAuthoredNpatchSkirmish(config, map, "none", graphics, false, "none");
+    const { game, local, actions, turns } = startAuthoredNpatchSkirmish(config, map, mode==="npatch-selected" ? "extended-169" : "none", graphics, false,
+        mode==="phobos-selected" ? "0.4.0.2" : "none");
     try {
         const unit = local.getOwnedObjects(true).find(o => o.name === "TURNPROBE") as any;
         if (!unit || !unit.deployerTrait || !unit.isVehicle() || unit.transportTrait || unit.rules.deploysInto) {
             throw Error("Ordinary vehicle fixture mismatch");
         }
         const step = () => turns.doGameTurn(game.currentTick * turns.getTurnMillis());
-        let events: Array<{id: number; tick: number; type: string; facing: number}> = [];
+        const events: Array<{id: number; tick: number; type: string; facing: number}> = [];
         const denials: number[] = [];
         game.events.subscribe(EventType.UnitDeployUndeploy, (e: any) => {
             if (e.unit !== unit) return;

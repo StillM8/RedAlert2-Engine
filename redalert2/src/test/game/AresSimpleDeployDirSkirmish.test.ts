@@ -3,6 +3,7 @@ import { runAresSimpleDeployDir, type SimpleDeployDirCase } from "../helpers/Are
 
 const cases: readonly SimpleDeployDirCase[] = [
     "omitted", "direction-no-animation", "direction-empty-animation", "direction-animation", "direction-land-control",
+    "phobos-selected", "npatch-selected",
 ];
 for (const mode of cases) test("ordinary Ares simple deploy direction: "+mode, () => {
     const result = runAresSimpleDeployDir(mode);
@@ -19,7 +20,7 @@ for (const mode of cases) test("ordinary Ares simple deploy direction: "+mode, (
     // The animation-authored and DeployToLand-tagged controls retain the
     // existing engine's direction semantics; the latter is a ground tag
     // control, NOT a landing or native animation qualification.
-    const expected = mode==="direction-animation" || mode==="direction-land-control" ? 0 : before.direction;
+    const expected = ["direction-animation","direction-land-control","phobos-selected","npatch-selected"].includes(mode) ? 0 : before.direction;
     expect([events[0].facing,deployed.direction,events[1].facing,undeployed.direction])
         .toEqual([expected,expected,expected,expected]);
     expect(runAresSimpleDeployDir(mode)).toEqual(result);
