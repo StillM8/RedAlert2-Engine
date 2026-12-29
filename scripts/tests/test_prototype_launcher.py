@@ -123,6 +123,22 @@ class PrototypeLauncherTest(unittest.TestCase):
 
 
 class PrototypeAssetPolicyTest(unittest.TestCase):
+    def test_combined_mo_operator_cold_reopen_keeps_import_and_exact_origin(self):
+        # Pure generated-text qualification: no owner installation or browser.
+        # Both regular LAN and explicit offline staging should explain the
+        # observed first-Home profile resolution boundary in the output ZIP.
+        for include_lan in (True, False):
+            with self.subTest(include_lan=include_lan):
+                readme = " ".join(package.readme("a"*40, "0.1.0-beta.14", include_lan).split())
+                self.assertIn("Exact source: " + "a"*40, readme)
+                self.assertIn("first Home may still show stock RA2", readme)
+                self.assertIn("close the browser session and stop the launcher with Ctrl+C", readme)
+                self.assertIn("reopen the same launcher URL (same hostname and port) in the same browser profile", readme)
+                self.assertIn("Do not clear site data or select the folder again", readme)
+                self.assertIn("automatic detection can select Mental Omega from the installed files", readme)
+                self.assertIn("Profile recognition is not a gameplay-parity guarantee", readme)
+                self.assertIn("It contains no original RA2/YR/Mental Omega game installation or music", readme)
+
     def test_compiled_identity_must_match_source_exclusively(self):
         with TemporaryDirectory() as tmp:
             dist=Path(tmp);assets=dist / "assets";assets.mkdir();js=assets / "engine.js"

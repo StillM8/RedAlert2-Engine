@@ -64,9 +64,18 @@ claimed by this prototype's local browser acceptance.
 3. Locally import each player's own complete game folder via **Select
    folder...**. The root must have `ra2.mix`, `language.mix`, `multi.mix`;
    YR additionally needs `ra2md.mix`, `langmd.mix`, `multimd.mix` and the
-   remaining installed content. For MO use an already-patched YR+MO folder,
-   or after importing YR use **Mods → Import...** with one complete local
-   mod archive, then select that installed row and **Load**. The browser
+   remaining installed content. For MO use an already-patched YR+MO folder.
+   After that complete folder finishes importing, the first Home may still
+   show stock RA2 because startup profile selection preceded import. Close
+   the browser session, stop the launcher with Ctrl+C, and restart the same
+   launcher at the same URL (hostname and port) in the same browser profile;
+   automatic detection can select the installed Mental Omega profile from
+   persisted data. Do not clear site data or select the folder again merely
+   because the first Home remained stock. Check the installed profile before
+   playing. The exact original folder acceptance below observed this route;
+   it does not guarantee complete MO gameplay or every installation.
+   Alternatively, after importing YR, use **Mods → Import...** with one complete
+   local mod archive, then select that installed row and **Load**. The browser
    picker is single-file, not a multi-archive base/patch importer; use the
    owner's own complete patched data, never publicly distribute it. Choose
    matching installed profile/mod on both machines. Wait for all imports and
