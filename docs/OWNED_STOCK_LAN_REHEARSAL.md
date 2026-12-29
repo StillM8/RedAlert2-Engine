@@ -84,9 +84,11 @@ claim any completed production. For a separate optional one-plant follow-on,
 set `PLAYTEST_LAN_SCOPE=movement-plant`: it first records the movement/common
 checkpoint proof, returns the original MCVs, deploys them normally and attempts
 one actual paid power plant per player (420-second paid-ready wall-time) plus
-placement and a subsequent common checkpoint. This scope has a 20-minute
-internal cap; use `timeout --kill-after=20s 22m ...` instead of the shorter
-outer cap. If that phase times out, the earlier actual movement/checkpoint
+placement, active ready power output, consumed paid queue and a subsequent
+common checkpoint. It records exact return/deploy/queue/placement wire bytes
+and owned purchase value. The complete scope retains the 15-minute internal
+cap and normal `timeout --kill-after=20s 17m ...` outer cap above. If the phase
+times out, the earlier actual movement/checkpoint
 receipt remains valid and the optional plant is explicitly incomplete; no
 simulation failure is inferred from wall-clock time alone.
 

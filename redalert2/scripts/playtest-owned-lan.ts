@@ -17,6 +17,7 @@ import { OrderType } from '../src/game/order/OrderType';
 import { ActionType } from '../src/game/action/ActionType';
 import { UpdateType } from '../src/game/action/UpdateQueueAction';
 import { QueueStatus } from '../src/game/player/production/ProductionQueue';
+import { BuildStatus } from '../src/game/gameobject/BuildStatus';
 import { EventType } from '../src/game/event/EventType';
 import { GameStatus } from '../src/game/Game';
 
@@ -276,14 +277,28 @@ async function waitLive(page:Page,name:string){
     },{name,building:ObjectType.Building,vehicle:ObjectType.Vehicle});
 }
 async function deploy(page:Page,mcvId:number){
-    await page.evaluate(({id,order})=>(window as any).__ra2debug.actionsApi.orderUnits([id],order),{id:mcvId,order:OrderType.DeploySelected});
-    const yard=await page.waitForFunction(()=>{
+    const before=await page.evaluate(({id,order})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id),worker=g.getConstructionWorker(p);
+        if(!u?.isSpawned||u.isDestroyed||u.owner!==p||!u.unitOrderTrait?.isIdle()||u.rules.deploysInto?.toUpperCase()!=='GACNST')throw Error('Expected ordinary idle owned MCV before deploy.');
+        const waypoint=u.moveTrait.currentWaypoint,tile=waypoint?.tile??u.tile;
+        if(waypoint?.onBridge||!worker.canPlaceAt(u.rules.deploysInto,tile,{ignoreObjects:[u],ignoreAdjacent:true}))throw Error('Returned MCV cannot legally deploy at this location.');
+        const before={playerId:g.getPlayerNumber(p),tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,ids:p.getOwnedObjects().map((o:any)=>o.id),mcvId:id,from:[u.tile.rx,u.tile.ry]};
+        d.actionsApi.orderUnits([id],order);return before;
+    },{id:mcvId,order:OrderType.DeploySelected});
+    const yard=await page.waitForFunction(({before,selection,order,deploy,ready})=>{
         const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
         if(!g||p.defeated)throw Error('Owned MCV lost before yard.');
-        const o=p.getOwnedObjects().find((v:any)=>v.name==='GACNST'&&v.isSpawned&&!v.isDestroyed);
-        return o?{id:o.id,tick:g.currentTick}:false;
-    },undefined,WAIT);
-    return await yard.jsonValue();
+        const o=p.getOwnedObjects().find((v:any)=>v.name==='GACNST'&&v.isSpawned&&!v.isDestroyed&&!before.ids.includes(v.id));
+        if(!o||o.buildStatus!==ready)return false;
+        if(p.getOwnedObjects().some((v:any)=>v.id===before.mcvId&&v.isSpawned&&!v.isDestroyed))throw Error('Deploy left the original MCV live beside the yard.');
+        const rows=d.gameScreen.replay.actionRecords.slice(before.actions).filter((r:any)=>r.playerId===before.playerId);
+        const selected=rows.find((r:any)=>r.actionType===selection&&r.data.byteLength===4&&new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength).getUint32(0,true)===before.mcvId);
+        const command=rows.find((r:any)=>r.actionType===order&&r.tick===selected?.tick&&r.data.byteLength===2&&r.data[0]===deploy&&r.data[1]===0);
+        if(!selected||!command)throw Error('Spawned yard lacks its exact ordinary MCV selection/deploy wire.');
+        const wire=(r:any)=>({tick:r.tick,playerId:r.playerId,actionType:r.actionType,data:[...r.data]});
+        return {id:o.id,tick:g.currentTick,playerId:before.playerId,mcvId:before.mcvId,from:before.from,yardAt:[o.tile.rx,o.tile.ry],wire:[wire(selected),wire(command)]};
+    },{before,selection:ActionType.SelectUnits,order:ActionType.OrderUnits,deploy:OrderType.DeploySelected,ready:BuildStatus.Ready},SLOW_PHASE);
+    const receipt=await yard.jsonValue();console.log('Owned LAN genuine MCV deploy and ready yard',JSON.stringify(receipt));return receipt;
 }
 async function paidInfantry(page:Page){
     const name='E1',type=ObjectType.Infantry;
@@ -358,7 +373,7 @@ async function paidOnePlant(page:Page,yardId:number){
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,r=g.rules.getObject(name,building),q=p.production.getQueueForObject(r);
         if(p.defeated)throw Error('Player lost before plant offer');
         if(!p.production.isAvailableForProduction(r)||!d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t:any)=>t.items).some((i:any)=>!i.disabled&&i.target?.rules?.name===name))return false;
-        return {tick:g.currentTick,cost:r.cost,credits:p.credits,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type,ids:p.getOwnedObjects().map((o:any)=>o.id)};
+        return {tick:g.currentTick,cost:r.cost,credits:p.credits,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type,ids:p.getOwnedObjects().map((o:any)=>o.id),built:p.getUnitsBuilt(building),power:d.gameScreen.playerUi.sidebarModel.powerGenerated};
     },{name,building:ObjectType.Building},WAIT),before=await beforeHandle.jsonValue();
     await clickCameo(page,name);
     await page.waitForFunction(({name,building,before,action})=>{
@@ -370,7 +385,9 @@ async function paidOnePlant(page:Page,yardId:number){
         const file='/src/test/helpers/OwnedQueueAdmissionEvidence.ts',{findOwnedQueueAdmissionTick}=await import(file);
         const tick=findOwnedQueueAdmissionTick(d.gameScreen.replay.actionRecords.slice(before.actions),{playerId:before.playerId,minimumTick:before.tick,actionType:action,queueType:before.queueType,updateType:add,technoIndex:before.technoIndex,objectType:before.objectType,quantity:1});
         if(tick===undefined||q.getFirst()?.rules?.name!==name)throw Error('Missing exact owned stock plant queue command.');
-        return {tick,playerId:before.playerId,price:q.getFirst().creditsEach};
+        const record=d.gameScreen.replay.actionRecords.slice(before.actions).find((r:any)=>findOwnedQueueAdmissionTick([r],{playerId:before.playerId,minimumTick:before.tick,actionType:action,queueType:before.queueType,updateType:add,technoIndex:before.technoIndex,objectType:before.objectType,quantity:1})===tick);
+        if(!record)throw Error('Missing exact paid queue replay bytes.');
+        return {tick,playerId:before.playerId,price:q.getFirst().creditsEach,wire:{tick:record.tick,playerId:record.playerId,actionType:record.actionType,data:[...record.data]}};
     },{name,before,building:ObjectType.Building,action:ActionType.UpdateQueue,add:UpdateType.Add});
     console.log('Owned LAN exact optional plant queue admitted',JSON.stringify(admitted));
     let ready;
@@ -385,18 +402,27 @@ async function paidOnePlant(page:Page,yardId:number){
         const observed=await page.evaluate(({name,building})=>{const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,q=p.production.getQueueForObject(g.rules.getObject(name,building)),i=q.getFirst();return {tick:g.currentTick,playerId:g.getPlayerNumber(p),credits:p.credits,queueStatus:q.status,name:i?.rules?.name,progress:i?.progress,paid:i?.creditsSpent,cost:i?.creditsEach};},{name,building:ObjectType.Building}).catch(()=>null);
         console.log('Owned LAN optional plant incomplete; actual queue observation',JSON.stringify(observed));throw error;
     }
+    console.log('Owned LAN optional paid plant fully paid',JSON.stringify(ready));
     const placement=await page.evaluate(({name,yardId})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,y=g.getObjectById(yardId),worker=g.getConstructionWorker(p);
         for(let ring=2;ring<=12;ring++)for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){
             if(Math.max(Math.abs(dx),Math.abs(dy))!==ring)continue;const t=g.map.tiles.getByMapCoords(y.tile.rx+dx,y.tile.ry+dy);
-            if(t&&worker.canPlaceAt(name,t,{normalizedTile:true})){d.actionsApi.placeBuilding(name,t.rx,t.ry);return {rx:t.rx,ry:t.ry,tick:g.currentTick};}
+            if(t&&worker.canPlaceAt(name,t,{normalizedTile:true,paidPlacement:true})){d.actionsApi.placeBuilding(name,t.rx,t.ry);return {rx:t.rx,ry:t.ry,tick:g.currentTick};}
         }throw Error('No normal legal adjacent plant footprint.');
     },{name,yardId});
-    const placed=await page.waitForFunction(({name,before,placement,action})=>{
+    const placed=await page.waitForFunction(({name,before,placement,action,building,readyStatus})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,b=p.getOwnedObjects().find((o:any)=>o.name===name&&o.isSpawned&&!o.isDestroyed&&!before.ids.includes(o.id));
-        if(!b)return false;if(!d.gameScreen.replay.actionRecords.some((a:any)=>a.tick>=placement.tick&&a.playerId===before.playerId&&a.actionType===action))throw Error('No ordinary player placement record.');
-        return {id:b.id,tick:g.currentTick,rx:b.tile.rx,ry:b.tile.ry,playerId:before.playerId};
-    },{name,before,placement,action:ActionType.PlaceBuilding},WAIT);
+        if(!b||b.buildStatus!==readyStatus)return false;
+        const wire=d.gameScreen.replay.actionRecords.find((a:any)=>{
+            if(a.tick<placement.tick||a.playerId!==before.playerId||a.actionType!==action||a.data.byteLength!==8)return false;
+            const v=new DataView(a.data.buffer,a.data.byteOffset,a.data.byteLength);
+            return v.getUint32(0,true)===before.technoIndex&&v.getUint16(4,true)===placement.rx&&v.getUint16(6,true)===placement.ry;
+        });
+        const q=p.production.getQueueForObject(g.rules.getObject(name,building)),power=d.gameScreen.playerUi.sidebarModel.powerGenerated;
+        if(!wire||b.owner!==p||b.tile.rx!==placement.rx||b.tile.ry!==placement.ry||b.purchaseValue!==before.cost||before.credits-p.credits!==before.cost||q.currentSize!==0||p.getUnitsBuilt(building)<=before.built)throw Error('Placed plant lacks exact ordinary paid placement object/queue/ledger provenance.');
+        if(!(power>before.power))return false;
+        return {id:b.id,tick:g.currentTick,rx:b.tile.rx,ry:b.tile.ry,playerId:before.playerId,purchaseValue:b.purchaseValue,buildStatus:b.buildStatus,queueSize:q.currentSize,credits:p.credits,powerBefore:before.power,powerAfter:power,wire:{tick:wire.tick,playerId:wire.playerId,actionType:wire.actionType,data:[...wire.data]}};
+    },{name,before,placement,action:ActionType.PlaceBuilding,building:ObjectType.Building,readyStatus:BuildStatus.Ready},SLOW_PHASE);
     const receipt={admitted,ready,placement,placed:await placed.jsonValue()};console.log('Owned LAN optional paid plant placed',JSON.stringify(receipt));return receipt;
 }
 async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[],scope:'full'|'movement'|'plant'='full'){
@@ -416,7 +442,7 @@ async function compareCommittedHistory(pages:Page[],minimumTick:number,players:n
         purchases:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.UpdateQueue).length,
         placements:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.PlaceBuilding).length}));
     if(scope==='full')assert(counts.every(c=>c.orders>=2&&c.purchases>=3&&c.placements>=2),'Each real player must have committed deploy, move, paid queues and placements.');
-    else if(scope==='plant')assert(counts.every(c=>c.orders>=2&&c.purchases>=1&&c.placements>=1),'Each real player must have committed move/deploy, paid queue and placement.');
+    else if(scope==='plant')assert(counts.every(c=>c.orders===3&&c.purchases===1&&c.placements===1),'Each real player must commit exactly outbound move, return, deployment, one paid queue and one placement.');
     else assert(counts.every(c=>c.orders>=1),'Each real player must have committed its own movement order.');
     return {matchedCheckpoints:rows[0].checkpoints,committedInputRecords:rows[0].actions.length,counts};
 }
@@ -500,7 +526,7 @@ async function main(){
             console.log('Owned LAN genuine movement + normal common checkpoint',JSON.stringify(history));
             gameplay={movement,history,completedPaidPlant:false};
             if(s.scope==='movement-plant'){
-                const returned=await Promise.all(pages.map((p,i)=>moveOwnedGroundUnit(p,live[i].mcvId,movement[i].from)));
+                const returned=await Promise.all(pages.map(async(p,i)=>{const row=await moveOwnedGroundUnit(p,live[i].mcvId,movement[i].from);console.log('Owned LAN genuine original MCV return',JSON.stringify(row));return row;}));
                 const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
                 const plants=await Promise.all(pages.map((p,i)=>paidOnePlant(p,yards[i].id)));
                 const paidHistory=await compareCommittedHistory(pages,Math.max(...plants.map(m=>m.placed.tick)),players,'plant');
@@ -535,7 +561,7 @@ async function main(){
             try{const now=availableMiB();lowest=Math.min(lowest,now);if(now<ABORT_MIB)abort(Error(`Memory guard aborted owned LAN rehearsal at ${now} MiB available (abort floor ${ABORT_MIB}); no completed two-renderer qualification.`));}
             catch(error){abort(error as Error);}
         },500);
-        const receipt=await bounded(Promise.race([run(),memoryAbort]),s.scope==='movement-plant'?1_200_000:900_000,'Owned LAN scoped rehearsal');
+        const receipt=await bounded(Promise.race([run(),memoryAbort]),900_000,'Owned LAN scoped rehearsal');
         console.log(JSON.stringify(receipt,null,2));
         // PASS is emitted after the bounded final cleanup below.
     }finally{
