@@ -1,0 +1,233 @@
+name: Main native compile and package (nonpublishing)
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Do not share a ref-level concurrency group: GitHub may replace a pending
+# run of such a group. Each push's head revision receives its own build.
+# Native packaging is intentionally separate from the existing PR checks
+# and manual/tag release workflow. No package bytes leave these runners.
+
+env:
+  BUN_VERSION: '1.3.10'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  web:
+    name: main / web production
+    if: github.event.repository.private == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/main-local-frontend
+      - name: Verify web engine only
+        run: python3 scripts/main-native-evidence.py web redalert2/dist
+
+  desktop:
+    name: main / ${{ matrix.label }} packages
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            kind: windows
+          - label: Linux x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            kind: linux
+          - label: macOS Apple Silicon
+            runner: macos-15
+            target: aarch64-apple-darwin
+            kind: macos
+            arch: arm64
+          - label: macOS Intel
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            kind: macos
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/main-local-frontend
+      - name: Linux packaging prerequisites
+        if: matrix.kind == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libayatana-appindicator3-dev libfuse2 librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf rpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Verify Cargo lock
+        shell: bash
+        working-directory: redalert2/src-tauri
+        run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+      - name: Build Windows x64 executable and NSIS installer
+        if: matrix.kind == 'windows'
+        working-directory: redalert2
+        run: bun run tauri:build -- --config ../.github/tauri-ci.conf.json --target x86_64-pc-windows-msvc --ci --bundles nsis -- --locked
+      - name: Build Linux x64 AppImage, DEB and RPM
+        if: matrix.kind == 'linux'
+        working-directory: redalert2
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: bun run tauri:build -- --config ../.github/tauri-ci.conf.json --target x86_64-unknown-linux-gnu --ci --bundles appimage,deb,rpm -- --locked
+      - name: Build macOS application and DMG (ad-hoc signed)
+        if: matrix.kind == 'macos'
+        working-directory: redalert2
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('src-tauri/tauri.conf.json')
+          cfg = json.loads(p.read_text())
+          cfg.setdefault('bundle', {}).setdefault('macOS', {})['signingIdentity'] = '-'
+          p.write_text(json.dumps(cfg, indent=2) + '\n')
+          PY
+          python3 ../scripts/stamp-macos-release.py "$GITHUB_SHA"
+          bun run tauri:build -- --config ../.github/tauri-ci.conf.json --target "$TARGET" --ci --bundles app,dmg -- --locked
+      - name: Check packaged Windows x64 outputs
+        if: matrix.kind == 'windows'
+        run: python scripts/main-native-evidence.py windows redalert2/src-tauri/target/x86_64-pc-windows-msvc/release
+      - name: Check packaged Linux x64 outputs
+        if: matrix.kind == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=redalert2/src-tauri/target/x86_64-unknown-linux-gnu/release
+          file "$OUT/open-rts-engine-desktop" | grep -Eiq 'ELF 64-bit.*x86-64'
+          shopt -s nullglob
+          debs=("$OUT"/bundle/deb/*.deb)
+          rpms=("$OUT"/bundle/rpm/*.rpm)
+          images=("$OUT"/bundle/appimage/*.AppImage)
+          [[ "${#debs[@]}" -eq 1 && "${#rpms[@]}" -eq 1 && "${#images[@]}" -eq 1 ]]
+          file "${images[0]}" | grep -Eiq 'x86-64|amd64'
+          dpkg-deb --info "${debs[0]}" > /dev/null
+          rpm -qip "${rpms[0]}" > /dev/null
+          python3 scripts/main-native-evidence.py linux "$OUT"
+      - name: Check packaged macOS outputs and exact binary architecture
+        if: matrix.kind == 'macos'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          OUT="redalert2/src-tauri/target/$TARGET/release"
+          shopt -s nullglob
+          apps=("$OUT"/bundle/macos/*.app)
+          [[ "${#apps[@]}" -eq 1 ]]
+          codesign --verify --deep --strict "${apps[0]}"
+          BINARY="${apps[0]}/Contents/MacOS/open-rts-engine-desktop"
+          [[ "$(uname -m)" == "$ARCH" ]]
+          [[ "$(lipo -archs "$BINARY")" == "$ARCH" ]]
+          python3 scripts/main-native-evidence.py macos "$OUT"
+      - name: Confirm locked dependencies were unchanged
+        shell: bash
+        run: git diff --exit-code -- redalert2/bun.lock redalert2/src-tauri/Cargo.lock
+
+  android:
+    name: main / Android development APK
+    if: github.event.repository.private == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/main-local-frontend
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Accept SDK licenses
+        shell: bash
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: Install Android API and packaging tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Stage locally validated engine resources and empty GameRes
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf android/app/src/main/assets/WebDist android/app/src/main/assets/GameRes
+          mkdir -p android/app/src/main/assets/GameRes
+          cp -R redalert2/dist android/app/src/main/assets/WebDist
+          python3 scripts/check-release-assets.py android/app/src/main/assets/WebDist
+      - name: Assemble development APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify development APK signature and alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/debug/*.apk)
+          [[ "${#apks[@]}" -eq 1 ]]
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose "${apks[0]}"
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/zipalign" -c 4 "${apks[0]}"
+          python3 scripts/main-native-evidence.py android android/app/build/outputs/apk/debug
+
+  ios-simulator:
+    name: main / iOS Simulator (unsigned)
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      RA2_APP_NAME: Open RTS Engine
+      RA2_BUNDLE_ID: io.stillm8.rtsengine.ci
+      RA2_TEAM_ID: ''
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/main-local-frontend
+      - name: Stage locally validated engine resources and empty GameRes
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf ios/Resources/WebDist ios/Resources/GameRes
+          mkdir -p ios/Resources/WebDist ios/Resources/GameRes
+          cp -R redalert2/dist/. ios/Resources/WebDist
+          python3 scripts/check-release-assets.py ios/Resources/WebDist
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build iOS Simulator app without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/RA2.xcodeproj -scheme RA2 \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release -derivedDataPath "$RUNNER_TEMP/main-ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Verify simulator app (not a device IPA)
+        run: python3 scripts/main-native-evidence.py ios "$RUNNER_TEMP/main-ios/Build/Products/Release-iphonesimulator"

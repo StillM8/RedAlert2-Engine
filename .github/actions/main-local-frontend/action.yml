@@ -1,0 +1,31 @@
+name: Build validated frontend on this exact runner
+description: Build without transferring engine assets between runners
+runs:
+  using: composite
+  steps:
+    - name: Verify exact push and clean checkout
+      shell: bash
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]
+        [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+        [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.3.10'
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install locked dependencies
+      shell: bash
+      working-directory: redalert2
+      run: bun install --frozen-lockfile
+    - name: Build and guard production frontend
+      shell: bash
+      working-directory: redalert2
+      run: |
+        set -euo pipefail
+        bun run build
+        test -s dist/index.html
+        python ../scripts/check-release-assets.py dist
+        git diff --exit-code -- bun.lock
