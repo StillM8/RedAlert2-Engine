@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
 import {startLanRelay} from "./lan-relay";
+// Authored fixture identity, not a distributed/retail source proof.
+const buildId=`portable:${"3".repeat(40)}`;
 const built=await Bun.build({entrypoints:[import.meta.dir+"/fixtures/lan-relay-combat.browser.ts"],target:"browser",
-    define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});
+    define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false",
+        "__RA2_LOCAL_RELAY_BUILD_ID__":JSON.stringify(buildId)}});
 if(!built.success)throw Error(built.logs.map(l=>l.message).join("\n"));
 const js=await built.outputs.find(o=>o.path.endsWith(".js"))!.text();
 const web=Bun.serve({hostname:"127.0.0.1",port:0,fetch(req){
     if(new URL(req.url).pathname==="/app.js")return new Response(js,{headers:{"content-type":"application/javascript"}});
     return new Response('<!doctype html><main id="production"></main><script src="/app.js" type="module"></script>',{headers:{"content-type":"text/html"}});
 }});
-const origin=`http://127.0.0.1:${web.port}`,relay=startLanRelay({listen:"127.0.0.1",port:0,origins:[origin]});
+const origin=`http://127.0.0.1:${web.port}`,relay=startLanRelay({buildId,listen:"127.0.0.1",port:0,origins:[origin]});
 const relayUrl=`ws://127.0.0.1:${relay.server.port}/lan`;
 const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined});
 try{
