@@ -1,4 +1,12 @@
-import {expect,test} from 'bun:test';
+import {expect,spyOn,test} from 'bun:test';
+import {readFileSync} from 'node:fs';
+import {Config} from '@/Config';
+import {IniFile} from '@/data/IniFile';
+import {ActionType} from '@/game/action/ActionType';
+import {Replay} from '@/network/gamestate/Replay';
+import {ReplayRecorder} from '@/network/gamestate/ReplayRecorder';
+import {LanLockstepTurnManager} from '@/network/lan/LanLockstepTurnManager';
+import {authoredCombatMap,authoredCombatGameOpts,createAuthoredCombatGame,createAuthoredCombatPlayer} from '@/test/helpers/AuthoredLanCombat';
 import {LanMatchSession} from '@/network/lan/LanMatchSession';
 import type {LanLaunchDescriptor} from '@/network/lan/LanRoomSession';
 import {EventDispatcher} from '@/util/event';
@@ -6,8 +14,8 @@ import {EventDispatcher} from '@/util/event';
 const tick=618, next=tick+1, hash=0xfdc0c123;
 // Arrival timestamps are transport-local observational metadata, not input.
 const canonical=(turn:any)=>({...turn,batches:turn.batches.map(({receivedAt,...batch}:any)=>batch)});
-function fixture(count=2){
-    const assignments=Array.from({length:count},(_,i)=>({peerId:'p'+i,slotIndex:i,name:'P'+i}));
+function fixture(count=2,traceTurns?:boolean,names?:string[]){
+    const assignments=Array.from({length:count},(_,i)=>({peerId:'p'+i,slotIndex:i,name:names?.[i]??'P'+i}));
     const peers=assignments.map(a=>({id:a.peerId,name:a.name}));
     let connected=new Set(peers.map(p=>p.id));
     const sent:{from:string,to:string,payload:any}[]=[];
@@ -28,7 +36,7 @@ function fixture(count=2){
         kind:'lan',roomId:'room',gameId:'game',timestamp:1,mapSelectionId:'selection',hostPeerId:peers[0].id,
         localPeerId:peers[i].id,localPlayerName:peers[i].name,gameOpts:{} as any,humanAssignments:assignments,mapTransferStateByPeerId:{},
         contentIdentity:'authored-content',returnRoute:{screenType:0}
-    } as LanLaunchDescriptor));
+    } as LanLaunchDescriptor,traceTurns));
     const deliver=(from:string,to:string,payload:any)=>{
         const receiver=mesh.find(m=>m.getSelf().id===to)!;
         receiver.onAppMessage.dispatch(receiver,{from:peers.find(p=>p.id===from)??{id:from,name:'Unknown'},payload,timestamp:1});
@@ -180,4 +188,99 @@ test('three-player midgame local-only departure still leaves the surviving oppon
         expect(first.getSnapshot().activePeerIds).toEqual(['p1','p2']);expect(second.getSnapshot().activePeerIds).toEqual(['p1','p2']);
         expect(f.sent.filter(m=>m.payload.type==='lan-game-terminal')).toHaveLength(0);
     }finally{f.dispose();}
+});
+
+test('routine LAN turn tracing is opt-in through the shipping debugLogging config',()=>{
+    const config=new Config();
+    const read=(value:string)=>{config.load(new IniFile('[General]\ndebugLogging='+value));return config.traceLanMatchTurns;};
+    config.load(new IniFile(readFileSync(new URL('../../../public/config.ini',import.meta.url),'utf8')));
+    expect(config.traceLanMatchTurns).toBe(false);
+    for(const value of ['','wol','false','0','no','off','other-lan-match','lan-match-extra'])expect(read(value)).toBe(false);
+    for(const value of ['true','1','yes','on','lan-match','wol, LAN-MATCH','lan-match wol'])expect(read(value)).toBe(true);
+});
+
+test('routine trace does not change resolved turns, paid actions, events or replay checkpoints',()=>{
+    const names=['Blue','Amber'],count=301;
+    function run(traceTurns?:boolean){
+        const f=fixture(2,traceTurns,names),file=authoredCombatMap(),opts=authoredCombatGameOpts(file);
+        const logs:string[]=[],capture=spyOn(console,'log').mockImplementation((message:unknown)=>{
+            if(typeof message==='string'&&message.startsWith('[lan-match] '))logs.push(message);
+        });
+        const clients:ReturnType<typeof makeClient>[]=[];
+        function makeClient(name:string,i:number){
+            const {game}=createAuthoredCombatGame(file,opts,'authored-lan-trace',1);
+            game.init(game.getPlayerByName(name));game.start();
+            const p=createAuthoredCombatPlayer(game,name),replay=new Replay(),session=f.sessions[i];
+            const manager=new LanLockstepTurnManager(game,p.player,p.queue,p.factory,session,undefined,undefined,new ReplayRecorder(game,replay));
+            const batches:unknown[]=[],sent:string[]=[],received:string[]=[],lag:boolean[]=[],snapshots:unknown[]=[];
+            const consume=session.tryConsumeTurn.bind(session);
+            session.tryConsumeTurn=(tick:number)=>{
+                const result=consume(tick);
+                if(result)batches.push(canonical(result));
+                return result;
+            };
+            manager.onActionsSent.subscribe(t=>sent.push(t));
+            manager.onActionsReceived.subscribe(t=>received.push(t));
+            manager.onLagStateChange.subscribe(v=>lag.push(v));
+            session.onSnapshotChange.subscribe(s=>snapshots.push(s));
+            manager.init();
+            return {game,p,replay,manager,batches,sent,received,lag,snapshots};
+        }
+        try{
+            names.forEach((name,i)=>clients.push(makeClient(name,i)));
+            for(let t=0;t<count;t++){
+                if(t===2)clients.forEach(c=>c.p.buy('RANGER'));
+                // Deliver only after both genuine managers have submitted.
+                clients.forEach(c=>expect(c.manager.doGameTurn(0)).toBe(false));
+                f.flush();
+                clients.forEach(c=>expect(c.manager.doGameTurn(0)).toBe(true));
+                expect(clients.map(c=>c.game.currentTick)).toEqual([t+1,t+1]);
+            }
+            const results=clients.map(c=>({
+                batches:c.batches,sent:c.sent,received:c.received,lag:c.lag,snapshots:c.snapshots,
+                actions:c.replay.actionRecords,checkpoints:c.replay.hashCheckpoints,finalHash:c.game.getHash(),
+                credits:names.map(name=>c.game.getPlayerByName(name).credits),
+                ownership:names.map(name=>c.game.getPlayerByName(name).getOwnedObjects(true).filter((o:any)=>o.name==='RANGER'&&!o.isDestroyed&&!o.isDisposed).length),
+            }));
+            for(const r of results){
+                expect(r.batches).toHaveLength(count);
+                expect(r.sent).toHaveLength(count);expect(r.received).toEqual(r.sent);
+                expect(r.credits).toEqual([1900,1900]);expect(r.ownership).toEqual([1,1]);
+                expect(r.actions.map(a=>a.actionType)).toEqual([ActionType.UpdateQueue,ActionType.UpdateQueue]);
+                expect(new Set(r.actions.map(a=>a.playerId))).toEqual(new Set([0,1]));
+                expect(r.checkpoints.map(c=>c.tick)).toEqual([300]);
+            }
+            expect(results[0].batches).toEqual(results[1].batches);
+            expect(results[0].actions).toEqual(results[1].actions);
+            expect(results[0].checkpoints).toEqual(results[1].checkpoints);
+            expect(results[0].finalHash).toBe(results[1].finalHash);
+            return {results,messages:f.sent,logs};
+        }finally{clients.forEach(c=>{c.p.dispose();c.manager.dispose();c.game.dispose();});f.dispose();capture.mockRestore();}
+    }
+    const normal=run(),verbose=run(true);
+    expect(normal.logs).toEqual([]);
+    for(const event of ['submit-local-turn','receive-turn','resolve-turn']){
+        expect(verbose.logs.filter(log=>log==='[lan-match] '+event)).toHaveLength(2*count);
+    }
+    expect(verbose.logs).toHaveLength(6*count);
+    expect(normal.results).toEqual(verbose.results);
+    expect(normal.messages).toEqual(verbose.messages);
+},30000);
+
+test('default trace still logs exceptional drop/control turn changes',()=>{
+    const f=fixture(3),logs:string[]=[],capture=spyOn(console,'log').mockImplementation((message:unknown)=>{
+        if(typeof message==='string'&&message.startsWith('[lan-match] '))logs.push(message);
+    });
+    const [host,first,second]=f.sessions;
+    try{
+        host.submitLocalTurn(tick,new Uint8Array([0]));
+        first.submitLocalTurn(tick,new Uint8Array([1]));f.flush();
+        host.leaveRoom();f.flush();
+        second.submitLocalTurn(tick,new Uint8Array([2]));f.flush();
+        const a=first.tryConsumeTurn(tick)!,b=second.tryConsumeTurn(tick)!;
+        expect(canonical(a)).toEqual(canonical(b));expect(a.dropPeerIds).toEqual(['p0']);
+        expect(logs).toContain('[lan-match] refresh-control-turn');
+        expect(logs).toContain('[lan-match] receive-turn');
+        expect(logs.filter(log=>log==='[lan-match] resolve-turn')).toHaveLength(2);
+    }finally{f.dispose();capture.mockRestore();}
 });

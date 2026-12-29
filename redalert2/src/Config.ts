@@ -149,6 +149,12 @@ export class Config {
             return false;
         return strVal;
     }
+    /** Enable routine LAN turn diagnostics only for explicit debug requests. */
+    get traceLanMatchTurns(): boolean {
+        const value = this.debugLogging;
+        return value === true || (typeof value === 'string' &&
+            value.toLowerCase().split(/[,\s]+/).includes('lan-match'));
+    }
     public getCorsProxy(urlToMatch: string): string | undefined {
         let wildcardProxy: string | undefined = undefined;
         for (const [pattern, proxyUrl] of this.corsProxies) {
