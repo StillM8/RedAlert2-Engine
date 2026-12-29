@@ -22,7 +22,7 @@ import { ModStatus } from "@/gui/screen/mainMenu/modSel/ModStatus";
 import { CancellationTokenSource, OperationCanceledError } from "@puzzl/core/lib/async/cancellation";
 import { ModDownloadPrompt } from "@/gui/screen/mainMenu/modSel/ModDownloadPrompt";
 import type { ArchiveSource } from "@/data/ArchiveSource";
-import { canImportModFromShell, downloadModFromShell, importModFromShell, isTauriDesktopShell } from "@/shell/nativeShell";
+import { canImportModFromShell, downloadModFromShell, getNativeModImportKinds, importModFromShell } from "@/shell/nativeShell";
 import { ContentRegistry, type ContentLibraryItem } from "@/content/ContentRegistry";
 import { EngineType } from "@/engine/EngineType";
 import { unavailableModScan, type ModCompatibilityScan } from "./ModCompatibilityInventory";
@@ -243,6 +243,7 @@ export class ModSelScreen extends MainMenuScreen {
         this.controller.showSidebarButtons();
     }
     private updateSidebarButtons(): void {
+        const nativeImportKinds = getNativeModImportKinds();
         this.controller?.setSidebarButtons([
             {
                 label: this.selectedMod && this.selectedMod === this.activeMod
@@ -319,16 +320,16 @@ export class ModSelScreen extends MainMenuScreen {
                     }
                 },
             },
-            {
-                label: isTauriDesktopShell()
-                    ? this.strings.get("GUI:ImportModArchive")
-                    : this.strings.get("GUI:ImportMod"),
-                tooltip: isTauriDesktopShell()
-                    ? this.strings.get("STT:ImportModArchive")
-                    : this.strings.get("STT:ImportMod"),
+            ...(nativeImportKinds.length ? nativeImportKinds.map(kind => ({
+                label: this.strings.get(kind === "archives" ? "GUI:ImportModArchive" : "GUI:ImportModFolder"),
+                tooltip: this.strings.get(kind === "archives" ? "STT:ImportModArchive" : "STT:ImportModFolder"),
+                onClick: async () => { await this.importFromShell(kind); },
+            })) : [{
+                label: this.strings.get("GUI:ImportMod"),
+                tooltip: this.strings.get("STT:ImportMod"),
                 onClick: async () => {
                     if (canImportModFromShell()) {
-                        await this.importFromShell(isTauriDesktopShell() ? "archives" : "auto");
+                        await this.importFromShell("auto");
                         return;
                     }
                     try {
@@ -351,16 +352,7 @@ export class ModSelScreen extends MainMenuScreen {
                         this.handleModImportError(error);
                     }
                 },
-            },
-            ...(isTauriDesktopShell()
-                ? [{
-                    label: this.strings.get("GUI:ImportModFolder"),
-                    tooltip: this.strings.get("STT:ImportModFolder"),
-                    onClick: async () => {
-                        await this.importFromShell("directory");
-                    },
-                }]
-                : []),
+            }]),
             {
                 label: this.strings.get("GUI:UninstallMod"),
                 tooltip: this.strings.get("STT:UninstallMod"),

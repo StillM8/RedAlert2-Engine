@@ -10,6 +10,7 @@ export {
  canImportModFromShell,
  downloadModFromShell,
  getPlatformContentProvider,
+ getNativeModImportKinds,
  importModFromShell,
  installShellDebugLog,
  installShellRepl,

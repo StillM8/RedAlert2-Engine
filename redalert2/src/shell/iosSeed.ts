@@ -6,6 +6,7 @@ import type { ArchiveSource } from '../data/ArchiveSource';
 import { importContentSourceToOpfs } from '../content/InstalledContentImporter';
 import type { ContentImportKind, ContentImportProgress, ContentImportSource, PlatformContentProvider } from '../content/PlatformContentProvider';
 import { BrowserContentProvider } from '../content/BrowserContentProvider';
+import { stripCommonArchiveRoot } from '../content/ArchiveLayout';
 
 declare global {
     interface Window {
@@ -562,11 +563,23 @@ interface TauriModImportResult {
     files: { path: string; size: number }[];
 }
 
-function canImportNativeModFromShell(): boolean {
+function getAndroidModImportKinds(): ContentImportKind[] {
     ensureShellMarker();
-    return window.__RA2_SHELL__?.platform === 'android'
-        && (typeof window.Ra2Android?.pickModDirectory === 'function'
-            || typeof window.Ra2Android?.pickModArchives === 'function');
+    if (window.__RA2_SHELL__?.platform !== 'android') return [];
+    const kinds: ContentImportKind[] = [];
+    if (typeof window.Ra2Android?.pickModArchives === 'function') kinds.push('archives');
+    if (typeof window.Ra2Android?.pickModDirectory === 'function') kinds.push('directory');
+    return kinds;
+}
+
+function canImportNativeModFromShell(): boolean {
+    return getAndroidModImportKinds().length > 0;
+}
+
+/** The native controls shown to the player must match the bridges that can
+ * actually open a picker. The ordinary browser retains its archive action. */
+export function getNativeModImportKinds(): ContentImportKind[] {
+    return isTauriDesktopShell() ? ['archives', 'directory'] : getAndroidModImportKinds();
 }
 
 export function canImportModFromShell(): boolean {
@@ -724,18 +737,25 @@ async function pickNativeModSource(
             files?: NativeModImportFile[];
             sourceName?: string;
         };
-        files = Array.isArray(manifest.files) ? manifest.files : [];
-        if (!files.length) {
+        const manifestFiles = Array.isArray(manifest.files) ? manifest.files : [];
+        if (!manifestFiles.length) {
             throw new Error('The selected mod content contains no readable files');
         }
-        for (const file of files) {
-            const normalizedPath = normalizeGamePath(file.path);
+        const nativePaths = manifestFiles.map(file => normalizeGamePath(file.path));
+        // Native ZIP extraction preserves the authored path names in its
+        // staging directory. Apply the same common-wrapper policy as browser
+        // archive imports while still fetching bytes from the original path.
+        // A selected, already extracted folder remains rooted as chosen.
+        const importPaths = kind === 'archives' ? stripCommonArchiveRoot(nativePaths) : nativePaths;
+        files = manifestFiles.map((file, index) => {
+            const normalizedPath = importPaths[index]!;
             const key = gamePathKey(normalizedPath);
             if (originalPathByKey.has(key)) {
                 throw new Error(`Native mod manifest contains duplicate path: ${file.path}`);
             }
             originalPathByKey.set(key, file.path);
-        }
+            return { ...file, path: normalizedPath };
+        });
     }
     catch (error) {
         nativeApi.deleteNativeModImport?.(token);
@@ -823,17 +843,19 @@ export async function importModFromShell(
     const provider = getPlatformContentProvider();
     if (!provider)
         return undefined;
-    const source = await (canImportNativeModFromShell()
-        ? (requestedKind === 'archives' && typeof window.Ra2Android?.pickModArchives === 'function'
-            ? provider.pickModArchives({ multiple: true, onProgress })
-            : typeof window.Ra2Android?.pickModDirectory === 'function'
-                ? provider.pickModDirectory(onProgress)
-                : provider.pickModArchives({ multiple: true, onProgress }))
-        : isTauriDesktopShell()
-            ? (requestedKind === 'directory'
-                ? provider.pickModDirectory(onProgress)
-                : provider.pickModArchives({ multiple: true, onProgress }))
-            : provider.pickModArchives({ multiple: true, onProgress }));
+    const androidKinds = getAndroidModImportKinds();
+    // Keep the legacy auto preference for callers outside the Mods menu;
+    // an explicit ZIP or folder action must never launch a different picker.
+    const autoKind = androidKinds.includes('directory') ? 'directory' : 'archives';
+    const kind = requestedKind === 'auto' ? autoKind : requestedKind;
+    if (androidKinds.length && !androidKinds.includes(kind)) {
+        throw new Error(kind === 'archives'
+            ? 'ZIP archive selection is unavailable in this Android shell.'
+            : 'Folder selection is unavailable in this Android shell.');
+    }
+    const source = await (kind === 'directory'
+        ? provider.pickModDirectory(onProgress)
+        : provider.pickModArchives({ multiple: true, onProgress }));
     if (!source) {
         window.Ra2Android?.finishModImport?.();
         return undefined;
