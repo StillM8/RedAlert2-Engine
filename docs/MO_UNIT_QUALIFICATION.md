@@ -166,3 +166,36 @@ This is a qualification-harness correction, not by itself an engine
 gameplay result. The separate actual named run above passed. Private
 installation manifests, exact map fingerprints, raw logs, screenshots and
 owner archive contents remain unbundled.
+
+### Prepared Epsilon Archer / Bio Reactor acceptance (not yet browser-run)
+
+For a separate installed 3.3.6 gameplay gate, select
+`PLAYTEST_MO_SCENARIO=epsilon-archer-reactor`, keep `PLAYTEST_MO_UNITS=1`,
+`PLAYTEST_NO_AUDIO=1` and use the exact installed Standard map above. The
+existing default `foehn-knightframe` scenario remains available. The new
+scenario selects PsiCorps (Epsilon) against Pacific AI via the normal lobby,
+with the same MCV-only start and 10,000 credits. It requires original `HARP`
+(Archer) absent from stock YR: cost 200, HP 150, `Longbow`/`UCLongbow`,
+`YABRCK` prerequisite; the actual source has `Longbow` damage 55 and warhead
+`ARROWWH`. The gate follows the ordinary exact recorded `PCV` deployment,
+paid and placed `YAPOWR` and `YABRCK`, prerequisite admission, paid Archer
+delivery and installed original scene art.
+
+The actual original `YAPOWR` rule in `expandmo99.mix` has Power 150,
+ExtraPower 50, InfantryAbsorb yes, UnitAbsorb no, 5 passengers and HP 750.
+The current pre-run source audit found the engine's legacy `YAPOWR` special
+case hardcodes +100 per occupant. That is a **candidate source discrepancy,
+not yet a reproduced installed-game failure**. The new isolated verifier
+requires a normal single actor Occupy order into the actual fully paid,
+healthy reactor; the same Archer in the real limbo/occupant roster and the
+exact owner's power event; a normal DeploySelected evacuation from the same
+reactor; the same surviving spawned Archer and recorded evacuation event;
+and the exact +50/-50 changes in both the reactor's nominal contribution and
+house's live power ledger while drain, health, and other producers remain
+unchanged. It fails explicitly after both events if the actual deltas differ.
+If the reactor gate passes it continues through real ordinary movement,
+legitimate visible-target scouting and attributed `Longbow` damage. No
+credit, actor, shroud, damage or other state is injected. No soundtrack or
+original media is played or exported. The actual browser run is pending;
+this prepared diagnostic does not qualify the reactor, paid Archer or
+combat. Nanofiber Sync / Kingsframe conversion still remains separate.

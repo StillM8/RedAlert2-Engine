@@ -20,7 +20,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureRetailCoreEconomyLobby,playRetailCoreEconomy } from "./playtest-core-economy";
-import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits } from "./playtest-mo-units";
+import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits, mentalOmegaUnitsScenario } from "./playtest-mo-units";
 import { prepareOwnedViewportPointer,observeInitialOwnedViewport } from "./playtest-owned-camera";
 import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
 import { verifyRetailCampaign } from "./playtest-campaign";
@@ -60,6 +60,7 @@ if(coreEconomy && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile==="mo-3.3.6
     throw Error("Core economy qualification requires a separate owned stock RA2 or YR skirmish.");
 const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
 const moViewport=process.env.PLAYTEST_MO_VIEWPORT==="1";
+if(process.env.PLAYTEST_MO_SCENARIO&&(!moUnits||!noAudio))throw Error("Named MO scenario selection requires the silent owned unit gate.");
 if(moViewport&&(!moUnits||!noAudio))throw Error("MO viewport qualification requires the named silent owned unit gate.");
 if ((process.env.PLAYTEST_MO_MAP || process.env.PLAYTEST_MO_GARRISON === "1") && !moUnits)
     throw new Error("MO map/garrison controls require the opt-in MO unit gate.");
@@ -295,18 +296,19 @@ async function playtest() {
         }, undefined, {timeout:65_000});
         try {
             if(moViewport){
-                const mcvId=await page.evaluate(()=>{
+                const mcvId=await page.evaluate(spec=>{
                     const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
                     const m=p.getOwnedObjects().find((o:any)=>o.isSpawned&&!o.isDestroyed&&
-                        g.rules.general.baseUnit.includes(o.name)&&o.rules.deploysInto?.toUpperCase()==="FACNST");
-                    if(!m)throw Error("No actual initial Foehn MCV for ordinary camera qualification");return m.id;
-                });
+                        g.rules.general.baseUnit.includes(o.name)&&o.name===spec.mcv&&o.rules.deploysInto?.toUpperCase()===spec.yard);
+                    if(!m)throw Error("No actual initial named MCV for ordinary camera qualification");return m.id;
+                },mentalOmegaUnitsScenario);
                 await observeInitialOwnedViewport(page,mcvId);
             }
             await playMentalOmegaUnits(page,pageErrors);
         }
         catch(error){ for(const message of errors.slice(-6)) console.error("  "+message.slice(0,180)); throw error; }
-        verifyIsolation();
+        finally { verifyIsolation(); if(pageErrors.length)throw Error("MO qualification observed uncaught page error: "+pageErrors[0]);
+            console.log("MO qualification isolation checked: zero off-origin HTTP/WebSocket attempts and uncaught page errors"); }
         return;
     }
     if (process.env.PLAYTEST_RETAIL_DIR) {
