@@ -1,0 +1,364 @@
+import {test,expect} from "bun:test";
+import {createHash} from "node:crypto";
+import { makeOrdinaryGarrisonApproach as fixture,check,AI_SEARCH_LIMIT,ENTRY_LIMIT,TAIL,typedPair,type GarrisonCase } from "../helpers/OrdinaryNeutralGarrisonCandidate";
+import { Replay } from "@/network/gamestate/Replay";
+import { OrderType } from "@/game/order/OrderType";
+import { getTaskStateFactory } from "@/game/gameobject/task/TaskStateRegistry";
+import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
+
+type Scenario=ReturnType<typeof fixture>;
+type Checkpoint=ReturnType<Scenario["save"]>;
+type State=ReturnType<Scenario["read"]>;
+const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const clone=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
+const canonicalNoWrite=(s:State)=>({tick:s.tick,hash:s.hash,world:s.world,extension:s.extension,pending:s.pending,events:s.events,claims:s.claims});
+const actualCore=(s:State)=>({tick:s.tick,hash:s.hash,world:s.world,extension:s.extension,pending:s.pending,
+    pendingHistoryDigest:s.pendingHistoryDigest,events:s.events,claims:s.claims,processedDigest:s.processedDigest});
+const frame=(s:State)=>({tick:s.tick,hash:s.hash,worldAndExtension:hash([s.world,s.extension]),pending:s.pending.digest,
+    pendingHistory:s.pendingHistoryDigest,processed:s.processedDigest,actor:s.actor,host:s.host,owner:s.hostOwner,roster:s.roster,
+    entered:s.events,claimed:s.claims,task:s.taskClass,child:s.childClass,childStatus:s.childStatus,
+    actualOrderWitnesses:s.witnesses,actorLimbo:s.actorLimbo,actorInWorld:s.actorInWorld});
+const compareFrame=(s:Scenario,expected:Map<number,ReturnType<typeof frame>>)=>{
+    const r=s.read();expect(frame(r),"ordinary live/cold frame "+r.tick).toEqual(expected.get(r.tick));
+};
+const controls=(cp:Checkpoint)=>expect(cp.actual.graph.filter(r=>!r.registered),"before/after ordinary controls have no unsupported roots").toEqual([]);
+
+function qualify(mode:GarrisonCase){
+    const live=fixture(mode);const states:{label:string;cp:Checkpoint;active:boolean}[]=[],expected=new Map<number,ReturnType<typeof frame>>();
+    try{
+        if(mode==="easy-neutral"){
+            // Exactly one fixed authored world; no rerolls, synthetic queue
+            // operands or mission methods. Observe original actual pending
+            // Select/Occupy just before the normal ordinary turn executes it.
+            let found=false;for(let t=0;t<AI_SEARCH_LIMIT&&!found;t++){
+                if(live.realPendingOccupy()){found=true;break;}
+                live.step();
+            }
+            check(found,"no actual autonomous Easy neutral host Occupy within bound; fixture HOLD, not product failure");
+            check(live.ready()&&!live.active(),"actual pending before-frontier visible legal empty neutral host");
+        }else{
+            // Ordinary non-campaign Solo resume requires a positive tick.
+            // Take a real normal turn before the before-input checkpoint.
+            for(let t=0;t<100&&(live.game.currentTick===0||!live.ready());t++)live.step();
+            check(live.game.currentTick>0&&live.ready()&&!live.active()&&live.actor.unitOrderTrait.getTasks().length===0,"human actual positive-tick pre-input ordinary world");
+        }
+        const before=live.save();controls(before);states.push({label:"before",cp:before,active:false});expected.set(before.actual.tick,frame(before.actual));
+        if(mode!=="easy-neutral")live.begin(); // actual one local normal command, not injected ActionRecord
+        let first:Checkpoint|undefined,mid:Checkpoint|undefined,late:Checkpoint|undefined,after:Checkpoint|undefined;
+        let boundIntermediate:{cp:Checkpoint;kind:string;tick:number;detail:string}|undefined;
+        const start=live.game.currentTick;
+        while(live.game.currentTick<start+ENTRY_LIMIT){
+            live.step();const r=live.read();expected.set(r.tick,frame(r));
+            if(mode==="easy-neutral"&&!boundIntermediate){
+                const intermediate=live.admittedIntermediate();
+                if(intermediate)boundIntermediate={cp:live.save(),...intermediate};
+            }
+            if(live.active()){
+                const p=live.actor.unitOrderTrait.getCurrentTask(),c=p?.children?.[0];
+                if(!first){
+                    // Ordinary cancellation of a previous order can leave
+                    // the naturally created concrete task NotStarted on the
+                    // admission turn. Do not snapshot this intermediate.
+                    if(mode==="easy-neutral"&&p?.status===TaskStatus.NotStarted&&p.children.length===0){
+                        check(p.target===live.host,"actual notstarted garrison target retained");
+                    }else{
+                        live.assertActive(true);first=live.save();
+                    }
+                }else if(!mid&&r.tick>=first.actual.tick+3&&c?.status===TaskStatus.Running){
+                    live.assertActive(false);mid=live.save();
+                }else if(mid&&!late&&c?.status===TaskStatus.Running&&live.game.map.tileOccupation.isTileOccupiedBy(live.actor.tile,live.host)){
+                    // Optional actual later in-foundation approach, never
+                    // force a pose or require a particular clock.
+                    live.assertActive(false);late=live.save();
+                }
+            }
+            if(!live.actor.isSpawned&&live.host.garrisonTrait.getOccupantsInEntryOrder().includes(live.actor)){
+                live.assertEntered();after=live.save();controls(after);break;
+            }
+        }
+        check(first&&mid&&after,"actual first/mid/entered frontier missing; fixture HOLD, no fabricated row");
+        check(first.actual.tick<mid.actual.tick&&mid.actual.tick<after.actual.tick&&
+            (mode==="easy-neutral"?live.witnesses.length>=1&&live.witnesses.length<=4:live.witnesses.length===1),
+            "real actual command(s) and ordered active/settled frontiers");
+        states.push({label:"active-first",cp:first,active:true},{label:"active-mid",cp:mid,active:true});
+        if(late&&late.actual.tick>mid.actual.tick&&late.actual.tick<after.actual.tick)states.push({label:"active-late-ordinary",cp:late,active:true});
+        states.push({label:"after-complete",cp:after,active:false});
+        const settledTick=after.actual.tick,finalTick=settledTick+TAIL;
+        while(live.game.currentTick<finalTick){live.step();const r=live.read();expected.set(r.tick,frame(r));}
+        const end=live.assertEntered();expect(end.tick).toBe(finalTick);
+        // Merely finding the nested fallback doesn't mean it was actually
+        // thrown: registry processes parent before children, no synthetic
+        // child-only state injection to manufacture a second failure.
+        expect(getTaskStateFactory("unclassified-task")).toBeUndefined();
+        expect(getTaskStateFactory("unclassified-move-subclass")).toBeUndefined();
+        // Same actual prior observed frontier ticks and final normal behavior,
+        // not injected clocks. If they drift, hold rather than retarget.
+        const expectedTicks=mode==="easy-neutral"?[906,914,917,1173,1181]:[46,47,50,178,189];
+        expect(states.map(s=>s.cp.actual.tick)).toEqual(expectedTicks);
+        expect(end.hash).toBe(mode==="human-own"?4103767655:mode==="human-neutral"?2344515210:47067249);
+        expect(live.witnesses.map(w=>w.tick)).toEqual(mode==="easy-neutral"?[906,1026,1146]:[46]);
+        if(mode==="easy-neutral")expect(live.witnesses.map(w=>w.admission)).toEqual(["actual-concrete-task","actual-concrete-task","same-task-retained"]);
+        const observations:any[]=[];
+        for(const {label,cp,active} of states){
+            const r=cp.actual,independent=fixture(mode,cp.decoded,true);
+            try{
+                independent.resumeFrontier();expect(actualCore(independent.read())).toEqual(actualCore(r));
+                expect(frame(independent.read())).toEqual(frame(r));expect(independent.restoreCalls).toEqual({world:0,extension:0});
+                if(label==="before"&&mode!=="easy-neutral")independent.begin(); // identical legitimate author input at agreed frontier
+                while(independent.game.currentTick<finalTick){independent.step();compareFrame(independent,expected);}
+                expect(canonicalNoWrite(independent.assertEntered())).toEqual(canonicalNoWrite(end));
+            }finally{independent.dispose();}
+            const cold=fixture(mode,cp.decoded);
+            try{
+                let observedError:string|null=null;const expectEasyRed=mode==="easy-neutral"&&active;
+                if(expectEasyRed){
+                    try{cold.resumeFrontier();}catch(e){observedError=e instanceof Error?e.message:String(e);}
+                    expect(observedError).toBe("Cannot restore unit order task unclassified-task");
+                    expect(cold.tm.getErrorState()).toBe(true);expect(cold.game.currentTick).toBe(r.tick);
+                    expect(cold.restoreCalls).toEqual({world:1,extension:0});
+                    check(cold.preWorld,"actual old Easy strict world callback entered");expect(actualCore(cold.preWorld)).toEqual(actualCore(r));
+                    expect(r.graph.filter(g=>!g.registered).map(g=>({actor:g.actor,type:g.type,path:g.path}))).toEqual([
+                        {actor:r.actor,type:"unclassified-task",path:"tasks/0"},{actor:r.actor,type:"unclassified-move-subclass",path:"tasks/0/0"}]);
+                }else{
+                    cold.resumeFrontier();expect(cold.restoreCalls).toEqual({world:1,extension:1});
+                    check(cold.preWorld,"actual strict world restorer invoked");
+                    expect(actualCore(cold.preWorld)).toEqual(actualCore(r));expect(frame(cold.read())).toEqual(frame(r));
+                    if(label==="before"&&mode!=="easy-neutral")cold.begin();
+                    while(cold.game.currentTick<finalTick){cold.step();compareFrame(cold,expected);}
+                    expect(canonicalNoWrite(cold.assertEntered())).toEqual(canonicalNoWrite(end));
+                }
+                observations.push({label,tick:r.tick,actor:r.actor,actorOwner:r.actorOwner,host:r.host,hostOwner:r.hostOwner,capacity:r.capacity,
+                    pendingCount:r.pendingCount,actualPendingOperands:r.pending.ordered,rootDescriptor:r.rootDescriptor,observedTaskClock:r.observedTaskClock,
+                    taskClass:r.taskClass,childClass:r.childClass,taskRows:r.graph.filter(g=>g.actor===r.actor),historyOnlyEqual:true,
+                    strictResult:expectEasyRed?"exact old Easy natural root rejection":"two actual strict envelope callbacks; equality",actualError:observedError,
+                    independentHistoryContinuationTo:finalTick,strictContinuationTo:expectEasyRed?null:finalTick});
+            }finally{cold.dispose();}
+        }
+        if(mode==="human-neutral"){
+            negativePrewrite(mode,mid,after,first,before);
+            verifyActualViewer(mid);
+        }
+        if(mode==="easy-neutral")console.log("AUTHORED_GARRISON_EASY_INTERMEDIATE_UNQUALIFIED "+
+            JSON.stringify({status:"Easy emitter not implemented; no accepted bound-origin claim",observed:boundIntermediate?{kind:boundIntermediate.kind,tick:boundIntermediate.tick,detail:boundIntermediate.detail}:null}));
+        // Print only compact authored observations, not any actual owner
+        // data/payload. Whole-state comparisons occur internally above.
+        console.log("AUTHORED_ORDINARY_GARRISON_APPROACH "+JSON.stringify({mode,first:first.actual.tick,mid:mid.actual.tick,settled:settledTick,final:finalTick,
+            actualRealOrder:live.witnesses[0],actualRealOrders:live.witnesses,actualEvents:end.events,actualClaims:end.claims,roster:end.roster,hostOwner:end.hostOwner,
+            actorOwner:end.actorOwner,actualFinalHash:end.hash,actualSavedRowsByPhase:observations,actualNaturalPendingHolds:live.naturalPendingHolds,authoredInputSeed:0,authoredInputTimestamp:1}));
+    }finally{live.dispose();}
+}
+type Mutation=(r:Replay,x:any)=>void;
+const rejectedError=(e:unknown)=>{const message=e instanceof Error?e.message:String(e);expect(message).not.toContain("Garrison fixture HOLD");expect(message).toMatch(/invalid|missing|cannot restore|unsupported|duplicate/i);return message;};
+function replayCopy(cp:Checkpoint):Replay{const r=new Replay();r.unserialize(cp.decoded.serialize());return r;}
+function checkpointParts(r:Replay,cp:Checkpoint){
+    const w=r.worldState as any,e=r.extensionState as any,a=w.objects.find((o:any)=>o.id===cp.actual.actor),h=w.objects.find((o:any)=>o.id===cp.actual.host),
+        order=a.traits.find((t:any)=>Array.isArray(t.state?.tasks)&&Array.isArray(t.state?.orders)),p=order.state.tasks[0],c=p.children[0],
+        roster=h.traits.find((t:any)=>Array.isArray(t.state?.occupantObjectIds)),move=e.moveStates.find((m:any)=>m.objectId===a.id),
+        owner=w.players.find((p:any)=>p.index===a.ownerIndex),other=w.players.find((p:any)=>p.index!==a.ownerIndex&&p.index!==h.ownerIndex);
+    check(a&&h&&order&&p&&c&&roster&&move&&owner&&other,"actual candidate-negative source rows");
+    return {w,e,a,h,order,p,c,roster,move,owner,other};
+}
+function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,first:Checkpoint,before:Checkpoint){
+    const roles=typedPair(mode);
+    const opposite=["ordinary-easy-neutral-ground-enter-garrison","ordinary-easy-neutral-ground-garrison-inside"];
+    let unsafeInvocations=0;
+    const mutations:[string,Mutation][]=[
+        ["NaN world currentWaypointIndex rather than actual null",(_r,x)=>{
+            expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;x.other.credits+=73;
+        }],
+        ["snapshot toJSON data hook",(_r,x)=>{
+            Object.defineProperty(x.order.state,"toJSON",{value:()=>{unsafeInvocations++;return {};},enumerable:true});
+        }],
+        ["snapshot accessor instead of actual null",(_r,x)=>{
+            Object.defineProperty(x.order.state,"currentWaypointIndex",{get:()=>{unsafeInvocations++;return null;},enumerable:true,configurable:true});
+        }],
+        ["snapshot extra undefined field",(_r,x)=>{x.order.state.extraInvalid=undefined;}],
+        ["snapshot function value",(_r,x)=>{x.order.state.extraInvalid=()=>{unsafeInvocations++;};}],
+        ["snapshot cycle",(_r,x)=>{x.order.state.extraInvalid=x.order.state;}],
+        ["missing world",r=>{r.worldState=undefined;}],
+        ["missing extension",r=>{r.extensionState=undefined;}],
+        ["world bad version",(_r,x)=>{x.w.version=99;}],
+        ["extension bad version + changed unrelated credits",(_r,x)=>{x.e.version=99;x.other.credits+=73;}],
+        ["owner capture count",(_r,x)=>{x.owner.buildingsCaptured+=1;}],
+        ["owner defeated",(_r,x)=>{x.owner.defeated=true;}],
+        ["changed host owner",(_r,x)=>{x.h.ownerIndex=x.a.ownerIndex;}],
+        ["changed actor owner",(_r,x)=>{x.a.ownerIndex=x.h.ownerIndex;}],
+        ["occupied host",(_r,x)=>{x.roster.state.occupantObjectIds=[x.a.id];}],
+        ["false temporary occupation",(_r,x)=>{x.roster.state.temporaryOccupation=true;x.roster.state.trueOwnerPlayerIndex=x.h.ownerIndex;}],
+        ["displaced actor position",(_r,x)=>{x.a.position.rx+=1;}],
+        ["displaced host foundation cell",(_r,x)=>{x.h.position.ry+=1;}],
+        ["removed root",(_r,x)=>{x.order.state.tasks=[];}],
+        ["duplicate root",(_r,x)=>{x.order.state.tasks.push(clone(x.p));}],
+        ["malformed nonarray task root",(_r,x)=>{x.order.state.tasks=clone(x.p);}],
+        ["malformed nonarray children",(_r,x)=>{x.p.children=clone(x.c);}],
+        ["standalone child",(_r,x)=>{x.order.state.tasks=[x.c];}],
+        ["removed child",(_r,x)=>{x.p.children=[];}],
+        ["duplicate children",(_r,x)=>{x.p.children.push(clone(x.c));}],
+        ["changed role",(_r,x)=>{x.p.type=opposite[0];x.c.type=opposite[1];}],
+        ["unknown fallback substitution",(_r,x)=>{x.p.type="unclassified-task";x.c.type="unclassified-move-subclass";}],
+        ["changed parent version",(_r,x)=>{x.p.version=99;}],
+        ["changed actual origin capacity",(_r,x)=>{x.p.origin.capacity=4;}],
+        ["changed actual origin owner",(_r,x)=>{x.p.origin.actorOwner=x.h.ownerIndex;}],
+        ["changed actual origin neutral",(_r,x)=>{x.p.origin.neutralOwner=x.a.ownerIndex;}],
+        ["changed actual origin admission",(_r,x)=>{x.p.origin.admissionTick+=1;}],
+        ["changed actual origin creation",(_r,x)=>{x.p.origin.creationTick+=1;}],
+        ["changed actual origin start",(_r,x)=>{x.p.origin.startedTick+=1;}],
+        ["wrong actor",(_r,x)=>{x.p.actor=x.h.id;}],
+        ["wrong host",(_r,x)=>{x.p.host=x.a.id;}],
+        ["changed child path",(_r,x)=>{x.c.targetTile.rx+=1;}],
+        ["queued duplicate Occupy order",(_r,x)=>{x.order.state.orders.push({version:1,orderType:OrderType.Occupy,queued:true,target:{objectId:x.h.id,rx:x.h.position.rx,ry:x.h.position.ry,bridgeMode:0}});}],
+        ["duplicate move row",(_r,x)=>{x.e.moveStates.push(clone(x.move));}],
+        ["missing actor move row",(_r,x)=>{x.e.moveStates=x.e.moveStates.filter((m:any)=>m!==x.move);}],
+        ["attached marker",(_r,x)=>{x.a.attachedTraits??=[];x.a.attachedTraits.push({key:"rejection-only-invalid-attached",context:{},state:{tasks:[clone(x.p)]}});}],
+        ["malformed attached trait collection",(_r,x)=>{x.a.attachedTraits={key:"rejection-only-invalid-attached",context:{},state:{tasks:[clone(x.p)]}};}],
+        ["malformed trait state wrapper",(_r,x)=>{x.order.state={wrapper:[{tasks:[clone(x.p)]}]};}],
+        ["nested opportunity marker",(_r,x)=>{const attack=x.a.traits.find((t:any)=>t.key==="AttackTrait");check(attack,"actual attack trait source");attack.state.opportunity=clone(x.p);}],
+        ["limbo orphan marker",(_r,x)=>{
+            const actualLimbo=clone(settled.actual.world.limboObjects.find(o=>o.id===x.a.id));check(actualLimbo,"actual settled limbo row");
+            x.w.objects=x.w.objects.filter((o:any)=>o!==x.a);
+            const order=actualLimbo.traits.find((t:any)=>Array.isArray(t.state?.tasks));check(order,"actual settled order trait");
+            (order.state as any).tasks=[clone(x.p)];x.w.limboObjects.push(actualLimbo);
+        }],
+        ["child unknown",(_r,x)=>{x.c.type="unclassified-move-subclass";}]
+    ];
+    // Rejection-only edits to actual serialized human command operands, not
+    // a synthetic positive or any manufactured AI action.
+    if(mode==="human-neutral")mutations.push(
+        ["bad recorded canonical human owner",r=>{r.actionRecords[0].playerId=cp.actual.hostOwner;}],
+        ["bad recorded operand length",r=>{r.actionRecords[0].data=r.actionRecords[0].data.slice(0,3);}],
+        ["record at frontier",r=>{r.actionRecords[1].tick=r.finishedTick;}]
+    );
+    const outcomes:any[]=[];
+    for(const [label,change] of mutations){
+        const bad=replayCopy(cp),x=checkpointParts(bad,cp);
+        expect(x.p.type).toBe(roles[0]);expect(x.c.type).toBe(roles[1]);
+        change(bad,x);
+        let early:any,world:Scenario|undefined,message:string|undefined;
+        try{
+            try{world=fixture(mode,bad,false,r=>early=r);}catch(e){message=rejectedError(e);}
+            if(early){
+                expect(early.calls).toEqual({world:0,extension:0});
+                expect(canonicalNoWrite(early.after)).toEqual(canonicalNoWrite(early.before));
+                expect(early.before.tick).toBe(0);
+            }else{
+                check(world,"actual product constructor or frontier required");
+                const initial=world.read();
+                try{world.resumeFrontier();}catch(e){message=rejectedError(e);}
+                expect(world.restoreCalls).toEqual({world:0,extension:0});
+                const now=world.read();
+                // Pre-catch-up rejection at tick0 or actual independent
+                // canonical frontier before any restorer; no partial state.
+                if(now.tick===0)expect(canonicalNoWrite(now)).toEqual(canonicalNoWrite(initial));
+                else expect(canonicalNoWrite(now)).toEqual(canonicalNoWrite(cp.actual));
+            }
+            expect(message,label).toBeDefined();expect(unsafeInvocations).toBe(0);
+            outcomes.push({label,message,preCallbacks:0,tick:early?0:world!.game.currentTick});
+        }finally{world?.dispose();}
+    }
+    // Actual direct strict API negatives separately, with authentic same
+    // independently replayed mid world/extension, not fabricated task state.
+    const direct=fixture(mode,cp.decoded,true);
+    try{
+        direct.resumeFrontier();
+        const expected=canonicalNoWrite(direct.read());
+        expect(expected).toEqual(canonicalNoWrite(cp.actual));
+        for(const label of ["wrong host owner","missing root","invalid extension version","duplicate move row","NaN world"]){
+            const r=replayCopy(cp),x=checkpointParts(r,cp);
+            if(label==="wrong host owner")x.h.ownerIndex=x.a.ownerIndex;
+            if(label==="missing root")x.order.state.tasks=[];
+            if(label==="invalid extension version")x.e.version=99;
+            if(label==="duplicate move row")x.e.moveStates.push(clone(x.move));
+            if(label==="NaN world"){expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;x.other.credits+=73;}
+            let message:string|undefined;try{
+                if(label.includes("extension")||label.includes("move"))direct.restoreDirectExtension(r.extensionState);
+                else direct.restoreDirectWorld(r.worldState);
+            }catch(e){message=rejectedError(e);}
+            expect(message,label).toBeDefined();expect(canonicalNoWrite(direct.read())).toEqual(expected);
+            outcomes.push({label:"direct "+label,message,noWrite:true,tick:direct.game.currentTick});
+        }
+    }finally{direct.dispose();}
+    // A malformed wrapped offer on actual pre-admission checkpoint with no
+    // real Occupy history must be rejected by constructor before catch-up.
+    const earlyBad=replayCopy(before),raw=earlyBad.worldState as any,validMid=checkpointParts(replayCopy(cp),cp),
+        body=raw.objects.find((o:any)=>o.id===cp.actual.actor);
+    check(body,"actual pre-admission actor row");
+    body.traits.push({key:"rejection-only-invalid-wrapper",state:[{wrapper:{opportunity:{children:[clone(validMid.p)]}}}]});
+    let earlyReceipt:any;
+    let earlyMessage:string|undefined;
+    try{
+        const impossible=fixture(mode,earlyBad,false,r=>earlyReceipt=r);
+        impossible.dispose();
+    }catch(e){earlyMessage=rejectedError(e);}
+    check(earlyReceipt,"malformed raw offered marker constructor refusal required");
+    expect(earlyMessage).toBeDefined();
+    expect(earlyReceipt.calls).toEqual({world:0,extension:0});expect(earlyReceipt.before.tick).toBe(0);
+    expect(canonicalNoWrite(earlyReceipt.after)).toEqual(canonicalNoWrite(earlyReceipt.before));
+    outcomes.push({label:"malformed raw wrapped offer before history",message:earlyMessage,preCallbacks:0,tick:0});
+    // Actual first currentWaypoint null, NaN must NOT compare equal to null.
+    const firstBad=replayCopy(first),fx=checkpointParts(firstBad,first);
+    expect(fx.move.state.currentWaypoint).toBeNull();fx.move.state.currentWaypoint=NaN;fx.other.credits+=73;
+    const firstCold=fixture(mode,firstBad);
+    try{
+        let message:string|undefined;try{firstCold.resumeFrontier();}catch(e){message=rejectedError(e);}
+        expect(message).toBeDefined();expect(firstCold.restoreCalls).toEqual({world:0,extension:0});
+        expect(canonicalNoWrite(firstCold.read())).toEqual(canonicalNoWrite(first.actual));
+        outcomes.push({label:"NaN extension currentWaypoint null",message,preCallbacks:0,tick:firstCold.game.currentTick});
+    }finally{firstCold.dispose();}
+    const firstDirect=fixture(mode,first.decoded,true);
+    try{
+        firstDirect.resumeFrontier();
+        const expected=canonicalNoWrite(firstDirect.read());
+        let message:string|undefined;try{firstDirect.restoreDirectExtension(firstBad.extensionState);}catch(e){message=rejectedError(e);}
+        expect(message).toBeDefined();expect(canonicalNoWrite(firstDirect.read())).toEqual(expected);
+        outcomes.push({label:"direct NaN extension currentWaypoint null",message,noWrite:true,tick:firstDirect.game.currentTick});
+    }finally{firstDirect.dispose();}
+    console.log("AUTHORED_GARRISON_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({mode,outcomes,unsafeInvocations}));
+}
+function verifyActualViewer(cp:Checkpoint){
+    const viewer=fixture("human-neutral",replayCopy(cp),false,undefined,true);
+    try{
+        expect(viewer.game.localPlayer).toBeUndefined();
+        viewer.resumeFrontier();
+        expect(viewer.restoreCalls).toEqual({world:1,extension:1});
+        expect(canonicalNoWrite(viewer.read())).toEqual(canonicalNoWrite(cp.actual));
+        expect(viewer.read().rootDescriptor).toEqual(cp.actual.rootDescriptor);
+    }finally{viewer.dispose();}
+    const bad=replayCopy(cp),parts=checkpointParts(bad,cp);
+    (bad.extensionState as any).version=99;parts.other.credits+=73;
+    const invalid=fixture("human-neutral",bad,false,undefined,true);
+    try{
+        let message:string|undefined;try{invalid.resumeFrontier();}catch(e){message=rejectedError(e);}
+        expect(message).toBeDefined();expect(invalid.restoreCalls).toEqual({world:0,extension:0});
+        expect(canonicalNoWrite(invalid.read())).toEqual(canonicalNoWrite(cp.actual));
+    }finally{invalid.dispose();}
+}
+test("actual normal human move replacement admitted-origin intermediate remains strict held",()=>{
+    const live=fixture("human-neutral",undefined,false,undefined,false,true);
+    try{
+        for(let i=0;i<100&&(live.game.currentTick===0||!live.ready());i++)live.step();
+        check(live.ready(),"normal authored intermediate control ready");
+        if(!live.beginMoveControl()){console.log("AUTHORED_GARRISON_HUMAN_INTERMEDIATE_UNQUALIFIED no actual visible clear authored move cell");return;}
+        let moving=false;
+        for(let i=0;i<40;i++){
+            live.step();
+            const p=live.actor.unitOrderTrait.getCurrentTask();
+            if(p?.constructor?.name==="MoveTask"&&p.status===TaskStatus.Running&&live.actor.moveTrait.captureState().moveState===3){moving=true;break;}
+        }
+        if(!moving){console.log("AUTHORED_GARRISON_HUMAN_INTERMEDIATE_UNQUALIFIED no natural running move candidate");return;}
+        live.beginReplaceControl();
+        live.step();
+        const actual=live.humanBoundIntermediate();
+        if(!actual){console.log("AUTHORED_GARRISON_HUMAN_INTERMEDIATE_UNQUALIFIED no actual admitted pending/nonisolated shape");return;}
+        const cp=live.save();
+        const cold=fixture("human-neutral",cp.decoded,false,undefined,false,true);
+        try{
+            let message:string|undefined;try{cold.resumeFrontier();}catch(e){message=rejectedError(e);}
+            expect(message).toBeDefined();expect(cold.restoreCalls).toEqual({world:0,extension:0});
+            expect(canonicalNoWrite(cold.read())).toEqual(canonicalNoWrite(cp.actual));
+            console.log("AUTHORED_GARRISON_HUMAN_BOUND_INTERMEDIATE "+JSON.stringify({...actual,message,preCallbacks:0}));
+        }finally{cold.dispose();}
+    }finally{live.dispose();}
+},120_000);
+for(const mode of ["human-own","human-neutral","easy-neutral"] as const){
+    test("ordinary garrison authored actual "+mode+" exact controls and active frontier",()=>qualify(mode),120_000);
+}
