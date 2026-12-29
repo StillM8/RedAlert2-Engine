@@ -309,13 +309,19 @@ function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,fir
     expect(sx.move.state.currentWaypoint).toBeNull();sx.move.state.currentWaypoint=NaN;sx.other.credits+=73;
     for(const [label,bad] of [["NaN-only extension currentWaypoint null",firstBad],
         ["NaN extension currentWaypoint null plus unrelated credits",firstSentinel]] as const){
-        const firstCold=fixture(mode,bad);
+        // The offered raw descriptor guard now rejects these intentionally
+        // nonfinite values in the actual constructor, before catch-up.
+        let early:any,message:string|undefined,firstCold:Scenario|undefined;
         try{
-            let message:string|undefined;try{firstCold.resumeFrontier();}catch(e){message=rejectedError(e);}
-            expect(message,label).toBeDefined();expect(firstCold.restoreCalls).toEqual({world:0,extension:0});
-            expect(canonicalNoWrite(firstCold.read())).toEqual(canonicalNoWrite(first.actual));
-            outcomes.push({label,message,preCallbacks:0,tick:firstCold.game.currentTick});
-        }finally{firstCold.dispose();}
+            try{firstCold=fixture(mode,bad,false,r=>early=r);}catch(e){message=rejectedError(e);}
+            check(early,"actual early nonfinite extension descriptor refusal required");
+            expect(firstCold,label).toBeUndefined();
+            expect(message,label).toBe("Invalid player neutral garrison nonfinite snapshot number");
+            expect(early.calls).toEqual({world:0,extension:0});expect(early.before.tick).toBe(0);
+            expect(canonicalNoWrite(early.after)).toEqual(canonicalNoWrite(early.before));
+            expect(unsafeInvocations,label).toBe(0);
+            outcomes.push({label,message,preCallbacks:0,tick:0,unsafeInvocations});
+        }finally{firstCold?.dispose();}
     }
     const firstDirect=fixture(mode,first.decoded,true);
     try{
