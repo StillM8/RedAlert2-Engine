@@ -164,7 +164,10 @@ export class CombatantUi {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
             }
         }), this.game.events.subscribe(EventType.ObjectOwnerChange, (event: any) => {
-            if (event.target.isBuilding?.() &&
+            // Current ownership is also a production prerequisite: a
+            // captured/released unit can consume or free a build-limit slot
+            // even though no building, spawn, or queue event occurred.
+            if ((event.target.isTechno?.() || event.target.isBuilding?.()) &&
                 (event.prevOwner === this.player || event.target.owner === this.player)) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
                 this.soundHandler.handleAvailableObjectsUpdate?.(this.player.production.getAvailableObjects());
@@ -356,7 +359,13 @@ export class CombatantUi {
                         }
                     }
                     else {
-                        const ctrlPressed = this.worldInteraction.getLastKeyModifiers()?.ctrlKey ?? false;
+                        // Mouse events carry the modifier state at the moment
+                        // of the click. Keyboard focus may have changed since
+                        // the last tracked keyboard event. Touch controls keep
+                        // the existing virtual-keyboard modifier path.
+                        const ctrlPressed = event.isTouch
+                            ? (event.ctrlKey || this.worldInteraction.getLastKeyModifiers()?.ctrlKey || false)
+                            : (event.ctrlKey ?? this.worldInteraction.getLastKeyModifiers()?.ctrlKey ?? false);
                         this.pushAction(ActionType.UpdateQueue, (action: any) => {
                             action.queueType = queue.type;
                             action.updateType = ctrlPressed ? UpdateType.AddNext : UpdateType.Add;
