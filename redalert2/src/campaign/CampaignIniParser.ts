@@ -252,7 +252,7 @@ export function parseCampaignMission(
     documents: CampaignSourceDocument[],
     scenario: string | undefined,
     strings?: CampaignStringResolver,
-    loadingBriefing = false,
+    briefingPurpose: "catalog" | "loading" | "general" = "catalog",
 ): CampaignMissionDefinition | undefined {
     if (!scenario) {
         return undefined;
@@ -261,9 +261,11 @@ export function parseCampaignMission(
     if (!found) {
         return undefined;
     }
-    const briefingValue = valueOf(found.section, loadingBriefing ? ["LSLoadBriefing", "Briefing"] : ["Briefing", "LSLoadBriefing"]);
+    const briefingValue = valueOf(found.section,
+        briefingPurpose === "general" ? ["Briefing"] :
+        briefingPurpose === "loading" ? ["LSLoadBriefing", "Briefing"] : ["Briefing", "LSLoadBriefing"]);
     let briefing = briefingValue.found ? resolveCampaignLabel(briefingValue.value, briefingValue.value ?? "", strings) : undefined;
-    if (loadingBriefing && briefing && isUnresolvedCampaignTextLabel(briefing)) {
+    if (briefingPurpose === "loading" && briefing && isUnresolvedCampaignTextLabel(briefing)) {
         const general = valueOf(found.section, ["Briefing"]);
         if (general.found) briefing = resolveCampaignLabel(general.value, general.value ?? "", strings);
     }

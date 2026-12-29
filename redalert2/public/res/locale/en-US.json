@@ -417,6 +417,7 @@
   "gui:modprofilemissing": "No runtime or base profile was declared. Reimport the package.",
   "gui:modprofileinvalidextensions": "Invalid declared extension identifiers.",
   "gui:modprofilerejected": "Could not load mod %s. An available valid selection was used instead. Open Mods to inspect or reimport the package.",
+  "GUI:MissionBriefing": "Mission Briefing",
   "GUI:AbortMission": "Abort Mission",
   "GUI:Allies": "Allies",
   "GUI:Assign": "Assign",

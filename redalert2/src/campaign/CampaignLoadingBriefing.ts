@@ -36,3 +36,36 @@ export function resolveCampaignLoadingBriefing(
     if (isUnresolvedCampaignTextLabel(text)) return undefined;
     return text.value;
 }
+
+
+/** Only a live, offline campaign combatant may revisit the authored general
+ * mission text. Never substitute the loading-only/preceding mission text,
+ * country flavor, or inferred gameplay objectives. */
+export function resolveCampaignGeneralBriefing(
+    game: any,
+    localPlayer: any,
+    isSinglePlayer: boolean,
+    loadMission: (scenario: string) => CampaignMissionDefinition | undefined,
+): string | undefined {
+    const options = game?.gameOpts;
+    if (!isSinglePlayer || game?.campaignMode !== true || options?.cncNetSession ||
+        !localPlayer || localPlayer.isObserver || localPlayer.isAi || localPlayer.defeated)
+        return undefined;
+    const key = scenarioKey(options?.mapName);
+    if (!key) return undefined;
+    let mission: CampaignMissionDefinition | undefined;
+    try { mission = loadMission(options.mapName); }
+    catch { /* Missing optional authored metadata does not interrupt the match. */ }
+    if (!mission) {
+        const saved = getCampaignLaunch(options)?.campaign?.mission;
+        // The catalog also parses LSLoadBriefing as a fallback. Only a known
+        // authored Briefing field may be used when source lookup is absent.
+        if (scenarioKey(saved?.mapFile) === key && saved?.values &&
+            Object.keys(saved.values).some(name => name.toLocaleLowerCase("en-US") === "briefing"))
+            mission = saved;
+    }
+    if (scenarioKey(mission?.mapFile) !== key) return undefined;
+    const briefing = mission?.briefing;
+    return briefing && typeof briefing.value === "string" && briefing.value.trim() &&
+        !isUnresolvedCampaignTextLabel(briefing) ? briefing.value : undefined;
+}

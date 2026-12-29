@@ -411,6 +411,7 @@
   "gui:modprofilemissing": "未声明运行时或基础游戏配置。请重新导入。",
   "gui:modprofileinvalidextensions": "声明的扩展标识无效。",
   "gui:modprofilerejected": "无法加载模组 %s。已改用可用的有效配置。请打开模组菜单检查或重新导入软件包。",
+    "GUI:MissionBriefing": "任务简报",
     "GUI:AbortMission": "中止任务",
     "GUI:Allies": "盟友",
     "GUI:Assign": "指定",

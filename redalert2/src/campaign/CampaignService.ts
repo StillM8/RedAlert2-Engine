@@ -107,11 +107,20 @@ export class CampaignCatalogService {
     /** Resolve the selected mission, including non-entry scenarios, without
      * rescanning every BattleClient/menu document on the loading screen. */
     getLoadingMission(scenario: string) {
+        return this.readMission(scenario, "loading");
+    }
+
+    /** In-match objectives use only authored general mission Briefing. */
+    getGeneralMission(scenario: string) {
+        return this.readMission(scenario, "general");
+    }
+
+    private readMission(scenario: string, purpose: "loading" | "general") {
         const sources = this.options.sourceBundle ?? this.loadSources(true);
         const strings = this.vfs
             ? new CampaignCsfResolver(this.options.strings, this.vfs, this.profile)
             : this.options.strings;
-        return parseCampaignMission(sources.mission, scenario, strings, true);
+        return parseCampaignMission(sources.mission, scenario, strings, purpose);
     }
 
     private loadSources(missionOnly = false): CampaignSourceBundle {
