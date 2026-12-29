@@ -13,7 +13,7 @@ import {createQualifiedWorld} from "@/test/helpers/DeterministicRestoreHarness";
 const literals="AmmoTrait AresAttachEffectTrait AresFirestormWallTrait AresGarrisonOccupantTrait AresPassengerTurretTrait AresPoweredByTrait AresSpotlightTrait AresVeteranAbilityTrait AresWarheadEffectTrait ArmedTrait AttackTrait BerserkTrait CloakableTrait DeployerTrait DisguiseTrait DockTrait EmpTrait FlashTrait GarrisonTrait HarvesterTrait HealthTrait InvulnerableTrait IronCurtainTrait MagnetizedTrait MindControllableTrait MindControllerTrait MoveTrait ParasiteableTrait PoweredTrait PrismSupportTrait RobotControlTrait SuppressionTrait TemporalTrait TntChargeTrait TransportTrait TurretTrait UnitOrderTrait UnitReloadTrait VeteranTrait PowerTrait RadarTrait".split(" ");
 const established:Record<string,string>={
     AresBuildingUpgradeTrait:"ares-building-upgrades",AresCarryallTrait:"ares-carryall-hold",
-    AresSaboteurTrait:"ares-sabotage-charge",AresSecretLabPlanTrait:"ares-secret-lab-plan",
+    AresSabotageChargeTrait:"ares-sabotage-charge",AresSecretLabPlanTrait:"ares-secret-lab-plan",
     AutoRepairTrait:"AutoRepairTrait",IdleActionTrait:"IdleActionTrait",OilDerrickTrait:"OilDerrickTrait",
     PhobosShieldTrait:"PhobosShieldTrait",SelfHealingTrait:"self-healing",AresTunnelNetworksTrait:"ares-tunnel-networks",
 };
