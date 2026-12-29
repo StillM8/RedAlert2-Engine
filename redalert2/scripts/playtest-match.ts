@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureRetailCoreEconomyLobby,playRetailCoreEconomy } from "./playtest-core-economy";
 import { configureMentalOmegaUnitsLobby, playMentalOmegaUnits } from "./playtest-mo-units";
+import { prepareOwnedViewportPointer,observeInitialOwnedViewport } from "./playtest-owned-camera";
 import { verifyMentalOmegaCampaign } from "./playtest-mental-omega";
 import { verifyRetailCampaign } from "./playtest-campaign";
 import { startRetailSource, type RetailProfile } from "./playtest-retail-source";
@@ -50,6 +51,8 @@ const noAudio = coreEconomy || process.env.PLAYTEST_NO_AUDIO === "1";
 if(coreEconomy && (!process.env.PLAYTEST_RETAIL_DIR || retailProfile==="mo-3.3.6" || referenceMod || saveOutcome || campaign || process.env.PLAYTEST_STOCK_YR==="1"))
     throw Error("Core economy qualification requires a separate owned stock RA2 or YR skirmish.");
 const moUnits = process.env.PLAYTEST_MO_UNITS === "1";
+const moViewport=process.env.PLAYTEST_MO_VIEWPORT==="1";
+if(moViewport&&(!moUnits||!noAudio))throw Error("MO viewport qualification requires the named silent owned unit gate.");
 if ((process.env.PLAYTEST_MO_MAP || process.env.PLAYTEST_MO_GARRISON === "1") && !moUnits)
     throw new Error("MO map/garrison controls require the opt-in MO unit gate.");
 
@@ -260,6 +263,7 @@ async function playtest() {
     if (coreEconomy) await configureRetailCoreEconomyLobby(page);
     const selectedMap = await page.evaluate(() => (window as any).__ra2debug.skirmishLobby.gameOpts?.mapName);
     console.log(`selected map: ${selectedMap ?? "unknown"}`);
+    if(moViewport)await prepareOwnedViewportPointer(page);
     const matchRequestedAt=Date.now();
     await page.evaluate(() => {
         (window as any).__ra2debug.skirmishLobby.startGame();
@@ -280,7 +284,18 @@ async function playtest() {
             const d=(window as any).__ra2debug;
             return d?.game?.currentTick>5 && d?.helpers && d?.localPlayer?.getOwnedObjects().length;
         }, undefined, {timeout:65_000});
-        try { await playMentalOmegaUnits(page,pageErrors); }
+        try {
+            if(moViewport){
+                const mcvId=await page.evaluate(()=>{
+                    const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+                    const m=p.getOwnedObjects().find((o:any)=>o.isSpawned&&!o.isDestroyed&&
+                        g.rules.general.baseUnit.includes(o.name)&&o.rules.deploysInto?.toUpperCase()==="FACNST");
+                    if(!m)throw Error("No actual initial Foehn MCV for ordinary camera qualification");return m.id;
+                });
+                await observeInitialOwnedViewport(page,mcvId);
+            }
+            await playMentalOmegaUnits(page,pageErrors);
+        }
         catch(error){ for(const message of errors.slice(-6)) console.error("  "+message.slice(0,180)); throw error; }
         verifyIsolation();
         return;

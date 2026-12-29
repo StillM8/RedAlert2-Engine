@@ -3,6 +3,7 @@
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { clickLogicalViewportPoint } from "./playtest-pointer";
+import { verifyNamedOwnedViewport } from "./playtest-owned-camera";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { OrderType } from "../src/game/order/OrderType";
 import { ActionType } from "../src/game/action/ActionType";
@@ -416,13 +417,14 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
         return {archive:winner.archive,provenance:winner.provenance,bytes:Engine.vfs.openFile(filename).getSize()};
     },rendered.file);
     console.log("MO original art attached to delivered unit:",JSON.stringify({...rendered,...artSource}));
-    if(process.env.PLAYTEST_PRIVATE_SHOTS)await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe.png")});
+    if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe.png")});
 
     await page.waitForFunction(id=>{
         const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
         return u?.isSpawned && !u.isDestroyed && u.unitOrderTrait?.isIdle() &&
             !d.localPlayer.getOwnedObjects().some((b:any)=>b.factoryTrait?.deliveringUnit===u);
     },newId,wait);
+    if(process.env.PLAYTEST_MO_VIEWPORT==="1")await verifyNamedOwnedViewport(page,newId,yard.id);
     const movement=await page.evaluate(({id,move})=>{
         const d=(window as any).__ra2debug,g=d.game,u=g.getObjectById(id),from=u.tile;
         for(let ring=2;ring<=4;ring++)for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){
@@ -512,7 +514,7 @@ async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
                 armor:e.armor,...e.hit};
         },{e:hit,expected:initial.unit.primary},wait);
         console.log("MO actual primary hit attributed to the produced Knightframe (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));
-        if(process.env.PLAYTEST_PRIVATE_SHOTS)await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe-hit.png")});
+        if(process.env.PLAYTEST_PRIVATE_SHOTS&&process.env.PLAYTEST_MO_VIEWPORT!=="1")await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe-hit.png")});
     } finally { await hit.evaluate(e=>e.stop()).catch(()=>{}); await hit.dispose(); }
 
     const opponent=await page.waitForFunction(({ai,building})=>{

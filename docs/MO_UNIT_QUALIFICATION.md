@@ -114,6 +114,38 @@ Private screenshot captures showed the original sidebar and cameos but the
 camera was not centered on the unit; they are not a visual showcase of the
 unit in the viewport and are not bundled.
 
+### Optional ordinary player-camera evidence (not yet run with the owned installation)
+
+The actual named combat run above used direct ordinary action commands and did
+not exercise player camera hotkeys. Its private captures showed a predominantly
+shrouded viewport with a narrow revealed strip, so scene-attached original art
+alone must not be presented as proof that an ordinary player could see the unit.
+The read-only source audit confirms that initial `WorldView` pan uses the
+assigned starting waypoint through `MapPanningHelper`, while actual edge
+scrolling responds to ordinary pointer movement at the canvas edge. An authored
+geometry control using the shipping map bounds/isometric camera projects a
+similar near-edge start to interior logical pixels (390,345); the same tile at
+an ordinary top-scroll limit projects below the viewport (390,841). That is a
+plausible explanation, not a reproduced installed-game defect.
+
+Add `PLAYTEST_MO_VIEWPORT=1` to the silent named gate above to attempt the
+separate player-facing acceptance. The test moves the real pointer to a
+neutral canvas interior before the match, records the first live MCV's
+unclamped projection and actual applied/expected camera **before** focus input,
+and presses the configured physical CenterBase hotkey. Once the real paid
+Knightframe is idle, physical CenterBase and NextObject inputs locate its base
+and select/frame the exact produced unit; ordinary arrow-key scrolling moves
+the camera, and the actual configured CenterView hotkey must restore the
+selected unit's expected applied camera. The actual original sprite and visible
+scene chain must be unshrouded and inside the viewport without coordinate
+clamping. Ordinary mouse hover/click must pick the same unit. No debug camera
+transform, forced selection, shroud bypass, or synthetic state is used. If
+`PLAYTEST_PRIVATE_SHOTS` is supplied, captures are taken only after verified
+normal input and kept privately. The authored projection and key-binding
+controls pass (2 tests, 15 assertions); the optional actual viewport run
+remains unqualified until completed and its captures inspected. The earlier
+actual named gameplay/HP proof is unchanged.
+
 **Scope:** this is actual installed 3.3.6 gameplay for the named Foehn
 Knightframe on one map, not full Mental Omega or original-client/native
 parity. Garrison entry/fire, Nanofiber Loom to Kingsframe conversion,
