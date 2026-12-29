@@ -47,7 +47,7 @@ export class BuiltInBot extends Bot {
         if(this.profile!==EASY_BOT_PROFILE||!this.missionController)return;
         const claimed=this.missionController.getMissions().filter(m=>m.getUnitIds().includes(actorId));
         const mission=claimed[0];
-        return claimed.length===1&&mission?.constructor===GarrisonMission&&mission.isActive()&&
+        return claimed.length===1&&mission?.constructor===GarrisonMission&&(mission as GarrisonMission).isActive()&&
             (mission as GarrisonMission).matchesOrdinaryEasyNeutralGarrison(actorId,hostId,neutralName)?mission as GarrisonMission:undefined;
     }
     private matchAwareness: MatchAwareness | null = null;
