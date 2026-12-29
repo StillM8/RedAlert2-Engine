@@ -276,3 +276,66 @@ establish complete game/mod parity, physical LAN, native installations or
 stock CnCNet interoperability. See the
 [showcase qualification](JAN1_SHOWCASE_QUALIFICATION.md) for the precise
 operator scope and remaining boundaries.
+
+## December 29 exact published Bio Reactor and fired-Weapon focused qualification
+
+The exact subsequently published beta commit
+`e1f2d489a06ebed44f1b342d2e10a9639d41f730`, tree
+`27300b3e58bc32e6488203ad38745d6972d6a6bf`, was independently fetched and
+matched byte-for-byte at the Git tree level to the locally validated combined
+source. It includes the existing Bio Reactor `ExtraPower` correction, the
+separate battery-occupant fatal casualty power update and the concrete fired
+`Weapon` attribution correction. All validation below used that same combined
+local source tree with Bun 1.3.10; tracked files were unchanged during the
+gates. This is a focused affected-surface run, **not** a new complete source
+regression or a newly delivered portable ZIP. The earlier 6,345-test full run
+at `da2976c` remains independent.
+
+Three non-overlapping focused sets completed with **166 passes, zero failures,
+5,713 assertions across 26 distinct test files**, and both TypeScript entry and
+e2e configurations passed:
+
+| Set | Files | Passes | Assertions |
+| --- | ---: | ---: | ---: |
+| Bio Reactor authored amount, actual authored paid casualty and concrete weapon attribution, owned ordinary order/hit, urban projectile hook | 5 | 19 | 992 |
+| Projectile animation/extensions, warhead parity/damage, trench traversal, owned map/source validation | 7 | 43 | 247 |
+| Garrison/checkpoints, authored power/occupancy, child/ripple impacts, actual authored LAN outcome and terminal barrier, owned queue/camera | 14 | 104 | 4,474 |
+| Total | 26 | 166 | 5,713 |
+
+Seven independent Chromium 147.0.7727.0 browser gates also completed with
+exit code 0 each, using original test-authored data, bounded local execution
+and no external requests or uncaught page errors:
+
+- `qualify-lan-terminal.ts`: real local WebSocket host/guest, delayed final
+  turn consumption, identical committed terminal tick 16 and hash 1630350254,
+  ordinary Score route and graceful transport close.
+- `qualify-lan-relay-combat.ts`: real local WebSocket, two independent
+  browser contexts, eight paid mixed-force deliveries, ordinary ground,
+  naval and air damage/dock repair, consistent victory/defeat, 1,587 matching
+  tick hashes, final hash 556294032, no external/page errors. This complete
+  match uses original test-authored content, not the original stock assets.
+- `qualify-npatch-bunker-penetration.ts`: all 15 authored bunker matches,
+  including battery occupants and shield/attach-effect/status-only controls.
+- `qualify-npatch-garrison-experience.ts`: nine actual authored firing and
+  occupant-credit cases with 133 settled continuation hashes.
+- `qualify-npatch-last-occupant.ts`: seven authored last-garrison-occupant
+  scenarios, including 134 matching strict continuation hashes.
+- `qualify-npatch-impact-airburst.ts`: 23 authored child-impact scenarios,
+  including the existing concrete fired child weapon kill/experience path.
+- `qualify-npatch-impact-ripple.ts`: eight authored offline F17 scenes,
+  ordinary actual damage and GPU framebuffer ripple displacement.
+
+The actual installed 3.3.6 **Epsilon** evidence is separately scoped to the
+prior corrected runtime `85b19bb`: paid normal PCV→yard, reactor, barracks and
+Archer, original sprite, same paid actor entering and evacuating, authored
++50/−50 owner/reactor power instead of erroneous +100/−100, and five real
+ordinary scout movements. Its later strictly bounded primary-hit probe found
+no eligible visible target and the overall runner did not pass; no attributed
+Archer attack result or original-content victory is asserted. The earlier
+Foehn Knightframe combat receipt remains distinct. The new casualty and
+concrete-weapon corrections were verified with **authored** paid casualty
+fixtures and these exact combined affected gates; they are not a rerun of
+that installed Epsilon opening, native/client interoperability, packaged
+full-game, original audio or physical-device LAN qualification. See
+[MO evidence](MO_UNIT_QUALIFICATION.md) and
+[battery casualty evidence](BIO_REACTOR_CASUALTY_POWER_GATE.md).
