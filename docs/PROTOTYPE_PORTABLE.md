@@ -191,11 +191,12 @@ selected actual stock RA2 installation subset, cold content persistence,
 original named match admission, ordinary MCV movement/deployment. It does not
 qualify a full AI match/outcome, original soundtrack, all maps or content
 configurations, full CnCNet folder/stock-client interoperability, actual
-physical separate-device LAN, installed mobile/native shells, or YR/MO
-interactive import. The delivered manifest remains unchanged; this is
-narrower than full retail gameplay qualification.
+physical separate-device LAN, installed mobile/native shells, or standalone
+YR interactive import. The separate combined MO import evidence follows.
+The delivered manifest remains unchanged; this is narrower than full retail
+gameplay qualification.
 
-### Prepared combined Mental Omega 3.3.6 operator qualification (not yet browser-run)
+### Combined Mental Omega 3.3.6 operator qualification
 
 For an already-patched owner-provided combined YR+MO root, the normal
 Select folder path is the intended path, not a sequence of unrelated mod
@@ -206,10 +207,10 @@ paths into private storage. The initial application profile is resolved
 **before** the first import; its first Home can therefore still be stock.
 Close/reopen the same local launcher URL/browser profile to re-resolve the
 installed built-in Mental Omega profile, or use the actual installed/ready
-Mental Omega row in Mods and its normal Load control. This source inspection
-is not proof that the entire large combined folder has imported successfully.
+Mental Omega row in Mods and its normal Load control. The observed run below
+used the cold automatic selection route, not the alternate Mods control.
 
-A separate opt-in operator verifier is prepared, using the same actual
+A separate opt-in operator verifier uses the same actual
 unmodified engine-only ZIP and ordinary directory-input UI. It independently
 checks the owner source's actual MO 3.3.6 version marker (the legacy base
 importer does not copy that marker), eleven original RA2/YR/MO MIX files, two
@@ -228,16 +229,62 @@ RA2_CHROMIUM=/path/to/chromium \
 node scripts/qualify-prototype-owned-mo.ts
 ```
 
-This bounded diagnostic checks actual import, persisted original archive
-lengths and INI/map hashes, cold built-in selection, exact original Burning
-Streets lobby and loaded MO-only Knightframe rule provenance, and ordinary
-Foehn MCV movement/deployment with the real construction yard, barracks and
-Windtrap offers (Knightframe correctly still locked before a barracks). It
-requires substantial private disk and at least 5 GiB available memory before
-launch, and aborts rather than claiming success if available memory stays
-below 1,024 MiB for three consecutive one-second checks. The source-data probe and harness syntax checks completed; the
-actual browser operator gate remains **unqualified until it runs through the
-production package**. The separate already-passed [named MO gameplay
-qualification](MO_UNIT_QUALIFICATION.md) used a private owned-content source
-and demonstrated actual paid Knightframe production and damage, not this
-interactive production folder-import route.
+This bounded diagnostic requires substantial private disk and at least 5 GiB
+available memory before launch, and aborts rather than claiming success if
+available memory stays below 1,024 MiB for three consecutive one-second checks.
+
+**Observed 29 December 2026:** exact delivered source `e23ae0e`, all 273
+packaged checksum entries matched before and after. Unmodified actual
+portable `serve.mjs` and production bundle, Node 24/headless desktop
+Chromium, exit code 0:
+
+- The normal Select folder button and ordinary `webkitdirectory` fallback
+  accepted the privately staged combined root: seventeen original data
+  files, 1,856,916,215 bytes. Normal MIX integrity checks passed, and the
+  initial production Home correctly remained `builtin:ra2` because startup
+  profile selection had preceded import. All eleven original archive lengths
+  and six loose catalog/map lengths and hashes were independently verified
+  from private OPFS; the original Burning Streets map was 112,554 bytes.
+  Full private file fingerprints and contents are not in the deliverable.
+- Closed the actual persistent browser and launcher; reopened the same
+  loopback origin and browser profile. Normal MIX integrity passed again.
+  The actual production Home now automatically selected
+  `builtin:mental-omega` without another import or manual Mods selection.
+  All seventeen persisted file lengths and six loose file hashes matched
+  again. The source version marker was independently verified as 3.3.6;
+  it was not falsely injected into private storage.
+- The installed Standard catalog offered `mapsmo/standard/burningstreets.map`
+  with two slots. The actual lobby used the exact original map CRC/length,
+  Guild2 (Foehn) versus Pacific AI, 10,000 credits, MCV-only start. The actual
+  world loaded mental-omega profile/engine 4, with 2,077 observed objects and
+  owned `FMCV` HP 2000. The runtime loaded the real `KNIGHT` rule from
+  `expandmo99.mix`: cost 450, HP 270, `KnightGun`/`UCKnightGun`, prerequisite
+  `FABARR`; the unit was correctly locked before its prerequisite.
+- An exact recorded ordinary Move at tick 65 took the real `FMCV` from
+  (38,86) to (36,84); actual arrival tick 185, HP still 2000. Exact ordinary
+  DeploySelected at tick 215, same actor's actual ObjectMorph tick 235 into
+  `FACNST` construction yard, HP 2500, BuildingType factory. Tick 301 the
+  real `FATRAP` and `FABARR` offers were present, and `KNIGHT` remained locked.
+  These results came from ordinary production game actions, not injected
+  game state.
+- Zero attempted off-origin requests or WebSockets, uncaught page errors,
+  unexpected dialogs, or music source lookups/file reads. Test-only pre-init
+  audio/music playback suppression and blocking the nested Bink playback
+  read before decode kept both browser sessions silent; no Bink decoder
+  requests, media decoding/playback or raw content export. The packaged
+  application and required original data files were unchanged. No memory
+  or disk guard aborted the run. Private staging and temporary browser
+  profile were removed on completion.
+
+This qualifies the normal combined-folder desktop browser operator route
+for the selected exact owner installation subset: import, cold persistence
+and automatic MO selection, original named match entry, ordinary Foehn MCV
+movement/deployment and authentic opening production rules. The separate
+[already-passed named MO gameplay qualification](MO_UNIT_QUALIFICATION.md)
+used a private owned-content source and demonstrated actual paid Knightframe
+production and damage. It was not a production folder-import test; the
+operator run above did not repeat the paid Knightframe combat gate. Neither
+qualifies every original map, mod configuration, entire campaign, AI match
+outcome, original soundtrack, physical separate-device LAN, stock-client
+CnCNet interoperability, or installed native/mobile gameplay. The original
+engine-only manifest remains unchanged, and no owner data is distributed.
