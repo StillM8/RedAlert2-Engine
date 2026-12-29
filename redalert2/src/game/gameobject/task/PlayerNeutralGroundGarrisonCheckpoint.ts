@@ -107,7 +107,7 @@ export function supportedPlayerNeutralGarrisonInside(child:any,actor:any,host:an
 export function validatePlayerNeutralGarrisonParent(payload:any,context:TaskStateContext,actor:any,host:any):void{
     const order=context.checkpointOrders as any,last=payload?.lastOutsideTile,live=actor?.unitOrderTrait?.getCurrentTask?.();
     const actual=live?.capturePlayerNeutralGroundGarrisonCheckpoint?.();
-    if(!supportsPlayerNeutralGroundGarrison(context.game,actor,host)||!actual||!same(actual,payload)||
+    if(!supportsPlayerNeutralGroundGarrison(context.game,actor,host)||!actual||!same(payload,actual)||
         order?.version!==2||!Array.isArray(order.orders)||order.orders.length||
         !Array.isArray(order.tasks)||order.tasks.length!==1||order.tasks[0]!==payload||
         order.waypointPath!==null||order.currentWaypointIndex!==null||
