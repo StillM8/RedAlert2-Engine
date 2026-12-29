@@ -13,6 +13,9 @@ for(const name of literalNames)test("literal INI section name occupies its own d
     expect(ini.getSection(name)?.getString("name")).toBe("second");
     expect(ini.getSection(name)?.getKeyArray("values")).toEqual(["one","two"]);
     expect(ini.getSection("After")?.getString("Name")).toBe("ordinary");
+    expect(ini.toString()).toContain(`[${name}]\r\nName=second\r\nValues[]=one\r\nValues[]=two`);
+    const roundTrip=new IniFile(ini.toString());
+    expect([...roundTrip.getSection(name)!.entries]).toEqual([...ini.getSection(name)!.entries]);
 });
 
 test("selected INI parsing preserves exactly the requested literal names",()=>{
@@ -82,4 +85,16 @@ test("selected ordinary metadata can skip unselected prototype-named sections",(
 test("literal reserved names are already ordinary keys within a normal parsed section",()=>{
     const ini=new IniFile("[Basic]\nconstructor=one\n__proto__=two\ntoString=three\nhasOwnProperty=four");
     expect([...ini.getSection("Basic")!.entries]).toEqual(literalNames.map((name,i)=>[name,["one","two","three","four"][i]]));
+});
+
+test("legacy null and undefined dictionary traversal remains empty",()=>{
+    const ini=new IniFile("[Old]\nValue=old");
+    expect(ini.fromJson(null as any).getOrderedSections()).toEqual([]);
+    ini.fromString("[Old]\nValue=old");
+    expect(ini.fromJson(undefined as any).getOrderedSections()).toEqual([]);
+    const section=new IniSection("Outer").fromJson({Nested:null});
+    expect(section.getSection("Nested")?.entries.size).toBe(0);
+    expect(section.fromJson(null as any)).toBe(section);
+    expect(section.fromJson(undefined as any)).toBe(section);
+    expect(section.getOrderedSections().map(s=>s.name)).toEqual(["Nested"]);
 });
