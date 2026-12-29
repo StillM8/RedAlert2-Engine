@@ -16,7 +16,7 @@ import {EventType} from "@/game/event/EventType";
 import {rules,art,solidOverlayPack} from "@/test/helpers/AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "@/test/helpers/AuthoredNpatchSkirmish";
 
-type Options={raw?:string; bonus:number; passThrough:boolean; lethalHost?:boolean; ordinaryHost?:boolean; trainableEnemy?:boolean};
+type Options={raw?:string; bonus:number; passThrough:boolean; lethalHost?:boolean; ordinaryHost?:boolean; trainableEnemy?:boolean; temporal?:boolean};
 
 /** Ordinary paid building/infantry tickets on an authored map. A real enemy
  * Attack uses the explicitly authored generic Ares UC.PassThrough route.
@@ -91,14 +91,15 @@ CanPassiveAquire=no
 CanRetaliate=no
 [TestShot]
 Damage=${options.lethalHost?1000:60}
-ROF=60
+ROF=${options.temporal?600:60}
 Range=10
 Speed=100
 Projectile=TestInstant
 Warhead=TestWH
-FireOnce=yes
+${options.temporal?"":"FireOnce=yes"}
 [TestWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+${options.temporal?"Temporal=yes":""}
 [TestInstant]
 Inviso=yes
 AG=yes
@@ -332,4 +333,37 @@ test("ordinary lethal direct host attack without pass-through preserves concrete
         s.stop();for(let i=0;i<70;i++)s.step();expect(s.killProofs).toHaveLength(1);expect(s.shooter.veteranTrait.captureState()).toEqual({level:0,xp:200});
         expect(trace({state:projection(s),killProofs:s.killProofs})).toBe("c996bc7fe5a2a2663980dcd43b56c66d6c3c3d221494a0f3013ccfe3fb4fe2cd");
     }finally{s.dispose();}
+},60_000);
+
+function warpBattery(raw:string|undefined,bonus:number){
+    const s=scenario({raw,bonus,passThrough:false,temporal:true});
+    try {
+        expect(s.shooter.primaryWeapon.warhead.rules.temporal).toBe(true);
+        s.attack();s.until(()=>s.host.warpedOutTrait.isActive());
+        const warped={power:s.power(),nominal:s.hostPower()??null,roster:s.roster()};
+        // The normal action validator refuses an evacuation issued to an
+        // actively warped host; the paid members remain intact in limbo.
+        s.evacuate();for(let i=0;i<2;i++)s.step();
+        expect(s.host.warpedOutTrait.isActive()).toBe(true);
+        expect(s.roster()).toEqual(s.paid.map(p=>p.id));
+        expect(s.units().every(u=>!u.isSpawned&&!u.isDestroyed)).toBe(true);
+        s.stop();s.until(()=>!s.host.warpedOutTrait.isActive());
+        const released={power:s.power(),nominal:s.hostPower(),roster:s.roster()};
+        s.evacuate();s.until(()=>s.roster().length===0&&s.units().every(u=>u.isSpawned&&u.unitOrderTrait.isIdle()));
+        expect(s.units().map(u=>u.id).sort((a,b)=>a-b)).toEqual(s.paid.map(p=>p.id));
+        expect(s.units().every(u=>u.healthTrait.getHitPoints()===100&&!u.isDestroyed)).toBe(true);
+        expect(s.host.healthTrait.getHitPoints()).toBe(750);
+        expect(s.hostPower()).toBe(150);expect(s.power()).toBe(s.basePower);
+        const events=s.powerEvents.slice(s.beforeEvents).map(e=>[e.power,e.roster.length]);
+        expect(warped).toEqual({power:1000,nominal:null,roster:s.paid.map(p=>p.id)});
+        expect(released).toEqual({power:1150+2*bonus,nominal:150+2*bonus,roster:s.paid.map(p=>p.id)});
+        expect(events).toEqual([[1000,2],[1150+2*bonus,2],[1150,0]]);
+        return {warped,released,events,hashes:s.hashes};
+    } finally{s.dispose();}
+}
+test("paid stock battery remains occupied while normally warped, restores +100 contributions, then ordinary evacuation removes them",()=>{
+    const r=warpBattery(undefined,100);expect(warpBattery(undefined,100)).toEqual(r);
+},60_000);
+test("paid authored +50 battery follows the same warp, release and ordinary evacuation ledger lifecycle",()=>{
+    const r=warpBattery("50",50);expect(warpBattery("50",50)).toEqual(r);
 },60_000);

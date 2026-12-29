@@ -20,7 +20,7 @@ try{
     });
     await page.routeWebSocket("**/*",s=>{sockets.push(s.url());s.close();});
     await page.goto(origin);await page.waitForFunction(()=>typeof(window as any).runPaidPowerHealth==="function");
-    const modes:PowerHealthMode[]=["positive","negative","lethal","emp","rounding","capture","warp"];
+    const modes:PowerHealthMode[]=["positive","negative","lethal","emp","rounding","capture","warp","warp-negative","warp-emp","warp-lethal","warp-capture","warp-neutral"];
     let samples=0;
     const observations:Record<string,unknown>={};
     for(const mode of modes){
@@ -52,11 +52,38 @@ try{
             assert.equal(r.final.owner,"Amber");assert.equal(r.final.amberNominal,60);assert.equal(r.final.amberPower,1060);
             assert.deepEqual(r.amberPowerEvents.map((e:any)=>e.power),[1060]);
         }else if(mode==="warp"){
-            // Explicitly retain the separate unresolved warp notification
-            // behavior. It is not evidence of correct power suppression.
-            assert.equal(r.warped.warped,true);assert.equal(r.warped.nominal,105);assert.equal(r.warped.power,1105);
+            assert.equal(r.warped.warped,true);assert.equal(r.warped.nominal,null);assert.equal(r.warped.power,1000);
             assert.equal(r.unwarped.warped,false);assert.equal(r.unwarped.nominal,105);assert.equal(r.unwarped.power,1105);
-            assert.deepEqual(power.map((e:any)=>e.power),[1105,1120,1135,1150]);
+            assert.deepEqual(power.map((e:any)=>e.power),[1105,1000,1105,1120,1135,1150]);
+        }else if(mode==="warp-negative"){
+            for(const item of [r.warped,r.unwarped]){
+                assert.equal(item.hp,140);assert.equal(item.power,1000);assert.equal(item.drain,60);assert.equal(item.nominal,null);
+            }
+            assert.equal(r.warped.warped,true);assert.equal(r.unwarped.warped,false);assert.deepEqual(power,[]);
+        }else if(mode==="warp-emp"){
+            assert.equal(r.warped.warped,true);assert.equal(r.warped.nominal,null);assert.equal(r.warped.emp,true);assert.equal(r.warped.power,1000);
+            assert.equal(r.unwarped.warped,false);assert.equal(r.unwarped.nominal,105);assert.equal(r.unwarped.emp,true);assert.equal(r.unwarped.power,1000);
+            assert.equal(r.expired.emp,false);assert.equal(r.expired.nominal,105);assert.equal(r.expired.power,1105);
+            assert.deepEqual(power.map((e:any)=>e.power),[1000,1105,1120,1135,1150]);
+        }else if(mode==="warp-lethal"){
+            assert.equal(r.warped.warped,true);assert.equal(r.warped.nominal,null);assert.equal(r.warped.power,1000);
+            assert.equal(r.final.hp,0);assert.equal(r.final.dead,true);assert.equal(r.final.spawned,false);
+            assert.equal(r.final.power,1000);assert.equal(r.final.nominal,null);
+            assert.deepEqual(power.map((e:any)=>e.power),[1105,1000]);
+        }else if(mode==="warp-capture"){
+            assert.equal(r.warped.warped,true);assert.equal(r.warped.nominal,null);assert.equal(r.warped.power,1000);
+            assert.equal(r.unwarped.warped,false);assert.equal(r.unwarped.nominal,60);assert.equal(r.unwarped.power,1060);
+            assert.deepEqual(power.map((e:any)=>e.power),[1060,1000,1060,1000]);
+            assert.deepEqual(r.amberPowerEvents.map((e:any)=>e.power),[1060]);
+        }else if(mode==="warp-neutral"){
+            for(const item of [r.initial,r.warped,r.unwarped]){
+                assert.equal(item.neutral,true);assert.equal(item.neutralNominal,null);assert.equal(item.hp,200);
+                assert.equal(item.power,1000);assert.equal(item.amberPower,1000);assert.equal(item.amberNominal,null);
+            }
+            assert.equal(r.warped.warped,true);assert.equal(r.unwarped.warped,false);
+            assert.equal(r.final.neutral,false);assert.equal(r.final.neutralNominal,null);assert.equal(r.final.hp,200);
+            assert.equal(r.final.power,1000);assert.equal(r.final.amberPower,1150);assert.equal(r.final.amberNominal,150);
+            assert.deepEqual(power,[]);assert.deepEqual(r.amberPowerEvents.map((e:any)=>e.power),[1150]);
         }
         observations[mode]={initial:r.initial,damaged:r.damaged,expired:r.expired,warped:r.warped,unwarped:r.unwarped,final:r.final,powerEvents:power};
     }

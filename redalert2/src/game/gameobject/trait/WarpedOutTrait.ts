@@ -1,4 +1,5 @@
 import { NotifyWarpChange } from "@/game/gameobject/trait/interface/NotifyWarpChange";
+import { PowerTrait as WorldPowerTrait } from "@/game/trait/PowerTrait";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 export class WarpedOutTrait implements NotifyTick {
     private gameObject: any;
@@ -30,6 +31,14 @@ export class WarpedOutTrait implements NotifyTick {
             .forEach(trait => {
             trait[NotifyWarpChange.onChange](this.gameObject, context, isWarpedOut);
         });
+        // The world power subscriber has a different notification symbol
+        // from object traits. Deliver only the proven positive-power route;
+        // do not also activate unrelated world radar/superweapon callbacks.
+        if (this.gameObject.rules?.power > 0) {
+            context.traits.filter(WorldPowerTrait).forEach((trait: WorldPowerTrait) => {
+                trait.updatePositiveWarpPower(this.gameObject, context, this.isActive());
+            });
+        }
         this.gameObject.traits
             .filter(NotifyWarpChange)
             .forEach(trait => {

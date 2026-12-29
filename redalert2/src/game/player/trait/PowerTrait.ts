@@ -155,7 +155,7 @@ export class PowerTrait {
         return drain.amount;
     }
 
-    updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any) {
+    updateFrom(object: any, action: 'add' | 'update' | 'remove', world: any, notifyUnchanged = true) {
         const power = object.rules.power;
         if (!power) {
             // A building that only drains still changes the house's power.
@@ -199,8 +199,19 @@ export class PowerTrait {
                 }
             }
             this.power += powerDelta;
+            if (powerDelta || notifyUnchanged) this.notifyPowerChanged(world);
+            return;
         }
         this.notifyPowerChanged(world);
+    }
+    /** Register a positive generator exactly once on release, at its then
+     * current health/occupants, or remove its registered entry on warp.
+     * The normal EMP gate applies to either delta without a redundant event
+     * if the resulting effective contribution is already zero. */
+    updateWarpOutput(object: any, isWarping: boolean, world: any): void {
+        if (object.owner !== this.player || object.rules.power <= 0 ||
+            this.powerByObject.has(object) !== isWarping) return;
+        this.updateFrom(object, isWarping ? "remove" : "add", world, false);
     }
     /** Refresh only the nominal health-sensitive output of an already
      * registered positive generator. While EMP suppresses the output the

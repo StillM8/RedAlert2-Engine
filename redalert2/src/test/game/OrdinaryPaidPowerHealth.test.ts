@@ -49,9 +49,50 @@ test("ordinary enemy engineer captures a damaged paid generator at its current h
     expect(r.amberPowerEvents?.map(e=>e.power)).toEqual([1060]);
 },60_000);
 
-test("normal temporal warp and release preserve existing warp-event behavior and the corrected damaged nominal",()=>{
+test("normal temporal warp removes the damaged positive ledger entry once and release restores its current health output",()=>{
     const r=scenario("warp");expect(scenario("warp")).toEqual(r);
-    expect(r.warped).toMatchObject({hp:140,power:1105,nominal:105,warped:true});
+    expect(r.warped).toMatchObject({hp:140,power:1000,nominal:null,warped:true});
     expect(r.unwarped).toMatchObject({hp:140,power:1105,nominal:105,warped:false});
-    expect(r.events.filter(e=>e.kind==="power").map(e=>e.power)).toEqual([1105,1120,1135,1150]);
+    expect(r.events.filter(e=>e.kind==="power").map(e=>e.power)).toEqual([1105,1000,1105,1120,1135,1150]);
+},60_000);
+
+test("ordinary temporal release of a negative-power consumer preserves the existing authored drain",()=>{
+    const r=scenario("warp-negative");expect(scenario("warp-negative")).toEqual(r);
+    expect(r.warped).toMatchObject({hp:140,power:1000,drain:60,nominal:null,warped:true});
+    expect(r.unwarped).toMatchObject({hp:140,power:1000,drain:60,nominal:null,warped:false});
+    expect(r.events.filter(e=>e.kind==="power")).toEqual([]);
+},60_000);
+
+test("ordinary temporal warp while still EMP'd never reactivates the producer until EMP expires",()=>{
+    const r=scenario("warp-emp");expect(scenario("warp-emp")).toEqual(r);
+    expect(r.warped).toMatchObject({hp:140,power:1000,nominal:null,emp:true,warped:true});
+    expect(r.unwarped).toMatchObject({hp:140,power:1000,nominal:105,emp:true,warped:false});
+    expect(r.expired).toMatchObject({hp:140,power:1105,nominal:105,emp:false});
+    expect(r.events.filter(e=>e.kind==="power").map(e=>e.power)).toEqual([1000,1105,1120,1135,1150]);
+},60_000);
+
+test("ordinary temporal erasure permanently removes a paid generator without a second ledger removal",()=>{
+    const r=scenario("warp-lethal");expect(scenario("warp-lethal")).toEqual(r);
+    expect(r.warped).toMatchObject({hp:140,power:1000,nominal:null,warped:true});
+    expect(r.final).toMatchObject({hp:0,power:1000,nominal:null,dead:true,spawned:false});
+    expect(r.events.filter(e=>e.kind==="power").map(e=>e.power)).toEqual([1105,1000]);
+},60_000);
+
+test("ordinary engineer capture after temporal release transfers the restored health-scaled entry exactly once",()=>{
+    const r=scenario("warp-capture");expect(scenario("warp-capture")).toEqual(r);
+    expect(r.warped).toMatchObject({hp:80,power:1000,nominal:null,warped:true});
+    expect(r.unwarped).toMatchObject({hp:80,power:1060,nominal:60,warped:false});
+    expect(r.events.filter(e=>e.kind==="power").map(e=>e.power)).toEqual([1060,1000,1060,1000]);
+    expect(r.amberPowerEvents?.map(e=>e.power)).toEqual([1060]);
+},60_000);
+
+test("neutral engineer-only generator never registers through warp or release and genuine capture admits its full output once",()=>{
+    const r=scenario("warp-neutral");expect(scenario("warp-neutral")).toEqual(r);
+    for(const item of [r.initial,r.warped,r.unwarped]){
+        expect(item).toMatchObject({hp:200,neutral:true,neutralNominal:null,power:1000,amberPower:1000,amberNominal:null});
+    }
+    expect(r.warped).toMatchObject({warped:true});expect(r.unwarped).toMatchObject({warped:false});
+    expect(r.final).toMatchObject({hp:200,neutral:false,neutralNominal:null,power:1000,amberPower:1150,amberNominal:150});
+    expect(r.events.filter(e=>e.kind==="power")).toEqual([]);
+    expect(r.amberPowerEvents?.map(e=>e.power)).toEqual([1150]);
 },60_000);
