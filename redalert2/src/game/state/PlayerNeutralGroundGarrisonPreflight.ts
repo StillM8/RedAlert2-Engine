@@ -5,7 +5,8 @@ import {ActionType} from "@/game/action/ActionType";
 import {OrderType} from "@/game/order/OrderType";
 import type {WorldStateSnapshot,WorldObjectState,WorldTraitState} from "./WorldStateSnapshot";
 import type {ExtensionStateSnapshot} from "./ExtensionStateSnapshot";
-import {assertPlayerNeutralGarrisonWire,samePlayerNeutralGarrisonWire} from "./PlayerNeutralGarrisonWireEquality";
+import {assertPlayerNeutralGarrisonWire,samePlayerNeutralGarrisonWire,readPlayerNeutralGarrisonOwnData,
+    assertPlayerNeutralGarrisonHistoryRecords} from "./PlayerNeutralGarrisonWireEquality";
 
 const same=samePlayerNeutralGarrisonWire;
 export {assertPlayerNeutralGarrisonWire};
@@ -67,6 +68,27 @@ export function offersPlayerNeutralGarrison(snapshot:unknown):boolean{
     // A getter concealed in a task-bearing raw scope is suspicious, not
     // evidence of authority. Refuse it without executing it.
     return unsafe;
+}
+/** Before any original manager nested envelope/history access, guard the
+ * raw new offered slice, including descriptors on raw action records.
+ * Ordinary absent/no-marker and history-only inputs retain their path. */
+export function guardOfferedNeutralGarrisonResume(container:unknown,
+    recordKey:"records"|"actionRecords",frontierKey:"untilTick"|"finishedTick",
+    offers:(world:unknown)=>boolean=offersPlayerNeutralGarrison){
+    const world=readPlayerNeutralGarrisonOwnData(container,"worldState");
+    if(!offers(world))return;
+    assertPlayerNeutralGarrisonWire(world);
+    const extension=readPlayerNeutralGarrisonOwnData(container,"extensionState");
+    if(extension!==undefined)assertPlayerNeutralGarrisonWire(extension);
+    const records=readPlayerNeutralGarrisonOwnData(container,recordKey);
+    assertPlayerNeutralGarrisonHistoryRecords(records);
+    const frontier=readPlayerNeutralGarrisonOwnData(container,frontierKey);
+    if(!natural(frontier))throw Error("Invalid player neutral garrison resume frontier");
+    for(const key of ["hashCheckpoints",...(recordKey==="actionRecords"?["eventRecords"]:[])]){
+        const data=readPlayerNeutralGarrisonOwnData(container,key);
+        if(data!==undefined)assertPlayerNeutralGarrisonWire(data);
+    }
+    return {records,frontier};
 }
 interface Witness {actor:any;task:GarrisonBuildingTask;descriptor:any;}
 /** Read-only actual pending accepted authority check. Merely emitted bot
@@ -163,7 +185,7 @@ export function validatePlayerNeutralGarrisonHistory(game:any,frontier:number,
     groups:Iterable<readonly Recorded[]>,witness?:Witness):void{
     const records:Recorded[]=[];
     for(const group of groups){
-        if(!Array.isArray(group))throw Error("Invalid player neutral garrison recorded input");
+        assertPlayerNeutralGarrisonHistoryRecords(group);
         records.push(...group);
     }
     const [select,order]=records,players=game?.playerList?.getAll?.(),owner=players?.[select?.playerId];

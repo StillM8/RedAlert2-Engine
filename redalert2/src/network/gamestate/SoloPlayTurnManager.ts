@@ -1,4 +1,4 @@
-import {offersPlayerNeutralGarrison,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
+import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
@@ -64,8 +64,9 @@ export class SoloPlayTurnManager {
         resume?: SoloResumeData
     ) {
         if (resume) {
-            if(offersPlayerNeutralGarrison(resume.worldState))
-                validatePlayerNeutralGarrisonHistory(game,resume.untilTick,[resume.records]);
+            const offeredNeutral=guardOfferedNeutralGarrisonResume(resume,"records","untilTick");
+            if(offeredNeutral)
+                validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
             if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
                 validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
