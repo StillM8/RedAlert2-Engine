@@ -1122,7 +1122,7 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const strict = options.strict === true;
-    const {neutralGarrison,paidInitialGather}=strict?requireExclusiveOrdinaryPersistenceWitnesses(game,state):{};
+    const {neutralGarrison,paidInitialGather}=strict?requireExclusiveOrdinaryPersistenceWitnesses(game,state):{neutralGarrison:undefined,paidInitialGather:undefined};
     if(neutralGarrison)assertPlayerNeutralGarrisonWire(state);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
     const parsed = parseWorldState(state);

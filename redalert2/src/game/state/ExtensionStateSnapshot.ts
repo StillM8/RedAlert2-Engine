@@ -683,7 +683,7 @@ export function restoreExtensionState(
     snapshot: unknown,
     options: ExtensionStateRestoreOptions = {},
 ): void {
-    const {neutralGarrison,paidInitialGather}=options.strict===true?requireExclusiveOrdinaryPersistenceWitnesses(game,undefined):{};
+    const {neutralGarrison,paidInitialGather}=options.strict===true?requireExclusiveOrdinaryPersistenceWitnesses(game,undefined):{neutralGarrison:undefined,paidInitialGather:undefined};
     if(neutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(snapshot);
     const parsed = parseSnapshot(snapshot);
