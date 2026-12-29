@@ -1,5 +1,5 @@
 import { ActionType } from '@/game/action/ActionType';
-import {beginOrdinaryEasyGarrisonPair,recordOrdinaryEasyGarrisonPair} from "@/game/gameobject/task/OrdinaryEasyGarrisonEmission";
+import {beginOrdinaryEasyGarrisonPair,observeOrdinaryEasyGarrisonPushedRef,recordOrdinaryEasyGarrisonPair} from "@/game/gameobject/task/OrdinaryEasyGarrisonEmission";
 import { UpdateType } from '@/game/action/UpdateQueueAction';
 import { DebugCommand, DebugCommandType } from '@/game/action/DebugAction';
 import { TargetBridgeMode } from '@/game/Target';
@@ -203,6 +203,7 @@ export class ActionsApi {
         const selectAction=this.createAndPushAction(ActionType.SelectUnits, (action) => {
             action.unitIds = unitIds;
         });
+        observeOrdinaryEasyGarrisonPushedRef(this,selectAction,"select");
         let target: Target | undefined;
         if (targetX !== undefined) {
             let targetObject: any;
@@ -238,6 +239,7 @@ export class ActionsApi {
             action.orderType = orderType;
             action.target = target;
         });
+        observeOrdinaryEasyGarrisonPushedRef(this,orderAction,"order");
         recordOrdinaryEasyGarrisonPair(this,this.game,selectAction,orderAction);
     }
     sayAll(message: string): void {
