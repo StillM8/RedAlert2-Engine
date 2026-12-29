@@ -5,12 +5,15 @@ an engine-only browser package that runs against each player's own lawful,
 matching game installation. The evidence below distinguishes actual installed
 content from authored test content and from work that is still unqualified.
 
-The packaged Deadline9 reference is source commit
-`a952af9c945c5be8839349846c2af887a06bdccd`, tree
-`176f2a3103665bc82b39eb5c2517f13930fc2850`. The independent YR playtest
-ran the local `d863ef6` commit with the **same tree**. Earlier named gates
-retain their original runtime identity; later documentation does not make
-an older run a new exact-build qualification.
+The delivered updated Deadline10 rehearsal package is source commit
+`e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
+`aa90ced52c8240f40785b13ac6f08779d5973fa8`. The real stock LAN movement
+retry ran local `68196b58`, the same production runtime with only later
+test/evidence changes. Its predecessor Deadline9 (`a952af9`, tree
+`176f2a3103665bc82b39eb5c2517f13930fc2850`) remains a separate verified
+package; the independent YR playtest ran its exact tree. Earlier named
+gates retain their original runtime identities; later documentation does
+not make an older run a new exact-build qualification.
 
 ## What can be demonstrated honestly
 
@@ -22,9 +25,9 @@ an older run a new exact-build qualification.
 | Land/naval/air and armor (authored content) | **Authored two-browser LAN fixture, completed match.** Eight independently paid deliveries across infantry, land vehicles, naval and aircraft; armor-dependent HP loss, land/naval and air/ground/air damage, vessel dock repair, aircraft docking, an actual winner and defeated player. | This proves representative engine mechanisms using original test-authored content, not all installed stock or MO units. [Mixed-force gate](LAN_MIXED_FORCE_ACCEPTANCE.md). |
 | Original RA2 coastal air/naval | **Actual installed content, completed named coastal gate.** American airport and paid Orca, three ordinary airborne scout moves and real airport return; paid shipyard on a water foundation, two paid Destroyers, normal water movement, attributed 36 HP controlled friendly force-fire and paid dock repair from 564 to full 600 HP (five pulses, ten credits). | No eligible visible hostile contact or actual air strike in this selected match. Controlled friendly-fire is not hostile naval combat. No all-unit or native parity claim. [Actual coastal result](RETAIL_COASTAL_NAVAL_AIR.md). |
 | Project-to-project local network (authored content) | **Real loopback WebSocket relay, complete authored match.** Two independent browser contexts, same selected map, ordinary inputs; all 1,587 authoritative per-tick hashes agreed through the match outcome. | Two independent browsers on one host, not two separately owned physical devices or a finished stock-content match. [Relay operation](LAN_LOCAL_RELAY.md), [mixed-force result](LAN_MIXED_FORCE_ACCEPTANCE.md#reproduced-desktop-browser-result). |
-| Project-to-project local network (original RA2 content) | **Actual installed content, live two-human partial gate.** Both independent clients resolved the same official `mp21s2` map and content identity, joined the real local relay, loaded separate GameScreens and deployed original MCVs. Six committed gameplay records agreed on both sides; each paid 551 of 800 credits for the power plant before the inherited 180-second wall-time limit (natural ticks 365/366). | No completed paid plant, ordinary move, common replay-hash receipt, or entire stock match from this run. Slow software rendering exceeded a harness wait; no memory abort. Physical devices and native CnCNet crossplay remain unverified. [Actual stock LAN evidence](OWNED_STOCK_LAN_PARTIAL_91D8CE28.md). |
+| Project-to-project local network (original RA2 content) | **Actual installed content, completed two-human movement/checkpoint gate.** Matching official `mp21s2`, actual rooms and independent GameScreens. Both original MCVs reached their normal commanded destinations at tick 130, four committed selection/move records matched, and the normal replay checkpoint at tick 300 had the same authoritative hash `1030134251`. An earlier separate live run also deployed both MCVs and recorded identical six deployment/purchase records, each paying 551 of 800 credits before its wall-time wait. | No completed paid plant or finished stock match from either run; the later movement-scope run passed exit 0. Physical devices and native CnCNet crossplay remain unverified. [Actual stock movement result](OWNED_STOCK_LAN_MOVEMENT_68196B58.md), [earlier partial production](OWNED_STOCK_LAN_PARTIAL_91D8CE28.md). |
 | Campaign, save and replay | **Earlier separately observed installed milestones** include RA2 Boot Camp completion, YR opening, MO Red Dawn Rising opening, and stock skirmish save/restore/defeat and YR held paid queue restore. Authored branching/win/save fixtures also exist. | Not a complete retail/MO campaign played from start to finish, native save interchange, or a new run on the packaged revision. [Campaign gate](RETAIL_CAMPAIGN_GATE.md), [skirmish/save gate](RETAIL_SKIRMISH_GATE.md). |
-| Portable package and build identity | **Engine-only package built and checked** on exact Deadline9 public source: production build, known-asset-path staging check, extracted package checksums, 59 launcher/package Python tests, and extracted relay CLI admission/forwarding/foreign-Origin rejection/clean shutdown. | These package/transport checks are not a packaged actual-content two-device gameplay receipt. No originals are bundled, no public distribution or rights clearance is implied. [Portable package](PROTOTYPE_PORTABLE.md). |
+| Portable package and build identity | **Engine-only package built and checked** on exact Deadline10 public source: production build, known-asset-path staging check, 273 extracted checksums and byte-identical Git source archive, 59 launcher/package Python tests, extracted relay CLI exact-build rejection/admission/forwarding/foreign-Origin rejection/clean shutdown, and actual secure loopback launcher/import rejection/recovery and OPFS persistence across browser/launcher restart. | These package/transport checks are not a packaged actual-content two-device gameplay receipt. No originals are bundled, no public distribution or rights clearance is implied. [Portable package](PROTOTYPE_PORTABLE.md). |
 | CnCNet/native platforms | Offline launch/recording/trace checks and local transport work exist. A selected actual CnCNet single-player launch/map pair cannot establish multiplayer peer parity; it is correctly rejected as a multiplayer manifest. | **No stock CnCNet cross-play, public matchmaking, official-compatible lobby, complete native Windows/macOS/Android/iOS gameplay, or physical-device install qualification.** [CnCNet boundary](CnCNetCrossplay.md), [native Mac evidence](MACOS_ARM64_PLAYER_RELEASE.md). |
 
 The new installed-content gameplay probes suppressed music/media/audio and
@@ -43,8 +46,8 @@ observed in an actual stock map has been fixed.
 
 1. Give both testers the **same** engine-only ZIP and its SHA-256. Verify the
    exact printed source SHA from each launcher, not the shared beta label.
-   For the packaged Deadline9 reference, the ZIP SHA-256 is
-   `ae3a20073cde6cc1b78e98785cc8830ee5d540e14ed2b6a930f820ceeb72335d`.
+   For the delivered Deadline10 reference, the ZIP SHA-256 is
+   `7e3ef97c27d548e803c1159950fa1086af5de9ee13eaa1392b1464cd25f87289`.
    If a newer ZIP is supplied, use its own manifest and checksum instead.
 2. On each computer extract the entire package and run its launcher
    (`Start-Prototype.cmd` on Windows, `Start-Prototype.sh` on Linux/macOS).
@@ -79,7 +82,7 @@ If the network path fails, first demonstrate the already-qualified local
 skirmish milestones on each desktop independently. Record the specific
 failure (import, identity mismatch, lobby, start, order, factory, outcome or
 presentation); keep the tester's installation/logs private, and do not bypass
-a failed gate. Later qualification should complete the actual matching owned-content
-LAN movement/checkpoint and production gate, hostile naval and air combat, additional MO faction
+a failed gate. Later qualification should complete actual matching owned-content
+LAN paid production and match outcome, hostile naval and air combat, additional MO faction
 and unit cases, and a separate physical/native or consenting stock-client
 rehearsal rather than broaden the claims above.
