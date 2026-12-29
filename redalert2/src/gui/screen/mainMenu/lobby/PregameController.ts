@@ -307,12 +307,15 @@ export class PregameController {
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const modeChanged = params.gameMode.id !== gameOpts.gameMode;
-        gameOpts.gameMode = params.gameMode.id;
         const mapEntry = this.mapList.getByName(params.mapName);
         if (!mapEntry) {
             throw new Error(`Map ${params.mapName} not found`);
         }
+        if (mapEntry.fileName !== gameOpts.mapName && !params.changedMapFile) {
+            throw new Error("Missing selected map file: " + mapEntry.fileName);
+        }
         const mapFile = params.changedMapFile ?? this.currentMapFile;
+        gameOpts.gameMode = params.gameMode.id;
         this.currentMapFile = mapFile;
         const lastUsedSlotIndex = findIndexReverse(slotsInfo, (slot) => slot.type === NetSlotType.Ai ||
             slot.type === NetSlotType.Player ||
