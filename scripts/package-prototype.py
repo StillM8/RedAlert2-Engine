@@ -139,11 +139,22 @@ LAN_TEXT = """PRIVATE LAN (desktop browsers only)
 The relay requires the same exact packaged source revision on every client.
 Every player must run the same prototype revision locally and import matching
 owned game content/profile/mod version/map. Use the same game settings.
-1. Every player leaves their own local engine launcher running.
-2. Host and guest join the same trusted private network. Do not forward a
-   router port, open a public server, or publish any relay/access code.
-3. The host needs Bun 1.3.10 (the engine's pinned runtime) installed. From this
-   extracted package directory, run in another terminal:
+1. Every player launches their own identical ZIP and opens their own local
+   URL (http://127.0.0.1:4000/). Confirm the exact source commit printed by
+   both launchers; the displayed app version alone is not enough. Do not mix
+   launcher/relay files from different packages. If rehearsing on a single
+   computer, use two independent normal browser profiles (not Incognito,
+   and not two tabs sharing the same storage). Leave the launcher(s) running.
+2. Host and guest join the same trusted private Wi-Fi/Ethernet network,
+   not an isolated guest network. Do not forward a router port, expose a
+   public server, or publish any relay/access code. On the host, find the
+   IPv4 address of its active LAN adapter: Windows: ipconfig; Linux: ip -4 addr;
+   macOS: System Settings > Network > active connection > Details > TCP/IP.
+   Choose the actual private LAN address, not a VPN, public or loopback
+   address (except for one-machine testing).
+3. The host needs Bun 1.3.10 (the engine's pinned runtime) installed. Check
+   bun --version. Open another terminal in the extracted package folder
+   (the folder containing lan-relay.ts and PROTOTYPE.json), and run:
 
        bun lan-relay.ts --listen 192.168.1.2 --port 4001
 
@@ -153,17 +164,25 @@ owned game content/profile/mod version/map. Use the same game settings.
    guest code privately; never include either code in a public screenshot.
    If a local firewall asks, allow only the trusted private network. Do not
    disable the firewall. Leave the relay terminal open during the match.
+   The guest does not run a relay or visit the host's engine URL; it keeps
+   its own loopback engine open. If the browser asks for local-network
+   access, allow it only for the known local host.
 4. HOST: enter local multiplayer/LAN, select Create Room, choose a map,
    then select Local Relay in the waiting-room sidebar. In Connect this room
    to your relay, paste the Host relay code and choose Connect Local Relay.
 5. GUEST: after the host connects, select Local Relay from the LAN entry
    sidebar (do not create a second room). In Join a private LAN room, paste
    the Guest relay code and choose Connect Local Relay.
-6. When the map is synchronized and everyone is ready, the host selects Start
-   Game. If the prototype rejects content/map identity, fix the matching
-   installs; do not bypass it. Ctrl+C ends the relay; restart it for another
-   match. If you deliberately changed the engine port, allow that exact
-   trusted loopback origin, for example:
+6. Choose distinct names and teams for a two-player versus rehearsal. When
+   the map is synchronized and everyone is ready, the host selects Start
+   Game. Try issuing movement and production orders from both computers.
+   If the prototype rejects content/map identity, fix the matching installs;
+   do not bypass it. A build mismatch means stop both launchers and the
+   relay, extract the same updated ZIP on both computers, and retry.
+   If a connection is refused, check host connected first, correct private
+   IPv4 and port, private-network firewall permission and Wi-Fi isolation.
+   Ctrl+C ends the relay; restart it for another match. If you deliberately
+   changed an engine port, allow each alternate exact local origin, e.g.:
 
        bun lan-relay.ts --listen 192.168.1.2 --port 4001 --origin http://127.0.0.1:4002
 
@@ -209,20 +228,39 @@ A deliberate alternative is node serve.mjs --port 4002 (or use bun).
 Ctrl+C stops the local launcher. It serves only the packaged engine on this
 machine's loopback interface; it does not share your game files across LAN.
 
-At the first-run prompt use Select folder... and choose your personally owned
-complete RA2 or YR installation directory. For Mental Omega, use your own
-complete compatible YR + MO data directory (profile detection is not a
-gameplay-parity guarantee); alternatively import supported local mod archives
-from Menu > Mods. Every client imports their own files independently. Large
-imports require free storage and time; don't clear browser site data if you
+At the first-run prompt use Select folder... and choose the root of your own
+complete RA2 or YR installation, not the parent Downloads folder or a patch
+ZIP. The root must contain ra2.mix, language.mix and multi.mix. For YR also
+include ra2md.mix, langmd.mix and multimd.mix plus the rest of your installed
+data. For Mental Omega, select your own complete compatible, already-patched
+YR + MO folder so the profile can be detected; a MO-only patch is not a base
+installation. Wait for the import to finish.
+
+You can also import your own compatible mod separately after the YR base:
+open Mods > Import..., choose ONE local archive containing the complete mod
+files, then select its installed row and Load. The browser archive picker is
+single-file; separate unmerged base/patch ZIPs do not automatically become a
+single mod. Prepare your own complete patched folder or single combined mod
+archive locally first. Do not upload or publicly share any game files. Profile
+recognition is not a gameplay-parity guarantee. In Mods choose the appropriate
+installed Red Alert 2, Yuri's Revenge or Mental Omega/profile row and Load.
+
+Every client imports their own files independently. Large imports require
+free disk/browser storage and time. For large MO data, prefer the complete
+folder to an enormous archive, and close other heavy browser tabs. Do not
+clear browser site data if you
 want to retain imports/saves. Use the same browser profile again at the same
 local URL to reopen the library. Native installers/retail assets are not
-included. Start with a local skirmish to verify your own profile.
+included. First check a local skirmish on each client; then start LAN.
 
 {LAN_TEXT if include_lan else OFFLINE_TEXT}
 
 INTEGRITY / SOURCE
 ------------------
+Compare the whole ZIP SHA-256 supplied with your test package on each device.
+Windows PowerShell: Get-FileHash -Path your.zip -Algorithm SHA256
+macOS: shasum -a 256 your.zip
+Linux: sha256sum your.zip
 SHA256SUMS.txt covers the packaged files. PROTOTYPE.json records the exact
 source SHA and package features. Corresponding source is in source.tar.gz,
 and the project commit can be viewed after publication at:
