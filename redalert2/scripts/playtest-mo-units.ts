@@ -1,10 +1,12 @@
 // Opt-in, real owned MO 3.3.6 skirmish. No game state edits, artificial
 // actors, credits, shroud reveals, native DLLs or synthetic combat outcomes.
 import type { Page } from "@playwright/test";
+import { join } from "node:path";
 import { clickLogicalViewportPoint } from "./playtest-pointer";
 import { ObjectType } from "../src/engine/type/ObjectType";
 import { OrderType } from "../src/game/order/OrderType";
 import { ActionType } from "../src/game/action/ActionType";
+import { UpdateType } from "../src/game/action/UpdateQueueAction";
 import { QueueStatus, QueueType } from "../src/game/player/production/ProductionQueue";
 import { EventType } from "../src/game/event/EventType";
 import { SlotOccupation } from "../src/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
@@ -72,55 +74,108 @@ export async function clickCameo(page: Page, name: string) {
     return clickLogicalViewportPoint(page, point);
 }
 
+/** Capture the real game's producer and sidebar state, not a synthetic
+ * unlock or injected queue. Keep the diagnostics local and bounded to authored
+ * game identifiers, never installation paths or private launch metadata. */
+async function ownedProductionSnapshot(page: Page, name: string, objectType: ObjectType) {
+    return page.evaluate(({name,objectType,building})=>{
+        const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+        const screen=d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name;
+        if(!g||!p)return {live:false,screen,result:document.querySelector(".game-result")?.textContent??null};
+        const prod=p.production,model=d.gameScreen?.playerUi?.sidebarModel,r=g.rules.getObject(name,objectType);
+        const q=prod.getQueueForObject(r),ft=prod.getFactoryTypeForQueueType(q.type);
+        const result=(f:()=>any)=>{try{return f();}catch(e){return {error:String(e).slice(0,200)};}};
+        const pack=(o:any)=>({id:o.id,name:o.name,spawned:o.isSpawned,destroyed:o.isDestroyed,disposed:o.isDisposed,
+            buildStatus:o.buildStatus,hp:o.healthTrait?.getHitPoints(),point:o.tile?[o.tile.rx,o.tile.ry]:null,
+            factory:o.factoryTrait&&{type:o.factoryTrait.type,status:o.factoryTrait.status},warp:o.warpedOutTrait?.isActive?.()});
+        return {live:true,screen,tick:g.currentTick,status:g.status,defeated:p.defeated,credits:p.credits,country:p.country.id,
+            power:{generated:model?.powerGenerated,drained:model?.powerDrained,low:p.powerTrait?.isLowPower?.()},
+            rule:{name:r.name,index:r.index,type:r.type,owner:r.owner,requiredHouses:r.requiredHouses,forbiddenHouses:r.forbiddenHouses,
+                prerequisites:r.prerequisite,prerequisiteLists:r.prerequisiteLists,negative:r.negativePrerequisite,builtAt:r.builtAt,
+                factoryOwners:r.factoryOwners,tech:r.techLevel,maxTech:prod.maxTechLevel,buildLimit:Number.isFinite(r.buildLimit)?r.buildLimit:null,
+                buildCat:r.buildCat,queueType:q.type,factoryType:ft},
+            eligibility:{listed:result(()=>prod.allAvailableObjects?.some((v:any)=>v===r)),available:result(()=>prod.isAvailableForProduction(r)),
+                house:result(()=>r.isAvailableTo(p.country)),prerequisites:result(()=>prod.meetsPrerequisites(r)),
+                factory:result(()=>prod.hasFactoryFor(r)),stolenTech:result(()=>prod.meetsStolenTech(r)),
+                buildLimitReached:result(()=>prod.hasReachedBuildLimit(r)),productionEnabled:prod.productionEnabled},
+            queue:{type:q.type,status:q.status,size:q.currentSize,max:q.maxSize,items:q.getAll().map((v:any)=>({name:v.rules.name,
+                quantity:v.quantity,progress:v.progress,paid:v.creditsSpent,cost:v.creditsEach}))},
+            owned:p.getOwnedObjects(true).filter((o:any)=>o.isBuilding?.()).map(pack),
+            availableBuildings:result(()=>prod.getAvailableObjects().filter((v:any)=>v.type===building).map((v:any)=>v.name)),
+            sidebar:model?.tabs.flatMap((tab:any)=>tab.items.filter((v:any)=>v.target?.rules?.type===building||v.target?.rules?.name===name)
+                .map((v:any)=>({tab:tab.id,name:v.target.rules.name,disabled:v.disabled,status:v.status,quantity:v.quantity,cameo:v.cameo,cameoPcx:v.cameoPcx}))),
+            actions:d.gameScreen?.replay?.actionRecords?.slice(-8).map((v:any)=>({tick:v.tick,player:v.playerId,type:v.actionType,
+                data:v.data instanceof Uint8Array?Array.from(v.data).slice(0,12):undefined}))};
+    },{name,objectType,building:ObjectType.Building});
+}
+
 export async function buildOwnedStructure(page: Page, name: string, yardId: number) {
-    const offered = await page.waitForFunction(({name,type}) => {
+    const show=async(phase:string)=>console.log("Owned structure live diagnostic",JSON.stringify({name,phase,
+        snapshot:await ownedProductionSnapshot(page,name,ObjectType.Building).catch(()=>({contextGone:true}))}));
+    await show("before-offer");
+    const checkOffer=({name,type}:{name:string;type:ObjectType}) => {
         const d = (window as any).__ra2debug, g = d?.game, p = d?.localPlayer;
         if (!g || !p || p.defeated || g.status===2) return {failed:"Match not live while preparing "+name,
             tick:g?.currentTick,screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,
             score:document.querySelector(".game-result")?.textContent};
-
         const r = g.rules.getObject(name, type);
         const items = d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t: any) => t.items);
         if (!items.some((i: any) => !i.disabled && i.target?.rules?.name === name)) return false;
         if (!p.production.isAvailableForProduction(r)) throw Error("Sidebar offers " + name + " despite unmet requirements");
-        return { beforeCredits:p.credits, tick:g.currentTick, rulesCost:r.cost,
-            previous:p.getOwnedObjects().map((o:any)=>o.id), actionCount:d.gameScreen.replay.actionRecords.length };
-    }, {name,type:ObjectType.Building}, wait);
-    const before = await offered.jsonValue() as {beforeCredits:number;tick:number;rulesCost:number;previous:number[];actionCount:number;failed?:string};
-    if(before.failed)throw Error(JSON.stringify(before));
+        const q=p.production.getQueueForObject(r);
+        return {beforeCredits:p.credits,tick:g.currentTick,rulesCost:r.cost,previous:p.getOwnedObjects().map((o:any)=>o.id),
+            actionCount:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type};
+    };
+    let offered;
+    try{offered=await page.waitForFunction(checkOffer,{name,type:ObjectType.Building},{timeout:15000,polling:100});}
+    catch(error){
+        await show("no-enabled-offer-after-15s");
+        try{offered=await page.waitForFunction(checkOffer,{name,type:ObjectType.Building},{timeout:165000,polling:100});}
+        catch(finalError){await show("offer-timeout");throw finalError;}
+    }
+    const before = await offered.jsonValue() as {beforeCredits:number;tick:number;rulesCost:number;previous:number[];actionCount:number;
+        playerId:number;queueType:number;technoIndex:number;objectType:number;failed?:string};
+    if(before.failed){await show("offer-terminal");throw Error(JSON.stringify(before));}
     console.log("Owned structure offered",JSON.stringify({name,tick:before.tick,cost:before.rulesCost,credits:before.beforeCredits}));
     const pointer = await clickCameo(page,name);
-    // Do not silently wait for completion if a physical click did not queue
-    // the expected building or the live match ended. Verify the ordinary
-    // recorded command and its actual queue item before the longer build wait.
-    const admission = await page.waitForFunction(({name,building,queueAction,actionCount})=>{
+    const binding={playerId:before.playerId,minimumTick:before.tick,actionType:ActionType.UpdateQueue,queueType:before.queueType,
+        updateType:UpdateType.Add,technoIndex:before.technoIndex,objectType:before.objectType,quantity:1};
+    // Do not credit an unrelated queue update, AI action or wrong cameo.
+    // The exact ordinary human command and corresponding live first item are
+    // both required before we start the longer production wait.
+    let admission;
+    try{admission = await page.waitForFunction(async ({name,building,binding,actionCount})=>{
         const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
         if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live after cameo click",tick:g?.currentTick,
             screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,score:document.querySelector(".game-result")?.textContent};
-        const records=d.gameScreen.replay.actionRecords.slice(actionCount).filter((r:any)=>r.actionType===queueAction);
-        if(!records.length)return false;
+        const path="/src/test/helpers/OwnedQueueAdmissionEvidence.ts";
+        const {findOwnedQueueAdmissionTick}=await import(path);
+        const records=d.gameScreen.replay.actionRecords.slice(actionCount),admittedTick=findOwnedQueueAdmissionTick(records,binding);
+        if(admittedTick===undefined)return false;
         const q=p.production.getQueueForObject(g.rules.getObject(name,building)),item=q.getFirst();
-        if(item?.rules?.name!==name)return {failed:"Recorded queue update did not admit expected "+name,tick:g.currentTick,
-            expected:name,actual:item?.rules?.name??null,status:q.status};
-        return {tick:g.currentTick,status:q.status,name:item.rules.name,cost:item.creditsEach};
-    },{name,building:ObjectType.Building,queueAction:ActionType.UpdateQueue,actionCount:before.actionCount},{timeout:15_000,polling:50});
+        if(item?.rules?.name!==name)return {failed:"Exact recorded queue update did not admit expected "+name,tick:g.currentTick,
+            admittedTick,expected:name,actual:item?.rules?.name??null,status:q.status};
+        return {tick:g.currentTick,admittedTick,status:q.status,name:item.rules.name,cost:item.creditsEach};
+    },{name,building:ObjectType.Building,binding,actionCount:before.actionCount},{timeout:15_000,polling:50});}
+    catch(error){await show("no-exact-admission-after-click");throw error;}
     const queued=await admission.jsonValue();
     console.log("Owned structure cameo admitted",JSON.stringify({name,pointer,queued}));
-    if((queued as any).failed)throw Error(JSON.stringify(queued));
-    const ready = await page.waitForFunction(({name,ready,building,queueAction,actionCount}) => {
+    if((queued as any).failed){await show("admission-failed");throw Error(JSON.stringify(queued));}
+    let ready;
+    try {ready = await page.waitForFunction(({name,ready,building}) => {
         const d=(window as any).__ra2debug,p=d?.localPlayer,g=d?.game;
         if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while producing "+name,tick:g?.currentTick,
             screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name,score:document.querySelector(".game-result")?.textContent};
         const r=g.rules.getObject(name,building);
         const q=p.production.getQueueForObject(r), i=q.getFirst();
         if(q.status!==ready||i?.rules?.name!==name) return false;
-        if(i.progress!==1||i.creditsSpent!==i.creditsEach||i.creditsEach<=0||
-            !d.gameScreen.replay.actionRecords.slice(actionCount).some((v:any)=>v.actionType===queueAction))
+        if(i.progress!==1||i.creditsSpent!==i.creditsEach||i.creditsEach<=0)
             throw Error("Structure was not paid and completed by the ordinary queue: "+name);
         return {tick:g.currentTick,paid:i.creditsSpent,credits:p.credits};
-    },{name,ready:QueueStatus.Ready,building:ObjectType.Building,queueAction:ActionType.UpdateQueue,actionCount:before.actionCount},wait);
+    },{name,ready:QueueStatus.Ready,building:ObjectType.Building},wait);}
+    catch(error){await show("paid-ready-timeout");throw error;}
     const payment = await ready.jsonValue();
-    if((payment as any).failed)throw Error(JSON.stringify(payment));
+    if((payment as any).failed){await show("paid-ready-terminal");throw Error(JSON.stringify(payment));}
     console.log("Owned structure paid and ready",JSON.stringify({name,payment}));
     const placement = await page.evaluate(({name,yardId}) => {
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer, yard=g.getObjectById(yardId);
@@ -136,15 +191,22 @@ export async function buildOwnedStructure(page: Page, name: string, yardId: numb
         throw Error("No ordinary adjacent build tile for "+name);
     },{name,yardId});
     const placed = await page.waitForFunction(({name,before,action,placement})=>{
-        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+        const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+        if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while placing "+name,tick:g?.currentTick,
+            screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name};
         const b=p.getOwnedObjects().find((o:any)=>o.name===name && o.isSpawned && !o.isDestroyed && !before.previous.includes(o.id));
         if(!b)return false;
-        if(!d.gameScreen.replay.actionRecords.slice(before.actionCount).some((r:any)=>r.actionType===action) ||
-            g.currentTick<placement.tick) throw Error("Missing ordinary placement action for "+name);
+        const actionSeen=d.gameScreen.replay.actionRecords.slice(before.actionCount).some((r:any)=>{
+            if(r.actionType!==action||r.playerId!==before.playerId||!(r.data instanceof Uint8Array)||r.data.byteLength!==8)return false;
+            const bytes=new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength);
+            return bytes.getUint32(0,true)===before.technoIndex&&bytes.getUint16(4,true)===placement.rx&&bytes.getUint16(6,true)===placement.ry;
+        });
+        if(!actionSeen||g.currentTick<placement.tick) throw Error("Missing exact ordinary placement action for "+name);
         return {id:b.id,tick:g.currentTick,rx:b.tile.rx,ry:b.tile.ry};
     },{name,before,placement,action:ActionType.PlaceBuilding},wait);
-    const result={name,offered:before.tick,cost:before.rulesCost,payment,placement,object:await placed.jsonValue()};
-    console.log("Owned structure built and placed:",JSON.stringify(result)); return result;
+    const object=await placed.jsonValue();if((object as any).failed){await show("placement-terminal");throw Error(JSON.stringify(object));}
+    const result={name,offered:before.tick,cost:before.rulesCost,payment,placement,object};
+    console.log("Owned structure built and placed:",JSON.stringify(result));return result;
 }
 
 /** If the first small real movement has not uncovered an attackable target,
@@ -210,6 +272,22 @@ async function scoutForVisibleKnightPrimary(page: Page, id: number, primary: str
 }
 
 export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
+    const terminal=await page.evaluateHandle(defeat=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+        const receipt={end:null as any,defeats:[] as any[],stop:()=>{}};
+        const local=()=>({defeated:p.defeated,credits:p.credits,owned:p.getOwnedObjects().map((o:any)=>({id:o.id,name:o.name,hp:o.healthTrait?.getHitPoints()}))});
+        const stopped=g.events.subscribe(defeat,(e:any)=>receipt.defeats.push({tick:g.currentTick,local:e.target===p,slot:e.target?.playerListIndex}));
+        const onEnd=()=>{receipt.end={tick:g.currentTick,status:g.status,local:local(),survivors:g.getCombatants().map((v:any)=>({slot:v.playerListIndex,isAi:v.isAi,defeated:v.defeated}))};};
+        g.onEnd.subscribe(onEnd);receipt.stop=()=>{stopped();g.onEnd.unsubscribe(onEnd);};return receipt;
+    },EventType.PlayerDefeated);
+    try{await playMentalOmegaUnitsObserved(page,pageErrors);}
+    finally{
+        console.log("MO retained actual terminal receipt",JSON.stringify(await terminal.evaluate(v=>({end:v.end,defeats:v.defeats})).catch(()=>({contextGone:true}))));
+        await terminal.evaluate(v=>v.stop()).catch(()=>{});await terminal.dispose();
+    }
+}
+
+async function playMentalOmegaUnitsObserved(page: Page, pageErrors: string[]) {
     const initial = await page.evaluate(async ({unitName,infantry,building}) => {
         const enginePath="/src/engine/Engine.ts";
         const { Engine }=await import(enginePath);
@@ -253,14 +331,23 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
     await buildOwnedStructure(page,"FATRAP",yard.id);
     await buildOwnedStructure(page,"FABARR",yard.id);
 
-    const ready=await page.waitForFunction(({unitName,infantry})=>{
-        const d=(window as any).__ra2debug,p=d.localPlayer,g=d.game,r=g.rules.getObject(unitName,infantry);
+    console.log("MO Knightframe offer diagnostic",JSON.stringify(await ownedProductionSnapshot(page,unitName,ObjectType.Infantry)));
+    let ready;
+    try{ready=await page.waitForFunction(({unitName,infantry})=>{
+        const d=(window as any).__ra2debug,p=d?.localPlayer,g=d?.game;
+        if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while preparing named infantry",tick:g?.currentTick,
+            screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name};
+        const r=g.rules.getObject(unitName,infantry),q=p.production.getQueueForObject(r);
         const items=d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t:any)=>t.items);
         const barracks=p.getOwnedObjects().find((o:any)=>o.name==="FABARR"&&o.isSpawned&&!o.isDestroyed);
         if(!barracks||!p.production.isAvailableForProduction(r)||!items.some((i:any)=>!i.disabled&&i.target?.rules?.name===unitName))return false;
-        return {tick:g.currentTick,credits:p.credits,priorIds:p.getOwnedObjects(true).map((o:any)=>o.id),built:p.getUnitsBuilt(infantry)};
-    },{unitName,infantry:ObjectType.Infantry},wait);
-    const purchase=await ready.jsonValue() as {tick:number;credits:number;priorIds:number[];built:number};
+        return {tick:g.currentTick,credits:p.credits,priorIds:p.getOwnedObjects(true).map((o:any)=>o.id),built:p.getUnitsBuilt(infantry),
+            playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type};
+    },{unitName,infantry:ObjectType.Infantry},{timeout:30_000,polling:100});}
+    catch(error){console.error("MO named infantry offer timeout",JSON.stringify(await ownedProductionSnapshot(page,unitName,ObjectType.Infantry).catch(()=>null)));throw error;}
+    const purchase=await ready.jsonValue() as {tick:number;credits:number;priorIds:number[];built:number;playerId:number;queueType:number;
+        technoIndex:number;objectType:number;failed?:string};
+    if(purchase.failed)throw Error(JSON.stringify(purchase));
     const observe=await page.evaluateHandle(({unitName,builtEvent,queueType})=>{
         const d=(window as any).__ra2debug,g=d.game;
         const evidence={events:[] as {id:number,tick:number,price:number,paid:number,progress:number}[],stop:()=>{}};
@@ -279,14 +366,23 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
     let newId:number;
     try {
         const paidBefore=await page.evaluate(()=> (window as any).__ra2debug.gameScreen.replay.actionRecords.length);
-        await clickCameo(page,unitName);
-        const partial=await page.waitForFunction(({unitName,type,action,count})=>{
-            const d=(window as any).__ra2debug,p=d.localPlayer,q=p.production.getQueue(type),i=q.getFirst();
-            if(i?.rules?.name!==unitName||i.creditsSpent<=0||i.creditsEach<=0||i.progress<=0||
-                !d.gameScreen.replay.actionRecords.slice(count).some((r:any)=>r.actionType===action))return false;
-            return {tick:d.game.currentTick,creditsSpent:i.creditsSpent,cost:i.creditsEach};
-        },{unitName,type:QueueType.Infantry,action:ActionType.UpdateQueue,count:paidBefore},wait);
-        const paid=await partial.jsonValue() as {tick:number;creditsSpent:number;cost:number};
+        const pointer=await clickCameo(page,unitName);
+        const binding={playerId:purchase.playerId,minimumTick:purchase.tick,actionType:ActionType.UpdateQueue,queueType:purchase.queueType,
+            updateType:UpdateType.Add,technoIndex:purchase.technoIndex,objectType:purchase.objectType,quantity:1};
+        let partial;
+        try{partial=await page.waitForFunction(async ({unitName,type,count,binding})=>{
+            const d=(window as any).__ra2debug,p=d?.localPlayer,g=d?.game;
+            if(!g||!p||p.defeated||g.status===2)return {failed:"Match not live while purchasing named infantry",tick:g?.currentTick,
+                screen:d?.mainMenuController?.getCurrentScreen?.()?.constructor?.name};
+            const q=p.production.getQueue(type),i=q.getFirst(),path="/src/test/helpers/OwnedQueueAdmissionEvidence.ts";
+            const {findOwnedQueueAdmissionTick}=await import(path);
+            const admittedTick=findOwnedQueueAdmissionTick(d.gameScreen.replay.actionRecords.slice(count),binding);
+            if(i?.rules?.name!==unitName||i.creditsSpent<=0||i.creditsEach<=0||i.progress<=0||admittedTick===undefined)return false;
+            return {tick:g.currentTick,admittedTick,creditsSpent:i.creditsSpent,cost:i.creditsEach};
+        },{unitName,type:QueueType.Infantry,count:paidBefore,binding},{timeout:30_000,polling:100});}
+        catch(error){console.error("MO named infantry exact paid admission failed",JSON.stringify({pointer,snapshot:await ownedProductionSnapshot(page,unitName,ObjectType.Infantry).catch(()=>null)}));throw error;}
+        const paid=await partial.jsonValue() as {tick:number;admittedTick:number;creditsSpent:number;cost:number;failed?:string};
+        if(paid.failed)throw Error(JSON.stringify(paid));
         const spawned=await page.waitForFunction(({observation,priorIds,unitName,infantry,built,paidTick})=>{
             const d=(window as any).__ra2debug,p=d.localPlayer,g=d.game;
             const event=observation.events.find((e:any)=>e.tick>=paidTick&&!priorIds.includes(e.id));
@@ -320,6 +416,7 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
         return {archive:winner.archive,provenance:winner.provenance,bytes:Engine.vfs.openFile(filename).getSize()};
     },rendered.file);
     console.log("MO original art attached to delivered unit:",JSON.stringify({...rendered,...artSource}));
+    if(process.env.PLAYTEST_PRIVATE_SHOTS)await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe.png")});
 
     await page.waitForFunction(id=>{
         const d=(window as any).__ra2debug,u=d.game.getObjectById(id);
@@ -415,6 +512,7 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
                 armor:e.armor,...e.hit};
         },{e:hit,expected:initial.unit.primary},wait);
         console.log("MO actual primary hit attributed to the produced Knightframe (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));
+        if(process.env.PLAYTEST_PRIVATE_SHOTS)await page.screenshot({path:join(process.env.PLAYTEST_PRIVATE_SHOTS,"mo-knightframe-hit.png")});
     } finally { await hit.evaluate(e=>e.stop()).catch(()=>{}); await hit.dispose(); }
 
     const opponent=await page.waitForFunction(({ai,building})=>{
