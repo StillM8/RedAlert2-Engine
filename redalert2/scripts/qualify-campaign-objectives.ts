@@ -34,7 +34,7 @@ try{
             assert.equal(r.resumed.tick,r.before.tick+1,"only the ordinary Resume path ticks");
             assert.equal(r.resumed.desired,r.before.desired);assert.equal(r.resumed.opened,1);assert.equal(r.resumed.cancelled,1);
             assert.equal(r.resumed.worldEnabled,true);assert.equal(r.resumed.locked,true);assert.equal(r.resumed.quit,0);assert.equal(r.resumed.saves,0);assert.equal(r.queue,0);
-            if(c.expected){assert.equal(r.escaped,true);assert.equal(r.focusable,true);assert.equal(r.correctHeading,true);}
+            if(c.expected){assert.equal(r.escaped,true);assert.equal(r.focusable,true);assert.equal(r.correctHeading,true);assert.equal(r.readableControl,true);}
             if(c.name==="long")assert.equal(r.scroll,true);
             console.log("PASS "+c.name+" "+JSON.stringify({...r,text:r.text?.slice(0,100)??null}));
             count++;

@@ -26,10 +26,11 @@ export function MissionBriefingPanel({title,mapTitle,mapName,text,backLabel,onBa
                 <h2 style={{fontSize:"20px",margin:"0 0 4px"}}>{title}</h2>
                 <p style={{fontSize:"14px",margin:"0 0 12px"}}>{mapTitle}{mapName!==mapTitle&&<span> ({mapName})</span>}</p>
             </div>
-            <button type="button" onClick={onBack} style={{minWidth:"64px",minHeight:"36px",flexShrink:0}}>{backLabel}</button>
+            <button type="button" onClick={onBack} style={{minWidth:"64px",minHeight:"36px",flexShrink:0,color:"#fff",background:"#303030",border:"1px solid #aaa",cursor:"pointer",touchAction:"manipulation"}}>{backLabel}</button>
         </header>
         <div className="mission-briefing-prose" role="region" aria-label={title} tabIndex={0} style={{
             flex:"1 1 auto",minHeight:0,overflow:"auto",overscrollBehavior:"contain",whiteSpace:"pre-wrap",overflowWrap:"anywhere",
+            userSelect:"text",WebkitUserSelect:"text",touchAction:"pan-y",
         }}>{text}</div>
     </section>;
 }
@@ -41,6 +42,7 @@ export function MissionBriefingShortcut({label,onOpen}:{label:string;onOpen():vo
     }}>
         <button type="button" onClick={onOpen} style={{
             minHeight:"44px",padding:"8px 20px",fontSize:"16px",fontWeight:"bold",
+            color:"#fff",background:"#303030",border:"1px solid #aaa",cursor:"pointer",touchAction:"manipulation",
         }}>{label}</button>
     </div>;
 }

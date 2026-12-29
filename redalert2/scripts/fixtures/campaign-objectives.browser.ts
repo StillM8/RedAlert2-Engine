@@ -50,7 +50,7 @@ Theater=SNOW
     // Only HUD art and unrelated pointer/audio hardware are replaced by
     // authored DOM controls, not the menu, controller, view or turn manager.
     live.turns.doGameTurn(0);live.turns.doGameTurn(live.turns.getTurnMillis());
-    const root=document.createElement("main");root.style.position="relative";
+    const root=document.createElement("main");root.id="ra2web-root";root.style.position="relative";root.style.userSelect="none";
     const nav=document.createElement("nav");nav.style.cssText="position:absolute;left:500px;top:0;width:160px;height:320px";
     document.body.replaceChildren(root,nav);const navRoot=createRoot(nav);
     const scene=UiScene.factory({x:0,y:0,width:700,height:320});
@@ -100,7 +100,7 @@ Theater=SNOW
     const button=(label:string)=>[...nav.querySelectorAll("button")].find(b=>b.textContent===label);
     const shortcut=()=>root.querySelector<HTMLButtonElement>(".mission-briefing-shortcut button");
     const snap=()=>({tick:game.currentTick,hash:game.getHash(),prng:game.prng.getHash(),desired:game.desiredSpeed.value,opened,cancelled,quit,saves,worldEnabled,locked});
-    const before=snap();let first:any=null,back:any=null,second:any=null,text:string|null=null,scroll=false,escaped=false,focusable=false,hasButton=false,closed=false,correctHeading=false;
+    const before=snap();let first:any=null,back:any=null,second:any=null,text:string|null=null,scroll=false,escaped=false,focusable=false,hasButton=false,closed=false,correctHeading=false,readableControl=false;
     try{
         optionClick.dispatch(hud);
         await until(()=>!!button("Resume Mission"),"pause menu");
@@ -108,12 +108,14 @@ Theater=SNOW
         await new Promise(r=>setTimeout(r,64));
         const paused=snap();hasButton=!!shortcut();
         if(hasButton){
+            const startStyle=getComputedStyle(shortcut()!);
+            readableControl=startStyle.color==="rgb(255, 255, 255)"&&startStyle.backgroundColor==="rgb(48, 48, 48)";
             shortcut()!.click();await until(()=>!!root.querySelector(".mission-briefing-view"),"briefing pane");
             first=snap();
             const prose=root.querySelector<HTMLElement>(".mission-briefing-prose")!;
             text=prose.textContent;escaped=!prose.querySelector("checkpoint");
             correctHeading=!!root.querySelector(".mission-briefing-view header")?.textContent?.includes(game.gameOpts.mapName);
-            prose.focus();focusable=document.activeElement===prose&&prose.getAttribute("role")==="region";
+            prose.focus();focusable=document.activeElement===prose&&prose.getAttribute("role")==="region"&&getComputedStyle(prose).userSelect==="text";
             if(c.name==="long"){prose.scrollTop=100;scroll=prose.scrollTop>0&&prose.scrollHeight>prose.clientHeight;}
             // Actual HTML Back returns to paused home, without onCancel.
             root.querySelector<HTMLButtonElement>(".mission-briefing-view button")!.click();
@@ -124,7 +126,7 @@ Theater=SNOW
         const lastPaused=snap();button("Resume Mission")!.click();
         await until(()=>!button("Resume Mission")&&!menu.getCurrentScreen(),"resumed HUD");
         closed=true;const resumed=snap();
-        return {name:c.name,hasButton,text,scroll,escaped,focusable,correctHeading,closed,before,paused,first,back,second,lastPaused,resumed,
+        return {name:c.name,hasButton,text,scroll,escaped,focusable,correctHeading,readableControl,closed,before,paused,first,back,second,lastPaused,resumed,
             campaign:game.campaignMode,lookupMap:game.gameOpts.mapName,owned:!!local,queue:live.queue.peekAll().length};
     }finally{
         menu.dispose();navRoot.unmount();scene.destroy();live.turns.dispose();game.dispose();Engine.vfs=originalVfs;root.remove();nav.remove();
