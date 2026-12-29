@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { LanRoomSession } from "@/network/lan/LanRoomSession";
 import { authoredLanFile,createLanMapFixture } from "../helpers/LanMapRoom";
 
-function createMeshSession() {
+function createMeshSession(initialRoom = true) {
+    let inRoom = initialRoom;
     const appMessageHandlers = new Set<(entry: any, source: any) => void>();
     const snapshotHandlers = new Set<(snapshot: any, source: any) => void>();
     return {
         getSelf: () => ({ id: "self", name: "Self" }),
-        getSnapshot: () => ({ isInRoom: true, members: [{ id: "self", name: "Self", isSelf: true, status: "connected" }] }),
-        ensureLocalRoom: () => ({ isInRoom: true, self: { id: "self", name: "Self" }, members: [{ id: "self", name: "Self", isSelf: true, status: "connected" }] }),
+        getSnapshot: () => ({ isInRoom: inRoom, members: [{ id: "self", name: "Self", isSelf: true, status: "connected" }] }),
+        ensureLocalRoom: () => ((inRoom = true), { isInRoom: true, self: { id: "self", name: "Self" }, members: [{ id: "self", name: "Self", isSelf: true, status: "connected" }] }),
         broadcastAppMessage: (payload: any) => { appMessageHandlers.forEach((handler) => handler({ from: { id: "self", name: "Self" }, payload, timestamp: Date.now() }, {})); },
         sendAppMessage: () => undefined,
         onSnapshotChange: {
@@ -24,8 +25,8 @@ function createMeshSession() {
     };
 }
 
-function createRoomSession(contentIdentity: string) {
-    const mesh = createMeshSession();
+function createRoomSession(contentIdentity: string, initialRoom=true) {
+    const mesh = createMeshSession(initialRoom);
     const room = new LanRoomSession(
         mesh as any,
         { getById: () => ({ mpDialogSettings: { mustAlly: false } }) } as any,
@@ -148,4 +149,39 @@ describe("LAN content identity validation", () => {
             expect(launches[0].mapSelectionId).toBe(descriptor.mapSelectionId);
         } finally { room.dispose(); }
     });
+});
+
+
+test("room binds finalized content while inactive, never changes the identity of an advertised session", () => {
+    const {room}=createRoomSession("shell",false);
+    const modes={getById:()=>({mpDialogSettings:{mustAlly:false}})} as any;
+    try {
+        expect(room.bindPreparedContent("effective",modes)).toBe(true);
+        const file=authoredLanFile("prepared.map","same");
+        const opts={gameMode:0,gameSpeed:4,credits:10000,unitCount:0,shortGame:false,superWeapons:true,
+            buildOffAlly:false,mcvRepacks:false,cratesAppear:false,hostTeams:false,destroyableBridges:true,multiEngineer:false,
+            noDogEngiKills:false,mapName:file.filename,mapTitle:"Test",mapDigest:"0",mapSizeBytes:file.getSize(),maxSlots:2,
+            mapOfficial:true,humanPlayers:[{name:"Self",countryId:0,colorId:0,startPos:0,teamId:0}],aiPlayers:[]};
+        room.startHosting({gameOpts:opts,slotsInfo:[{type:0},{type:0}]});
+        expect(room.getSnapshot().roomState?.contentIdentity).toBe("effective");
+        expect(room.bindPreparedContent("effective",modes)).toBe(false);
+        expect(()=>room.bindPreparedContent("other",modes)).toThrow(/LAN content changed/);
+        expect(room.getSnapshot().roomState?.contentIdentity).toBe("effective");
+    }finally{room.dispose();}
+});
+
+test("two otherwise matching local rooms cannot launch with different finalized identities",async()=>{
+    for(const matching of [true,false]){
+        const f=createLanMapFixture(["effective-a",matching?"effective-a":"effective-b"]);
+        try{
+            const file=authoredLanFile("prepared.map","same");
+            f.cache[1].set(file.filename,file);f.initial(file,true);f.connect();await f.flush();
+            const launches:any[]=[];f.host.onLaunch.subscribe(d=>launches.push(d));f.guest.onLaunch.subscribe(d=>launches.push(d));
+            expect(f.host.getSnapshot().canStart).toBe(matching);
+            expect(f.guest.getSnapshot().roomState?.contentIdentity).toBe(matching?"effective-a":undefined);
+            if(matching){f.host.startGame({screenType:0});await f.flush();expect(launches).toHaveLength(2);
+                expect(launches.every(d=>d.contentIdentity==="effective-a")).toBe(true);}
+            else expect(launches).toHaveLength(0);
+        }finally{f.dispose();}
+    }
 });

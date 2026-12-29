@@ -42,7 +42,7 @@ export function authoredLanOptions(file:VirtualFile,official=false):any {
         mapName:file.filename,mapTitle:file.filename,mapDigest:MapDigest.compute(file),mapSizeBytes:file.getSize(),mapOfficial:official,maxSlots:3,
         humanPlayers:[{name:"Blue",countryId:0,colorId:0,startPos:0,teamId:0}],aiPlayers:new Array(8).fill(undefined)};
 }
-export function createLanMapFixture(){
+export function createLanMapFixture(contentIdentities: [string,string] = ["same-fixture-content","same-fixture-content"]){
     const ids=[{id:"host",name:"Blue"},{id:"guest",name:"Amber"}],messages:any[]=[],sent:any[]=[];
     let connected=false,connection:"connected"|"connecting"="connected";
     const mesh=ids.map((self,i)=>{
@@ -59,7 +59,7 @@ export function createLanMapFixture(){
     const rooms=mesh.map((m,i)=>new LanRoomSession(m as any,modes,{load:async(name:string)=>{
         const f=cache[i].get(name)??persisted[i].get(name);
         if(!f)throw Error("Missing local map "+name);return f.freshReader();
-    }}, "same-fixture-content",{containsEntry:async(name:string)=>persisted[i].has(name),writeFile:async(f:VirtualFile)=>{persisted[i].set(f.filename,f);}},
+    }}, contentIdentities[i],{containsEntry:async(name:string)=>persisted[i].has(name),writeFile:async(f:VirtualFile)=>{persisted[i].set(f.filename,f);}},
     {addFromMapFile:noop}));
     const [host,guest]=rooms;
     const initial=(f:VirtualFile,official=false)=>{cache[0].set(f.filename,f);host.startHosting({gameOpts:authoredLanOptions(f,official),

@@ -19,6 +19,7 @@ import { LanRecentPlayRecord } from '@/gui/screen/mainMenu/lan/LanRecentPlay';
 import { SlotType as NetSlotType } from '@/network/gameopt/SlotInfo';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { Engine } from '@/engine/Engine';
+import { Rules as GameRules } from '@/game/rules/Rules';
 
 interface RootController {
     goToScreen(screenType: number, params?: any): void;
@@ -26,7 +27,7 @@ interface RootController {
 
 interface Rules {
     getMultiplayerCountries(): any[];
-    getMultiplayerColors(): Map<number, any>;
+    getMultiplayerColors(): Map<any, any>;
     mpDialogSettings: any;
     general?: any;
 }
@@ -96,10 +97,10 @@ export class LanSetupScreen extends MainMenuScreen {
         private readonly rootController: RootController,
         private readonly strings: any,
         private readonly jsxRenderer: any,
-        private readonly rules: Rules,
+        private rules: Rules,
         private readonly mapFileLoader: MapFileLoader,
         private readonly mapList: MapList,
-        private readonly gameModes: GameModes,
+        private gameModes: GameModes,
         private readonly localPrefs: LocalPrefs,
         private readonly messageBoxApi: MessageBoxApi,
         private readonly mapDir?: MapDirectory
@@ -116,7 +117,24 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     async onEnter(): Promise<void> {
-        await Engine.loadMapList();
+        // This screen is constructed at menu boot, but the effective local
+        // archive graph is only finalized when the player actually enters LAN.
+        try {
+            await Engine.prepareLocalMatchContentIdentity();
+            await Engine.loadMapList();
+            const identity = await Engine.prepareLocalMatchContentIdentity();
+            const modes = Engine.getMpModes();
+            if (this.roomSession.bindPreparedContent(identity, modes)) {
+                this.rules = new GameRules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy(),
+                    Engine.getNpatchEdition(), Engine.getPhobosEdition());
+                this.gameModes = modes;
+                this.pregameController = this.createPregameController();
+            }
+        }
+        catch (error) {
+            this.messageBoxApi.show("Could not prepare LAN content: " + String(error), undefined, () => this.controller.popScreen());
+            return;
+        }
         this.controller.toggleMainVideo(false);
         this.initView();
         this.subscribeRoomEvents();
@@ -190,6 +208,7 @@ export class LanSetupScreen extends MainMenuScreen {
                 local: Engine.getContentIdentity(),
                 remote: descriptor.contentIdentity,
             });
+            this.messageBoxApi.show("LAN content changed. Leave the room and join again.");
             return;
         }
         this.activeMatchSession?.dispose();

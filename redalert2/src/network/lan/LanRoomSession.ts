@@ -311,9 +311,9 @@ export class LanRoomSession {
 
     constructor(
         private readonly meshSession: LanMeshSession,
-        private readonly gameModes: GameModes,
+        private gameModes: GameModes,
         private readonly mapFileLoader: MapFileLoader,
-        private readonly contentIdentity: string,
+        private contentIdentity: string,
         private readonly mapDir?: MapDirectory,
         private readonly mapList?: MapList
     ) {
@@ -331,6 +331,20 @@ export class LanRoomSession {
         this.disposed = true;
         this.meshSession.onSnapshotChange.unsubscribe(this.handleMeshSnapshot);
         this.meshSession.onAppMessage.unsubscribe(this.handleAppMessage);
+    }
+
+    /** Bind the effective rules identity before the player can create/join
+     * a room. Never silently relabel an advertised or connected session. */
+    bindPreparedContent(contentIdentity: string, gameModes: GameModes): boolean {
+        if (this.disposed || !contentIdentity) throw new Error("LAN content is unavailable");
+        if (this.roomState || this.meshSession.getSnapshot().isInRoom) {
+            if (this.contentIdentity !== contentIdentity)
+                throw new Error("LAN content changed; leave the room and join again");
+            return false;
+        }
+        this.contentIdentity = contentIdentity;
+        this.gameModes = gameModes;
+        return true;
     }
 
     getSnapshot(): LanRoomSnapshot {

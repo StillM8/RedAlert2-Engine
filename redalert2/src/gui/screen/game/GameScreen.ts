@@ -171,17 +171,6 @@ export class GameScreen extends RootScreen {
         let gameOpts: any;
         const lanLaunch = params.lanLaunch;
         this.lanMatchSession = params.lanMatchSession;
-        // Reject LAN launches whose effective simulation content differs.
-        if (lanLaunch?.contentIdentity && lanLaunch.contentIdentity !== Engine.getContentIdentity()) {
-            console.error('[GameScreen] Rejecting LAN launch with mismatched content identity', {
-                local: Engine.getContentIdentity(),
-                remote: lanLaunch.contentIdentity,
-            });
-            this.messageBoxApi?.show?.(this.strings.get('GUI:ReplayModMismatch'), undefined, () => {
-                this.controller?.goToScreen(ScreenType.MainMenuRoot, {});
-            });
-            return;
-        }
         const gameId = lanLaunch?.gameId ?? params.gameId;
         const timestamp = lanLaunch?.timestamp ?? params.timestamp;
         this.returnTo = params.returnTo ?? lanLaunch?.returnRoute;
@@ -242,8 +231,20 @@ export class GameScreen extends RootScreen {
         let mapFile: any;
         let campaignReplayIdentity: string | undefined;
         let skirmishReplayIdentity: string | undefined;
+        let lanPreparedIdentity: string | undefined;
         try {
+            if (isLanGame) {
+                // The launch advertises the finalized room content, never the
+                // constructor's lightweight menu snapshot.
+                lanPreparedIdentity = await Engine.prepareLocalMatchContentIdentity();
+                if (!lanLaunch.contentIdentity || lanLaunch.contentIdentity !== lanPreparedIdentity)
+                    throw new Error("LAN content differs from the prepared room");
+            }
             const mapFileData = await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
+            if (isLanGame && (!gameOpts.mapDigest || MapDigest.compute(mapFileData) !== gameOpts.mapDigest ||
+                mapFileData.getSize() !== gameOpts.mapSizeBytes)) {
+                throw new Error("LAN map content differs from the verified room selection");
+            }
             if (!gameOpts.mapOfficial) {
                 this.debugMapFile = mapFileData;
                 this.disposables.add(() => this.debugMapFile = undefined);
@@ -274,6 +275,8 @@ export class GameScreen extends RootScreen {
                 this.playerName = playerName;
             }
             await Engine.prepareMatchContent();
+            if (isLanGame && Engine.getContentIdentity() !== lanPreparedIdentity)
+                throw new Error("LAN content changed while loading the selected map");
             if (isSinglePlayer && !isLanGame && isOfflineSoloCampaignReplayOpts(gameOpts)) {
                 campaignReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
                 if (params.resumeReplay && (params.resumeReplay.engineVersion !== this.engineVersion ||
@@ -332,6 +335,19 @@ export class GameScreen extends RootScreen {
         let gameLoadResult: any;
         try {
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
+            if (isLanGame) {
+                try {
+                    // GameLoader can itself mount resource archives. Refresh
+                    // their generation before admitting the constructed game.
+                    await Engine.prepareMatchContent();
+                    if (Engine.getContentIdentity() !== lanPreparedIdentity)
+                        throw new Error("LAN content changed while constructing the match");
+                }
+                catch (error) {
+                    gameLoadResult.game.dispose();
+                    throw error;
+                }
+            }
             const preparedReplayIdentity = campaignReplayIdentity ?? skirmishReplayIdentity;
             if (preparedReplayIdentity !== undefined && Engine.getContentIdentity() !== preparedReplayIdentity) {
                 gameLoadResult.game.dispose();
@@ -414,7 +430,7 @@ export class GameScreen extends RootScreen {
         replay.gameOpts = gameOpts.multiEngineer === game.gameOpts.multiEngineer ? gameOpts
             : { ...gameOpts, multiEngineer: game.gameOpts.multiEngineer };
         replay.engineVersion = this.engineVersion;
-        replay.modHash = campaignReplayIdentity ?? skirmishReplayIdentity ?? this.engineModHash;
+        replay.modHash = campaignReplayIdentity ?? skirmishReplayIdentity ?? lanPreparedIdentity ?? this.engineModHash;
         replay.timestamp = Date.now();
         if (this.campaignState) {
             (replay as any).campaignState = this.campaignState;
