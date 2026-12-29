@@ -205,3 +205,92 @@ archives were not served and media/audio playback was suppressed.
 There were no browser exceptions or unexpected off-origin network
 attempts in the qualified run. Only this evidence description is
 committed; the owned archive files and gameplay are not included.
+
+## Completed owned RA2 rerun: health-scaled paid generation
+
+The subsequent silent owner-data browser gate passed with exit code zero
+on the exact published beta runtime 3411351bf93771cbafe740f192068e487f3c294f,
+tree 4bfbd6c138a9a2c6545fc0166fcf6a49d14f3c0a (local equivalent
+185892a8688eabc8eb8c7d10fccadd52bf159eb4). Only the opt-in test harness
+changed for this qualification; the runtime source was the published
+health-ledger candidate. This supersedes the earlier unfinished RA2
+repair probe with a completed original-stock ground economy, controlled
+own-force-fire, paid repair and generation probe. The separate authored
+health regression remains the baseline-red/candidate-green proof; this
+actual owned-content gate is a candidate pass, not an original-asset
+baseline rerun or a native-engine comparison.
+
+The ordinary Choose Map picker selected installed official Standard map
+mp21s2.map, US start 0 and one Easy Russian AI start 1, with the normal
+$10,000 MCV-only lobby. The live profile was RA2, engine 3. The original
+installed map matched active CRC 7e6b4e0c, 181287 bytes and SHA-256
+741b42f44a7f2019b57548b0157b7d37d5434031620b86139e26537a7c7f7d05.
+AMCV id688 deployed into full-HP GACNST id691 by tick 361. The actual
+human queue-add, paid ticket and exact recorded placement receipts were:
+
+| Structure | Exact admission tick | Paid | Ready tick | Placed tick |
+|---|---:|---:|---:|---:|
+| GAPOWR | 515 | 800 | 1031 | 1134 |
+| GAPILE | 1389 | 500 | 1673 | 1738 |
+| GAREFN | 1837 | 2000 | 3083 | 3119 |
+| GAWEAP | 4139 | 2000 | 5398 | 5449 |
+
+Before the paid power plant, the actual house ledger was 0 generation,
+0 drain (tick 432). The newly placed GAPOWR id698 had full 750/750 HP,
+authored output 200, actual nominal contribution 200 and house total
+200, drain 0 (tick 1243). CMIN id713 actually gathered cargo at tick
+3562 and emptied it by tick 4106, increasing credits from 6700 to 7200
+(+500) and resuming GatherOreTask. Factory delivery E1 id718 cost 200,
+125/125 HP, tick 5630; MTNK id721 cost 700, 300/300 HP, tick 6150.
+
+After building the ordinary base, generation was 200 and drain 85.
+The actual human SelectUnits/ForceAttack wire at tick 6224 named the
+paid MTNK and exact power plant target. The tank's genuine 105mm
+WeaponFire event at tick 6240 matched the weapon and source recorded
+in the single positive InflictDamage event at tick 6247 (42 HP).
+An ordinary Stop was queued at that real hit and recorded at tick 6248.
+The normal wrench action targeting the same plant was recorded at tick
+6367. Actual plant and house totals, paid healing, and same-tick
+PowerChange notifications were:
+
+| Tick | Plant HP | Plant nominal/house generation | Constant drain | Credits |
+|---|---:|---:|---:|---:|
+| 6205, healthy before attack | 750 | 200 | 85 | 5300 |
+| 6247, actual attributed hit | 708 | 189 | 85 | 5300 |
+| 6367, first paid wrench pulse | 714 | 191 | 85 | 5299 |
+| 6383 | 720 | 192 | 85 | 5298 |
+| 6398 | 726 | 194 | 85 | 5297 |
+| 6414 | 733 | 196 | 85 | 5296 |
+| 6429 | 739 | 198 | 85 | 5295 |
+| 6444 | 745 | 199 | 85 | 5294 |
+| 6460, fully repaired | 750 | 200 | 85 | 5293 |
+
+Every changed output independently matched `ceil(200 * HP / 750)`;
+all damage/heal power transitions were observed in actual same-tick
+PowerChange events. No other generator or house drain changed during
+the controlled probe, and no synthetic health writes, grants or turns
+were used. Power remained sufficient throughout; this is not a low-power
+threshold or hostile-combat acceptance claim. Five normal HUD sell
+commands then produced true local short-game defeat at tick 6599 with
+only the Russian AI surviving, the normal defeat ScoreScreen and 22
+recorded player actions. This is an intentionally sale-driven terminal
+outcome, not a military victory.
+
+Reproduce with your own lawful stock RA2 data and a loopback dev server:
+
+    PLAYTEST_CORE_MAP=mp21s2.map PLAYTEST_CORE_AI_START=1 \
+    PLAYTEST_RETAIL_PROFILE=ra2 PLAYTEST_CORE_ECONOMY=1 \
+    PLAYTEST_CORE_POWER_HEALTH=1 PLAYTEST_CORE_OUTCOME=1 PLAYTEST_NO_AUDIO=1 \
+    PLAYTEST_URL=http://127.0.0.1:4000/ \
+    PLAYTEST_RETAIL_DIR=/path/to/owned/install PLAYTEST_CHROME=/path/to/chromium \
+      bun scripts/playtest-match.ts
+
+The opted-in plant gate requires the separate actual RA2 core scenario;
+otherwise the original yard repair path is unchanged. It reads actual
+ledger/health state, does not invoke the production power calculation,
+and checks exact human recorded commands plus actual weapon provenance.
+The actual GameMusic source factory was suppressed before theme lookup,
+theme archives excluded and media playback suppressed. Exit zero
+included no unexpected off-origin network requests or browser exceptions.
+Only test source and this redacted evidence are committed; no owned
+archives, media, screenshots or native executables are included.
