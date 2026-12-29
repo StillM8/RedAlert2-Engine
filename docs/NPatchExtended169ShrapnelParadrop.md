@@ -32,4 +32,11 @@ Run from redalert2:
 - bun scripts/research-npatch-b48-shrapnel.ts (raw observed cases and complete live/cold equality)
 - Both existing application and e2e TypeScript checks.
 
-The parsed rule gate tests are not substitutes for authored behavior. No browser/native asset/native lockstep or complete NPatch release qualification.
+The parsed rule gate tests are not substitutes for authored behavior. The preceding historical authored runs are not browser/native asset/native lockstep or complete NPatch release qualification.
+
+
+## Independent browser corroboration after v52 review
+
+On fetched public beta `9e70434c8139f02cc2e0625d29fc14fa02f4222f` (tree `1eb54e478283040b81060eb4828c9651b052fcb7`), the recovered supplemental test and browser files were applied without the superseded v50 source change or marker. The v52 implementation, including signed healing, mask, own/allied zero-body flash and nonzero terrain boundaries, is unchanged. The focused run passed 44 tests and 1,291 assertions across six files, including the 17 existing authored live/cold boundary worlds and 24 supplemental ordinary scenarios. All 24 offline Chromium 147.0.7727.0 cases passed; 4,284 repeat-run authoritative tick samples matched. The complete supplemental trace also matched the preserved earlier independent green trace byte-for-byte (SHA-256 `fdd50f758c2ecb9969936118ddb058875f50b16343b1eb4e7bd994ce20661cac`). Actual ParaDrop and AmerParaDrop, both stock and #169, ordinary direct, positive-spread child and primary-only controls while descending and after landing are covered. This is corroboration of the bounded v52 implementation, not expanded eligibility, a generic zero-spread immunity claim, native art or retail parity. The original reviewed boundary cases remain authoritative.
+
+Additional reproduction: `bun test src/test/game/NpatchParadropShrapnel.test.ts` and `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-npatch-paradrop-shrapnel.ts`.

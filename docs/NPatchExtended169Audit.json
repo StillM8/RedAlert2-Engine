@@ -1394,7 +1394,16 @@
       "item": "Shrapnel and descending infantry",
       "acceptance": "Fictional shrapnel damage excludes still-paradropping infantry.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchShrapnelParadrop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-paradrop-shrapnel.ts",
+        "notes": "NPatchExtended169ShrapnelParadrop.md",
+        "scope": "Reviewed v52 implementation on actual public beta preserves existing signed healing, masked/own/allied zero-body flashes and nonzero terrain boundaries while excluding only bounded ordinary positive-spread child impact to genuine flat-surface live descending infantry. Existing 17 authored original/review/house boundary worlds live/cold, 2 parser tests and profile check; independent supplemental normal and American para routes 24 worlds, actual stock/#169 ordinary child/direct/primary and grounded controls, 4284 offline Chromium repeat ticks and complete preserved trace byte-identical. 44/1291 focused against current v52 plus five recovered test-only files. No superseded guard/marker applied.",
+        "candidateRevision": "ab7596720611430b7102360dae19e2ece37c74cf",
+        "supplementalEvidenceRevision": "4243eb5ab1a505b3c24ce5e06d735a56455bf016",
+        "limitation": "Bounded ordinary actual child area collateral on flat zero-level ground only; no blanket direct zero-spread immunity, signed/flash-only/terrain exclusions broadened, native/retail/complex/active checkpoint parity unqualified."
+      }
     },
     {
       "id": "B49",
@@ -1571,7 +1580,15 @@
       "item": "Ranked particle cooldown",
       "acceptance": "Rank bonus affects weapon reload subject to attached particle lifetime.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchRankedNonParticleCooldown.test.ts",
+        "browserDiagnostic": "redalert2/scripts/probe-npatch-ranked-particle-cooldown.ts",
+        "notes": "NPatchExtended169RankedParticleCooldownGap.md",
+        "scope": "Unqualified diagnostic: actual ordinary rank0/1/2 and real game shot timing; raw authored weapon-level AttachedParticleSystem retained and registered HoldsWhat/Lifetime/MaxEC5 or60, but typed weapon association and genuine particle lifecycle absent, long60 does not constrain rank cadence. Positive ordinary nonattachment tests only; standalone 34 Bun and 34 Chromium games each24 gap observations and4512 ordinary-control projections; not a compatibility pass. Current public beta reconciliation retains no runtime change.",
+        "candidateRevision": "2e52a2cd0c10d9f9d5955b95baabe7d5dd1dc205",
+        "limitation": "Documented actual attached particle lifecycle and rank cooldown gate absent. No permanent acceptance of missing feature in default suite, no native parity or new state/persistence inferred."
+      }
     },
     {
       "id": "B60",
@@ -2077,7 +2094,15 @@
       "item": "Elite submarine launch type",
       "acceptance": "Spun-up elite missile-spawner retains correctly ranked weapon when launching.",
       "area": "combat",
-      "status": "unqualified"
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEliteNavalLaunch.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-elite-naval-launch.ts",
+        "notes": "NPatchExtended169EliteNavalLaunch.md",
+        "scope": "Evidence only: ordinary authored naval virtual launcher, preexisting stored children and genuine earned elite rank from actual ordinary kills, actual selected elite virtual payload and regenerated child identity/impact/HP, actual normal veteran launch completes before legitimate promotion and next elite launch. Stocks, authored rank, fallback, no-spawner controls; 19 actual launches12 elite/7 normal, 10 offline Chromium worlds repeated. On fetched newer public beta plus additive evidence patches, 57 adjacent focused tests/1153 assertions passed and actual browser repeated. Existing runtime unchanged.",
+        "candidateRevision": "70ab1ad4778ebeee99942a3e799e7b86e7bcf0a5",
+        "limitation": "Ordinary in-game authored launch selection and legitimate rank transitions between launches; simultaneous pending rank transition, native Boomer art/physics, real-world design/retail checkpoint parity unqualified."
+      }
     },
     {
       "id": "B92",
