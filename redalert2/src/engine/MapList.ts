@@ -58,6 +58,23 @@ export class MapList {
         this.dedupeEntries();
         return this;
     }
+    /** Supplement a configured catalog without replacing its metadata or
+     * existing filename identities on overlaps. */
+    mergeMissingFrom(otherList: MapList): this {
+        const known = new Set(this.manifests.map(manifest => gamePathKey(manifest.fileName)));
+        for (const manifest of otherList.getAll()) {
+            const key = gamePathKey(manifest.fileName);
+            if (!known.has(key)) {
+                this.manifests.push(manifest);
+                known.add(key);
+            }
+        }
+        return this;
+    }
+    retain(predicate: (manifest: MapManifest) => boolean): this {
+        this.manifests = this.manifests.filter(predicate);
+        return this;
+    }
     private dedupeEntries(): void {
         this.manifests = [
             ...new Map(this.manifests.map((manifest) => [gamePathKey(manifest.fileName), manifest])).values(),

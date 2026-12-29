@@ -242,6 +242,24 @@ export class VirtualFileSystem {
         }
         return undefined;
     }
+    /** Catalog consumers sometimes need the exact mounted lower-priority
+     * source as well as the configured winner. Resolve only this named
+     * member; do not enumerate hash-only archives or alter precedence. */
+    findMountedFileSources(filename: string): Array<{ archive: Archive; path: string; descriptor: Readonly<ArchiveDescriptor> }> {
+        const path = this.resolveFilename(filename);
+        const sources: Array<{ archive: Archive; path: string; descriptor: Readonly<ArchiveDescriptor> }> = [];
+        for (const record of this.archivesByPriority) {
+            try {
+                if (record.archive.containsFile(path)) {
+                    sources.push({ archive: record.archive, path, descriptor: { ...record.descriptor } });
+                }
+            } catch {
+                // Same tolerance as the diagnostic resolver for a partial
+                // or malformed archive index.
+            }
+        }
+        return sources;
+    }
     fileExists(filename: string): boolean {
         return this.findFileSource(filename) !== undefined;
     }
@@ -1159,7 +1177,9 @@ export class VirtualFileSystem {
             this.logger.error(`Failed to add BAG file "${filename}":`, error);
         }
     }
-    private async hasLooseOrMountedFile(filename: string): Promise<boolean> {
+    /** Local availability without opening member bytes. The loose path
+     * lookup uses the same identity-safe index as openFileWithRfs(). */
+    async hasLooseOrMountedFile(filename: string): Promise<boolean> {
         return this.fileExists(filename) || !!(await this.findRfsEntry(filename));
     }
     private async addBagFileIfPresent(filename: string): Promise<void> {

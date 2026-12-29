@@ -12,6 +12,7 @@ import { Theater } from './Theater';
 import { TheaterType } from './TheaterType';
 import { version as appVersion } from '../version';
 import { VirtualFileSystem } from '../data/vfs/VirtualFileSystem';
+import { ResourceLayer } from '../data/vfs/ResourceLayer';
 import { RealFileSystem } from '../data/vfs/RealFileSystem';
 import { LazyResourceCollection } from './LazyResourceCollection';
 import { WavFile } from '../data/WavFile';
@@ -867,6 +868,45 @@ export class Engine {
         this.loadConfiguredMapLists(mapList);
         return mapList;
     }
+    private static isInstalledStockMapCatalog(): boolean {
+        return (this.gameResSource === GameResSource.Local || this.gameResSource === GameResSource.Archive)
+            && !this.getActiveMod()
+            && (this.activeProfile.id === "ra2" || this.activeProfile.id === "yr")
+            && !this.activeProfile.multiplayerMapListFiles?.length;
+    }
+    /** The bundled RA2 catalog intentionally includes CDN maps and can hide
+     * the installed game's own missions.pkt. On an unmodded imported game,
+     * keep configured metadata for exact overlaps, supplement with the
+     * mounted stock catalog, and only offer locally resolvable catalog maps.
+     * Neither map loading nor gameplay content identity changes. */
+    private static async reconcileInstalledStockMapCatalog(mapList: MapList, gameModes: GameModes): Promise<MapList> {
+        const vfs = this.vfs!;
+        const stock = new MapList(gameModes);
+        for (const filename of this.getConfiguredMapListFiles()) {
+            // The mounted candidates are highest precedence first. Build the
+            // stock supplement lower to higher so stock layers retain their
+            // ordinary precedence among themselves.
+            const sources = vfs.findMountedFileSources(filename).filter(source =>
+                source.descriptor.source === "game" &&
+                source.descriptor.layer <= ResourceLayer.Expansion &&
+                !source.descriptor.campaignOnly).reverse();
+            for (const source of sources) {
+                try {
+                    stock.addFromIni(new IniFile(source.archive.openFile(source.path)));
+                } catch (error) {
+                    console.warn(`[Engine] Couldn't read installed catalog "${filename}" in "${source.descriptor.filename}"`, error);
+                }
+            }
+        }
+        // Existing deferred maps have already been mounted. Do not open
+        // map bodies/download remote maps just to build a picker list. Loose
+        // user maps are discovered/merged by the existing pass below, before
+        // the stock supplement may fill a genuinely missing catalog identity.
+        const unavailable = new Set(await Promise.all([...mapList.getAll(), ...stock.getAll()].filter(map => map.official).map(async map =>
+            await vfs.hasLooseOrMountedFile(map.fileName) ? undefined : gamePathKey(map.fileName))));
+        mapList.retain(map => !map.official || !unavailable.has(gamePathKey(map.fileName)));
+        return stock.retain(map => !unavailable.has(gamePathKey(map.fileName)));
+    }
     private static async populateMapList(): Promise<MapList> {
         if (!this.vfs)
             throw new Error("File system not initialized");
@@ -897,6 +937,8 @@ export class Engine {
                 combinedMapList.addFromIni(this.getPhobosInclude() ? this.getRequiredIni(pktFileName) : new IniFile(this.vfs.openFile(pktFileName)));
             }
         }
+        const installedStockCatalog = this.isInstalledStockMapCatalog()
+            ? await this.reconcileInstalledStockMapCatalog(combinedMapList, gameModes) : undefined;
         const localMapList = new MapList(gameModes);
         let cataloguedMapsSkipped = 0;
         let excludedMapsSkipped = 0;
@@ -945,6 +987,7 @@ export class Engine {
             `parsed ${parsedLooseMaps} uncatalogued maps, and excluded ${excludedMapsSkipped} non-multiplayer files.`);
         localMapList.sortByName();
         combinedMapList.mergeWith(localMapList);
+        if (installedStockCatalog) combinedMapList.mergeMissingFrom(installedStockCatalog);
         this.mapList = combinedMapList;
         return combinedMapList;
     }
