@@ -34,7 +34,7 @@ function liveWitness(game:any):Witness|undefined{
             while(work.length){
                 const {task,root}=work.pop()!;
                 if(!object(task))continue;
-                if(task?.constructor===GarrisonBuildingTask&&task.hasEasyNeutralGarrisonOrigin?.()){
+                if(task?.constructor===GarrisonBuildingTask&&(task as GarrisonBuildingTask).hasEasyNeutralGarrisonOrigin?.()){
                     found.push({actor:body,task:task as unknown as GarrisonBuildingTask,regularRoot:root===true});
                 }
                 if(visited.has(task))continue;
