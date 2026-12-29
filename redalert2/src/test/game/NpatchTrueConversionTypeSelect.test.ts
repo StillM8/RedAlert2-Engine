@@ -130,6 +130,11 @@ ${units.map(([h,n,x,y],i)=>`${i}=${h},${n},256,${x},${y},0,Guard,None,0,0,0,0,0,
     const factory=new ActionFactory(),queue=new ActionQueue();
     new ActionFactoryReg().register(factory,game,local.name,game.getLanOrderActionContext("match"));
     const context=factory.getRegisteredOrderActionContext()!;
+    expect(game.rules.npatchEdition).toBe(edition);expect(game.rules.phobosEdition).toBe(phobos);
+    if(marked){
+        expect(game.getLanOrderActionContext("match")).toBe(context);
+        expect(Number.isSafeInteger(game.getLanOrderSelectionHash())).toBe(true);
+    }else expect(game.getLanOrderActionContext("match")).toBeUndefined();
     const turns=marked?undefined:new SoloPlayTurnManager(game,local,queue);turns?.init();
     const api=new ActionsApi(game as any,factory,queue,local);
     const own=(name:string)=>local.getOwnedObjects().filter(o=>o.name===name&&o.isSpawned&&!o.isDestroyed&&!o.isDisposed);
@@ -145,10 +150,12 @@ ${units.map(([h,n,x,y],i)=>`${i}=${h},${n},256,${x},${y},0,Guard,None,0,0,0,0,0,
     // Same real SelectUnits action constructor/input queue as CombatantUi.
     // Only the unrelated fullscreen HUD and keyboard event adapter are test
     // ports; selection, the keyboard command and action codec are production.
-    const selectionSub=selector.onUserSelectionChange.subscribe(()=>{
+    const onSelection=()=>{
         const action=factory.create(ActionType.SelectUnits);action.player=local;action.unitIds=ids();queue.push(action);
-    });
-    const updateSub=selector.onUserSelectionUpdate.subscribe(e=>updates.push({query:e.queryType,ids:e.selection.map(o=>o.id)}));
+    };
+    const onUpdate=(e:any)=>updates.push({query:e.queryType,ids:e.selection.map((o:any)=>o.id)});
+    selector.onUserSelectionChange.subscribe(onSelection);
+    selector.onUserSelectionUpdate.subscribe(onUpdate);
     const canonical=()=>context.getCanonicalSelectionState(game.getAllPlayers());
     const canonicalLocal=()=>canonical()[local.playerListIndex][1];
     const step=()=>{
@@ -156,14 +163,16 @@ ${units.map(([h,n,x,y],i)=>`${i}=${h},${n},256,${x},${y},0,Guard,None,0,0,0,0,0,
         turns.doGameTurn(game.currentTick*turns.getTurnMillis());
     };
     const flush=()=>{
-        const rows=queue.peekAll().map(a=>({type:a.actionType??(a as any).type,data:Array.from(a.serialize())}));
+        const rows=queue.peekAll().map(a=>({type:(a as any).actionType,data:Array.from(a.serialize())}));
         if(marked){
             // No marked LAN transport claim. Actual serialized SelectUnits
             // bytes are independently decoded and admitted by the real
             // marked game's match context; no context fields assigned.
             for(const action of queue.dequeueAll()){
-                const decoded=factory.create(ActionType.SelectUnits);
-                decoded.player=local;decoded.unserialize(action.serialize());decoded.process();
+                expect((action as any).actionType).toBe(ActionType.SelectUnits);
+                const decoded=factory.create(ActionType.SelectUnits),data=action.serialize();
+                decoded.player=local;decoded.unserialize(data);
+                expect(Array.from(decoded.serialize())).toEqual(Array.from(data));decoded.process();
             }
         }else step();
         sent.push(...rows);
@@ -202,7 +211,8 @@ ${units.map(([h,n,x,y],i)=>`${i}=${h},${n},256,${x},${y},0,Guard,None,0,0,0,0,0,
     };
     if(!marked)for(let i=0;i<5;i++)step();
     return {game,local,selector,ids,own,query,morphs,api,step,flush,canonical,sent,
-        close(){selectionSub();updateSub();cmd.dispose();keys.dispose();selector.dispose();turns?.dispose();game.dispose();}};
+        close(){selector.onUserSelectionChange.unsubscribe(onSelection);selector.onUserSelectionUpdate.unsubscribe(onUpdate);
+            cmd.dispose();keys.dispose();selector.dispose();turns?.dispose();game.dispose();}};
 }
 for(const seedName of ["FORM_A","FORM_B"])test(`F01 desired reciprocal #169 T selects both actual forms in order from ${seedName}`,()=>{
     const f=world("pair","npatch");
