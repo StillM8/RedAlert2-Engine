@@ -41,6 +41,11 @@ export function sameOrdinaryPaidGatherWire(saved:unknown,live:unknown):boolean{
             if(!plain(a)||!plain(b))return false;
             const ak=keys(a),bk=keys(b);
             if(!ak||!bk)return false;
+            // Preserve exact canonical order of actual wire properties.
+            // A live optional undefined field may be omitted but cannot
+            // authorize an extra input field or reordered semantic payload.
+            const aw=ak.filter(k=>data(a,k)?.value!==undefined),bw=bk.filter(k=>data(b,k)?.value!==undefined);
+            if(aw.length!==bw.length||aw.some((key,i)=>key!==bw[i]))return false;
             for(const k of ak){
                 const av=data(a,k),bv=data(b,k);
                 if(!av||!bv||!("value" in av)||!("value" in bv)||!av.enumerable||!bv.enumerable||
