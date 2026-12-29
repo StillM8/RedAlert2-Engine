@@ -64,7 +64,7 @@ export class RallyTrait {
     }
     /** The ordinary foot retry needs a legal outside-ground tile, not the
      * legacy target fallback when the rally search finds nothing. */
-    findOrdinaryInfantryRetryTile(unit: GameObject, targetTile: Tile, map: GameMap, targetElevation: number, maxDistance = 5): Tile | undefined {
+    findOrdinaryInfantryRetryTile(unit: NonNullable<Parameters<GameMap["terrain"]["findObstacles"]>[1]>, targetTile: Tile, map: GameMap, targetElevation: number, maxDistance = 5): Tile | undefined {
         return this.findRallyTile(targetTile, map, undefined, SpeedType.Foot, true, false, true, targetElevation,
             (tile, tileBridge) => !!tileBridge || map.terrain.findObstacles({ tile, onBridge: undefined }, unit).length > 0,
             maxDistance);
