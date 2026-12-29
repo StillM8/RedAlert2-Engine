@@ -1,5 +1,79 @@
 # Open RTS Engine
 
+**A shared real-time strategy engine for your own game files.**
+
+Play supported Red Alert 2 and Yuri’s Revenge content through a modern browser runtime, with expanding compatibility for Mental Omega and community mods. One engine powers the web client and desktop/mobile shell projects. Choose a supported installation from **Menu → Mods** rather than installing a different engine for every mod.
+
+**January 1 showcase target · Private desktop prototype, not a full game release.** No retail game archives or full resource packs are provided. Use your own lawful game files. These games and mods are compatibility targets, not affiliated products.
+
+[What works today](#what-has-been-demonstrated) · [Try the engine](#run-locally) · [Local multiplayer](#local-multiplayer) · [Developer reference](#developer-reference) · [Assets and attribution](#assets-and-attribution)
+
+## What has been demonstrated
+
+These are distinct observed qualification runs, not a claim that this checkout or every map, faction, unit, campaign or mod has passed.
+
+| Scope | Demonstrated | Boundary |
+| --- | --- | --- |
+| **Red Alert 2** | Original Boot Camp completed through scripted victory, including reinforcement handoff, bridge repair and range combat. Original skirmish economy, AI production, paid buildings/units, and named hostile air-to-ground and naval-to-land attacks observed. | Not all campaigns, maps or military victories; no stock-native parity. |
+| **Yuri’s Revenge** | Original content: MCV deployment, paid production, ore economy, attributable damage/paid repair, cold save/resume of a paid queue, genuine defeat and Score route. | Selected skirmishes; not the entire expansion or every mechanic. |
+| **Mental Omega 3.3.6** | Actual patched installation: Foehn skirmish on Burning Streets, normal MCV deployment, real original unit art and an observed paid Knightframe movement/attack case. | Named case only; compatibility work continues, including an open authored ExtraPower mechanic correction. |
+| **Local multiplayer** | Two independent Chromium clients using the real relay. Original-stock paid production and movement; real reciprocal enemy tank combat and matched replay records; separate original-stock surrender/Score/transport-close result. A complete authored mixed-force fixture matched all 1,587 authoritative tick hashes. | Competitive original-stock combat did not reach a military victory within its bounded run. No physical two-device or native CnCNet cross-play qualification. |
+| **Community content** | Local folder/archive import, selected-profile persistence and generic data-driven Ares, Phobos and NPatch work. | Supported rules/mechanics only; native extension DLLs are not executed and arbitrary mod compatibility is not certified. |
+
+### Exact verified checkpoint
+
+The corrected private rehearsal runtime is [da2976c](https://github.com/StillM8/RedAlert2-Engine/commit/da2976c03cd2ff0cf22587f9bb15297459cb2ec8). Its fresh automated source run recorded **6,345 passed, 21 optional owner-content skips, zero failures**, across 786 distinct test files. Its launcher, import/restart, exact-build relay and terminal synchronization gates passed.
+
+See the [showcase qualification matrix](https://github.com/StillM8/RedAlert2-Engine/blob/b004aae6231e8a7a270e220f1d902d3e5ed7a393/docs/JAN1_SHOWCASE_QUALIFICATION.md), [exact corrected source regression](https://github.com/StillM8/RedAlert2-Engine/issues/8#issuecomment-8185320537) and [separate original-stock competitive combat evidence](https://github.com/StillM8/RedAlert2-Engine/issues/8#issuecomment-8185725395). Older owned-content observations retain their own exact source identities. The [December 29 main merge](https://github.com/StillM8/RedAlert2-Engine/commit/0e6a6dd9ba7313c2b0ec72dffc8fffd7eada03cb) preserves both branch histories and uses the exact da2976c source tree. Fresh main CI and later source revisions have separate qualification; these counts are not a coverage percentage.
+
+## Run locally
+
+### From source
+
+Requirements: Bun 1.3.10, Node.js 24 for development/qualification, a modern desktop Chromium browser with WebGL, and your own complete installed game folder.
+
+```sh
+git clone https://github.com/StillM8/RedAlert2-Engine.git
+cd RedAlert2-Engine/redalert2
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open the local address printed by Vite. The default development server uses HTTPS; use `RA2_HTTP=1 bun run dev` on Linux/macOS for the local HTTP development option at `http://localhost:4000/`.
+
+1. Choose **Select folder…** and point to your complete installed RA2, RA2+YR or already-patched YR+MO folder.
+2. Wait for import to finish; use **Menu → Mods** to select the installed profile. When first importing a large combined MO folder, restart the browser/launcher on the same origin and profile once for automatic profile detection.
+3. Start with a local skirmish. Your files remain local; the project does not download the game for you.
+
+### Private rehearsal package
+
+If you have received a qualified engine-only prototype ZIP, verify its supplied checksum, extract the entire ZIP and run `Start-Prototype.cmd` (Windows) or `sh Start-Prototype.sh` (Linux/macOS) with an installed Node.js 18+ or Bun runtime. Open your own `http://127.0.0.1:4000/` in desktop Chromium. Keep the same browser profile and origin for private persisted content.
+
+The package is a private rehearsal build, not an official installer or public download. See the [prototype operator guide](https://github.com/StillM8/RedAlert2-Engine/blob/b004aae6231e8a7a270e220f1d902d3e5ed7a393/docs/PROTOTYPE_PORTABLE.md).
+
+## Local multiplayer
+
+Use the same verified portable engine ZIP and matching installed game content on each client. The host runs Bun 1.3.10 and, in a second terminal in the extracted package, starts:
+
+```sh
+bun lan-relay.ts --listen 192.168.1.2 --port 4001
+```
+
+Replace the example address with the host’s real private IPv4 address. Both clients keep their own local engine URL. Host: **LAN → Create Room → choose map → Local Relay**; guest: **LAN → Local Relay**, using the separate guest code. Confirm matching build, map, content and readiness before starting. Host and guest codes stay private. Use only a trusted private LAN; do not port-forward, expose the relay publicly or bypass identity checks.
+
+The observed two-client proof used independent browsers on one machine. Physical two-device LAN, public matchmaking, native CnCNet interoperability and complete native platform gameplay remain unqualified. If needed, demonstrate the local skirmish separately. [Read the LAN guide](https://github.com/StillM8/RedAlert2-Engine/blob/b004aae6231e8a7a270e220f1d902d3e5ed7a393/docs/LAN_LOCAL_RELAY.md).
+
+
+## Assets and attribution
+
+This project does not distribute retail game archives or mod resource packs. Do not commit user game data, original screenshots, soundtrack files or other unreviewed content. The current private rehearsal build is **not cleared for public redistribution**: inherited code licensing and some loose resource provenance require review. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The project grew from [RedAlert2-Mac-iOS-iPad](https://github.com/ammaarreshi/RedAlert2-Mac-iOS-iPad), with lineage through [Chrono Divide / RA2WEB](https://www.ra2web.com/), [huangkaoya/redalert2](https://github.com/huangkaoya/redalert2) and [supalosa-chronodivide-bot](https://github.com/Supalosa/supalosa-chronodivide-bot). It uses React, Three.js, TypeScript, Bun, Tauri, Kotlin and Swift. References to the original games and mods provide compatibility context and do not imply endorsement.
+
+## Developer reference
+
+The detailed project documentation is retained below for source and platform work.
+
 Cross-platform TypeScript engine and native shells for user-provided Red Alert
 2, Yuri's Revenge, and compatible community content.
 
@@ -7,10 +81,12 @@ This repository contains the engine, platform integrations, import pipeline,
 and development tools. It does **not** include retail MIX archives or full game
 resource packs. Players provide their own game files through the platform's
 import flow. Local setup can also extract English `.csf` string tables into
-`redalert2/public/`; these generated, gitignored files are **stripped from
-every production build** by the `strip-retail-string-tables` Vite plugin, so a
-distributable never embeds Westwood's string tables. The committed JSON
-locale under `redalert2/public/res/locale/` supplies the pre-import UI text.
+`redalert2/public/`. The standard production Vite build uses the
+`strip-retail-string-tables` plugin to remove the two named generated files,
+`general.csf` and `generalmd.csf`, from the root of `dist/` after copying
+public resources; it does not delete the local inputs. Verify the final staged
+artifact separately before distribution. The committed JSON locale under
+`redalert2/public/res/locale/` supplies the pre-import UI text.
 
 **Open RTS Engine** is the neutral project name, and the Android, iOS, web,
 and Tauri shells all ship under it. References to
@@ -204,9 +280,10 @@ Apple SDK and WebKit frameworks mean this target must be built on macOS; it is
 not a Linux/WSL cross-build.
 
 The desktop shell supports extracted folders and ZIP imports. Users import
-their own content and select it from **Menu → Mods**. Local Vite builds may
-include extracted CSF files from `redalert2/public/`; inspect artifacts before
-distributing them.
+their own content and select it from **Menu → Mods**. Local development can
+access extracted CSF files in `redalert2/public/`; the standard production
+Vite build strips the two named tables from the root of `dist/`. Inspect the
+final desktop staging output before distribution.
 Importing resources makes them available to the engine but does not establish
 that every map, campaign, or mod feature is supported.
 
@@ -220,10 +297,10 @@ The native shells are documented separately:
 - [iOS and iPadOS build and import guide](ios/README.md)
 
 Normal mobile build scripts omit the optional `GameRes` directory and retail
-MIX archives. The web build still copies files from `redalert2/public/`, so
-locally extracted, gitignored `general.csf` and `generalmd.csf` can be included
-in `dist/` and staged into native packages. Remove or review these generated
-inputs before packaging a distributable; gitignore is not a packaging filter.
+MIX archives. The standard production web build removes the two named CSF
+tables from the root of `dist/` after copying public resources. Gitignore is
+not a packaging filter: verify the actual native staging output, including
+other local generated resources or stale manual output, before distribution.
 See [release CI](docs/ReleaseCI.md).
 
 ## Documentation and team planning
