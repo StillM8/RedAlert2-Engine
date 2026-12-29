@@ -37,6 +37,19 @@ test('@smoke LAN room initial focus preserves touch Ready/Start and explicit cha
         await expect(guestChat).not.toBeFocused();
         await ready.tap();
         await expect(guest.getByRole('button', { name: 'Cancel Ready', exact: true })).toBeVisible();
+        // Exact map verification is independent of the touch Ready toggle.
+        // Each isolated client must have the selected authored file.
+        const expectedMap = await host.evaluate(() => {
+            const opts=(window as any).lanFocus.snapshot().roomState.gameOpts;
+            return {name:opts.mapName,digest:opts.mapDigest,size:opts.mapSizeBytes};
+        });
+        expect(expectedMap.name).toBe('authored-focus.map');
+        expect(expectedMap.digest).toMatch(/^[0-9a-f]{8}$/);
+        expect(expectedMap.size).toBeGreaterThan(0);
+        for (const page of [host, guest]) {
+            await expect.poll(() => page.evaluate(() => (window as any).lanFocus.verifiedMap())).toEqual(expectedMap);
+            await expect.poll(() => page.evaluate(() => (window as any).lanFocus.snapshot().members.map((m: any) => m.mapTransfer.status))).toEqual(['complete','complete']);
+        }
         await expect(host.getByRole('button', { name: 'Start Game' })).toBeEnabled();
         await expect.poll(() => host.evaluate(() => (window as any).lanFocus.snapshot().members.find((m: any) => !m.isSelf)?.ready)).toBe(true);
         await expect(guestChat).not.toBeFocused();

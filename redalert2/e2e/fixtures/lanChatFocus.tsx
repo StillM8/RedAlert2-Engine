@@ -9,6 +9,8 @@ import { PregameController } from '@/gui/screen/mainMenu/lobby/PregameController
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import { SlotType } from '@/network/gameopt/SlotInfo';
 import type { GameOpts } from '@/game/gameopts/GameOpts';
+import { VirtualFile } from '@/data/vfs/VirtualFile';
+import { MapDigest } from '@/engine/MapDigest';
 import { RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS, NO_TEAM_ID } from '@/game/gameopts/constants';
 
 // Deterministic fixture link only; the project LanRoomSession and UI below
@@ -53,7 +55,16 @@ const mp = { mustAlly: false, alliesAllowed: true, minMoney: 0, maxMoney: 20000,
 const rules = { getMultiplayerCountries: () => [], getMultiplayerColors: () => new Map(), mpDialogSettings: mp };
 const gameMode = { id: 0, label: 'Authored mode', mpDialogSettings: mp };
 const gameModes = { getAll: () => [gameMode], getById: () => gameMode };
-const mapLoader = { load: async () => { throw new Error('No proprietary map in this UI fixture'); } };
+// Both isolated browser contexts have independently constructed copies of
+// this small authored official-map substitute. The focus fixture does not
+// launch its terrain, but LAN admission must verify actual matching bytes.
+const focusMap = VirtualFile.fromBytes(new TextEncoder().encode(
+    '[Basic]\nName=Authored focus fixture\nNewINIFormat=4\nMultiplayerOnly=yes\n[Map]\nSize=0,0,24,24\nLocalSize=2,3,19,18\nTheater=SNOW\n[Waypoints]\n0=19019\n1=26026\n'
+), 'authored-focus.map');
+const mapLoader = { load: async (name: string) => {
+    if (name !== focusMap.filename) throw new Error('No such authored map in this fixture');
+    return focusMap.freshReader();
+} };
 const mapList = { getAll: () => [], getByName: () => undefined };
 const prefs = { getItem: () => undefined, setItem: () => {}, removeItem: () => {} };
 const strings = { get: (key: string, ...args: any[]) => [key, ...args].join(' ') };
@@ -91,16 +102,20 @@ const gameOpts: GameOpts = {
     gameMode: 0, gameSpeed: 4, credits: 10000, unitCount: 0, shortGame: false,
     superWeapons: true, buildOffAlly: false, mcvRepacks: false, cratesAppear: false,
     hostTeams: false, destroyableBridges: true, multiEngineer: false, noDogEngiKills: false,
-    mapName: 'authored-focus.map', mapTitle: 'Authored focus fixture', mapDigest: '0', mapSizeBytes: 0,
+    mapName: focusMap.filename, mapTitle: 'Authored focus fixture', mapDigest: MapDigest.compute(focusMap), mapSizeBytes: focusMap.getSize(),
     maxSlots: 2, mapOfficial: true,
     humanPlayers: [{ name: mesh.getSelf().name, countryId: RANDOM_COUNTRY_ID, colorId: RANDOM_COLOR_ID, startPos: RANDOM_START_POS, teamId: NO_TEAM_ID }],
     aiPlayers: new Array(8).fill(undefined),
 };
 const slotsInfo = [{ type: SlotType.Player, name: mesh.getSelf().name }, { type: SlotType.Open }, ...new Array(6).fill(null).map(() => ({ type: SlotType.Closed }))];
 (window as any).lanFocus = {
-    startHosting: () => room.startHosting({ gameOpts, slotsInfo }),
+    startHosting: () => room.startHosting({ gameOpts, slotsInfo, currentMapFile: focusMap.freshReader() }),
     connect: () => fixtureMesh.connect(),
     receive: (kind: string, payload: unknown) => fixtureMesh.receive(kind, payload),
     snapshot: () => room.getSnapshot(),
+    verifiedMap: () => {
+        const file=room.getResolvedMapFile();
+        return file ? {name:file.filename,digest:MapDigest.compute(file),size:file.getSize()} : undefined;
+    },
     launches: () => launches.slice(),
 };
