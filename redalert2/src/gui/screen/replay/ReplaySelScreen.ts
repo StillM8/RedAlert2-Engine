@@ -11,6 +11,7 @@ import { ResourceLoader } from '@/engine/ResourceLoader';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
+import { canonicalLanReplaySeed, canonicalLanReplayHistory } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { StorageQuotaError } from '@/data/vfs/StorageQuotaError';
 import { Task } from '@puzzl/core/lib/async/Task';
 import { Parser } from '@/network/gameopt/Parser';
@@ -354,9 +355,11 @@ export class ReplaySelScreen extends MainMenuScreen {
             if (hasSkirmishReplayContentMarker(opts) && !preparedSkirmish) {
                 throw new Error("Invalid offline skirmish replay content marker");
             }
-            const currentIdentity = isOfflineSoloCampaignReplayOpts(opts) || preparedSkirmish
-                ? await Engine.prepareCampaignReplayContentIdentity()
-                : this.engineModHash;
+            const preparedLan = canonicalLanReplaySeed(opts, replayHeader.gameTimestamp) !== undefined;
+            const currentIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
+                : isOfflineSoloCampaignReplayOpts(opts) || preparedSkirmish
+                    ? await Engine.prepareCampaignReplayContentIdentity()
+                    : this.engineModHash;
             if (!isCurrent()) return;
             if (!currentIdentity || replayHeader.modHash !== currentIdentity) {
                 this.messageBoxApi!.show(this.strings!.get("GUI:ReplayModMismatch"), this.strings!.get("GUI:Ok"));
@@ -371,6 +374,12 @@ export class ReplaySelScreen extends MainMenuScreen {
                 loadedReplay.modHash !== replayHeader.modHash ||
                 JSON.stringify(loadedReplay.gameOpts) !== JSON.stringify(opts)) {
                 throw new Error("Replay changed during preparation");
+            }
+            if (preparedLan) {
+                if (loadedReplay.gameTimestamp !== replayHeader.gameTimestamp || loadedReplay.gameId !== replayHeader.gameId) {
+                    throw new Error("LAN replay changed during preparation");
+                }
+                canonicalLanReplayHistory(loadedReplay);
             }
             this.rootController!.goToScreen(ScreenType.Replay, { replay: loadedReplay });
         } catch (error: any) {

@@ -123,7 +123,7 @@ const a=authoredLanFile("a.map","first",true),b=authoredLanFile("b.map","second"
                 structuredClone(launch.gameOpts),modes,false,{},undefined,new BoxedVar(false),new BoxedVar(-1));
             const local=game.getPlayerByName(launch.localPlayerName);
             game.init(local);game.start();
-            const factory=new ActionFactory(),queue=new ActionQueue();new ActionFactoryReg().register(factory,game,local.name);
+            const factory=new ActionFactory(),queue=new ActionQueue();new ActionFactoryReg().register(factory,game,local.name,game.getLanOrderActionContext("match"));
             match=new LanMatchSession(mesh,launch);turn=new LanLockstepTurnManager(game,local,queue,factory,match);
             turn.init();actions=new ActionsApi(game,factory,queue,local);unit=local.getOwnedObjects().find((o:any)=>o.name==="MECHANIC");
             if(!unit)throw Error("Missing actual authored local infantry");

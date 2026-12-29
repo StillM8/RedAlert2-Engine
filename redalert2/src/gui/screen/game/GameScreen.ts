@@ -56,6 +56,7 @@ import { MapDigest } from '@/engine/MapDigest';
 import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { assertCanonicalLanLaunch, assertCanonicalLanAssignments, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
     isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
@@ -233,10 +234,16 @@ export class GameScreen extends RootScreen {
         let skirmishReplayIdentity: string | undefined;
         let lanPreparedIdentity: string | undefined;
         try {
+            if (isLanGame && isSinglePlayer) throw new Error("Canonical LAN launch cannot be a solo match");
+            if (!isLanGame && (hasLanCanonicalHashMarker(gameOpts) || hasLanCanonicalHashMarker(params.resumeReplay?.gameOpts))) {
+                throw new Error("Canonical LAN history cannot be loaded as a solo or server match");
+            }
             if (isLanGame) {
+                assertCanonicalLanLaunch(gameOpts, timestamp);
+                assertCanonicalLanAssignments(gameOpts,lanLaunch.humanAssignments,lanLaunch.localPeerId,lanLaunch.localPlayerName);
                 // The launch advertises the finalized room content, never the
                 // constructor's lightweight menu snapshot.
-                lanPreparedIdentity = await Engine.prepareLocalMatchContentIdentity();
+                lanPreparedIdentity = await Engine.prepareLanMatchContentIdentity();
                 if (!lanLaunch.contentIdentity || lanLaunch.contentIdentity !== lanPreparedIdentity)
                     throw new Error("LAN content differs from the prepared room");
             }
@@ -275,7 +282,7 @@ export class GameScreen extends RootScreen {
                 this.playerName = playerName;
             }
             await Engine.prepareMatchContent();
-            if (isLanGame && Engine.getContentIdentity() !== lanPreparedIdentity)
+            if (isLanGame && Engine.getLanMatchContentIdentity() !== lanPreparedIdentity)
                 throw new Error("LAN content changed while loading the selected map");
             if (isSinglePlayer && !isLanGame && isOfflineSoloCampaignReplayOpts(gameOpts)) {
                 campaignReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
@@ -340,7 +347,7 @@ export class GameScreen extends RootScreen {
                     // GameLoader can itself mount resource archives. Refresh
                     // their generation before admitting the constructed game.
                     await Engine.prepareMatchContent();
-                    if (Engine.getContentIdentity() !== lanPreparedIdentity)
+                    if (Engine.getLanMatchContentIdentity() !== lanPreparedIdentity)
                         throw new Error("LAN content changed while constructing the match");
                 }
                 catch (error) {
@@ -420,7 +427,7 @@ export class GameScreen extends RootScreen {
             return;
         }
         const actionFactory = new ActionFactory();
-        new ActionFactoryReg().register(actionFactory, game, playerName);
+        new ActionFactoryReg().register(actionFactory, game, playerName, game.getLanOrderActionContext?.("match"));
         const actionQueue = new ActionQueue();
         const replay = this.replay = new Replay();
         replay.gameId = gameId;
@@ -1859,6 +1866,17 @@ export class GameScreen extends RootScreen {
                 // turn (and its actual recorded inputs).
                 if (this.gameTurnMgr instanceof SoloPlayTurnManager)
                     this.gameTurnMgr.afterCurrentTurnCommit(saveTerminalReplay);
+                else if (globalLanEnd && hasLanCanonicalHashMarker(game.gameOpts)) {
+                    const terminalManager = this.gameTurnMgr, terminalRecorder = this.replayRecorderInstance;
+                    void Promise.resolve().then(() => {
+                        if (this.game !== game || this.lanMatchSession !== terminalMatch ||
+                            this.gameTurnMgr !== terminalManager || !(terminalManager instanceof LanLockstepTurnManager) ||
+                            this.replay !== replay || !terminalRecorder || this.replayRecorderInstance !== terminalRecorder ||
+                            game.status !== GameStatus.Ended || game.currentTick !== terminalEventTick+1) return;
+                        terminalRecorder.recordCommittedLanTerminal(game.currentTick);
+                        saveTerminalReplay();
+                    }).catch(error => console.error("[LAN] Cannot record the committed terminal replay",error));
+                }
                 else saveTerminalReplay();
             }
 

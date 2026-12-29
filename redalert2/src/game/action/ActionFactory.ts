@@ -1,8 +1,16 @@
 import { ActionType } from './ActionType';
+import type { OrderActionContext } from './OrderActionContext';
 export class ActionFactory {
     private factories: Map<ActionType, any>;
+    private orderActionContext?: OrderActionContext;
     constructor() {
         this.factories = new Map();
+    }
+    setRegisteredOrderActionContext(context: OrderActionContext): void {
+        this.orderActionContext = context;
+    }
+    getRegisteredOrderActionContext(): OrderActionContext | undefined {
+        return this.orderActionContext;
     }
     registerFactory(actionType: ActionType, factory: any): void {
         this.factories.set(actionType, factory);

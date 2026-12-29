@@ -6,6 +6,7 @@ import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { LanMatchSession, LanResolvedTurn } from '@/network/lan/LanMatchSession';
 import { EventDispatcher } from '@/util/event';
+import { hasLanCanonicalHashMarker, assertCanonicalLanLaunch, assertCanonicalLanAssignments } from "@/game/gameopts/LanCanonicalHashPolicy";
 
 export class LanLockstepTurnManager {
     private readonly serializer = new Serializer();
@@ -33,6 +34,17 @@ export class LanLockstepTurnManager {
     ) { }
 
     init(): void {
+        const descriptor = this.matchSession.getLaunchDescriptor?.();
+        if (hasLanCanonicalHashMarker(this.game.gameOpts) || hasLanCanonicalHashMarker(descriptor?.gameOpts)) {
+            assertCanonicalLanLaunch(descriptor?.gameOpts, descriptor?.timestamp);
+            assertCanonicalLanLaunch(this.game.gameOpts, descriptor?.timestamp);
+            assertCanonicalLanAssignments(this.game.gameOpts,descriptor?.humanAssignments,descriptor?.localPeerId,this.localPlayer.name);
+            const context = this.game.getLanOrderActionContext?.("match");
+            if (this.game.startTimestamp !== descriptor?.timestamp || !context ||
+                this.actionFactory.getRegisteredOrderActionContext?.() !== context) {
+                throw new Error("Canonical LAN match game, seed or order context mismatch");
+            }
+        }
         this.computeGameTurn(this.game.speed.value);
         this.matchSession.onActionsReceived.subscribe(this.handleActionsReceived);
     }

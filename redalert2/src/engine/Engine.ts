@@ -1,4 +1,5 @@
 import { MapDigest } from "./MapDigest";
+import { composeLanCanonicalHashIdentity } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { resolvePhobosInclude, resolvePhobosInheritance } from "@/extensions/phobos/IniOptions";
 import { resolvePhobosEdition, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
 import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
@@ -266,6 +267,12 @@ export class Engine {
         const modHash = this.getModHash().toString(16);
         return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
     }
+    /** Network selection-checksum protocol is separate from ordinary offline
+     * content identity. Old peers cannot join a new LAN room; unchanged solo
+     * or legacy replay fingerprints are not invalidated by this suffix. */
+    static getLanMatchContentIdentity(): string {
+        return composeLanCanonicalHashIdentity(this.getContentIdentity());
+    }
     private static phobosInclude=false;
     static getPhobosInclude():boolean {
         return this.getPhobosEdition()!=="none" && this.phobosInclude;
@@ -399,6 +406,9 @@ export class Engine {
         await this.prepareMatchContent();
         if (changed()) throw new Error("Local match content changed during preparation");
         return this.getContentIdentity();
+    }
+    static async prepareLanMatchContentIdentity(): Promise<string> {
+        return composeLanCanonicalHashIdentity(await this.prepareLocalMatchContentIdentity());
     }
     static async prepareCampaignReplayContentIdentity(): Promise<string> {
         return this.prepareLocalMatchContentIdentity();

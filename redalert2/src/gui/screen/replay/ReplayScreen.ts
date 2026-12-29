@@ -3,6 +3,7 @@ import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
+import { canonicalLanReplayHistory, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
@@ -22,6 +23,7 @@ import { restoreExtensionState } from '@/game/state/ExtensionStateSnapshot';
 import { restoreWorldState } from '@/game/state/WorldStateSnapshot';
 import { ActionFactory } from '@/game/action/ActionFactory';
 import { ActionFactoryReg } from '@/game/action/ActionFactoryReg';
+import type { OrderActionContext } from "@/game/action/OrderActionContext";
 import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageList';
 import { Music, MusicType } from '@/engine/sound/Music';
 import { ChatMessageReplayEvent } from '@/network/gamestate/replay/ChatMessageReplayEvent';
@@ -44,10 +46,18 @@ interface Replay {
     gameOpts: GameOpts;
     engineVersion: string;
     modHash: string;
+    worldState?: unknown;
+    extensionState?: unknown;
+    finishedTick?: unknown;
+    actionRecords?: unknown;
+    hashCheckpoints?: unknown;
 }
 interface GameOpts {
     mapName: string;
     mapDigest: string;
+    mapSizeBytes?: number;
+    lanCanonicalOrderHash?: unknown;
+    lanSeedMillis?: unknown;
     phobosEffectiveMapDigest?: string;
     mapOfficial: boolean;
     humanPlayers: Array<{
@@ -163,6 +173,7 @@ interface Game {
     events: any;
     gameOpts: GameOpts;
     getUnitSelection(): any;
+    getLanOrderActionContext?(role: "bot" | "match"): OrderActionContext | undefined;
 }
 interface Player {
     name: string;
@@ -247,10 +258,15 @@ export class ReplayScreen extends RootScreen {
         const { gameId, gameTimestamp, gameOpts, engineVersion, modHash } = params.replay;
         const campaignReplay = isOfflineSoloCampaignReplayOpts(gameOpts);
         const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(gameOpts);
-        const preparedReplay = campaignReplay || preparedSkirmish;
+        const preparedLan = hasLanCanonicalHashMarker(gameOpts);
+        const preparedReplay = campaignReplay || preparedSkirmish || preparedLan;
         let errorMessage: string | undefined;
         if (engineVersion !== this.engineVersion) {
             errorMessage = this.strings.get("GUI:ReplayVersionMismatch", engineVersion);
+        }
+        else if (preparedLan) {
+            try { canonicalLanReplayHistory(params.replay); }
+            catch { errorMessage = this.strings.get("GUI:ReplayError"); }
         }
         else if (hasSkirmishReplayContentMarker(gameOpts) && !preparedSkirmish) {
             errorMessage = this.strings.get("GUI:ReplayError");
@@ -276,21 +292,37 @@ export class ReplayScreen extends RootScreen {
         const mapName = gameOpts.mapName;
         try {
             const mapFileData = await this.mapFileLoader.load(mapName);
-            if (MapDigest.compute(mapFileData) !== gameOpts.mapDigest) {
+            if (MapDigest.compute(mapFileData) !== gameOpts.mapDigest ||
+                (preparedLan && mapFileData.getSize() !== gameOpts.mapSizeBytes)) {
                 this.handleError("Map digest mismatch", this.strings.get("TS:MapMismatch", mapName));
                 return;
             }
             if (preparedReplay) {
-                const preparedIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                const preparedIdentity = preparedLan ? await Engine.prepareLanMatchContentIdentity()
+                    : await Engine.prepareCampaignReplayContentIdentity();
                 if (!preparedIdentity || modHash !== preparedIdentity) {
                     this.messageBoxApi.show(this.strings.get("GUI:ReplayModMismatch"), this.strings.get("GUI:Ok"), () => this.leaveAction());
                     return;
                 }
             } else if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
-            const {input}=Engine.prepareProfileMapInput(mapFileData,true,{digest:gameOpts.phobosEffectiveMapDigest});
+            const {input}=Engine.prepareProfileMapInput(mapFileData,!preparedLan,{digest:gameOpts.phobosEffectiveMapDigest});
             const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
             gameData = await this.gameLoader.load(gameId, replaySeedTimestamp(gameId, gameTimestamp, gameOpts), gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
-            if (preparedReplay && Engine.getContentIdentity() !== modHash) {
+            if (preparedLan) {
+                // GameLoader can mount further archive layers. As with live
+                // LAN admission, refresh the actual generation, not merely
+                // read the cached identity that preceded game construction.
+                try {
+                    await Engine.prepareMatchContent();
+                    if (Engine.getLanMatchContentIdentity() !== modHash)
+                        throw new Error("LAN content identity changed while constructing the replay");
+                }
+                catch (error) {
+                    (gameData.game as any).dispose();
+                    throw error;
+                }
+            }
+            else if (preparedReplay && Engine.getContentIdentity() !== modHash) {
                 (gameData.game as any).dispose();
                 throw new Error(campaignReplay ? "Campaign content identity changed while constructing the replay"
                     : "Skirmish content identity changed while constructing the replay");
@@ -350,7 +382,7 @@ export class ReplayScreen extends RootScreen {
         this.disposables.add(worldView, () => (this.worldView = undefined));
         worldScene.create3DObject();
         const actionFactory = new ActionFactory();
-        new ActionFactoryReg().register(actionFactory, game, undefined);
+        new ActionFactoryReg().register(actionFactory, game, undefined, game.getLanOrderActionContext?.("match"));
         const gameTurnMgr = this.gameTurnMgr = new ReplayTurnManager(
             game,
             params.replay,

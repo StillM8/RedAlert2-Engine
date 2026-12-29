@@ -15,6 +15,7 @@ import { Strings } from './data/Strings.js';
 import { Engine, EngineType } from './engine/Engine.js';
 import { isOfflineSoloCampaignReplayOpts } from './game/gameopts/CampaignReplayOpts.js';
 import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from './game/gameopts/SkirmishReplayOpts.js';
+import { hasLanCanonicalHashMarker } from "./game/gameopts/LanCanonicalHashPolicy";
 import { mergeGameStringsFromVfs } from './engine/GameStrings.js';
 import { MusicType } from './engine/sound/Music.js';
 import { MessageBoxApi } from './gui/component/MessageBoxApi.js';
@@ -499,6 +500,10 @@ export class Gui {
                 !Number.isFinite(replay.gameTimestamp) ||
                 !playerName ||
                 !replay.gameOpts) {
+                this.localPrefs.removeItem(StorageKey.BackgroundResume);
+                return undefined;
+            }
+            if (hasLanCanonicalHashMarker(replay.gameOpts)) {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
             }

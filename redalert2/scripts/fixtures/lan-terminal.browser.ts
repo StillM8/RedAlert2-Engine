@@ -49,12 +49,15 @@ async function wait(test:()=>boolean,label:string,timeout=10000){
             await wait(()=>!!launch,"actual launch");
             ({game}=createAuthoredCombatGame(room.getResolvedMapFile()!,launch.gameOpts,launch.gameId,launch.timestamp));
             game.init(game.getPlayerByName(launch.localPlayerName));game.start();player=createAuthoredCombatPlayer(game,launch.localPlayerName);
-            replay=new Replay();match=new LanMatchSession(mesh,launch);
-            turn=new LanLockstepTurnManager(game,player.player,player.queue,player.factory,match,undefined,undefined,new ReplayRecorder(game,replay));turn.init();
+            replay=new Replay();replay.gameOpts=launch.gameOpts;replay.gameId=launch.gameId;
+            replay.gameTimestamp=Math.floor(launch.timestamp/1000);replay.modHash=launch.contentIdentity;
+            match=new LanMatchSession(mesh,launch);
+            const recorder=new ReplayRecorder(game,replay);
+            turn=new LanLockstepTurnManager(game,player.player,player.queue,player.factory,match,undefined,undefined,recorder);turn.init();
             // Call the actual production terminal handler on a headless screen
             // adapter. No score HTML or native art/audio is claimed here.
             screen=Object.create(GameScreen.prototype);
-            Object.assign(screen,{game,isSinglePlayer:false,isLanGame:true,lanMatchSession:match,gameTurnMgr:turn,gameAnimationLoop:{stop(){}},
+            Object.assign(screen,{game,isSinglePlayer:false,isLanGame:true,lanMatchSession:match,gameTurnMgr:turn,replay,replayRecorderInstance:recorder,gameAnimationLoop:{stop(){}},
                 saveReplay:()=>{},toastApi:{push:(s:string)=>notices.push(s)},
                 controller:{goToScreen:(_type:any,params:any)=>{route={score:params.route.screenType===MainMenuScreenType.Score,local:params.route.params?.localPlayer?.name,defeated:params.route.params?.localPlayer?.defeated};}}});
             game.onEnd.subscribe(()=>screen.onGameEnd(game,player.player,undefined,replay));

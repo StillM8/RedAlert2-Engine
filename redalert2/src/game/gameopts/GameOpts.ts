@@ -144,6 +144,10 @@ export interface GameOpts {
      * simulation content identity. Unmarked legacy/network records retain
      * their original shell hash admission policy. */
     offlineSkirmishContentIdentity?: "prepared-v1";
+    /** New LAN-only authoritative ordered command-selection hash and exact
+     * host launch seed. These are paired; historical records omit both. */
+    lanCanonicalOrderHash?: "ordered-v1";
+    lanSeedMillis?: number;
     mapSizeBytes: number;
     maxSlots: number;
     mapOfficial: boolean;

@@ -1,13 +1,25 @@
+import { GameStatus } from '@/game/Game';
+import { assertCanonicalLanLaunch, canonicalLanReplaySeed, hasLanCanonicalHashMarker } from '@/game/gameopts/LanCanonicalHashPolicy';
 import { ActionType } from '@/game/action/ActionType';
 import { Replay, ReplayEventType } from './Replay';
 
 export class ReplayRecorder {
     private checkpointInterval = 300; // ~20 seconds at 15 ticks/sec
 
+    private readonly canonicalLan: boolean;
+
     constructor(
         private readonly game: any,
         private readonly replay: Replay,
-    ) {}
+    ) {
+        this.canonicalLan = hasLanCanonicalHashMarker(game.gameOpts) || hasLanCanonicalHashMarker(replay.gameOpts);
+        if (this.canonicalLan) {
+            const seed = canonicalLanReplaySeed(replay.gameOpts,replay.gameTimestamp,replay.worldState,replay.extensionState);
+            assertCanonicalLanLaunch(game.gameOpts,seed);
+            if (game.startTimestamp !== seed)
+                throw new Error("Canonical LAN replay recorder launch seed mismatch");
+        }
+    }
 
     recordActions(tick: number, actions: any[]): void {
         for (const action of actions) {
@@ -40,7 +52,7 @@ export class ReplayRecorder {
 
     /** ReplayTurnManager verifies immediately before applying commands for this tick. */
     recordPreTurn(tick: number): void {
-        if (tick > 0 && tick % this.checkpointInterval === 0 &&
+        if ((tick > 0 || this.canonicalLan && tick === 0) && tick % this.checkpointInterval === 0 &&
             (this.replay.hashCheckpoints.length === 0 ||
              this.replay.hashCheckpoints[this.replay.hashCheckpoints.length - 1].tick !== tick)) {
             this.replay.hashCheckpoints.push({
@@ -48,6 +60,23 @@ export class ReplayRecorder {
                 hash: this.game.getHash(),
             });
         }
+    }
+
+    /** The end event runs before Game.update increments currentTick. Record
+     * only the actual globally-ended post-commit world, never a local loss
+     * in a continuing match or a guessed/rewritten historical hash. */
+    recordCommittedLanTerminal(tick: number): void {
+        if (!this.canonicalLan || !Number.isSafeInteger(tick) || tick <= 0 || tick > 0xffffffff ||
+            this.game.currentTick !== tick || this.game.status !== GameStatus.Ended ||
+            this.game.alliances.getHostilePlayers().length) {
+            throw new Error("Invalid canonical LAN committed terminal checkpoint");
+        }
+        const hash = this.game.getHash();
+        const last = this.replay.hashCheckpoints[this.replay.hashCheckpoints.length-1];
+        if (last?.tick === tick && last.hash === hash) return;
+        if (!last || last.tick >= tick)
+            throw new Error("Invalid canonical LAN terminal checkpoint order");
+        this.replay.hashCheckpoints.push({tick,hash});
     }
 
     recordChatMessage(tick: number, playerName: string, message: string): void {
