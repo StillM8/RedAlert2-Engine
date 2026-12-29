@@ -51,7 +51,7 @@ export const CampaignSelection: React.FC<CampaignSelectionProps> = ({
     const briefing = missionBriefing?.resolved && missionBriefing.value.trim()
         ? missionBriefing.value : undefined;
     const briefingTitle = briefing ? strings.get("GUI:MissionBriefing") || "Mission briefing" : undefined;
-    const differsFromBriefing = (value: string): boolean => !briefing || value.trim() !== briefing.trim();
+    const differsFromBriefing = (value: string): boolean => !briefing || value !== briefing;
     return (
         <div className="campaign-selection-form">
             <div className="campaign-selection-title">{strings.get("GUI:Campaign") || "Campaign"}</div>
