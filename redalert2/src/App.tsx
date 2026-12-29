@@ -3,12 +3,14 @@ import { Application, SplashScreenUpdateCallback } from './Application';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import { installShellDebugLog, installShellRepl, seedGameResFromShell } from './shell/nativeShell';
 import { installPowerStateReceiver } from './engine/PowerState';
+import NativeSeedRecovery from './shell/NativeSeedRecovery';
 import { ContentRegistry } from './content/ContentRegistry';
 import type { ComponentProps } from 'react';
 function App() {
     const appRef = useRef<Application | null>(null);
     const appInitialized = useRef<boolean>(false);
     const [splashScreenProps, setSplashScreenProps] = useState<ComponentProps<typeof SplashScreenComponent> | null>(null);
+    const [seedFailure, setSeedFailure] = useState<string | null>(null);
     const [showTestMode, setShowTestMode] = useState(false);
     useEffect(() => {
         if (appInitialized.current) {
@@ -73,7 +75,14 @@ function App() {
                     // makes the native state delivery reliable on cold boot
                     // and after renderer recovery.
                     window.Ra2Android?.platformReady?.();
-                    await seedGameResFromShell();
+                    try {
+                        await seedGameResFromShell();
+                    } catch (error) {
+                        console.error('[nativeShell] Game files could not be prepared:', error);
+                        setSplashScreenProps(null);
+                        setSeedFailure(error instanceof Error ? error.message : String(error));
+                        return;
+                    }
                     const detectedSelection = await new ContentRegistry().resolveSelection({
                         location: window.location,
                         persist: false,
@@ -116,6 +125,7 @@ function App() {
             setSplashScreenProps(null);
         };
     }, []);
+    if (seedFailure !== null) return <NativeSeedRecovery reason={seedFailure}/>;
     if (showTestMode) {
         return (<div className="App">
         <div style={{

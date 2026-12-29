@@ -1080,6 +1080,26 @@ function createSeedOverlay(): { setText: (text: string) => void; remove: () => v
     };
 }
 
+export async function copyVerifiedSeedBody(
+    body: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, path: string, size: number,
+    onBytes?: (received: number) => void,
+): Promise<void> {
+    // OPFS commits the replacement on close. Throw in the stream before
+    // close so pipeTo aborts the write on both overlong and short bodies,
+    // preserving a previously valid file even on a misleading HTTP 200.
+    let received = 0;
+    const checkSize = () => new Error(`Incorrect size for native game resource "${path}": expected ${size} bytes, received ${received}`);
+    await body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            received += chunk.byteLength;
+            if (received > size) throw checkSize();
+            controller.enqueue(chunk);
+            onBytes?.(received);
+        },
+        flush() { if (received !== size) throw checkSize(); },
+    })).pipeTo(writable);
+}
+
 async function runSeed(seedRoot: string, onProgress: (text: string) => void): Promise<number> {
     const manifestResponse = await fetch(`${seedRoot}/manifest.json`, { cache: 'no-store' });
     if (!manifestResponse.ok) {
@@ -1119,6 +1139,14 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
     const totalBytes = manifest.files.reduce((sum, f) => sum + f.size, 0);
     let copiedBytes = 0;
     let wroteFiles = 0;
+    let lastProgress = -Infinity;
+    const showProgress = (bytes: number, force = false) => {
+        const now = performance.now();
+        if (force || now - lastProgress >= 250) {
+            lastProgress = now;
+            onProgress(`Preparing game files... ${(bytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`);
+        }
+    };
     if (typeof navigator.storage?.getDirectory !== 'function') {
         throw new Error('Native shell requires Origin Private File System support to seed game resources');
     }
@@ -1128,6 +1156,14 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
     if (generationMatches && await seedManifestFilesMatch(root, manifest)) {
         console.info('[nativeShell] Game-resource bundle is already seeded; skipping resource copy');
         return 0;
+    }
+    // A replacement generation may overwrite several files before a later
+    // stream fails. The old ready fingerprint must not accept that mixed
+    // tree by size alone if the user restores the previous folder. Keep
+    // prior ownership metadata for stale-file cleanup; publish the new ready
+    // fingerprint only after the entire manifest has copied successfully.
+    if (previousSentinel && !generationMatches && previousSentinel.fingerprint !== 'pending') {
+        await writeSeedSentinel(root, 'pending', { files: previousSentinel.files ?? [] });
     }
     for (const file of manifest.files) {
         let normalizedPath: string;
@@ -1151,7 +1187,11 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
             copiedBytes += file.size;
             continue;
         }
-        const response = await fetch(`${seedRoot}/${normalizedPath}`);
+        // URL syntax in a legal filename (#, %, ?, etc.) must not change
+        // which file the native resource mount receives.
+        if (!wroteFiles) showProgress(copiedBytes, true);
+        const encodedPath = normalizedPath.split('/').map(encodeURIComponent).join('/');
+        const response = await fetch(`${seedRoot}/${encodedPath}`, { cache: 'no-store' });
         if (!response.ok) {
             throw new Error(`Failed to fetch native game resource "${normalizedPath}" (${response.status})`);
         }
@@ -1159,13 +1199,11 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
             throw new Error(`Native game resource "${normalizedPath}" returned an empty response body`);
         }
         const handle = await dir.getFileHandle(fileName, { create: true });
-        const writable = await handle.createWritable();
-        await response.body!.pipeTo(writable);
+        await copyVerifiedSeedBody(response.body, await handle.createWritable(), normalizedPath, file.size,
+            received => showProgress(copiedBytes + received));
         copiedBytes += file.size;
         wroteFiles++;
-        onProgress(
-            `Preparing game files... ${(copiedBytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`,
-        );
+        showProgress(copiedBytes, copiedBytes === totalBytes);
     }
     if (missingRequiredFiles.length === 0) {
         const config = String(GameResSource.Local);
