@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { runAresSimpleDeployDir, type SimpleDeployDirCase } from "../helpers/AresSimpleDeployDirScenario";
+import { runAresSimpleDeployDir, runAresSimpleDeployDirConversion, type SimpleDeployDirCase } from "../helpers/AresSimpleDeployDirScenario";
 
 const cases: readonly SimpleDeployDirCase[] = [
     "omitted", "direction-no-animation", "direction-empty-animation", "direction-animation", "direction-land-control",
@@ -24,4 +24,16 @@ for (const mode of cases) test("ordinary Ares simple deploy direction: "+mode, (
     expect([events[0].facing,deployed.direction,events[1].facing,undeployed.direction])
         .toEqual([expected,expected,expected,expected]);
     expect(runAresSimpleDeployDir(mode)).toEqual(result);
+},30000);
+
+test("ordinary Ares Convert.Deploy retains prior authored facing through actual conversion",()=>{
+    const r=runAresSimpleDeployDirConversion();
+    expect(r.denials).toEqual([]);
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0]).toMatchObject({id:r.before.id,type:"deploy",direction:0});
+    expect(r.formerDisposed).toBe(true);
+    expect(r.after.id).not.toBe(r.before.id);
+    expect(r.after).toMatchObject({name:"TURNALT",direction:0,owner:r.before.owner,
+        tile:r.before.tile,hp:r.before.hp,purchaseValue:r.before.purchaseValue});
+    expect(runAresSimpleDeployDirConversion()).toEqual(r);
 },30000);

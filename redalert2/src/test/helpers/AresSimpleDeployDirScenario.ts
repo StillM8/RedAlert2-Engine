@@ -12,12 +12,14 @@ export type SimpleDeployDirCase = "omitted" | "direction-no-animation" |
 /** A stationary, map-authored ordinary ground vehicle. DeploySelected enters
  * the actual solo order queue; no direction, task, deploy or clock injection.
  * A DeployingAnim declaration is not a claim that a renderer played it. */
-export function runAresSimpleDeployDir(mode: SimpleDeployDirCase) {
+function startScenario(mode: SimpleDeployDirCase | "direction-convert-control") {
+    const converting = mode === "direction-convert-control";
     const direction = mode === "omitted" ? "" : "DeployDir=0";
     const animation = mode === "direction-animation" ? "DeployingAnim=PHASEART" :
         mode === "direction-empty-animation" ? "DeployingAnim=" : "";
     const config = rules.clone().mergeWith(new IniFile(`[VehicleTypes]
 1=TURNPROBE
+${converting?"2=TURNALT":""}
 [TURNPROBE]
 Strength=200
 Armor=steel
@@ -36,12 +38,51 @@ IsSimpleDeployer=yes
 DeployToLand=${mode === "direction-land-control" ? "yes" : "no"}
 ${direction}
 ${animation}
+${converting?`Convert.Deploy=TURNALT
+DeployFire=yes
+DeployFireWeapon=1
+Primary=ProbeBase
+Secondary=DeployProbe
+[TURNALT]
+Strength=200
+Armor=steel
+Cost=120
+TechLevel=-1
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=5
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+CanPassiveAquire=no
+CanRetaliate=no
+[ProbeBase]
+Damage=1
+Range=1
+ROF=60
+Speed=100
+Projectile=ProbeFlash
+Warhead=DAMAGE
+[DeployProbe]
+Damage=1
+Range=1
+ROF=60
+Projectile=ProbeFlash
+Warhead=DAMAGE
+Speed=100
+AreaFire=yes
+FireOnce=yes
+Ammo=0
+[ProbeFlash]
+Inviso=yes
+AG=yes`:""}
 [Animations]
 0=PHASEART
 [Clear]
 Track=100%
 Foot=100%`));
-    const graphics = art.clone().mergeWith(new IniFile("[TURNPROBE]\nVoxel=yes\n[PHASEART]\nStart=0\nEnd=5\nRate=60"));
+    const graphics = art.clone().mergeWith(new IniFile("[TURNPROBE]\nVoxel=yes\n[PHASEART]\nStart=0\nEnd=5\nRate=60"+(converting?"\n[TURNALT]\nVoxel=yes":"")));
     const map = new MapFile().fromString(`[Basic]
 Name=Authored Ares simple deployment direction
 MultiplayerOnly=yes
@@ -62,8 +103,12 @@ Theater=SNOW
 1=Amber,DEPOT,256,27,22,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
 0=Blue,TURNPROBE,256,22,22,64,Guard,None,0,0,0,0,0,0`);
-    const { game, local, actions, turns } = startAuthoredNpatchSkirmish(config, map, mode==="npatch-selected" ? "extended-169" : "none", graphics, false,
+    return startAuthoredNpatchSkirmish(config, map, mode==="npatch-selected" ? "extended-169" : "none", graphics, false,
         mode==="phobos-selected" ? "0.4.0.2" : "none");
+}
+
+export function runAresSimpleDeployDir(mode: SimpleDeployDirCase) {
+    const { game, local, actions, turns } = startScenario(mode);
     try {
         const unit = local.getOwnedObjects(true).find(o => o.name === "TURNPROBE") as any;
         if (!unit || !unit.deployerTrait || !unit.isVehicle() || unit.transportTrait || unit.rules.deploysInto) {
@@ -98,4 +143,42 @@ Theater=SNOW
     } finally {
         turns.dispose(); game.dispose();
     }
+}
+
+/** This control deliberately has a real Convert.Deploy target and deploy-fire
+ * path. The same ordinary DeploySelected event is observed before conversion,
+ * then the engine itself creates the alternate type. No direct conversion,
+ * targeting, direction or state mutation is performed. */
+export function runAresSimpleDeployDirConversion() {
+    const {game,local,actions,turns}=startScenario("direction-convert-control");
+    try {
+        const unit=local.getOwnedObjects(true).find(o=>o.name==="TURNPROBE") as any;
+        if (!unit?.deployerTrait || !unit.aresConvertTrait || !unit.isVehicle() ||
+            unit.rules.aresAntaresType?.convert?.deploy!=="TURNALT" ||
+            !unit.armedTrait?.getDeployFireWeapon()?.rules.areaFire)
+            throw Error("Real Ares conversion setup mismatch");
+        const step=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
+        const events: Array<{id:number; type:string; direction:number; tick:number}>=[];
+        const denials: number[]=[];
+        game.events.subscribe(EventType.UnitDeployUndeploy,(e:any)=>{
+            if(e.unit===unit)events.push({id:e.unit.id,type:e.deployType,direction:e.unit.direction,tick:game.currentTick});
+        });
+        game.events.subscribe(EventType.DeployNotAllowed,(e:any)=>{
+            if(e.target===unit)denials.push(game.currentTick);
+        });
+        for(let i=0;i<5;i++)step();
+        const before={id:unit.id,direction:unit.direction,owner:unit.owner.name,
+            tile:[unit.tile.rx,unit.tile.ry],hp:unit.healthTrait.getHitPoints(),purchaseValue:unit.purchaseValue};
+        if(!Number.isFinite(before.direction)||before.direction===0||unit.deployerTrait.isDeployed()||!unit.isSpawned)
+            throw Error("Conversion starting facing/deployment mismatch");
+        actions.orderUnits([unit.id],OrderType.DeploySelected);
+        for(let i=0;i<150&&!unit.replacedBy;i++)step();
+        const form=unit.replacedBy;
+        if(!form||form.name!=="TURNALT"||!form.isSpawned||form.isDisposed||form.isDestroyed||
+            !local.getOwnedObjects(true).includes(form)||local.getOwnedObjects(true).includes(unit))
+            throw Error("Real Ares conversion did not complete");
+        return {before,events,denials,formerDisposed:unit.isDisposed,
+            after:{id:form.id,name:form.name,direction:form.direction,owner:form.owner.name,
+                tile:[form.tile.rx,form.tile.ry],hp:form.healthTrait.getHitPoints(),purchaseValue:form.purchaseValue}};
+    } finally {turns.dispose();game.dispose();}
 }
