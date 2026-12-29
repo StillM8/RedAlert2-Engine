@@ -108,8 +108,9 @@ export class FactoryTrait {
                     this.unitIsInsideFactory(unit, building, world)) {
                     if (this.exitRetryTicks-- <= 0) {
                         this.exitRetryTicks = 90;
-                        const rally = this.deliveryRally;
+                        const rally = this.deliveryRally && this.recoverBlockedInfantryRetry(building, unit, world, this.deliveryRally);
                         if (rally) {
+                            this.deliveryRally = rally;
                             unit.harvesterTrait?.clearPaidOrdinaryOrigin?.();
                             unit.unitOrderTrait.addTask(new ExitFactoryTask(world, building, rally.rallyPoint, rally.rallyNode));
                         }
@@ -200,6 +201,44 @@ export class FactoryTrait {
                 }
             }
         }
+    }
+    /** Retry only the existing paid ordinary foot member after its exit task
+     * has ended inside the completed factory. Other categories, live tasks,
+     * transient unit blockers and unblocked old targets retain the original
+     * route. A late legal building can block a cached internal rally even if
+     * the player has since changed the factory's visible rally point. */
+    private recoverBlockedInfantryRetry(building: any, unit: any, world: any, rally: { rallyPoint: any; rallyNode: any }): { rallyPoint: any; rallyNode: any } {
+        const map = world.map, old = rally.rallyPoint, trait = building.rallyTrait;
+        if (this.type !== FactoryType.InfantryType || this.isCloningVats || building.buildStatus !== BuildStatus.Ready ||
+            building.rules?.factory !== FactoryType.InfantryType || building.rules?.deployTime || building.rules?.aresBuilding?.factoryExplicitOnly ||
+            building.getFoundation().custom || unit.owner !== building.owner || !unit.isSpawned || !unit.isInfantry() ||
+            unit.zone !== ZoneType.Ground || unit.onBridge || unit.rules.consideredAircraft ||
+            unit.rules.locomotor !== LocomotorType.Infantry || unit.rules.speedType !== SpeedType.Foot ||
+            unit.rules.movementZone !== MovementZone.Infantry || !Number.isSafeInteger(unit.purchaseValue) || unit.purchaseValue <= 0 ||
+            !old || !trait?.findOrdinaryInfantryRetryTile) return rally;
+        // Do not redirect for a temporarily occupied infantry subcell. The
+        // existing wait/retry remains appropriate until the static route is
+        // actually unusable.
+        if (map.terrain.getPassableSpeed(old, SpeedType.Foot, true, false) > 0 &&
+            !map.terrain.findObstacles({ tile: old, onBridge: undefined }, unit).some((obstacle: any) => obstacle.static)) return rally;
+        const isOutsideEdge = (tile: any): boolean => !!tile && !map.tileOccupation.isTileOccupiedBy(tile, building) &&
+            [[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy]) => {
+                const neighbor = map.tiles.getByMapCoords(tile.rx + dx, tile.ry + dy);
+                return neighbor && map.tileOccupation.isTileOccupiedBy(neighbor, building);
+            });
+        const usable = (tile: any): boolean => isOutsideEdge(tile) &&
+            trait.findOrdinaryInfantryRetryTile(unit, tile, map, building.tile.z, 0) === tile;
+        const desired = trait.getRallyPoint();
+        const normal = trait.findOrdinaryInfantryRetryTile(unit, old, map, building.tile.z);
+        // An exact adjacent player rally takes priority; otherwise use the
+        // existing radial resolver if it selects an outside edge. Searching
+        // only the perimeter then gives a deterministic other exit without
+        // teleporting or treating a diagonal corner as an open doorway.
+        const tile = usable(desired) ? desired : usable(normal) ? normal : new RadialTileFinder(
+            map.tiles, map.mapBounds, building.tile, building.getFoundation(), 1, 1, usable).getNextTile();
+        if (!tile) return rally; // all adjacent exits blocked: retain the existing wait/retry
+        const node = desired !== tile ? trait.findRallyNodeForUnit(unit, map) : undefined;
+        return { rallyPoint: tile, rallyNode: node?.tile !== tile ? node : undefined };
     }
     /** Exact live provenance of the ordinary first paid infantry exit.
      * Not a general factory/rally serializer or a delivery repair method. */

@@ -62,10 +62,17 @@ export class RallyTrait {
         return this.findRallyTile(targetTile, map, undefined, SpeedType.Float, false, false, false, targetElevation,
             (tile, tileBridge) => map.terrain.hasOrdinaryNavalSpawnObstacle({ tile, onBridge: tileBridge }));
     }
+    /** The ordinary foot retry needs a legal outside-ground tile, not the
+     * legacy target fallback when the rally search finds nothing. */
+    findOrdinaryInfantryRetryTile(unit: GameObject, targetTile: Tile, map: GameMap, targetElevation: number, maxDistance = 5): Tile | undefined {
+        return this.findRallyTile(targetTile, map, undefined, SpeedType.Foot, true, false, true, targetElevation,
+            (tile, tileBridge) => !!tileBridge || map.terrain.findObstacles({ tile, onBridge: undefined }, unit).length > 0,
+            maxDistance);
+    }
     private findRallyTile(targetTile: Tile, map: GameMap, bridge: ReturnType<GameMap["tileOccupation"]["getBridgeOnTile"]>,
         speedType: SpeedType, infantry: boolean, flying: boolean, checkBuildings: boolean, targetElevation: number | undefined,
-        hasObstacles: (tile: Tile, bridge: ReturnType<GameMap["tileOccupation"]["getBridgeOnTile"]>) => boolean): Tile | undefined {
-        const finder = new RadialTileFinder(map.tiles, map.mapBounds, targetTile, { width: 1, height: 1 }, 0, 5, (tile) => {
+        hasObstacles: (tile: Tile, bridge: ReturnType<GameMap["tileOccupation"]["getBridgeOnTile"]>) => boolean, maxDistance = 5): Tile | undefined {
+        const finder = new RadialTileFinder(map.tiles, map.mapBounds, targetTile, { width: 1, height: 1 }, 0, maxDistance, (tile) => {
             const tileBridge = !bridge || bridge.isHighBridge()
                 ? map.tileOccupation.getBridgeOnTile(tile)
                 : undefined;
