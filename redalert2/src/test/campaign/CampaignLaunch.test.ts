@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { IniFile } from "@/data/IniFile";
 import { parseCampaignIni } from "@/campaign/CampaignIniParser";
 import { createCampaignSession, createCampaignLaunch } from "@/campaign/CampaignSession";
-import { applyCampaignLaunchToParams, campaignLaunchToGameScreenParams, isCampaignLaunch } from "@/campaign/CampaignLaunch";
+import { applyCampaignLaunchToParams, campaignLaunchToGameScreenParams, getSavedCampaignNavigation, isCampaignLaunch } from "@/campaign/CampaignLaunch";
 
 function catalog() {
     return parseCampaignIni({
@@ -53,4 +53,19 @@ describe("campaign launch contract", () => {
         expect(params.gameOpts.campaign).toBe(launch);
         expect(campaignLaunchToGameScreenParams(launch).gameOpts.mapName).toBe("all01.map");
     });
+});
+
+test("only a matching explicit solo saved campaign provides navigation, without changing recorded options", () => {
+    const launch = createCampaignLaunch(catalog().campaigns[0], { difficulty: "hard" })!;
+    const opts = JSON.parse(JSON.stringify(campaignLaunchToGameScreenParams(launch).gameOpts));
+    opts.gameSpeed = 4;
+    const original = JSON.stringify(opts);
+    expect(getSavedCampaignNavigation(opts)).toBe(opts.campaign);
+    expect(JSON.stringify(opts)).toBe(original);
+    for (const input of [
+        {...opts, mapName:"another.map"}, {...opts, campaign:{...opts.campaign, scenario:"another.map"}},
+        {...opts, humanPlayers:[]}, {...opts, cncNetSession:{}}, {...opts, cncNetInitialAlliances:[]},
+        {...opts, campaign:{...opts.campaign, presentation:null}}, {...opts, campaign:{...opts.campaign, version:0}},
+        {...opts, campaign:undefined}, {...opts, campaign:{scenario:opts.mapName}}, undefined,
+    ]) expect(getSavedCampaignNavigation(input)).toBeUndefined();
 });

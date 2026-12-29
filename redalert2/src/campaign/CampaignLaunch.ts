@@ -1,5 +1,6 @@
 import { Engine } from "@/engine/Engine";
 import type { GameOpts } from "@/game/gameopts/GameOpts";
+import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
 import { CampaignCatalogService } from "./CampaignService";
 import {
     CAMPAIGN_LAUNCH_KIND,
@@ -80,6 +81,20 @@ export function getCampaignLaunch(params: unknown): CampaignLaunch | undefined {
         return container.campaignLaunch;
     }
     return isCampaignLaunch(container.campaign) ? container.campaign : undefined;
+}
+
+/** Navigation metadata only. Restores must replay their saved options exactly,
+ * never rebuild a fresh campaign session from the launch descriptor. */
+export function getSavedCampaignNavigation(opts: unknown): CampaignLaunch | undefined {
+    if (!isOfflineSoloCampaignReplayOpts(opts)) return undefined;
+    const saved = opts as Partial<GameOpts>;
+    const launch = saved.campaign;
+    if (!isCampaignLaunch(launch) || !launch.battleId.trim() || !launch.battleFile.trim() ||
+        !launch.mapFile.trim() || !sameText(launch.mapFile, saved.mapName) ||
+        !sameText(launch.scenario, saved.mapName) || typeof launch.presentation?.title !== "string") {
+        return undefined;
+    }
+    return launch;
 }
 
 function defaultGameOptions(launch: CampaignLaunch): Partial<GameOpts> {

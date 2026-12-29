@@ -222,9 +222,9 @@ function rawMix(entries:Record<string,string>){
     });
     return bytes;
 }
-async function deferredMount(strength:number, authoredMap?:string){
+async function deferredMount(strength:number, authoredMap?:string, extraMaps:Record<string,string>={}){
     const launchDef=createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"})!,name=launchDef.mapFile;
-    const data=rawMix({[name]:authoredMap??authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
+    const data=rawMix({...extraMaps,[name]:authoredMap??authoredCollisionMap(mapText()),"rulesmd.ini":rules.toString().replace("Strength=50","Strength="+strength)});
     const rfs:any={async *getEntriesRecursive(){yield "authored.yro";},async openFile(n:string){
         if(n.toLowerCase()!=="authored.yro")throw new FileNotFoundError(n);
         return VirtualFile.fromBytes(data,n);
@@ -908,3 +908,7 @@ w.runNonSoloScoreRoute=async()=>{
             status:game.status,defeated:local.defeated,errors:[...errors]};
     }finally{game.onEnd.unsubscribe(end);source.dispose();}
 };
+
+// Reuse the same authored map archive and asset-free view seams in the
+// end-to-end saved-campaign continuation gate.
+export { deferredMount, deferredCommon, step, closeLive };

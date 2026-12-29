@@ -2,7 +2,7 @@ import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
 import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
-import { applyCampaignLaunchToParams } from "@/campaign/CampaignLaunch";
+import { applyCampaignLaunchToParams, getSavedCampaignNavigation } from "@/campaign/CampaignLaunch";
 import type { CampaignLaunch } from "@/campaign/CampaignTypes";
 import { powerFrameCap } from '@/engine/PowerState';
 import { RootScreen } from '@/gui/screen/RootScreen';
@@ -325,6 +325,13 @@ export class GameScreen extends RootScreen {
             return;
         }
         const { game, theater, hudSide, sidePresentation, useYuriArt: loadedUseYuriArt, cameoFilenames, campaign, campaignState } = gameLoadResult;
+        // Load Game and automatic recovery route with the recorded options,
+        // not a fresh top-level launch. Keep the admitted launch for the
+        // score screen's Next Mission/Retry, without rebuilding the match.
+        if (!this.campaignLaunch && campaignReplayIdentity !== undefined && game.campaignMode === true &&
+            params.resumeReplay && params.resumeReplay.gameOpts === params.gameOpts) {
+            this.campaignLaunch = getSavedCampaignNavigation(params.resumeReplay.gameOpts);
+        }
         this.sidePresentation = sidePresentation;
         // Game.getCampaignState also exposes default values in an ordinary
         // match. Those are not campaign context for replay or score routing.
