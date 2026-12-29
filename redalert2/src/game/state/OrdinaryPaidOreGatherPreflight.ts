@@ -80,7 +80,7 @@ function qualified(game:any):Witness|undefined{
             while(work.length){
                 const {task,root}=work.pop()!;
                 if(!object(task))continue;
-                if(task.constructor===GatherOreTask&&task.hasOrdinaryPaidGatherCountdownOrigin?.())
+                if(task.constructor===GatherOreTask&&(task as GatherOreTask).hasOrdinaryPaidGatherCountdownOrigin?.())
                     found.push({actor:body,task:task as unknown as GatherOreTask,regularRoot:root===true});
                 if(seen.has(task))continue;seen.add(task);
                 if(Array.isArray(task.children))for(const child of task.children)work.push({task:child,root:false});

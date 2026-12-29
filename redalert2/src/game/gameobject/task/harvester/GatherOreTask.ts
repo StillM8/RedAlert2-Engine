@@ -69,7 +69,7 @@ export class GatherOreTask extends Task {
             this.paidGatherCountdown,child as WaitMinutesTask,this);
         if(!identity)return;
         const state={...super.getDeterministicState(),type:ORDINARY_PAID_ORE_GATHER_TASK,version:1,...identity,
-            children:[{...child.getDeterministicState(),type:ORDINARY_PAID_ORE_GATHER_CHILD,version:1,actor:actor.id,
+            children:[{...(child as WaitMinutesTask).getDeterministicState(),type:ORDINARY_PAID_ORE_GATHER_CHILD,version:1,actor:actor.id,
                 ore:this.paidGatherCountdown.receipt.oreId,collectionTick:this.paidGatherCountdown.receipt.collectionTick}]};
         return supportedOrdinaryGatherWait(state,this.game)?state:undefined;
     }
