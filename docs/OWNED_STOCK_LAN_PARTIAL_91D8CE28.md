@@ -75,3 +75,8 @@ A separate later exact-source [owned stock movement scope](OWNED_STOCK_LAN_MOVEM
 completed the two-player original MCV movement and normal common checkpoint
 acceptance. That does not retroactively certify completion of this paid
 production attempt.
+
+A subsequent bounded low-graphics run on the later public e23 runtime
+[completed both real paid plants and matched normal checkpoints through tick 1200](OWNED_STOCK_LAN_PAID_PLANT_E23AE0EF.md).
+That is a separately qualified limited gameplay scope, not a retroactive
+pass of this earlier full-factory-chain run.
