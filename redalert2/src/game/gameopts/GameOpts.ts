@@ -156,6 +156,9 @@ export interface GameOpts {
     /** Selected difficulty for authored mission trigger masks. Legacy
      * record headers may omit this option; absence keeps normal behavior. */
     difficulty?: CampaignDifficultyValue;
+    /** Newly launched stock solo mission team objective instructions. Missing
+     * in historical recordings means those programs remain unsupported. */
+    stockTeamObjectiveScripts?: true;
     /**
      * The C&C Net session the match is played in, read from the
      * `spawn.ini` the C&C Net client writes beside the game.

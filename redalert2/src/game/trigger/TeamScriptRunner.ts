@@ -3,7 +3,7 @@ import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportT
 import { resolveHousePlayer } from "./HouseReference";
 import { resolveTeamType, teamScriptSteps } from "./TeamReference";
 
-import { stockTeamCellTile, validTeamProgram, type TeamScriptStep } from "./TeamScriptProgram";
+import { isStockTeamObjectiveAction, stockTeamCellTile, validTeamProgram, type TeamScriptStep } from "./TeamScriptProgram";
 
 export interface TeamScriptState {
     instance: number;
@@ -18,9 +18,9 @@ export function copyTeamScript(run: TeamScriptState): TeamScriptState {
     return {...run, steps: run.steps.map(({action,argument}) => ({action,argument})), members: [...run.members]};
 }
 
-export const hasStockCellStep = (run: unknown): run is TeamScriptState =>
+export const hasReplayBoundTeamStep = (run: unknown): run is TeamScriptState =>
     !!run && Array.isArray((run as TeamScriptState).steps) &&
-    (run as TeamScriptState).steps.some(step => step?.action === 4);
+    (run as TeamScriptState).steps.some(step => step?.action === 4 || isStockTeamObjectiveAction(step?.action));
 
 export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
@@ -29,7 +29,7 @@ export function validateTeamScript(run: TeamScriptState, used: Set<number>, inst
         !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
             [3, 4, 8].includes(run.steps[run.pc].action)) ||
         !Array.isArray(run.members) || !run.members.length) throw new Error("Invalid campaign team script state");
-    if (hasStockCellStep(run)) {
+    if (hasReplayBoundTeamStep(run)) {
         const authored = resolveTeamType(context, run.team);
         const steps = authored && teamScriptSteps(context, authored);
         if (Object.keys(run).sort().join(",") !== "instance,lastOrderTick,members,pc,steps,team" ||
@@ -118,6 +118,15 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
             for (const u of live) if (u.owner !== owner) context.changeObjectOwner(u, owner);
             break;
         }
+        case 12: // Set global flag.
+            context.triggers.toggleGlobalVariable(step.argument, true);
+            break;
+        case 38: // Clear global flag.
+            context.triggers.toggleGlobalVariable(step.argument, false);
+            break;
+        case 40: // Clear local flag.
+            context.triggers.toggleLocalVariable(step.argument, false);
+            break;
         case 39:
             context.triggers.toggleLocalVariable(step.argument, true);
             break;

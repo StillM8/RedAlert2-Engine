@@ -1,3 +1,5 @@
+import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
+
 // Supported Westwood ScriptType instructions. Reject programs containing unknown
 // actions rather than manufacturing the later effects of an unexecuted action.
 export type TeamScriptStep = { action: number; argument: number };
@@ -17,9 +19,27 @@ export function stockTeamCellTile(context: any, argument: number) {
     return tile && tile.rx === rx && tile.ry === ry && context.map.isWithinBounds?.(tile) ? tile : undefined;
 }
 
+/** Stock ScriptType 12/38 set/clear a global flag, 40 clears a local
+ * flag. Only explicitly recorded new offline solo stock missions interpret
+ * them. Unmarked historical records and other compatibility profiles retain
+ * their previous unsupported-program behavior. */
+export function isStockTeamObjectiveAction(action: number): boolean {
+    return action === 12 || action === 38 || action === 40;
+}
+
+function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolean {
+    return context?.gameOpts?.stockTeamObjectiveScripts === true &&
+        context.campaignMode === true && context.soloCampaignSelection === true &&
+        context.rules?.multiEngineerPolicy === "legacy" &&
+        context.rules?.phobosEdition === "none" && context.rules?.npatchEdition === "none" &&
+        isOfflineSoloCampaignReplayOpts(context.gameOpts) &&
+        step.argument < (step.action === 40 ? 100 : 50);
+}
+
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
     return value.every(step => step && Number.isSafeInteger(step.argument) && step.argument >= 0 &&
         (step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
+            isStockTeamObjectiveAction(step.action) ? validStockTeamObjectiveStep(context, step) :
             [3, 8, 20, 39, 50].includes(step.action) && (step.action !== 8 || step.argument <= 3)));
 }

@@ -93,3 +93,16 @@ test("fresh mission launch uses menu difficulty, legacy resume retains exact rec
     const ordinary={gameOpts:{humanPlayers:[],difficulty:2}};
     expect(applyCampaignLaunchToParams(ordinary)).toBe(ordinary);
 });
+
+
+test("new stock objective team instructions are recorded without upgrading historical saves", () => {
+    const launch=createCampaignLaunch(catalog().campaigns[0],{difficulty:"hard"})!;
+    const fresh=campaignLaunchToGameScreenParams(launch);
+    expect(fresh.gameOpts.stockTeamObjectiveScripts).toBe(true);
+    const legacy={...fresh.gameOpts};delete legacy.stockTeamObjectiveScripts;
+    const normalized=applyCampaignLaunchToParams({...fresh,resumeReplay:{gameOpts:legacy}});
+    expect("stockTeamObjectiveScripts" in normalized.gameOpts).toBe(false);
+    expect("stockTeamObjectiveScripts" in legacy).toBe(false);
+    const marked=applyCampaignLaunchToParams({...fresh,resumeReplay:{gameOpts:fresh.gameOpts}});
+    expect(marked.gameOpts.stockTeamObjectiveScripts).toBe(true);
+});

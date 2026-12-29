@@ -3,7 +3,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 
 import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
-import { copyTeamScript, hasStockCellStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
+import { copyTeamScript, hasReplayBoundTeamStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
 
@@ -181,17 +181,18 @@ export class TeamRuntime {
         return candidate;
     }
 
-    /** No new snapshot envelope: action-4 runs must match their independently
+    /** No new snapshot envelope: runs using the stock absolute-cell or
+     * newly admitted objective instructions must match their independently
      * replayed authored program, membership, cursor and current order tick.
-     * The existing action-3/other-only state path is unchanged. */
+     * Programs with only the legacy supported instructions remain unchanged. */
     preflightStockCellScripts(state: unknown, strict: boolean): number[] {
         if (!strict) return [];
-        const actual = [...this.scripts.values()].filter(hasStockCellStep).sort((a,b) => a.instance-b.instance);
+        const actual = [...this.scripts.values()].filter(hasReplayBoundTeamStep).sort((a,b) => a.instance-b.instance);
         const source = state as TeamRuntimeState | undefined;
-        const offered = Array.isArray(source?.scripts) ? source.scripts.filter(hasStockCellStep) : [];
+        const offered = Array.isArray(source?.scripts) ? source.scripts.filter(hasReplayBoundTeamStep) : [];
         if (!actual.length && !offered.length) return [];
         const parsed = this.validateState(state);
-        const expected = (parsed.scripts ?? []).filter(hasStockCellStep).sort((a,b) => a.instance-b.instance);
+        const expected = (parsed.scripts ?? []).filter(hasReplayBoundTeamStep).sort((a,b) => a.instance-b.instance);
         const witness = (run: TeamScriptState) => [run.instance, run.team,
             run.steps.map(step => [step.action, step.argument]), run.pc, run.lastOrderTick, run.members];
         if (JSON.stringify(actual.map(witness)) !== JSON.stringify(expected.map(witness))) {

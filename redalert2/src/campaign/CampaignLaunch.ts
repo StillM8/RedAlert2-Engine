@@ -154,6 +154,7 @@ export function campaignLaunchToGameOptions(
         // TriggerManager consumes the top-level match option, not the
         // nested catalog descriptor used for menu and score navigation.
         difficulty: selectedMissionDifficulty(launch.difficulty),
+        stockTeamObjectiveScripts: true,
         mapName: overrides.mapName ?? launch.mapFile,
         mapTitle: overrides.mapTitle ?? launch.presentation.title,
         buildOffAlly: overrides.buildOffAlly ?? launch.buildOffAlly,
@@ -215,6 +216,10 @@ export function applyCampaignLaunchToParams(params: any): any {
             normalized.gameOpts.difficulty = recorded.difficulty;
         else
             delete normalized.gameOpts.difficulty;
+        if (Object.prototype.hasOwnProperty.call(recorded, "stockTeamObjectiveScripts"))
+            normalized.gameOpts.stockTeamObjectiveScripts = recorded.stockTeamObjectiveScripts;
+        else
+            delete normalized.gameOpts.stockTeamObjectiveScripts;
     }
     return {
         ...params,
