@@ -680,5 +680,6 @@ test("actual normal human move replacement admitted-origin intermediate remains 
     }finally{live.dispose();}
 },120_000);
 for(const mode of ["human-own","human-neutral","easy-neutral"] as const){
-    test("ordinary garrison authored actual "+mode+" exact controls and active frontier",()=>qualify(mode),120_000);
+    // Slow software-rendered CI completed the Easy world in 130.4s, with all exact rows intact.
+    test("ordinary garrison authored actual "+mode+" exact controls and active frontier",()=>qualify(mode),mode==="easy-neutral"?240_000:120_000);
 }

@@ -395,7 +395,8 @@ test("actual first paid load initial/mid/zero strict cold + real viewer, later n
             }finally{cold.dispose();}
         }
     }finally{a.dispose();}
-},180000);
+// Slow CI completed this bounded simulation in 507.1s with all exact evidence rows intact.
+},720_000);
 
 function parts(r:Replay){
     const w=r.worldState as any,e=r.extensionState as any,a=w.objects.find((o:any)=>o.id===9),ore=w.objects.find((o:any)=>o.id===2),
