@@ -151,3 +151,41 @@ export function resolveAresEmpCounter(
 
     return current;
 }
+
+/**
+ * The EMP sparkle animation.
+ *
+ * Ares plays a sparkle animation over a unit while it is under the effects
+ * of an EMP. The animation comes from the type's `EMP.Sparkles` key, and
+ * falls back to the global `EMPulseSparkles` setting when the type does
+ * not name one.
+ *
+ * The sparkle is presentation only: it does not change the simulation, so
+ * it is not part of the canonical fingerprint.
+ */
+export interface AresEmpSparkleRules {
+    /** The animation the type names, when it names one. */
+    readonly sparkles?: string;
+    /** The global fallback animation. */
+    readonly globalSparkles?: string;
+}
+
+/**
+ * The animation to play for a type under EMP.
+ *
+ * The type's own animation wins; the global setting is the fallback. When
+ * neither is authored, the unit shows no sparkle, which is what the retail
+ * game does.
+ */
+export function resolveAresEmpSparkleAnimation(
+    typeSparkles: string | undefined,
+    globalSparkles: string | undefined,
+): string | undefined {
+    const authored = typeSparkles?.trim();
+    if (authored) {
+        // An explicit opt-out is authoritative, not a missing type value.
+        return /^none$/i.test(authored) ? undefined : authored;
+    }
+    const fallback = globalSparkles?.trim();
+    return fallback && !/^none$/i.test(fallback) ? fallback : undefined;
+}

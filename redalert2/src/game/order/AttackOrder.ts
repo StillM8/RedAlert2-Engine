@@ -34,6 +34,57 @@ export class AttackOrder extends Order {
         this.rangeHelper = new RangeHelper(this.game.map.tileOccupation);
         this.losHelper = new LosHelper(this.game.map.tiles, game.map.tileOccupation);
     }
+    captureState(): Record<string, unknown> {
+        return {
+            forceAttack: this.forceAttack,
+            ivanBombAllowed: this.ivanBombAllowed,
+        };
+    }
+    restoreState(state: unknown): void {
+        if (!state || typeof state !== "object") {
+            throw new Error("Invalid attack order state");
+        }
+        const candidate = state as Record<string, unknown>;
+        if (typeof candidate.forceAttack !== "boolean" ||
+            typeof candidate.ivanBombAllowed !== "boolean") {
+            throw new Error("Invalid attack order state");
+        }
+        this.forceAttack = candidate.forceAttack;
+        this.ivanBombAllowed = candidate.ivanBombAllowed;
+    }
+    /** Only the actual plain selected Attack route opts in. PlaceBomb uses
+     * the same order class with Ivan allowed; ForceAttack and the derived
+     * AttackMoveOrder keep the old selector in validity, pointer and process. */
+    protected selectWeaponForOrder(unit: any, onPhobosOrdinaryFallbackHeld?: () => void): any {
+        const ordinarySelected=this.constructor===AttackOrder && this.orderType===OrderType.Attack &&
+            !this.forceAttack && !this.ivanBombAllowed;
+        return unit.attackTrait?.selectWeaponVersus(unit,this.target,this.game,this.forceAttack,false,false,ordinarySelected,
+            ordinarySelected?onPhobosOrdinaryFallbackHeld:undefined);
+    }
+    /** #169 B41: an ordinary human direct body attack cannot newly target
+     * a ground vehicle under actual Iron Curtain protection. Leave AI/passive
+     * targeting, already issued tasks and authored special effects alone. */
+    private isNpatchIronCurtainTarget(weapon: any): boolean {
+        const source = this.sourceObject, target = this.target?.obj;
+        const warhead = weapon?.warhead.rules;
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            source?.isVehicle() && source.zone === ZoneType.Ground &&
+            source.owner?.isAi === false && source.owner.isCombatant?.() === true &&
+            target?.isVehicle() && target.zone === ZoneType.Ground && !target.rules.organic &&
+            target.invulnerableTrait?.isIronCurtained() === true &&
+            weapon?.rules.damage > 0 && !weapon.rules.limboLaunch && !weapon.rules.spawner &&
+            !!warhead && !warhead.temporal && !warhead.mindControl && !warhead.parasite &&
+            !warhead.ivanBomb && !warhead.bombDisarm && !warhead.electricAssault &&
+            !warhead.radiation && !warhead.airstrike && !warhead.nukeMaker &&
+            !warhead.aresAttachEffect && !warhead.phobosRemoveDisguise && !warhead.phobosRemoveMindControl &&
+            !warhead.phobosImpactSpySat && !warhead.phobosImpactBigGap &&
+            !warhead.impactMoney && !warhead.phobosPenetratesIronCurtain;
+    }
+    rejectsNpatchIronCurtain(): boolean {
+        if (this.game.rules?.npatchEdition !== "extended-169" || !this.target?.obj || !this.sourceObject?.attackTrait) return false;
+        const weapon = this.selectWeaponForOrder(this.sourceObject);
+        return this.isNpatchIronCurtainTarget(weapon);
+    }
     getPointerType(isMini: boolean, units: any[]): PointerType {
         if (!this.isAllowed()) {
             return isMini ? PointerType.NoActionMini : PointerType.NoAction;
@@ -41,12 +92,15 @@ export class AttackOrder extends Order {
         if (this.isC4) {
             return PointerType.C4;
         }
-        const weapon = this.sourceObject.attackTrait?.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
+        const weapon = this.selectWeaponForOrder(this.sourceObject);
+        if (this.isNpatchIronCurtainTarget(weapon)) {
+            return isMini ? PointerType.NoActionMini : PointerType.NoAction;
+        }
         if (weapon?.rules.sabotageCursor) {
             return PointerType.C4;
         }
         if (this.ivanBombAllowed &&
-            this.sourceObject.rules.ivan &&
+            (this.sourceObject.rules.ivan || weapon?.warhead.rules.ivanBomb) &&
             weapon?.warhead.rules.ivanBomb) {
             return PointerType.Dynamite;
         }
@@ -59,7 +113,7 @@ export class AttackOrder extends Order {
         const allUnitsInRange = units.every((unit) => {
             if (!unit.attackTrait)
                 return true;
-            const unitWeapon = unit.attackTrait.selectWeaponVersus(unit, this.target, this.game, this.forceAttack);
+            const unitWeapon = this.selectWeaponForOrder(unit);
             if (!unitWeapon)
                 return true;
             return (this.rangeHelper.isInWeaponRange(unit, this.target.obj || this.target.tile, unitWeapon, this.game.rules) &&
@@ -70,7 +124,7 @@ export class AttackOrder extends Order {
         }
         return allUnitsInRange ? PointerType.AttackRange : PointerType.AttackNoRange;
     }
-    isValid(): boolean {
+    isValid(onPhobosOrdinaryFallbackHeld?: () => void): boolean {
         if (!this.sourceObject.attackTrait)
             return false;
         if (this.forceAttack &&
@@ -108,8 +162,8 @@ export class AttackOrder extends Order {
         }
         if (targetObj === this.sourceObject)
             return false;
-        const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
-        if (!weapon)
+        const weapon = this.selectWeaponForOrder(this.sourceObject,onPhobosOrdinaryFallbackHeld);
+        if (!weapon || this.isNpatchIronCurtainTarget(weapon))
             return false;
         if (!this.ivanBombAllowed && weapon.warhead.rules.ivanBomb)
             return false;
@@ -158,9 +212,9 @@ export class AttackOrder extends Order {
     }
     process(): any[] {
         if (this.isC4) {
-            return [new PlantC4Task(this.game, this.target.obj)];
+            return [new PlantC4Task(this.game, this.target.obj, this.forceAttack)];
         }
-        const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
+        const weapon = this.selectWeaponForOrder(this.sourceObject);
         return [
             new AttackTask(this.game, this.target, weapon, {
                 force: this.forceAttack,

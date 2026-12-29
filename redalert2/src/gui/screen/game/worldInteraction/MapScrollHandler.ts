@@ -112,6 +112,15 @@ export class MapScrollHandler {
             this.isActive = false;
         }
     }
+    resetInput(): void {
+        this.cancel();
+        // A normal keyup defers cancellation by one frame so a short tap moves.
+        // Control loss is different: no old direction may survive reactivation.
+        this.forceScrollCancelRequested = false;
+        this.forceScrollDirection = undefined;
+        this.panDirection = undefined;
+        this.lastUpdate = undefined;
+    }
     setPaused(paused: boolean): void {
         this.paused = paused;
     }

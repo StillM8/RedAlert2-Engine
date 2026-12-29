@@ -28,7 +28,8 @@ export class ObjectPosition {
     private _tile?: Tile;
     private _tileOffset: Vector2;
     private _centerOffset: Vector2;
-    private desiredSubCell: number;
+    /** Navigation reservation can differ from the current offset while travelling. */
+    public desiredSubCell: number;
     private _tileElevation?: number;
     private _absoluteElevation?: number;
     private _computedTileElevation?: number;
@@ -59,6 +60,10 @@ export class ObjectPosition {
             this.updateWorldPosition(tile, this._tileOffset);
             this._onPositionChange.dispatch(this, { tileChanged });
         }
+    }
+    /** Exact absolute-Y authority for narrow checkpoint codecs. */
+    getAbsoluteElevationWorld(): number | undefined {
+        return this._tileElevation === undefined ? this._absoluteElevation : undefined;
     }
     get tileElevation(): number {
         if (this._tileElevation === undefined) {
@@ -229,6 +234,7 @@ export class ObjectPosition {
         cloned._tile = this._tile;
         cloned._tileOffset = this._tileOffset.clone();
         cloned._centerOffset = this._centerOffset.clone();
+        cloned.desiredSubCell = this.desiredSubCell;
         cloned._tileElevation = this._tileElevation;
         cloned._absoluteElevation = this._absoluteElevation;
         cloned._computedTileElevation = this._computedTileElevation;

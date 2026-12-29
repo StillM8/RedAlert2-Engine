@@ -34,6 +34,7 @@ interface Alliances {
     canFormAlliance(player1: Player, player2: Player): boolean;
 }
 interface Game {
+    campaignMode: boolean;
     gameOpts: {
         mapTitle: string;
         gameMode: string;
@@ -211,6 +212,7 @@ export class DiploScreen extends GameMenuScreen {
                 playerInfos: this.buildPlayerInfos(game, localPlayer),
                 localPlayer: localPlayer,
                 gameOpts: game.gameOpts,
+                campaignMode: game.campaignMode,
                 gameModes: this.gameModes,
                 taunts: isSinglePlayer ? undefined : this.taunts.value,
                 singlePlayer: isSinglePlayer,

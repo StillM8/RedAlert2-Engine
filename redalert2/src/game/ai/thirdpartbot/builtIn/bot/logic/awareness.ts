@@ -9,6 +9,7 @@ import { getDiagonalMapBounds, IncrementalGridCache } from "./map/incrementalGri
 import { calculateDiffuseSectorThreat, calculateMoney, calculateSectorThreat } from "./threat/sectorThreat";
 import { BuildSpaceCache } from "./map/buildSpaceCache";
 import { getSectorId } from "./map/sectorUtils";
+import { getAiNoTibFactor } from "./common/aresAiRules";
 
 export type UnitPositionQuery = { x: number; y: number; unitId: number };
 
@@ -137,7 +138,7 @@ export class MatchAwarenessImpl implements MatchAwareness {
                 const visibility = calculateAreaVisibility(gameApi.mapApi, playerData, sp, ep);
                 const threatLevel = calculateSectorThreat(startX, startY, size, gameApi, playerData);
                 const diffuseThreatLevel = calculateDiffuseSectorThreat(currentValue, neighbours);
-                const totalMoney = calculateMoney(startX, startY, size, gameApi.mapApi);
+                const totalMoney = calculateMoney(startX, startY, size, gameApi.mapApi, getAiNoTibFactor(gameApi));
                 const connectedSectorIds = currentValue.connectedSectorsDirty ? calculateConnectedSectorIds(gameApi.mapApi, startX, startY, neighbours) : currentValue.connectedSectorIds;
                 return {
                     ...currentValue,

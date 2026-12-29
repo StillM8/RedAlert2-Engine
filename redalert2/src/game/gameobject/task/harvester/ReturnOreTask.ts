@@ -1,3 +1,8 @@
+import {captureOrdinaryPaidUnloadIdentity,ordinaryPaidOreRefinery,supportedOrdinaryUnloadWait,validateOrdinaryUnloadParent} from "./OrdinaryPaidOreUnloadCheckpoint";
+import {ORDINARY_PAID_ORE_UNLOAD_TASK,ORDINARY_PAID_ORE_UNLOAD_CHILD,type PaidHarvestReturnOrigin,type PaidOreDockReceipt} from "./OrdinaryPaidOreUnloadType";
+import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
+import {TaskStatus} from "../system/TaskStatus";
+import {GameSpeed} from "@/game/GameSpeed";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
@@ -22,6 +27,11 @@ export class ReturnOreTask extends Task {
     private rangeHelper: RangeHelper;
     private target?: any;
     private reservedDockNumber?: number;
+    private paidHarvestActor?:any;
+    private paidHarvestOrigin?:PaidHarvestReturnOrigin;
+    private paidHarvestRouteValid=true;
+    private paidHarvestRefineryId?:number;
+    private paidOreDockReceipt?:PaidOreDockReceipt;
     constructor(game: any, forceTarget?: any, resetLastOreSite: boolean = false, explicitOrder: boolean = false) {
         super();
         this.game = game;
@@ -31,6 +41,41 @@ export class ReturnOreTask extends Task {
         this.useChildTargetLines = true;
         this.preventOpportunityFire = false;
         this.rangeHelper = new RangeHelper(game.map.tileOccupation);
+    }
+    static forOrdinaryPaidFullHarvest(game:any,actor:any,origin:PaidHarvestReturnOrigin):ReturnOreTask{
+        const task=new ReturnOreTask(game);
+        task.paidHarvestActor=actor;
+        task.paidHarvestOrigin=origin;
+        return task;
+    }
+    captureOrdinaryPaidOreUnloadCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidHarvestActor,host=this.target;
+        if(this.constructor!==ReturnOreTask||!actor?.unitOrderTrait?.isIsolatedTask?.(this)||
+            !this.paidHarvestRouteValid||this.status!==TaskStatus.Running||this.forceTarget!==undefined||
+            this.explicitOrder||this.resetLastOreSite||this.reservedDockNumber!==undefined||
+            this.paidHarvestRefineryId!==host?.id||this.children.length!==1||(this.children[0] as any).constructor!==WaitMinutesTask)return;
+        const identity=captureOrdinaryPaidUnloadIdentity(this.game,actor,host,this.paidHarvestOrigin,this.paidOreDockReceipt);
+        if(!identity)return;
+        const child={...this.children[0].getDeterministicState(),type:ORDINARY_PAID_ORE_UNLOAD_CHILD,version:1,actor:actor.id,host:host.id};
+        const state={...super.getDeterministicState(),type:ORDINARY_PAID_ORE_UNLOAD_TASK,version:1,...identity,children:[child]};
+        return supportedOrdinaryUnloadWait(state,this.game)?state:undefined;
+    }
+    isUnsupportedOrdinaryPaidOreUnload():boolean{
+        return this.constructor===ReturnOreTask&&!!this.paidHarvestOrigin&&!!this.paidHarvestActor?.isSpawned&&!this.captureOrdinaryPaidOreUnloadCheckpoint();
+    }
+    getDeterministicState():Record<string,unknown>{
+        return this.captureOrdinaryPaidOreUnloadCheckpoint()??super.getDeterministicState();
+    }
+    static fromOrdinaryPaidOreUnload(payload:any,context:TaskStateContext):ReturnOreTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        validateOrdinaryUnloadParent(payload,context,actor,host);
+        const origin=actor.unitOrderTrait.getCurrentTask().paidHarvestOrigin as PaidHarvestReturnOrigin;
+        const task=ReturnOreTask.forOrdinaryPaidFullHarvest(context.game,actor,origin);
+        task.target=host;task.paidHarvestRefineryId=host.id;
+        task.paidOreDockReceipt=Object.freeze({...payload.receipt});
+        // Replay already takes and holds both real lease references. Rebuild
+        // only the detached continuation; do not dock or credit here.
+        return task;
     }
     onStart(unit: any): void {
         // Harvesters are vehicles OR Yuri's slaves (infantry).
@@ -69,6 +114,7 @@ export class ReturnOreTask extends Task {
                 unit.tile !== this.findRefineryDockingTile(this.target)) {
                 const refinery = this.forceTarget ?? this.findClosestReachableRefinery(unit);
                 if (!refinery) {
+                    this.paidHarvestRouteValid=false;
                     harvesterTrait.status = HarvesterStatus.LookingForRefinery;
                     return true;
                 }
@@ -78,6 +124,11 @@ export class ReturnOreTask extends Task {
                     this.target.dockTrait.unreserveDockForUnit(unit);
                 }
                 this.target = refinery;
+                if(this.paidHarvestOrigin){
+                    if(!ordinaryPaidOreRefinery(this.game,unit,refinery)||
+                        (this.paidHarvestRefineryId!==undefined&&this.paidHarvestRefineryId!==refinery.id))this.paidHarvestRouteValid=false;
+                    this.paidHarvestRefineryId=refinery.id;
+                }
             }
             let dockNumber = this.target.dockTrait.getFirstAvailableDockNumber();
             let needsReservation = false;
@@ -91,7 +142,8 @@ export class ReturnOreTask extends Task {
             const distance = this.rangeHelper.tileDistance(unit, dockingTile);
             if (dockNumber === undefined ||
                 needsReservation ||
-                (distance > this.game.rules.general.harvesterTooFarDistance && !this.explicitOrder)) {
+                (distance > this.resolveTooFarDistance(unit) && !this.explicitOrder)) {
+                this.paidHarvestRouteValid=false;
                 const queueingTile = this.findReachableQueueingTile(unit);
                 if (!queueingTile)
                     return true;
@@ -125,6 +177,7 @@ export class ReturnOreTask extends Task {
                         closeEnoughTiles: 0,
                         strictCloseEnough: true,
                     }), new CallbackTask(() => {
+                    if(unit.moveTrait.lastMoveResult!==MoveResult.Success)this.paidHarvestRouteValid=false;
                     if (unit.moveTrait.lastMoveResult === MoveResult.Fail) {
                         harvesterTrait.status = HarvesterStatus.LookingForRefinery;
                     }
@@ -134,18 +187,27 @@ export class ReturnOreTask extends Task {
             harvesterTrait.status = HarvesterStatus.Docking;
         }
         if (!this.isValidTargetRefinery(this.target, unit)) {
+            this.paidHarvestRouteValid=false;
             harvesterTrait.status = HarvesterStatus.MovingToRefinery;
             this.forceTarget = undefined;
             return this.onTick(unit);
         }
         if (harvesterTrait.status === HarvesterStatus.Docking) {
-            // The unload facing is a vehicle animation detail; infantry
-            // slaves have no turn rate and would wait forever.
-            if (!unit.isInfantry() && unit.direction !== 270) {
-                this.children.push(new TurnTask(270));
+            // Antares `DockUnloadFacing` overrides the vanilla unload facing
+            // (270, i.e. East) for this refinery. The unload facing is a
+            // vehicle animation detail; infantry slaves have no turn rate and
+            // would wait forever.
+            const unloadFacing = this.target.dockTrait.getDockUnloadFacing();
+            if (!unit.isInfantry() && unit.direction !== unloadFacing) {
+                this.children.push(new TurnTask(unloadFacing));
                 return false;
             }
+            const slot=this.reservedDockNumber;
             this.target.dockTrait.dockUnitAt(unit, this.reservedDockNumber);
+            if(this.paidHarvestOrigin&&this.paidHarvestRouteValid&&this.paidHarvestActor===unit&&slot===0&&
+                this.paidHarvestRefineryId===this.target.id&&ordinaryPaidOreRefinery(this.game,unit,this.target)){
+                this.paidOreDockReceipt=Object.freeze({version:1,actor:unit.id,refinery:this.target.id,slot:0,tick:this.game.currentTick});
+            }
             this.reservedDockNumber = undefined;
             harvesterTrait.status = HarvesterStatus.PreparingToUnload;
         }
@@ -157,9 +219,20 @@ export class ReturnOreTask extends Task {
         }
         if (harvesterTrait.status !== HarvesterStatus.Unloading)
             return false;
-        const oreValue = harvesterTrait.ore * this.game.rules.getTiberium(TiberiumType.Ore).value +
-            harvesterTrait.gems * this.game.rules.getTiberium(TiberiumType.Gems).value;
-        this.target.owner.credits += oreValue;
+        const oreAmount = harvesterTrait.ore;
+        const gemAmount = harvesterTrait.gems;
+        const oreValue = oreAmount * this.game.rules.getTiberium(TiberiumType.Ore).value +
+            gemAmount * this.game.rules.getTiberium(TiberiumType.Gems).value;
+        // Antares `Refinery.UseStorage=yes` sends the raw tiberium to the
+        // house's storage, where a Silo converts it, instead of straight to
+        // the bank. The purifier bonus always goes to the bank.
+        const useStorage = (this.target.rules as any)?.aresAntaresType?.refinery?.useStorage === true;
+        if (useStorage) {
+            this.target.owner.tiberiumStorage += oreAmount + gemAmount;
+        }
+        else {
+            this.target.owner.credits += oreValue;
+        }
         let purifierCount = [...this.target.owner.buildings].filter((building: any) => building.rules.orePurifier &&
             (!building.poweredTrait || !this.target.owner.powerTrait?.isLowPower())).length;
         // Retail AIVirtualPurifiers=4,2,0: AI houses refine ore as if they
@@ -209,10 +282,30 @@ export class ReturnOreTask extends Task {
             (closestRefinery &&
                 rangeHelper.tileDistance(unit, availableRefinery.centerTile) -
                     rangeHelper.tileDistance(unit, closestRefinery.centerTile) >
-                    this.game.rules.general.harvesterTooFarDistance)) {
+                    this.resolveTooFarDistance(unit))) {
             return closestRefinery;
         }
         return availableRefinery;
+    }
+    /**
+     * The distance at which a refinery counts as too far to reserve.
+     *
+     * Ares' `Harvester.TooFarDistance` overrides it for one type; without
+     * that key the global `[General]` distance applies, which is the
+     * behaviour vanilla ships.
+     */
+    private resolveTooFarDistance(unit: any): number {
+        const override = unit?.rules?.aresAntaresType?.harvester?.tooFarDistance;
+        if (typeof override === "number" && Number.isFinite(override)) {
+            return override;
+        }
+        // The Ares default is type-dependent: a Chrono harvester uses
+        // ChronoHarvTooFarDistance, not the ordinary miner's threshold.
+        // This is the reserve/selection distance only; keep the separate
+        // existing teleport permission check in chronoMinerCanTeleport.
+        return unit.rules.teleporter
+            ? this.game.rules.general.chronoHarvTooFarDistance
+            : this.game.rules.general.harvesterTooFarDistance;
     }
     private isReachableRefinery(refinery: any, unit: any, islandIdMap: any): boolean {
         const dockingTile = this.findRefineryDockingTile(refinery);
@@ -244,6 +337,13 @@ export class ReturnOreTask extends Task {
                 !tile.onBridgeLandType);
     }
     private findRefineryDockingTile(refinery: any): any {
+        // Antares `DockUnloadCell` names the foundation cell a unit unloads
+        // into. When the refinery authors one, that cell wins over the
+        // vanilla "right-most centre cell" heuristic.
+        const authoredTile = refinery.dockTrait?.getDockUnloadTile?.();
+        if (authoredTile) {
+            return authoredTile;
+        }
         const foundation = refinery.getFoundation();
         const dockingCell = getNearestFoundationCell(foundation, {
             x: foundation.width - 1,
@@ -279,3 +379,13 @@ export class ReturnOreTask extends Task {
                 !refinery.dockTrait.hasReservedDockForUnit(unit));
     }
 }
+
+registerTaskStateFactory(ORDINARY_PAID_ORE_UNLOAD_TASK,(payload,context)=>ReturnOreTask.fromOrdinaryPaidOreUnload(payload,context));
+registerTaskStateFactory(ORDINARY_PAID_ORE_UNLOAD_CHILD,(payload,context)=>{
+    const parent=(context.checkpointOrders as any)?.tasks?.[0],actor=context.gameObject,host=context.resolveObjectById?.(parent?.host);
+    validateOrdinaryUnloadParent(parent,context,actor,host);
+    if(parent.children[0]!==payload)throw Error("Invalid ordinary paid ore countdown identity");
+    const child=new WaitMinutesTask(payload.ticks/GameSpeed.BASE_TICKS_PER_SECOND/60);
+    if(child.getDeterministicState().ticks!==payload.ticks)throw Error("Invalid ordinary paid ore countdown ticks");
+    return child;
+});

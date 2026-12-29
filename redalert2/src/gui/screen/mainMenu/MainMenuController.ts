@@ -14,6 +14,12 @@ export class MainMenuController extends Controller {
         this.mainMenu = mainMenu;
         this.sound = sound;
         this.music = music;
+        // Follow the active route, including a stack pop from Choose Map and
+        // a fresh root navigation. Rerendering form controls does not recreate
+        // or hide the background.
+        this.onScreenChange.subscribe((screenType) => {
+            this.mainMenu?.setSkirmishBackdrop?.(screenType === MainMenuScreenType.Skirmish);
+        });
         console.log('[MainMenuController] Initialized');
     }
     private async withUiSoundSuppressed(task: () => Promise<void> | void): Promise<void> {
@@ -33,6 +39,16 @@ export class MainMenuController extends Controller {
     }
     goToScreen(screenType: MainMenuScreenType, params?: any): void {
         return super.goToScreen(screenType, params);
+    }
+    /**
+     * The screen that is currently showing.
+     *
+     * It is exposed so the menus can be driven from the browser's console
+     * and from the automated playtests, which cannot click the entries
+     * drawn into the canvas.
+     */
+    getCurrentScreen(): Screen | undefined {
+        return this.currentScreen;
     }
     async pushScreen(screenType: MainMenuScreenType, params?: any): Promise<void> {
         this.setMainComponent();

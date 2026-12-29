@@ -1,6 +1,6 @@
 [package]
-name = "redalert2-desktop"
-version = "0.1.0-beta.1"
+name = "open-rts-engine-desktop"
+version = "0.1.0-beta.14"
 description = "Open RTS Engine desktop shell"
 authors = ["StillM8"]
 license = ""
@@ -11,7 +11,7 @@ rust-version = "1.77.2"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "redalert2_desktop_lib"
+name = "open_rts_engine_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

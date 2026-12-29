@@ -1,3 +1,5 @@
+import { captureOrdinaryPaidBuildingTicket, ordinaryPaidBuildingTicketBeforeShift, rememberOrdinaryPaidBuilding } from "@/game/gameobject/task/OrdinaryPaidBuildingBuildup";
+import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
 import { BuildingPlaceEvent } from '../event/BuildingPlaceEvent';
@@ -52,7 +54,7 @@ export class PlaceBuildingAction extends Action {
                     .forEach(trait => {
                     trait[NotifyPlaceBuilding.onPlace](building, this.game);
                 });
-                this.game.events.dispatch(new BuildingPlaceEvent(building));
+                this.game.events.dispatch(new BuildingPlaceEvent(building, tile, isBuildingUpgrade(this.buildingRules) ? this.buildingRules.name : undefined));
             }
             else {
                 this.game.events.dispatch(new BuildingFailedPlaceEvent(this.buildingRules.name, player, tile));
@@ -68,16 +70,26 @@ export class PlaceBuildingAction extends Action {
             const queue = player.production.getQueueForObject(buildingRules);
             if (queue.status === QueueStatus.Ready && queue.getFirst().rules === buildingRules) {
                 const worker = this.game.getConstructionWorker(player);
+                const paidPlacement = player.isAi === false;
                 if (player.production.isAvailableForProduction(buildingRules as any) &&
-                    worker.canPlaceAt(buildingRules.name, tile, { normalizedTile: true })) {
-                    const placed = worker.placeAt(buildingRules.name, tile, true);
+                    worker.canPlaceAt(buildingRules.name, tile, { normalizedTile: true, paidPlacement })) {
+                    // Capture the paid ticket before placement can change live house pricing.
+                    const paidPrice = queue.getFirst().creditsEach;
+                    const upgrade = isBuildingUpgrade(buildingRules);
+                    const receipt = captureOrdinaryPaidBuildingTicket(this.game, player, queue, buildingRules, upgrade, this);
+                    const placed = upgrade ? [] : worker.placeAt(buildingRules.name, tile, true, paidPlacement);
+                    const built = upgrade ? worker.installUpgrade(buildingRules.name, tile, paidPrice) : placed[0];
+                    if (!built) return undefined;
+                    if (!upgrade && paidPrice !== undefined) built.purchaseValue = paidPrice;
                     player.addUnitsBuilt(buildingRules as any, 1);
+                    const shiftedReceipt = ordinaryPaidBuildingTicketBeforeShift(queue, receipt);
                     queue.shift(buildingRules as any, 1);
+                    rememberOrdinaryPaidBuilding(this.game, player, queue, shiftedReceipt, placed, tile);
                     const factory = player.production.getPrimaryFactory(FactoryType.BuildingType);
                     if (factory) {
                         factory.factoryTrait.status = FactoryStatus.Delivering;
                     }
-                    return placed[0] as any;
+                    return built as any;
                 }
             }
         }

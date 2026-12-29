@@ -19,6 +19,7 @@ import { LanRecentPlayRecord } from '@/gui/screen/mainMenu/lan/LanRecentPlay';
 import { SlotType as NetSlotType } from '@/network/gameopt/SlotInfo';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { Engine } from '@/engine/Engine';
+import { Rules as GameRules } from '@/game/rules/Rules';
 
 interface RootController {
     goToScreen(screenType: number, params?: any): void;
@@ -26,7 +27,7 @@ interface RootController {
 
 interface Rules {
     getMultiplayerCountries(): any[];
-    getMultiplayerColors(): Map<number, any>;
+    getMultiplayerColors(): Map<any, any>;
     mpDialogSettings: any;
     general?: any;
 }
@@ -83,6 +84,7 @@ export class LanSetupScreen extends MainMenuScreen {
     private resetNonce = 0;
     private inviteNonce = 0;
     private joinNonce = 0;
+    private relayNonce = 0;
     private previewRequestId = 0;
 
     private readonly meshSession = new LanMeshSession();
@@ -95,10 +97,10 @@ export class LanSetupScreen extends MainMenuScreen {
         private readonly rootController: RootController,
         private readonly strings: any,
         private readonly jsxRenderer: any,
-        private readonly rules: Rules,
+        private rules: Rules,
         private readonly mapFileLoader: MapFileLoader,
         private readonly mapList: MapList,
-        private readonly gameModes: GameModes,
+        private gameModes: GameModes,
         private readonly localPrefs: LocalPrefs,
         private readonly messageBoxApi: MessageBoxApi,
         private readonly mapDir?: MapDirectory
@@ -111,11 +113,28 @@ export class LanSetupScreen extends MainMenuScreen {
             this.meshSession.updateSelfName(savedLanPlayerName);
         }
         this.pregameController = this.createPregameController();
-        this.roomSession = new LanRoomSession(this.meshSession, this.gameModes, this.mapFileLoader, this.mapDir, this.mapList);
+        this.roomSession = new LanRoomSession(this.meshSession, this.gameModes, this.mapFileLoader, Engine.getContentIdentity(), this.mapDir, this.mapList);
     }
 
     async onEnter(): Promise<void> {
-        await Engine.loadMapList();
+        // This screen is constructed at menu boot, but the effective local
+        // archive graph is only finalized when the player actually enters LAN.
+        try {
+            await Engine.prepareLocalMatchContentIdentity();
+            await Engine.loadMapList();
+            const identity = await Engine.prepareLocalMatchContentIdentity();
+            const modes = Engine.getMpModes();
+            if (this.roomSession.bindPreparedContent(identity, modes)) {
+                this.rules = new GameRules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy(),
+                    Engine.getNpatchEdition(), Engine.getPhobosEdition());
+                this.gameModes = modes;
+                this.pregameController = this.createPregameController();
+            }
+        }
+        catch (error) {
+            this.messageBoxApi.show("Could not prepare LAN content: " + String(error), undefined, () => this.controller.popScreen());
+            return;
+        }
         this.controller.toggleMainVideo(false);
         this.initView();
         this.subscribeRoomEvents();
@@ -141,9 +160,28 @@ export class LanSetupScreen extends MainMenuScreen {
     onUnstack(params?: PregameMapSelectionResult): void {
         this.subscribeRoomEvents();
         if (params) {
-            this.pregameController.applyMapSelection(params);
-            this.pregameController.updateSelfName(this.meshSession.getSelf().name);
-            this.roomSession.startHosting(this.createLanHostSnapshot());
+            const room = this.roomSession.getSnapshot();
+            if (room.isRoomActive && room.isHost && room.roomState) {
+                // The room may have received guest selections while the map
+                // chooser was open. Apply just the new selection to its latest
+                // roster instead of starting a different room.
+                const current = room.roomState;
+                const unchanged = current.gameOpts.mapName === params.mapName && current.gameOpts.gameMode === params.gameMode.id && !params.changedMapFile;
+                if (!unchanged) {
+                    const mapFile = this.roomSession.getResolvedMapFile();
+                    if (!mapFile && !params.changedMapFile) {
+                        this.messageBoxApi.show("The selected map is unavailable. Please choose a different map.");
+                    } else {
+                        this.pregameController.hydrate({gameOpts:current.gameOpts,slotsInfo:current.slotsInfo,currentMapFile:mapFile});
+                        this.pregameController.applyMapSelection(params);
+                        this.roomSession.applyHostPregameSnapshot(this.pregameController.getSnapshot());
+                    }
+                }
+            } else if (!room.isRoomActive) {
+                this.pregameController.applyMapSelection(params);
+                this.pregameController.updateSelfName(this.meshSession.getSelf().name);
+                this.roomSession.startHosting(this.createLanHostSnapshot());
+            }
         }
         this.refreshSidebarButtons();
         this.refreshSidebarMpText();
@@ -163,6 +201,16 @@ export class LanSetupScreen extends MainMenuScreen {
     };
 
     private handleLaunch = (descriptor: any) => {
+        // Reject stale or mismatched launch descriptors before creating the
+        // lockstep session (the room session validates this on receipt too).
+        if (descriptor?.contentIdentity && descriptor.contentIdentity !== Engine.getContentIdentity()) {
+            console.error('[LanSetup] Ignoring LAN launch with mismatched content identity', {
+                local: Engine.getContentIdentity(),
+                remote: descriptor.contentIdentity,
+            });
+            this.messageBoxApi.show("LAN content changed. Leave the room and join again.");
+            return;
+        }
         this.activeMatchSession?.dispose();
         this.activeMatchSession = new LanMatchSession(this.meshSession, descriptor);
         this.recordRecentPlay(descriptor);
@@ -226,6 +274,7 @@ export class LanSetupScreen extends MainMenuScreen {
             resetNonce: this.resetNonce,
             inviteNonce: this.inviteNonce,
             joinNonce: this.joinNonce,
+            relayNonce: this.relayNonce,
             recentSessions: this.getRecentPlays(),
             onStartGame: async () => {
                 await this.startLanGame();
@@ -267,9 +316,12 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private async handleChangeMap(): Promise<void> {
-        if (!this.roomSession.getSnapshot().isHost || !this.roomSession.getSnapshot().roomState) {
-            return;
-        }
+        const room = this.roomSession.getSnapshot();
+        if (!room.isHost || !room.roomState) return;
+        this.pregameController.hydrate({
+            gameOpts: room.roomState.gameOpts, slotsInfo: room.roomState.slotsInfo,
+            currentMapFile: this.roomSession.getResolvedMapFile(),
+        });
         await this.controller.pushScreen(MainMenuScreenType.MapSelection, {
             lobbyType: LobbyType.MultiplayerHost,
             gameOpts: this.pregameController.getGameOpts(),
@@ -328,6 +380,13 @@ export class LanSetupScreen extends MainMenuScreen {
         });
     }
 
+    private openRelayDialog(): void {
+        this.relayNonce += 1;
+        this.form?.applyOptions?.((options: any) => {
+            options.relayNonce = this.relayNonce;
+        });
+    }
+
     private async startLanGame(): Promise<void> {
         const roomSnapshot = this.roomSession.getSnapshot();
         if (!roomSnapshot.isHost) {
@@ -363,6 +422,12 @@ export class LanSetupScreen extends MainMenuScreen {
                     onClick: () => this.openJoinDialog(),
                 },
                 {
+                    label: 'Local Relay',
+                    tooltip: 'Join a private LAN relay with its guest code (no QR or public service)',
+                    disabled: meshSnapshot.relayConnecting,
+                    onClick: () => this.openRelayDialog(),
+                },
+                {
                     label: 'Back',
                     tooltip: 'Return to the main menu',
                     isBottom: true,
@@ -375,15 +440,23 @@ export class LanSetupScreen extends MainMenuScreen {
         const selfMember = roomSnapshot.members.find((member) => member.isSelf);
         const buttons: any[] = [];
 
-        if (meshSnapshot.isInRoom) {
+        if (meshSnapshot.isInRoom && meshSnapshot.transport !== 'relay') {
             buttons.push({
                 label: 'Invite Player',
                 tooltip: roomSnapshot.canInvite
                     ? 'Open the QR code invite dialog'
                     : 'No open player slots available',
-                disabled: !roomSnapshot.canInvite,
+                disabled: !roomSnapshot.canInvite || meshSnapshot.relayConnecting,
                 onClick: () => this.openInviteDialog(),
             });
+            if (roomSnapshot.isHost && meshSnapshot.members.length === 1) {
+                buttons.push({
+                    label: 'Local Relay',
+                    tooltip: 'Connect this room to your private LAN relay with its host code',
+                    disabled: meshSnapshot.relayConnecting,
+                    onClick: () => this.openRelayDialog(),
+                });
+            }
         }
 
         buttons.push({
@@ -457,13 +530,13 @@ export class LanSetupScreen extends MainMenuScreen {
 
         const requestId = ++this.previewRequestId;
         try {
-            let mapFile = this.roomSession.getResolvedCustomMapFile() ?? this.pregameController.getCurrentMapFile();
+            const mapFile = this.roomSession.getResolvedMapFile();
             if (!mapFile) {
-                mapFile = await this.mapFileLoader.load(roomState.gameOpts.mapName);
-            }
-            if (requestId !== this.previewRequestId) {
+                this.controller.toggleSidebarPreview(false);
+                this.controller.setSidebarPreview();
                 return;
             }
+            if (requestId !== this.previewRequestId) return;
             const preview = new MapPreviewRenderer(this.strings).render(
                 new MapFile(mapFile),
                 roomSnapshot.isHost ? LobbyType.MultiplayerHost : LobbyType.MultiplayerGuest,

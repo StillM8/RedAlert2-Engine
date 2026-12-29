@@ -6,6 +6,7 @@ import type { ArchiveSource } from '../data/ArchiveSource';
 import { importContentSourceToOpfs } from '../content/InstalledContentImporter';
 import type { ContentImportKind, ContentImportProgress, ContentImportSource, PlatformContentProvider } from '../content/PlatformContentProvider';
 import { BrowserContentProvider } from '../content/BrowserContentProvider';
+import { stripCommonArchiveRoot } from '../content/ArchiveLayout';
 
 declare global {
     interface Window {
@@ -26,10 +27,18 @@ declare global {
             cancelModDownload?: (requestId: string) => boolean;
             deleteModDownload?: (token: string) => boolean;
         };
+        webkit?: {
+            messageHandlers?: {
+                ra2Native?: {
+                    postMessage: (message: { action: string }) => void;
+                };
+            };
+        };
         __RA2_NATIVE_GAME_RES_CALLBACK__?: (result: {
             success: boolean;
             error?: string;
         }) => void;
+        __RA2_NATIVE_GAME_RES_PROGRESS__?: (progress: NativeGameResourceProgress) => void;
         __RA2_NATIVE_MOD_IMPORT_CALLBACK__?: (result: {
             success: boolean;
             event?: 'progress';
@@ -55,7 +64,26 @@ declare global {
 }
 
 export interface SeedManifest {
+    /** Changes whenever the native importer commits a new copy. */
+    generation?: string;
     files: { path: string; size: number }[];
+}
+
+function isSeedManifest(value: unknown): value is SeedManifest {
+    if (!value || typeof value !== 'object' || !Array.isArray((value as SeedManifest).files)) {
+        return false;
+    }
+    return (value as SeedManifest).files.every((file) => !!file &&
+        typeof file.path === 'string' && file.path.length > 0 &&
+        Number.isSafeInteger(file.size) && file.size >= 0);
+}
+
+export interface NativeGameResourceProgress {
+    phase: "scanning" | "copying";
+    copiedBytes: number;
+    totalBytes: number;
+    copiedFiles: number;
+    totalFiles: number;
 }
 
 const SEED_SENTINEL_FILE = '.ra2-shell-seed-sentinel.json';
@@ -66,13 +94,19 @@ const BUNDLED_GAME_RES_ROOT = '/gameres-bundle';
 interface SeedSentinel {
     version: number;
     fingerprint: string;
+    /** Files owned by the previous shell import, for safe stale-file cleanup. */
+    files?: { path: string; size: number }[];
 }
 
 function canonicalSeedManifest(manifest: SeedManifest): string {
     const files = [...manifest.files]
         .map(({ path, size }) => ({ path, size }))
         .sort((a, b) => a.path.localeCompare(b.path) || a.size - b.size);
-    return JSON.stringify({ version: SEED_SENTINEL_VERSION, files });
+    return JSON.stringify({
+        version: SEED_SENTINEL_VERSION,
+        ...(manifest.generation ? { generation: manifest.generation } : {}),
+        files,
+    });
 }
 
 export async function computeSeedFingerprint(manifest: SeedManifest): Promise<string> {
@@ -91,28 +125,91 @@ export function seedSentinelMatches(currentFingerprint: string | undefined, expe
     return currentFingerprint === expectedFingerprint;
 }
 
-async function readSeedSentinel(root: FileSystemDirectoryHandle): Promise<string | undefined> {
+async function readSeedSentinel(root: FileSystemDirectoryHandle): Promise<SeedSentinel | undefined> {
     try {
         const sentinelFile = await root.getFileHandle(SEED_SENTINEL_FILE);
         const sentinel = JSON.parse(await (await sentinelFile.getFile()).text()) as Partial<SeedSentinel>;
         if (sentinel.version !== SEED_SENTINEL_VERSION || typeof sentinel.fingerprint !== 'string') {
             return undefined;
         }
-        return sentinel.fingerprint;
+        return {
+            version: SEED_SENTINEL_VERSION,
+            fingerprint: sentinel.fingerprint,
+            files: Array.isArray(sentinel.files)
+                ? sentinel.files.filter((file): file is { path: string; size: number } =>
+                    typeof file?.path === 'string' && Number.isFinite(file?.size) && file.size >= 0)
+                : undefined,
+        };
     }
     catch {
         return undefined;
     }
 }
 
-async function writeSeedSentinel(root: FileSystemDirectoryHandle, fingerprint: string): Promise<void> {
+async function writeSeedSentinel(root: FileSystemDirectoryHandle, fingerprint: string, manifest: SeedManifest): Promise<void> {
     const sentinelFile = await root.getFileHandle(SEED_SENTINEL_FILE, { create: true });
     const writable = await sentinelFile.createWritable();
     await writable.write(JSON.stringify({
         version: SEED_SENTINEL_VERSION,
         fingerprint,
+        files: manifest.files,
     } satisfies SeedSentinel));
     await writable.close();
+}
+
+export function seedCanReuseExistingFile(
+    existingSize: number | undefined,
+    expectedSize: number,
+    generationMatches: boolean,
+): boolean {
+    return generationMatches && existingSize === expectedSize;
+}
+
+export function staleSeedPaths(previousFiles: readonly { path: string; size: number }[] | undefined, nextFiles: readonly { path: string; size: number }[]): string[] {
+    if (!previousFiles?.length) return [];
+    const next = new Set(nextFiles.flatMap(({ path }) => {
+        try {
+            return [normalizeGamePath(path)];
+        }
+        catch {
+            return [];
+        }
+    }));
+    const stale = new Map<string, string>();
+    for (const { path } of previousFiles) {
+        try {
+            const normalized = normalizeGamePath(path);
+            if (!next.has(normalized)) {
+                stale.set(normalized, normalized);
+            }
+        }
+        catch {
+            // Never use an invalid previous manifest path for deletion.
+        }
+    }
+    return [...stale.values()].sort((left, right) => left.localeCompare(right));
+}
+
+async function removeSeededFile(root: FileSystemDirectoryHandle, path: string): Promise<void> {
+    const segments = normalizeGamePath(path).split('/');
+    const fileName = segments.pop();
+    if (!fileName) return;
+    let dir = root;
+    for (const segment of segments) {
+        try {
+            dir = await dir.getDirectoryHandle(segment, { create: false });
+        }
+        catch {
+            return;
+        }
+    }
+    try {
+        await dir.removeEntry(fileName);
+    }
+    catch (error) {
+        const name = (error as { name?: unknown } | undefined)?.name;
+        if (name !== 'NotFoundError') throw error;
+    }
 }
 
 async function seedManifestFilesMatch(root: FileSystemDirectoryHandle, manifest: SeedManifest): Promise<boolean> {
@@ -400,12 +497,21 @@ export function canPickGameDirectoryFromShell(): boolean {
     ensureShellMarker();
     return isTauriDesktopShell()
         || (window.__RA2_SHELL__?.platform === 'android'
-            && typeof window.Ra2Android?.pickGameDirectory === 'function');
+            && typeof window.Ra2Android?.pickGameDirectory === 'function')
+        || (window.__RA2_SHELL__?.platform === 'ios'
+            && typeof window.webkit?.messageHandlers?.ra2Native?.postMessage === 'function');
 }
 
-export function pickGameDirectoryFromShell(): Promise<boolean> {
+export function pickGameDirectoryFromShell(
+    onProgress?: (progress: NativeGameResourceProgress) => void,
+): Promise<boolean> {
     if (isTauriDesktopShell()) {
-        return pickTauriGameDirectory();
+        // Rust Result<_, String> rejects the JS promise with a string, not an
+        // Error. The shared setup UI reads error.message; don't hide which
+        // required original files the importer found missing from the player.
+        return pickTauriGameDirectory().catch((reason: unknown) => {
+            throw typeof reason === 'string' ? new Error(reason) : reason;
+        });
     }
     if (!canPickGameDirectoryFromShell())
         return Promise.resolve(false);
@@ -416,6 +522,7 @@ export function pickGameDirectoryFromShell(): Promise<boolean> {
                 return;
             settled = true;
             window.__RA2_NATIVE_GAME_RES_CALLBACK__ = undefined;
+            window.__RA2_NATIVE_GAME_RES_PROGRESS__ = undefined;
             if (result.success)
                 resolve(true);
             else if (result.error)
@@ -424,9 +531,14 @@ export function pickGameDirectoryFromShell(): Promise<boolean> {
                 resolve(false);
         };
         window.__RA2_NATIVE_GAME_RES_CALLBACK__ = finish;
+        window.__RA2_NATIVE_GAME_RES_PROGRESS__ = onProgress;
         try {
-            if (!window.Ra2Android!.pickGameDirectory())
+            if (window.__RA2_SHELL__?.platform === 'ios') {
+                window.webkit!.messageHandlers!.ra2Native!.postMessage({ action: 'pickGameDirectory' });
+            }
+            else if (!window.Ra2Android!.pickGameDirectory()) {
                 finish({ success: false });
+            }
         }
         catch (error) {
             finish({ success: false, error: String(error) });
@@ -445,17 +557,37 @@ export interface NativeModImportResult {
     version: string;
 }
 
+/** Native picker/staging errors already contain a local, actionable reason. */
+export class NativeModImportError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'NativeModImportError';
+    }
+}
+
 interface TauriModImportResult {
     token: string;
     sourceName: string;
     files: { path: string; size: number }[];
 }
 
-function canImportNativeModFromShell(): boolean {
+function getAndroidModImportKinds(): ContentImportKind[] {
     ensureShellMarker();
-    return window.__RA2_SHELL__?.platform === 'android'
-        && (typeof window.Ra2Android?.pickModDirectory === 'function'
-            || typeof window.Ra2Android?.pickModArchives === 'function');
+    if (window.__RA2_SHELL__?.platform !== 'android') return [];
+    const kinds: ContentImportKind[] = [];
+    if (typeof window.Ra2Android?.pickModArchives === 'function') kinds.push('archives');
+    if (typeof window.Ra2Android?.pickModDirectory === 'function') kinds.push('directory');
+    return kinds;
+}
+
+function canImportNativeModFromShell(): boolean {
+    return getAndroidModImportKinds().length > 0;
+}
+
+/** The native controls shown to the player must match the bridges that can
+ * actually open a picker. The ordinary browser retains its archive action. */
+export function getNativeModImportKinds(): ContentImportKind[] {
+    return isTauriDesktopShell() ? ['archives', 'directory'] : getAndroidModImportKinds();
 }
 
 export function canImportModFromShell(): boolean {
@@ -584,7 +716,7 @@ async function pickNativeModSource(
     if (!result.success || !result.token) {
         nativeApi.finishModImport?.();
         if (result.error)
-            throw new Error(result.error);
+            throw new NativeModImportError(result.error);
         return undefined;
     }
 
@@ -603,33 +735,45 @@ async function pickNativeModSource(
     if (!manifestResponse.ok) {
         nativeApi.deleteNativeModImport?.(token);
         nativeApi.finishModImport?.();
-        throw new Error(`Native mod manifest could not be read (${manifestResponse.status})`);
+        throw new NativeModImportError(`Native mod manifest could not be read (${manifestResponse.status})`);
     }
-    let manifest: { files?: NativeModImportFile[]; sourceName?: string };
+    let manifest: { files?: NativeModImportFile[]; sourceName?: string; archiveRootsNormalized?: boolean };
     let files: NativeModImportFile[];
     const originalPathByKey = new Map<string, string>();
     try {
         manifest = await manifestResponse.json() as {
             files?: NativeModImportFile[];
             sourceName?: string;
+            archiveRootsNormalized?: boolean;
         };
-        files = Array.isArray(manifest.files) ? manifest.files : [];
-        if (!files.length) {
+        const manifestFiles = Array.isArray(manifest.files) ? manifest.files : [];
+        if (!manifestFiles.length) {
             throw new Error('The selected mod content contains no readable files');
         }
-        for (const file of files) {
-            const normalizedPath = normalizeGamePath(file.path);
+        const nativePaths = manifestFiles.map(file => normalizeGamePath(file.path));
+        // Native ZIP extraction preserves the authored path names in its
+        // staging directory. Apply the same common-wrapper policy as browser
+        // archive imports while still fetching bytes from the original path.
+        // A selected, already extracted folder remains rooted as chosen.
+        // New Android builds have already normalized each ZIP independently
+        // before overlay. Never strip a second authored path from that tree;
+        // old native bridges retain the single-wrapper fallback.
+        const importPaths = kind === 'archives' && manifest.archiveRootsNormalized !== true
+            ? stripCommonArchiveRoot(nativePaths) : nativePaths;
+        files = manifestFiles.map((file, index) => {
+            const normalizedPath = importPaths[index]!;
             const key = gamePathKey(normalizedPath);
             if (originalPathByKey.has(key)) {
                 throw new Error(`Native mod manifest contains duplicate path: ${file.path}`);
             }
             originalPathByKey.set(key, file.path);
-        }
+            return { ...file, path: normalizedPath };
+        });
     }
     catch (error) {
         nativeApi.deleteNativeModImport?.(token);
         nativeApi.finishModImport?.();
-        throw error;
+        throw new NativeModImportError(error instanceof Error ? error.message : String(error));
     }
     // Keep the temporary native directory until the OPFS import finishes so
     // a killed WebView can be retried from the same handoff.
@@ -648,7 +792,7 @@ async function pickNativeModSource(
                 { cache: 'no-store' },
             );
             if (!response.ok || !response.body) {
-                throw new Error(`Native mod file could not be read (${sourcePath})`);
+                throw new NativeModImportError(`Native mod file could not be read (${sourcePath})`);
             }
             return response.body;
         },
@@ -712,17 +856,19 @@ export async function importModFromShell(
     const provider = getPlatformContentProvider();
     if (!provider)
         return undefined;
-    const source = await (canImportNativeModFromShell()
-        ? (requestedKind === 'archives' && typeof window.Ra2Android?.pickModArchives === 'function'
-            ? provider.pickModArchives({ multiple: true, onProgress })
-            : typeof window.Ra2Android?.pickModDirectory === 'function'
-                ? provider.pickModDirectory(onProgress)
-                : provider.pickModArchives({ multiple: true, onProgress }))
-        : isTauriDesktopShell()
-            ? (requestedKind === 'directory'
-                ? provider.pickModDirectory(onProgress)
-                : provider.pickModArchives({ multiple: true, onProgress }))
-            : provider.pickModArchives({ multiple: true, onProgress }));
+    const androidKinds = getAndroidModImportKinds();
+    // Keep the legacy auto preference for callers outside the Mods menu;
+    // an explicit ZIP or folder action must never launch a different picker.
+    const autoKind = androidKinds.includes('directory') ? 'directory' : 'archives';
+    const kind = requestedKind === 'auto' ? autoKind : requestedKind;
+    if (androidKinds.length && !androidKinds.includes(kind)) {
+        throw new Error(kind === 'archives'
+            ? 'ZIP archive selection is unavailable in this Android shell.'
+            : 'Folder selection is unavailable in this Android shell.');
+    }
+    const source = await (kind === 'directory'
+        ? provider.pickModDirectory(onProgress)
+        : provider.pickModArchives({ multiple: true, onProgress }));
     if (!source) {
         window.Ra2Android?.finishModImport?.();
         return undefined;
@@ -900,6 +1046,21 @@ export async function seedGameResFromShell(): Promise<void> {
     for (const candidate of seedRoots) {
         const probe = await fetch(`${candidate}/manifest.json`, { cache: 'no-store' });
         if (probe.ok) {
+            let manifest: unknown;
+            try {
+                manifest = await probe.json();
+            }
+            catch {
+                // Development servers and static hosts can answer an unknown
+                // path with their HTML app shell (status 200). That is not a
+                // game-resource mount; keep checking the bundled/native roots.
+                console.info(`[nativeShell] Ignoring non-JSON game-resource manifest at ${candidate}`);
+                continue;
+            }
+            if (!isSeedManifest(manifest)) {
+                console.info(`[nativeShell] Ignoring invalid game-resource manifest at ${candidate}`);
+                continue;
+            }
             seedRoot = candidate;
             break;
         }
@@ -954,6 +1115,26 @@ function createSeedOverlay(): { setText: (text: string) => void; remove: () => v
     };
 }
 
+export async function copyVerifiedSeedBody(
+    body: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, path: string, size: number,
+    onBytes?: (received: number) => void,
+): Promise<void> {
+    // OPFS commits the replacement on close. Throw in the stream before
+    // close so pipeTo aborts the write on both overlong and short bodies,
+    // preserving a previously valid file even on a misleading HTTP 200.
+    let received = 0;
+    const checkSize = () => new Error(`Incorrect size for native game resource "${path}": expected ${size} bytes, received ${received}`);
+    await body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            received += chunk.byteLength;
+            if (received > size) throw checkSize();
+            controller.enqueue(chunk);
+            onBytes?.(received);
+        },
+        flush() { if (received !== size) throw checkSize(); },
+    })).pipeTo(writable);
+}
+
 async function runSeed(seedRoot: string, onProgress: (text: string) => void): Promise<number> {
     const manifestResponse = await fetch(`${seedRoot}/manifest.json`, { cache: 'no-store' });
     if (!manifestResponse.ok) {
@@ -966,7 +1147,10 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
         }
         throw new Error(`Shell seed manifest missing (${manifestResponse.status})`);
     }
-    const manifest: SeedManifest = await manifestResponse.json();
+    const manifest: unknown = await manifestResponse.json();
+    if (!isSeedManifest(manifest)) {
+        throw new Error(`Shell game-resource manifest at ${seedRoot} is invalid`);
+    }
     const fingerprint = await computeSeedFingerprint(manifest);
     const manifestPaths = new Set(manifest.files.map((file) => {
         try {
@@ -990,14 +1174,31 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
     const totalBytes = manifest.files.reduce((sum, f) => sum + f.size, 0);
     let copiedBytes = 0;
     let wroteFiles = 0;
+    let lastProgress = -Infinity;
+    const showProgress = (bytes: number, force = false) => {
+        const now = performance.now();
+        if (force || now - lastProgress >= 250) {
+            lastProgress = now;
+            onProgress(`Preparing game files... ${(bytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`);
+        }
+    };
     if (typeof navigator.storage?.getDirectory !== 'function') {
         throw new Error('Native shell requires Origin Private File System support to seed game resources');
     }
     const root = await navigator.storage.getDirectory();
-    const currentFingerprint = await readSeedSentinel(root);
-    if (seedSentinelMatches(currentFingerprint, fingerprint) && await seedManifestFilesMatch(root, manifest)) {
+    const previousSentinel = await readSeedSentinel(root);
+    const generationMatches = seedSentinelMatches(previousSentinel?.fingerprint, fingerprint);
+    if (generationMatches && await seedManifestFilesMatch(root, manifest)) {
         console.info('[nativeShell] Game-resource bundle is already seeded; skipping resource copy');
         return 0;
+    }
+    // A replacement generation may overwrite several files before a later
+    // stream fails. The old ready fingerprint must not accept that mixed
+    // tree by size alone if the user restores the previous folder. Keep
+    // prior ownership metadata for stale-file cleanup; publish the new ready
+    // fingerprint only after the entire manifest has copied successfully.
+    if (previousSentinel && !generationMatches && previousSentinel.fingerprint !== 'pending') {
+        await writeSeedSentinel(root, 'pending', { files: previousSentinel.files ?? [] });
     }
     for (const file of manifest.files) {
         let normalizedPath: string;
@@ -1017,11 +1218,15 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
             .getFileHandle(fileName)
             .then((h) => h.getFile())
             .catch(() => undefined);
-        if (existing && existing.size === file.size) {
+        if (seedCanReuseExistingFile(existing?.size, file.size, generationMatches)) {
             copiedBytes += file.size;
             continue;
         }
-        const response = await fetch(`${seedRoot}/${normalizedPath}`);
+        // URL syntax in a legal filename (#, %, ?, etc.) must not change
+        // which file the native resource mount receives.
+        if (!wroteFiles) showProgress(copiedBytes, true);
+        const encodedPath = normalizedPath.split('/').map(encodeURIComponent).join('/');
+        const response = await fetch(`${seedRoot}/${encodedPath}`, { cache: 'no-store' });
         if (!response.ok) {
             throw new Error(`Failed to fetch native game resource "${normalizedPath}" (${response.status})`);
         }
@@ -1029,20 +1234,21 @@ async function runSeed(seedRoot: string, onProgress: (text: string) => void): Pr
             throw new Error(`Native game resource "${normalizedPath}" returned an empty response body`);
         }
         const handle = await dir.getFileHandle(fileName, { create: true });
-        const writable = await handle.createWritable();
-        await response.body!.pipeTo(writable);
+        await copyVerifiedSeedBody(response.body, await handle.createWritable(), normalizedPath, file.size,
+            received => showProgress(copiedBytes + received));
         copiedBytes += file.size;
         wroteFiles++;
-        onProgress(
-            `Preparing game files... ${(copiedBytes / 1048576).toFixed(0)} / ${(totalBytes / 1048576).toFixed(0)} MB`,
-        );
+        showProgress(copiedBytes, copiedBytes === totalBytes);
     }
     if (missingRequiredFiles.length === 0) {
         const config = String(GameResSource.Local);
         localStorage.setItem(StorageKey.GameRes, config);
     }
+    for (const stalePath of staleSeedPaths(previousSentinel?.files, manifest.files)) {
+        await removeSeededFile(root, stalePath);
+    }
     try {
-        await writeSeedSentinel(root, fingerprint);
+        await writeSeedSentinel(root, fingerprint, manifest);
     }
     catch (error) {
         // The sentinel only avoids future validation walks. A metadata write

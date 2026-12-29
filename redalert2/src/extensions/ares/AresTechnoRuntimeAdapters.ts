@@ -28,6 +28,18 @@ export interface AresPoweredByProviderLike {
     typeId?: string;
     name?: string;
     rules?: { id?: string; name?: string };
+    isBuilding?: () => boolean;
+    isSpawned?: boolean | (() => boolean);
+    isDestroyed?: boolean;
+    isCrashing?: boolean;
+    isDisposed?: boolean;
+    isAlive?: boolean | (() => boolean);
+    health?: number;
+    healthTrait?: { health?: number };
+    buildStatus?: boolean | number | string;
+    operational?: boolean | (() => boolean);
+    isOperational?: () => boolean;
+    isReady?: () => boolean;
     isWarpedOut?: boolean | (() => boolean);
     underEMP?: boolean | (() => boolean);
     operated?: boolean | (() => boolean);
@@ -68,16 +80,14 @@ function passengerMode(passenger: AresIfvPassengerLike | undefined): number {
 /**
  * Resolves the weapon/turret decision for an IFV and its first passenger.
  * Ares uses the first passenger only; WeaponX is 1-based while IFVMode is
- * 0-based, so IFVMode=4 selects Weapon5.
+ * 0-based, so IFVMode=4 selects Weapon5. With no gunner the host
+ * returns to the same ordinary slot (Weapon1) used by its base armament.
  */
 export function resolveAresIfvDecision(
     hostRules: AresIfvModeRules,
     passengers: readonly AresIfvPassengerLike[] = [],
-): AresIfvDecision | undefined {
-    const passenger = passengers[0];
-    if (!passenger) return undefined;
-
-    const mode = passengerMode(passenger);
+): AresIfvDecision {
+    const mode = passengerMode(passengers[0]);
     const weaponNumber = mode + 1;
     const uiName = hostRules.weaponUiNames.get(weaponNumber);
     return {
@@ -101,6 +111,34 @@ export function matchesAresPoweredByProvider(
     const providerId = normalizeId(getAresPoweredByProviderId(provider));
     if (!providerId) return false;
     return rules.providers.some(expected => normalizeId(expected) === providerId);
+}
+
+function isOperationalBuilding(provider: AresPoweredByProviderLike): boolean {
+    if (provider.isBuilding?.() !== true || readBoolean(provider.isSpawned) !== true) {
+        return false;
+    }
+    if (provider.isDestroyed === true || provider.isCrashing === true || provider.isDisposed === true ||
+        readBoolean(provider.isAlive) === false) {
+        return false;
+    }
+    const health = provider.healthTrait?.health ?? provider.health;
+    if (typeof health === "number" && health <= 0) {
+        return false;
+    }
+    const operational = readBoolean(provider.operational) ??
+        readBoolean(provider.isOperational ? () => provider.isOperational!() : undefined);
+    if (operational === false) {
+        return false;
+    }
+    const ready = readBoolean(provider.isReady ? () => provider.isReady!() : undefined) ??
+        (typeof provider.buildStatus === "boolean"
+            ? provider.buildStatus
+            : provider.buildStatus === 1 ||
+                (typeof provider.buildStatus === "string" && provider.buildStatus.toLocaleLowerCase("en-US") === "ready"));
+    if (ready !== undefined) {
+        return ready;
+    }
+    return operational === true;
 }
 
 function isWarpedOut(provider: AresPoweredByProviderLike): boolean {
@@ -130,16 +168,12 @@ function isPowerOnline(provider: AresPoweredByProviderLike): boolean {
     return readBoolean(provider.powerOnline) ??
         readBoolean(provider.poweredTrait?.isPoweredOn
             ? () => provider.poweredTrait!.isPoweredOn!()
-            : undefined) ?? false;
+            : undefined) ?? true;
 }
 
-/**
- * Applies Antares' provider eligibility gates without mutating provider or
- * player state. Missing power state is offline by default; missing operator
- * state is operated, matching objects with no operator restriction.
- */
 export function isAresPoweredByProviderOnline(provider: AresPoweredByProviderLike): boolean {
-    return !isWarpedOut(provider) &&
+    return isOperationalBuilding(provider) &&
+        !isWarpedOut(provider) &&
         !isUnderEmp(provider) &&
         isOperated(provider) &&
         isPowerOnline(provider);
@@ -151,20 +185,27 @@ export function isAresPoweredByProviderOnline(provider: AresPoweredByProviderLik
  */
 export function resolveAresPoweredByDecision(
     rules: AresPoweredByRules,
-    providers: readonly AresPoweredByProviderLike[] = [],
+    providers: Iterable<AresPoweredByProviderLike> = [],
 ): AresPoweredByDecision {
-    const matchingProviders = providers.filter(provider => matchesAresPoweredByProvider(rules, provider));
-    const onlineProvider = matchingProviders.find(isAresPoweredByProviderOnline);
+    let matchingProviderCount = 0;
+    let onlineProvider: AresPoweredByProviderLike | undefined;
+    for (const provider of providers) {
+        if (!matchesAresPoweredByProvider(rules, provider)) continue;
+        matchingProviderCount++;
+        if (onlineProvider === undefined && isAresPoweredByProviderOnline(provider)) {
+            onlineProvider = provider;
+        }
+    }
     return {
         powered: onlineProvider !== undefined,
-        matchingProviderCount: matchingProviders.length,
+        matchingProviderCount,
         ...(onlineProvider === undefined ? {} : { onlineProvider }),
     };
 }
 
 export function isAresPoweredBySatisfied(
     rules: AresPoweredByRules,
-    providers: readonly AresPoweredByProviderLike[] = [],
+    providers: Iterable<AresPoweredByProviderLike> = [],
 ): boolean {
     return resolveAresPoweredByDecision(rules, providers).powered;
 }

@@ -4,9 +4,26 @@ This repository is a derivative work. Everything below is vendored, bundled, or
 incorporated, with its licence and copyright as published by its author. Where a
 component declares no licence, that is stated plainly rather than guessed at.
 
-Modifications by this project are dated **2 August 2026** and are isolated to
-the commits after `c43e987`; reproduce the exact set with
-`git diff c43e987 HEAD --stat`.
+Modifications by this project are dated **2 August 2026**. The historical
+comparison point `c43e987b6054eb7a8a34e251fae9b64601c68cfd` is from the earlier
+upstream repository [ammaarreshi/RedAlert2-Mac-iOS-iPad](https://github.com/ammaarreshi/RedAlert2-Mac-iOS-iPad),
+not from this repository. Do not run `git diff c43e987 HEAD` here and assume it
+identifies the provenance.
+
+To reproduce a cross-repository tree comparison, use a temporary checkout:
+
+```sh
+UPSTREAM_DIR="$(mktemp -d)"
+git clone --no-checkout https://github.com/ammaarreshi/RedAlert2-Mac-iOS-iPad.git "$UPSTREAM_DIR/source"
+git -C "$UPSTREAM_DIR/source" fetch --no-tags origin c43e987b6054eb7a8a34e251fae9b64601c68cfd
+git -C "$UPSTREAM_DIR/source" archive c43e987b6054eb7a8a34e251fae9b64601c68cfd | tar -x -C "$UPSTREAM_DIR"
+git diff --no-index --stat "$UPSTREAM_DIR" . || test "$?" -eq 1
+```
+
+The final command returns status 1 when the trees differ; that difference is
+the reportable comparison, not a same-repository commit range. This procedure
+does not alter this repository's history and does not resolve the licensing or
+provenance uncertainty described below.
 
 ## Application identity
 
@@ -18,7 +35,7 @@ Chrono Divide, RA2WEB, or Mental Omega, and those references do not imply
 endorsement or permission to use their names, code, artwork, audio, or game
 content.
 
-No game archives are distributed. The identity change reduces avoidable brand
+The repository is intended not to distribute game archives. The identity change reduces avoidable brand
 confusion but is not a copyright or trademark clearance for the code or assets
 listed below; their licenses and provenance still require review.
 
@@ -44,11 +61,17 @@ comes down.
 
 Derived from [Supalosa's Chrono Divide bot](https://github.com/Supalosa/supalosa-chronodivide-bot).
 
-**No licence is declared.** The repository contains no LICENSE file and both
-package manifests declare `"license": "UNLICENSED"`. The README invites forks,
-which signals intent but is not a grant. Used here pending an explicit licence.
+**MIT licence**, as published by the upstream author. The upstream
+repository added an MIT `LICENSE` file on 4 December 2026, granting
+copyright to "Supalosa and contributors" and permitting use, modification
+and redistribution. The grant covers the upstream project's own software
+and documentation; it excludes third-party material, which stays with its
+own rights holders, and it explicitly excludes the game archive and map
+files in the upstream driver data directory. Nothing from that directory is
+present in this tree.
 
 Upstream contributed 7,367 lines; roughly 4,400 lines in this tree are new.
+The MIT notice is reproduced in `redalert2/src/game/ai/thirdpartbot/LICENSE`.
 
 ## 7-Zip WebAssembly build — `redalert2/public/7zz.wasm`
 
@@ -88,12 +111,14 @@ Copyright © CubicleSoft. Dual-licensed **MIT or LGPL**.
 
 ## Game content
 
-**None is distributed here.** `scripts/setup.sh` reads exclusively from a copy
+Retail archives are not intended to be tracked here. `scripts/setup.sh` reads from a copy
 of Red Alert 2 + Yuri's Revenge that you already own
 ([Steam](https://store.steampowered.com/app/2229850/)).
 
 The repository does not track or ship a retail or engine resource archive.
-Small engine-owned overrides and UI assets are kept as loose files under
+Locally extracted CSF tables in `redalert2/public/` are gitignored but can be
+copied into Vite and native build artifacts. Inspect artifacts and resolve rights
+before distribution. Small overrides and UI assets are kept as loose files under
 `redalert2/public/res/`; the game-resource importer mounts archives only after
 the player supplies them from a legally-owned installation.
 

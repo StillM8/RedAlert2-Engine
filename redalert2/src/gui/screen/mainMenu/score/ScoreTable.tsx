@@ -3,6 +3,7 @@ import classnames from "classnames";
 import { aiUiNames } from "@/game/gameopts/constants";
 import { CountryIcon } from "@/gui/component/CountryIcon";
 import { RankIndicator } from "@/gui/screen/mainMenu/lobby/component/RankIndicator";
+import { Image } from "@/gui/component/Image";
 import { WolGameReportResult } from "@/network/WolGameReport";
 import { formatTimeDuration } from "@/util/format";
 interface ScoreTableProps {
@@ -12,8 +13,12 @@ interface ScoreTableProps {
     localPlayer: any;
     gameReport?: any;
     strings: any;
+    scoreBars?: string[];
+    aborted?: boolean;
+    /** Only an explicit, authored campaign result, not a guess from remaining units. */
+    campaignVictory?: boolean;
 }
-export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tournament, localPlayer, gameReport, strings, }) => {
+export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tournament, localPlayer, gameReport, strings, scoreBars, aborted = false, campaignVictory, }) => {
     const players = game
         .getNonNeutralPlayers()
         .filter((player: any) => !player.isObserver || player.defeated)
@@ -21,7 +26,11 @@ export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tour
     const showReport = tournament && gameReport;
     const localPlayerReport = gameReport?.players.find((player: any) => player.name.toLowerCase() === localPlayer.name.toLowerCase());
     let resultType = localPlayerReport?.resultType;
-    if (resultType === undefined) {
+    const abandoned = singlePlayer && aborted;
+    if (!abandoned && resultType === undefined && singlePlayer && campaignVictory !== undefined) {
+        resultType = campaignVictory ? WolGameReportResult.Win : WolGameReportResult.Loss;
+    }
+    if (!abandoned && resultType === undefined) {
         if (game.stalemateDetectTrait?.isStale() &&
             game.stalemateDetectTrait.getCountdownTicks() === 0) {
             resultType = WolGameReportResult.Draw;
@@ -37,8 +46,18 @@ export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tour
             resultType = WolGameReportResult.Win;
         }
     }
-    return React.createElement("div", { className: "score-wrapper" }, (resultType || !singlePlayer) &&
-        React.createElement("div", { className: "score-title" }, React.createElement("div", { className: "game-result" }, resultType === WolGameReportResult.Win
+    const scoreBarLayer = !singlePlayer && scoreBars?.length
+        ? React.createElement("div", { className: "ares-score-bars", "aria-hidden": true }, scoreBars.map((filename, index) => React.createElement("div", {
+            className: "ares-score-bar",
+            key: filename,
+            style: { top: 56 + index * 36 },
+        }, React.createElement(Image, { src: filename }))))
+        : null;
+    const children: any[] = [
+        (abandoned || resultType !== undefined || !singlePlayer) &&
+            React.createElement("div", { className: "score-title" }, React.createElement("div", { className: "game-result" }, abandoned
+            ? strings.get("gui:gameresultaborted")
+            : resultType === WolGameReportResult.Win
             ? strings.get("gui:gameresultvictory")
             : resultType === WolGameReportResult.Draw
                 ? strings.get("gui:gameresultdraw")
@@ -83,5 +102,10 @@ export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tour
                     },
                     strings: strings,
                 })));
-    })))));
+    })) )),
+    ];
+    if (scoreBarLayer) {
+        children.unshift(scoreBarLayer);
+    }
+    return React.createElement("div", { className: "score-wrapper" }, ...children);
 };

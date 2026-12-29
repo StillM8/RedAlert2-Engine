@@ -17,6 +17,13 @@ import { LocomotorType } from "@/game/type/LocomotorType";
 import { HoverBobTrait } from "@/game/gameobject/trait/HoverBobTrait";
 import { CrateBonuses } from "@/game/gameobject/unit/CrateBonuses";
 import { TilterTrait } from "@/game/gameobject/trait/TilterTrait";
+import { AresPassengerTurretTrait } from "@/game/gameobject/trait/AresPassengerTurretTrait";
+import { getAresPassengerRules } from "@/extensions/ares/AresPassengers";
+import { AresInitialPayloadTrait } from "@/game/gameobject/trait/AresInitialPayloadTrait";
+import {
+    getAresSurvivorPilotCount,
+    isAresSurvivorRuntimeEnabled,
+} from "@/extensions/ares/AresSurvivors";
 export const ROCKING_TICKS = 34;
 interface RockingState {
     ticksLeft: number;
@@ -39,6 +46,10 @@ interface VehicleRules {
     landable: boolean;
     parasiteable: boolean;
     locomotor: LocomotorType;
+    aresChronoPrison?: {
+        passengerTurret: boolean;
+    };
+    turretCount?: number;
 }
 interface GameRules {
     general: {
@@ -82,8 +93,12 @@ export class Vehicle extends Techno {
             vehicle.crashableTrait = new CrashableTrait(vehicle);
             vehicle.traits.add(vehicle.crashableTrait);
         }
-        if (rules.crewed) {
-            vehicle.crewedTrait = new CrewedTrait();
+        const aresSurvivorsEnabled = isAresSurvivorRuntimeEnabled(rules);
+        // Under Ares, PilotCount can opt a vehicle into pilot spawning even
+        // when Crewed=no. Outside Ares, retain the original Crewed-only trait.
+        if (rules.crewed ||
+            (aresSurvivorsEnabled && getAresSurvivorPilotCount({ rules }) > 0)) {
+            vehicle.crewedTrait = new CrewedTrait(aresSurvivorsEnabled);
             vehicle.traits.add(vehicle.crewedTrait);
         }
         if (rules.harvester) {
@@ -94,13 +109,20 @@ export class Vehicle extends Techno {
             vehicle.transportTrait = new TransportTrait(vehicle);
             vehicle.traits.add(vehicle.transportTrait);
             if (rules.gunner) {
-                vehicle.gunnerTrait = new GunnerTrait();
+                vehicle.gunnerTrait = new GunnerTrait(vehicle);
                 vehicle.traits.add(vehicle.gunnerTrait);
             }
             if (rules.openTopped) {
                 vehicle.openToppedTrait = new OpenToppedTrait();
                 vehicle.traits.add(vehicle.openToppedTrait);
             }
+            if (rules.aresChronoPrison?.passengerTurret) {
+                vehicle.traits.add(new AresPassengerTurretTrait());
+            }
+        }
+        const passengerRules = getAresPassengerRules(rules as any);
+        if (passengerRules?.initialPayloadTypes.length && vehicle.transportTrait) {
+            vehicle.traits.add(new AresInitialPayloadTrait());
         }
         if (rules.turret) {
             vehicle.turretTrait = new TurretTrait();
@@ -120,7 +142,7 @@ export class Vehicle extends Techno {
         if (rules.locomotor === LocomotorType.Hover) {
             vehicle.traits.add(new HoverBobTrait());
         }
-        if ([LocomotorType.Vehicle, LocomotorType.Chrono].includes(rules.locomotor) &&
+        if ([LocomotorType.Vehicle, LocomotorType.Chrono, LocomotorType.Tunnel].includes(rules.locomotor) &&
             terrain.isVoxel) {
             vehicle.tilterTrait = new TilterTrait();
             vehicle.traits.add(vehicle.tilterTrait);

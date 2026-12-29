@@ -2,6 +2,10 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { GameMenuController } from '@/gui/screen/game/gameMenu/GameMenuController';
 import { ScreenType } from '@/gui/screen/game/gameMenu/ScreenType';
 import { EventDispatcher } from '@/util/event';
+import { Engine } from '@/engine/Engine';
+import { CampaignCatalogService } from '@/campaign/CampaignService';
+import { resolveCampaignGeneralBriefing } from '@/campaign/CampaignLoadingBriefing';
+import type { CampaignMissionDefinition } from '@/campaign/CampaignTypes';
 export class GameMenu {
     private _onOpen = new EventDispatcher<GameMenu, void>();
     private _onQuit = new EventDispatcher<GameMenu, void>();
@@ -12,6 +16,7 @@ export class GameMenu {
     private _onSendMessage = new EventDispatcher<GameMenu, any>();
     private disposables = new CompositeDisposable();
     private controller?: GameMenuController;
+    private briefingMissionCache?: {scenario: string; mission?: CampaignMissionDefinition};
     get onOpen() {
         return this._onOpen.asEvent();
     }
@@ -47,7 +52,16 @@ export class GameMenu {
         if (!this.controller)
             return;
         this._onOpen.dispatch(this);
+        const missionBriefing = this.screens.has(ScreenType.MissionBriefing)
+            ? resolveCampaignGeneralBriefing(this.game, this.localPlayer, this.isSinglePlayer,
+                scenario => this.getBriefingMission(scenario))
+            : undefined;
         this.controller.goToScreen(ScreenType.Home, {
+            missionBriefing: missionBriefing === undefined ? undefined : {
+                mapTitle: this.game.gameOpts.mapTitle || this.game.gameOpts.mapName,
+                mapName: this.game.gameOpts.mapName,
+                text: missionBriefing,
+            },
             observeAllowed: !(this.isTournament ||
                 this.isSinglePlayer ||
                 this.localPlayer === undefined ||
@@ -73,6 +87,13 @@ export class GameMenu {
                 }
                 : undefined
         });
+    }
+    private getBriefingMission(scenario: string): CampaignMissionDefinition | undefined {
+        // The selected content is fixed for this live GameMenu instance.
+        // Reopening pause must not repeatedly parse every active CSF table.
+        if (this.briefingMissionCache?.scenario !== scenario)
+            this.briefingMissionCache = {scenario, mission: new CampaignCatalogService(Engine.vfs, Engine.getActiveProfile()).getGeneralMission(scenario)};
+        return this.briefingMissionCache.mission;
     }
     close(): void {
         if (!this.controller)

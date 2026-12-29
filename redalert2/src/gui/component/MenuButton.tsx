@@ -23,7 +23,9 @@ export class MenuButton extends React.Component<MenuButtonProps> {
         if (!buttonConfig) {
             return null;
         }
-        return React.createElement("div", {
+        return React.createElement("button", {
+            type: "button",
+            disabled: Boolean(buttonConfig.disabled),
             className: this.getClassName(buttonConfig),
             style: this.getStyle(),
             onMouseDown: (event) => this.onMouseDown(event),

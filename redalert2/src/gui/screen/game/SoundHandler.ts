@@ -1,5 +1,6 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventType } from '@/game/event/EventType';
+import { BuildStatus } from '@/game/gameobject/BuildStatus';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { SoundControl } from '@/engine/sound/SoundSpecs';
@@ -8,9 +9,17 @@ import { Coords } from '@/game/Coords';
 import { PowerupType } from '@/game/type/PowerupType';
 import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 import { RadarEventType } from '@/game/rules/general/RadarRules';
+import { OrderType } from '@/game/order/OrderType';
+import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { QueueType, QueueStatus } from '@/game/player/production/ProductionQueue';
+import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
 import { getAvailableBuildingSuperWeapon } from '@/game/gameobject/trait/SuperWeaponTrait';
+import {
+    resolveAresSuperWeaponMessageColor,
+    resolveAresSuperWeaponEva,
+    resolveAresSuperWeaponMessage,
+} from '@/extensions/ares/AresSuperWeaponPresentation';
 
 const detectedSuperWeaponEvaByType = new Map([
     [SuperWeaponType.MultiMissile, 'EVA_NuclearSiloDetected'],
@@ -112,7 +121,8 @@ export class SoundHandler {
             case EventType.UnitDeployUndeploy:
                 const isUndeploy = event.deployType === 'undeploy';
                 const unit = event.unit;
-                const deploySound = isUndeploy ? unit.rules.undeploySound : unit.rules.deploySound;
+                const deploySound = event.soundOverride !== undefined ? event.soundOverride :
+                    (isUndeploy ? unit.rules.undeploySound : unit.rules.deploySound);
                 if (deploySound) {
                     this.worldSound.playEffect(deploySound, unit, unit.owner);
                 }
@@ -120,8 +130,67 @@ export class SoundHandler {
             case EventType.WeaponFire:
                 this.handleWeaponFireSound(event);
                 break;
+            case EventType.AresIvanBombAttach:
+                this.handleAresIvanBombAttachSound(event);
+                break;
+            case EventType.PrismSupportBeam:
+                this.handlePrismSupportBeamSound(event);
+                break;
+            case EventType.AresBountyAward:
+                this.handleAresBountyAwardEvent(event);
+                break;
+            case EventType.AresSilosNeeded:
+                this.handleAresSilosNeededMessage(event);
+                break;
+            case EventType.TriggerText: {
+                // Phobos action 503 formats an integer, not a CSF label named "0" or "-1".
+                if (typeof event.integerValue === "number" && Number.isInteger(event.integerValue) &&
+                    event.integerValue >= -2147483648 && event.integerValue <= 2147483647) {
+                    this.messageList.addSystemMessage(String(event.integerValue), this.player ?? "grey");
+                    break;
+                }
+                // Scenario action 11 names a CSF entry. Use the active profile's translations.
+                const label = typeof event.label === "string" ? event.label.trim() : "";
+                if (label) this.messageList.addSystemMessage(this.strings.get(label), this.player ?? "grey");
+                break;
+            }
+            case EventType.TriggerEva:
+                // Trigger/script "play speech" actions (including Ares
+                // restored triggers) reference an EVA dialog name; route it
+                // through the side-appropriate EVA voice table.
+                // Owner-scoped events are presentation for that player's HUD
+                // only; every lockstep client simulates the same event stream.
+                if (event.soundId && (event.owner === undefined || event.owner === this.player)) {
+                    const soundIds: readonly string[] = event.soundIds ?? [event.soundId];
+                    if (soundIds.length > 1) {
+                        this.eva.playSequence(soundIds, event.queue);
+                    }
+                    else {
+                        this.eva.play(event.soundId, event.queue);
+                    }
+                }
+                break;
+            case EventType.TriggerSoundFx:
+                if (event.soundId && event.tile) {
+                    this.worldSound.playEffect(
+                        event.soundId,
+                        Coords.tile3dToWorld(event.tile.rx, event.tile.ry, event.tile.z ?? 0),
+                    );
+                }
+                break;
             case EventType.InflictDamage:
                 this.handleDamageSound(event);
+                break;
+            case EventType.NpatchMindCleared: {
+                const sound = this.game.rules.audioVisual.mindClearedSound;
+                if (sound && this.game.rules.npatchEdition === "extended-169" && this.player && !this.player.isObserver &&
+                    (event.controllerOwner === this.player || event.subjectOwner === this.player)) {
+                    this.sound.play(sound, ChannelType.Effect);
+                }
+                break;
+            }
+            case EventType.ObjectCloakChange:
+                this.handleObjectCloakChangeSound(event);
                 break;
             case EventType.RadarEvent:
                 this.handleRadarEventSound(event);
@@ -131,6 +200,12 @@ export class SoundHandler {
                 break;
             case EventType.SuperWeaponActivate:
                 this.handleSuperWeaponActivateSound(event);
+                break;
+            case EventType.AresSuperWeaponEffect:
+                this.handleAresSuperWeaponEffectSound(event);
+                break;
+            case EventType.AresSuperWeaponMessage:
+                this.handleAresSuperWeaponMessageEvent(event);
                 break;
             case EventType.LightningStormManifest:
                 this.handleLightningStormManifestSound(event);
@@ -145,6 +220,23 @@ export class SoundHandler {
                     destroyedLoop.handle.stop();
                     this.weaponLoopHandles.delete(event.target);
                 }
+                break;
+            case EventType.BuildStatusChange:
+                // #169 B73: begin retiring the firing report when the cannon
+                // enters pack-down, not at eventual removal or the next
+                // presentation timer. Only its own active loop is affected.
+                if (this.game.rules?.npatchEdition === "extended-169" &&
+                    event.status === BuildStatus.BuildDown &&
+                    event.target?.isBuilding?.() && event.target.rules?.isGattling) {
+                    const loop = this.weaponLoopHandles.get(event.target);
+                    if (loop) {
+                        loop.handle.stop();
+                        this.weaponLoopHandles.delete(event.target);
+                    }
+                }
+                break;
+            case EventType.ObjectSell:
+                this.handlePhobosObjectSellSound(event);
                 break;
             case EventType.ObjectSpawn:
                 this.handleObjectSpawnSound(event);
@@ -162,9 +254,14 @@ export class SoundHandler {
                 this.handleCratePickupSound(event);
                 break;
             case EventType.FactoryProduceUnit:
+                if (this.handlePhobosCreatedVoice(event)) break;
+                this.handleNpatchCloningSound(event);
                 if (event.unit?.owner === this.player) {
                     this.eva.play('EVA_UnitReady');
                 }
+                break;
+            case EventType.BuildingCapture:
+                this.handleBuildingCaptureEvent(event);
                 break;
             case EventType.PowerLow:
                 if (event.target === this.player) {
@@ -248,6 +345,80 @@ export class SoundHandler {
             this.weaponLoopHandles.set(gameObject, { handle, soundName });
         }
     }
+    /**
+     * Antares `Message.Capture` and `LostEvaEvent`: when a building changes
+     * hands, the losing side hears the authored EVA event and the capturing
+     * side sees the authored message.
+     *
+     * Antares plays the EVA for the house that lost the building and prints
+     * the capture message for the house that took it.
+     */
+    private handleBuildingCaptureEvent(event: any): void {
+        const building = event?.target;
+        if (!building?.isBuilding?.()) {
+            return;
+        }
+        const newOwner = building.owner;
+        const oldOwner = event?.oldOwner;
+        const rules = building.rules?.aresBuilding;
+        if (!rules) {
+            return;
+        }
+        if (oldOwner && oldOwner === this.player) {
+            if (rules.lostEvaEvent) {
+                this.eva.play(rules.lostEvaEvent);
+            }
+            if (rules.messageLost) {
+                this.messageList.addSystemMessage(rules.messageLost, this.player);
+            }
+        }
+        if (newOwner && newOwner === this.player) {
+            if (rules.messageCapture) {
+                this.messageList.addSystemMessage(rules.messageCapture, this.player);
+            }
+        }
+    }
+    private handleAresBountyAwardEvent(event: any): void {
+        // Ares Bounty.Display surfaces the signed credit award as a combat
+        // message. Retail shows floating text at the victim; the shared HUD
+        // message channel is this engine's equivalent presentation path.
+        // Awards keep the killer's house color, matching the shared-world
+        // presentation of superweapon messages.
+        const amount = event.amount as number;
+        if (!amount) return;
+        const killerColor: string | { color: { asHexString(): string } } =
+            event.player?.color ?? event.player ?? 'grey';
+        const label = amount > 0 ? 'TXT_BOUNTY_RECEIVED' : 'TXT_BOUNTY_LOST';
+        const text = this.strings.has?.(label)
+            ? this.strings.get(label, String(Math.abs(amount)))
+            : `${amount > 0 ? '+' : ''}${amount}`;
+        this.messageList.addSystemMessage(text, killerColor);
+    }
+    /**
+     * Antares `Message.SilosNeeded`.
+     *
+     * The house is told about its missing Silo through the shared HUD
+     * message channel and the standard EVA line.
+     */
+    private handleAresSilosNeededMessage(event: any): void {
+        if (event.owner !== this.player) return;
+        if (event.message) {
+            this.messageList.addSystemMessage(event.message, this.player ?? 'grey');
+        }
+        this.eva.play('EVA_SilosNeeded');
+    }
+    private handleAresIvanBombAttachSound(event: any): void {        if (!event.soundName || !event.target?.position?.worldPosition) return;
+        this.worldSound.playEffect(
+            event.soundName,
+            event.target.position.worldPosition,
+            event.player,
+        );
+    }
+    private handlePrismSupportBeamSound(event: any): void {
+        const soundName = event.profile?.report?.[0];
+        if (!soundName || !event.source?.position?.worldPosition) return;
+        this.worldSound.playEffect(soundName, event.source, event.source.owner);
+    }
     /** Stop looping weapon reports whose shooter is gone or disengaged. */
     private updateWeaponLoops(): void {
         for (const [gameObject, loop] of this.weaponLoopHandles) {
@@ -273,16 +444,42 @@ export class SoundHandler {
     }
     private handleDamageSound(event: any): void {
         if (event.target.isBuilding() && !event.target.wallTrait) {
-            const damagePercent = (event.damageHitPoints / event.target.healthTrait.maxHitPoints) * 100;
             const rules = this.game.rules.audioVisual;
             const redThreshold = 100 * rules.conditionRed;
             const yellowThreshold = 100 * rules.conditionYellow;
-            const health = event.target.healthTrait.health;
-            if ((health <= yellowThreshold && yellowThreshold < health + damagePercent) ||
-                (health <= redThreshold && redThreshold < health + damagePercent)) {
+            // #169 B65: use the actual emitted transition. Reconstructing the
+            // previous percentage (current + nominal damage) rounds some
+            // exact-half hits above the threshold and misreads clamped lethal
+            // damage as another crossing. The damage event already contains
+            // both percentages used by the health display.
+            const exact = this.game.rules.npatchEdition === "extended-169";
+            const health = exact ? event.currentHealth : event.target.healthTrait.health;
+            const previous = exact ? event.prevHealth :
+                health + (event.damageHitPoints / event.target.healthTrait.maxHitPoints) * 100;
+            if ((health <= yellowThreshold && yellowThreshold < previous) ||
+                (health <= redThreshold && redThreshold < previous)) {
                 this.worldSound.playEffect(SoundKey.BuildingDamageSound, event.target, event.target.owner);
             }
         }
+    }
+    private handleObjectCloakChangeSound(event: any): void {
+        const target = event.target;
+        if (!target || !target.cloakableTrait) {
+            return;
+        }
+        const trait = target.cloakableTrait;
+        const isCloaked = trait.isCloaked?.() === true;
+        // Antares plays the cloak sound when the unit cloaks and the decloak
+        // sound when it decloaks. The per-type CloakSound/DecloakSound
+        // override the global [AudioVisual] values.
+        const audioVisual = this.game.rules.audioVisual;
+        const cloakSound = trait.getCloakSound?.() || audioVisual.cloakSound;
+        const decloakSound = trait.getDecloakSound?.() || audioVisual.decloakSound || audioVisual.cloakSound;
+        const sound = isCloaked ? cloakSound : decloakSound;
+        if (!sound) {
+            return;
+        }
+        this.worldSound.playEffect(sound, target, target.owner);
     }
     private handleRadarEventSound(event: any): void {
         if (event.radarEventType === RadarEventType.BaseUnderAttack || event.radarEventType === 'BaseUnderAttack') {
@@ -302,26 +499,51 @@ export class SoundHandler {
         }
         else if ((event.radarEventType === RadarEventType.EnemyObjectSensed || event.radarEventType === 'EnemyObjectSensed') && event.target === this.player) {
             const building = this.game.map.getGroundObjectsOnTile(event.tile).find((object: any) => object.isBuilding() && object.superWeaponTrait);
-            const superWeaponType = getAvailableBuildingSuperWeapon(building)?.superWeapon?.rules.type;
-            const eva = detectedSuperWeaponEvaByType.get(superWeaponType);
+            const superWeapon = getAvailableBuildingSuperWeapon(building)?.superWeapon;
+            const ares = event.metadata?.superWeaponRules?.ares ?? superWeapon?.rules?.ares;
+            const customEva = ares
+                ? resolveAresSuperWeaponEva(ares, "detected")
+                : undefined;
+            const eva = customEva !== undefined
+                ? customEva ?? undefined
+                : detectedSuperWeaponEvaByType.get(superWeapon?.rules?.type);
             if (eva) {
                 this.eva.play(eva);
+            }
+            if (ares) {
+                this.showAresSuperWeaponMessage(ares, "detected", event.metadata?.superWeaponOwner ?? superWeapon?.owner);
             }
         }
     }
     private handleSuperWeaponReadySound(event: any): void {
-        if (event.target.owner === this.player) {
-            const eva = event.target.rules?.type !== undefined
-                ? superWeaponReadyEvaByType.get(event.target.rules.type)
+        const owner = event.target?.owner;
+        if (owner === this.player) {
+            const ares = event.target.rules?.ares;
+            const customEva = ares
+                ? resolveAresSuperWeaponEva(ares, "ready")
                 : undefined;
+            const eva = customEva !== undefined
+                ? customEva ?? undefined
+                : event.target.rules?.type !== undefined
+                    ? superWeaponReadyEvaByType.get(event.target.rules.type)
+                    : undefined;
             if (eva) {
                 this.eva.play(eva);
+            }
+            if (ares) {
+                this.showAresSuperWeaponMessage(ares, "ready", owner, true);
             }
         }
     }
     private handleSuperWeaponActivateSound(event: any): void {
+        const ares = event.rules?.ares;
         if (!event.noSfxWarning) {
-            const eva = superWeaponActivateEvaByType.get(event.target);
+            const customEva = ares
+                ? resolveAresSuperWeaponEva(ares, "activated")
+                : undefined;
+            const eva = customEva !== undefined
+                ? customEva ?? undefined
+                : superWeaponActivateEvaByType.get(event.target);
             if (eva) {
                 this.eva.play(eva, true);
             }
@@ -329,10 +551,76 @@ export class SoundHandler {
             if (sound) {
                 this.worldSound.playEffect(sound, Coords.tile3dToWorld(event.atTile.rx, event.atTile.ry, event.atTile.z), event.owner);
             }
+            const activationSound = ares?.swActivationSound;
+            if (activationSound && event.atTile) {
+                this.worldSound.playEffect(
+                    activationSound,
+                    Coords.tile3dToWorld(event.atTile.rx, event.atTile.ry, event.atTile.z),
+                    event.owner,
+                );
+            }
+        }
+        if (ares) {
+            this.showAresSuperWeaponMessage(ares, "launch", event.owner);
         }
         const message = superWeaponActivateMessageByType.get(event.target);
         if (message) {
             this.messageList.addSystemMessage(this.strings.get(message), this.player ?? 'grey');
+        }
+    }
+    private handleAresSuperWeaponEffectSound(event: any): void {
+        const ares = event.rules?.ares;
+        if (ares) {
+            this.showAresSuperWeaponMessage(ares, "activate", event.owner);
+        }
+        if (event.noSfxWarning || !event.atTile) return;
+        const sound = ares?.swSound;
+        if (!sound) return;
+        this.worldSound.playEffect(
+            sound,
+            Coords.tile3dToWorld(event.atTile.rx, event.atTile.ry, event.atTile.z ?? 0),
+            event.owner,
+        );
+    }
+    private showAresSuperWeaponMessage(
+        rules: any,
+        stage: "detected" | "ready" | "launch" | "activate" | "abort" | "insufficientFunds" | "cannotFire",
+        owner: any,
+        ownerOnly = false,
+    ): void {
+        if (ownerOnly && owner !== this.player) return;
+        const label = resolveAresSuperWeaponMessage(rules, stage);
+        if (!label) return;
+        const colorOrPlayer = resolveAresSuperWeaponMessageColor(
+            rules,
+            owner,
+            this.player ?? "grey",
+        );
+        this.messageList.addSystemMessage(this.strings.get(label), colorOrPlayer);
+    }
+    private handleAresSuperWeaponMessageEvent(event: any): void {
+        // Ares failure messages are addressed to the firing house only.  The
+        // simulation event is still shared so non-audio hosts can consume the
+        // same authored message without duplicating launch validation.
+        if (event.owner !== this.player) return;
+        const rules = event.rules?.ares ?? event.rules;
+        // The impatient line and the select-target prompt are EVA only: they
+        // have no CSF message of their own.
+        if (event.stage === "impatient" || event.stage === "selectTarget") {
+            const eva = resolveAresSuperWeaponEva(rules, event.stage);
+            if (eva) {
+                this.eva.play(eva);
+            }
+            return;
+        }
+        this.showAresSuperWeaponMessage(rules, event.stage, event.owner, true);
+        // Ares pairs the insufficient-funds refusal with an EVA line, so the
+        // player is told why the launch did not happen.
+        if (event.stage === "insufficientFunds") {
+            const eva = resolveAresSuperWeaponEva(rules, "insufficientFunds");
+            if (eva) {
+                this.eva.play(eva);
+            }
         }
     }
     private handleLightningStormManifestSound(event: any): void {
@@ -341,14 +629,30 @@ export class SoundHandler {
     }
     private handleWarheadDetonateSound(event: any): void {
         if (event.isLightningStrike) {
-            this.worldSound.playEffect(SoundKey.LightningSounds, event.position);
+            const sounds: readonly string[] | undefined = this.game.rules?.npatchEdition === "extended-169"
+                ? event.npatchLightningSounds : undefined;
+            // Cosmetic selection never consumes the authoritative game's PRNG.
+            const name = sounds?.length
+                ? sounds[sounds.length === 1 ? 0 : Math.floor(Math.random() * sounds.length)]
+                : SoundKey.LightningSounds;
+            this.worldSound.playEffect(name, event.position);
         }
     }
     private handleObjectDestroySound(event: any): void {
         const target = event.target;
+        // Antares `DieSound.Override`/`VoiceDie.Override`: the warhead that
+        // killed the object may replace its death sound and its death voice.
+        // The killing weapon is carried either as the weapon object or as the
+        // weapon rules, depending on the call path.
+        const killingWeapon = event.attackerInfo?.weapon as any;
+        const killingWarhead = killingWeapon?.warhead ?? killingWeapon;
+        const extension = killingWarhead?.rules?.aresExtension;
+        const dieSoundOverride = extension?.dieSoundOverride;
+        const voiceDieOverride = extension?.voiceDieOverride;
+        const unitLostSuppress = extension?.unitLostSuppress === true;
         let sound: string | undefined;
         if (target.isTechno()) {
-            sound = target.rules.dieSound;
+            sound = dieSoundOverride ?? target.rules.dieSound;
             if (!sound && target.isBuilding()) {
                 sound = SoundKey.BuildingDieSound as any;
             }
@@ -356,9 +660,53 @@ export class SoundHandler {
         if (sound) {
             this.worldSound.playEffect(sound, target.position.worldPosition, target.owner);
         }
-        if (target.isUnit() && !target.rules.spawned && target.owner === this.player) {
-            this.eva.play('EVA_UnitLost');
+        if (voiceDieOverride) {
+            this.eva.play(voiceDieOverride);
         }
+        // Antares `UnitLost.Suppress`: the "unit lost" line stays silent.
+        if (!unitLostSuppress && target.isUnit() && !target.rules.spawned && target.owner === this.player) {
+            // Ares `EVA.Lost`: the type names the line it plays when it is
+            // lost, instead of the retail "unit lost" line.
+            this.eva.play(target.rules.evaLost ?? 'EVA_UnitLost');
+        }
+    }
+    /** #169 B03 restores the ordinary Cloning Vats' authored creation
+     * sound, at the actual successful free-clone source. Neither the paid
+     * factory nor the AudioVisual default is the source of this cue. */
+    private handleNpatchCloningSound(event:any):void {
+        if(this.game.rules?.npatchEdition!=="extended-169"||event.paid!==false)return;
+        const source=event.cloningSource,unit=event.target;
+        if(!source?.isBuilding?.()||source.rules?.cloning!==true||source.factoryTrait?.isCloningVats!==true||
+            !source.isSpawned||source.isDestroyed||!unit?.isInfantry?.()||!unit.isSpawned||
+            !unit.owner||source.owner!==unit.owner)return;
+        const name=source.rules.ini?.getString("CreateUnitSound")?.trim();
+        if(!name||/^(?:none|<none>)$/i.test(name))return;
+        this.worldSound.playEffect(name,source,source.owner);
+    }
+    /** Qualified Phobos paid factory delivery, not a generic ObjectSpawn.
+     * The actual FactoryProduceUnitEvent carries target; leave the preexisting
+     * unqualified/default announcement path alone. */
+    private handlePhobosCreatedVoice(event:any):boolean {
+        if(this.game.rules?.phobosEdition!=="0.4.0.2"||event.paid!==true)return false;
+        const unit=event.target;
+        if(!(unit?.isInfantry?.()||unit?.isVehicle?.()))return false;
+        const name=unit?.rules?.ini?.getString("VoiceCreated")?.trim();
+        if(!name||/^(?:none|<none>)$/i.test(name)||!unit.owner)return false;
+        if(this.game.rules.audioVisual?.isVoiceCreatedGlobal||unit.owner===this.player)
+            this.sound.play(name,ChannelType.Effect);
+        return true;
+    }
+    /** Phobos sale audio belongs to the selling player, not the map location. */
+    private handlePhobosObjectSellSound(event: any): void {
+        const target = event.target;
+        if (this.game.rules?.phobosEdition !== "0.4.0.2" || !target ||
+            target.owner !== this.player || !(target.isBuilding() || target.isVehicle())) return;
+        const ini = target.rules.ini;
+        const sound = ini?.getString("SellSound")?.trim() || SoundKey.SellSound;
+        const eva = ini?.getString("EVA.Sold")?.trim() ||
+            (target.isBuilding() ? "EVA_StructureSold" : "EVA_UnitSold");
+        this.sound.play(sound, ChannelType.Effect);
+        this.eva.play(eva);
     }
     private handleObjectSpawnSound(event: any): void {
         const gameObject = event.gameObject;
@@ -385,9 +733,24 @@ export class SoundHandler {
     }
     private handleUnitPromoteSound(event: any): void {
         if (event.target.owner === this.player) {
-            const isElite = event.target.veteranLevel === 'Elite';
-            this.sound.play(isElite ? SoundKey.UpgradeEliteSound : SoundKey.UpgradeVeteranSound, ChannelType.Effect);
-            this.eva.play('EVA_UnitPromoted', true);
+            // Ares promotes the passengers of a transport silently: they
+            // change rank, but the transport's owner is the one who earned
+            // the promotion, so the passengers get no announcement.
+            if (event.silent === true) {
+                return;
+            }
+            const level = event.level ?? event.target.veteranLevel;
+            const isElite = level === VeteranLevel.Elite || level === 2;
+            // Ares per-type overrides fall back to the global [AudioVisual]
+            // sounds, and the EVA override falls back to EVA_UnitPromoted.
+            const sound = isElite
+                ? (event.target.rules?.promoteEliteSound ?? SoundKey.UpgradeEliteSound)
+                : (event.target.rules?.promoteVeteranSound ?? SoundKey.UpgradeVeteranSound);
+            this.sound.play(sound, ChannelType.Effect);
+            const eva = isElite
+                ? event.target.rules?.evaElitePromoted
+                : event.target.rules?.evaVeteranPromoted;
+            this.eva.play(eva ?? 'EVA_UnitPromoted', true);
         }
     }
     private handleCratePickupSound(event: any): void {
@@ -412,7 +775,41 @@ export class SoundHandler {
             this.eva.play(eva);
         }
     }
-    handleOrderPushed(unit: any, orderType: any, feedbackType: any): void {
+    /** #169 B40. Resolve the winning unit's ordinary direct body order, not
+     * whichever selected unit happens to come first. This reads the same
+     * selection as the attack task without changing orders or weapon state. */
+    private directAttackVoice(unit: any, orderType: OrderType, target: any): string | undefined {
+        const rules = unit.rules;
+        // #169 B27: direct IFV repair uses an AttackOrder, not the infantry
+        // RepairOrder that the feedback switch already handles. Use the
+        // actual selected negative-damage slot of a boarded engineer.
+        if (this.game.rules?.npatchEdition === "extended-169" && orderType === OrderType.Attack &&
+            unit.owner === this.player && unit.isVehicle?.() && unit.zone === ZoneType.Ground &&
+            unit.gunnerTrait && target?.obj?.isVehicle?.() && target.obj.zone === ZoneType.Ground) {
+            const passenger = unit.transportTrait?.units[0];
+            const selected = unit.attackTrait?.selectWeaponVersus(unit, target, this.game);
+            if (passenger?.isInfantry?.() && passenger.rules.engineer &&
+                Number.isInteger(passenger.rules.ifvMode) &&
+                unit.gunnerTrait.getIfvMode?.()?.mode === passenger.rules.ifvMode &&
+                selected && selected === unit.primaryWeapon && selected.rules.damage < 0) {
+                return rules.ares?.ifv?.voiceIfvRepair ||
+                    (unit.name.toUpperCase() === "FV" ? this.game.rules.audioVisual?.voiceIfvRepair : undefined) ||
+                    rules.voiceAttack;
+            }
+        }
+        if (this.game.rules?.npatchEdition === "extended-169" && orderType === OrderType.Attack &&
+            (rules.voiceSecondaryWeaponAttack || rules.voiceSecondaryEliteWeaponAttack) &&
+            unit.owner === this.player && unit.zone === ZoneType.Ground &&
+            (unit.isVehicle() || unit.isInfantry()) && !rules.isGattling && !rules.weaponCount &&
+            !rules.gunner && !rules.deployFire && !rules.openTopped && !rules.isDesolator &&
+            target?.obj?.isTechno() && unit.secondaryWeapon && unit.primaryWeapon !== unit.secondaryWeapon &&
+            unit.attackTrait?.selectWeaponVersus(unit, target, this.game) === unit.secondaryWeapon) {
+            return (unit.veteranLevel === VeteranLevel.Elite ? rules.voiceSecondaryEliteWeaponAttack : undefined) ||
+                rules.voiceSecondaryWeaponAttack || rules.voiceAttack;
+        }
+        return rules.voiceAttack;
+    }
+    handleOrderPushed(unit: any, orderType: any, feedbackType: any, target?: any): void {
         const now = Date.now();
         if (!this.lastFeedbackTime || now - this.lastFeedbackTime >= 250) {
             let sound: string | undefined;
@@ -420,7 +817,7 @@ export class SoundHandler {
             // cases here never matched, silencing all order acknowledgments).
             switch (feedbackType) {
                 case OrderFeedbackType.Attack:
-                    sound = unit.rules.voiceAttack;
+                    sound = this.directAttackVoice(unit, orderType, target);
                     break;
                 case OrderFeedbackType.Move:
                     sound = unit.rules.voiceMove;
@@ -433,6 +830,13 @@ export class SoundHandler {
                     break;
                 case OrderFeedbackType.SpecialAttack:
                     sound = unit.rules.voiceSpecialAttack || unit.rules.voiceAttack;
+                    break;
+                case OrderFeedbackType.Repair:
+                    // Ares VoiceIFVRepair takes precedence over VoiceAttack
+                    // when an IFV is ordered to repair something; otherwise
+                    // fall back to VoiceAttack as documented.
+                    sound = unit.rules.ares?.ifv?.voiceIfvRepair ??
+                        unit.rules.voiceAttack;
                     break;
             }
             if (sound) {

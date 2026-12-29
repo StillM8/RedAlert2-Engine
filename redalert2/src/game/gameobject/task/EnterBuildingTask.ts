@@ -5,16 +5,30 @@ import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
 export class EnterBuildingTask extends Task {
     protected game: any;
     public target: any;
-    private aborted: boolean = false;
-    private movePerformed: boolean = false;
+    protected aborted: boolean = false;
+    protected movePerformed: boolean = false;
     public preventOpportunityFire: boolean = false;
-    private lastOutsideTile: any;
+    protected lastOutsideTile: any;
     constructor(game: any, target: any) {
         super();
         this.game = game;
         this.target = target;
     }
+    protected isTargetUnavailable(): boolean {
+        return !this.target ||
+            this.target.isDestroyed === true ||
+            this.target.isDisposed === true ||
+            this.target.warpedOutTrait?.isActive?.() === true;
+    }
+    private cancelForUnavailableTarget(): boolean {
+        this.children.forEach(child => child.cancel());
+        this.cancel();
+        return true;
+    }
     onTick(gameObject: any): boolean {
+        if (this.isTargetUnavailable()) {
+            return this.cancelForUnavailableTarget();
+        }
         if ((this.isCancelling() && (!this.movePerformed || this.children.length === 0)) ||
             this.aborted ||
             gameObject.moveTrait.isDisabled()) {

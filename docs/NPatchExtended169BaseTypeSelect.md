@@ -1,0 +1,20 @@
+# NPatch Extended #169 B45: ordinary construction-yard and MCV Type Select
+
+LH_Mouse's [Extended #169 manual, section 3 item 45](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) says that using Type Select on a player's construction yard or MCV should not select the player's other MCVs or construction yards. This qualification uses the unambiguous same-type-ID case. It does not infer new rules about differing MCV/construction-yard types or native cross-type matching.
+
+The independent authored skirmish defines an ordinary `BaseUnit=MOBILE` whose `DeploysInto=YARD` resolves a genuine `ConstructionYard=yes, Factory=BuildingType` with its matching `UndeploysInto=MOBILE`; the selected seed and siblings are actual spawned player-owned world objects. A normal initial MCV and map-authored same-ID vehicles give three on-screen and one off-screen MCV, alongside two on-screen and one off-screen yard. Hostile same-ID objects, other yard/MCV IDs, ordinary vehicles, a non-yard deployer, explicitly authored Ares `GroupAs`, and differently named land factories provide controls.
+
+Actual world pointer selection uses the production DefaultActionHandler/WorldInteraction. The real CombatantUi Type Select command-bar handler and registered T key command run through the production selection model. On-screen hit results are authored viewport adapters over genuine world objects, not fabricated techno/selection states. The browser invokes real DOM keyboard events and the actual command-bar event sink. No external assets, sound or game services are used.
+
+On the unchanged B62 production tree the final fixture gives two red #169 cases (keyboard and command bar), both stock cases pass. Before the fix, the selected MCV ID 11 expands to [11,12,24] on-screen and [11,12,13,24] across the map; yard ID 1 expands to [1,2] then [1,2,3]. Mixed and multi-seed cases also wrongly acquire additional same-ID base objects.
+
+The change is confined to UnitSelectionHandler's type-selection matching. In #169, an ordinary owner-selected construction yard or a registered vehicle named in the authored BaseUnit list with a valid DeploysInto construction-yard factory stops adding unselected siblings of exactly that type and name. Previously chosen seeds remain selected. Explicit Ares GroupAs continues to have its existing priority, including an explicitly selected grouping over the same identity; the stock route, other ordinary deployers/units, B78 factory category grouping, hostile/observer semantics and other input selection methods are unchanged. This adds no simulation or profile marker.
+
+The fixed #169 MCV and yard remain single-selected; two initially selected MCVs remain selected without expansion. Mixed MCV + ordinary vehicle selection grows by the ordinary vehicle siblings on-screen then on-map, not by MCVs. Real SelectionModel badges and ObjectSelected event IDs agree with the selection sets; no new selection event or full game hash change occurs for the #169 no-expansion cases. The object/player/PRNG projection and tick remain identical across all test scenarios; no order is sent or queued. Restoring the same local seed selection matches the original selection hash (full hashes include legitimate selection-trigger event state, so no arbitrary reselect/full-hash claim is made).
+
+From `redalert2`:
+
+- `bun test src/test/game/NpatchBaseTypeSelect.test.ts src/test/game/NpatchExtended169SelectionGroups.test.ts src/test/game/NpatchDyingSelection.test.ts src/test/game/NpatchFactoryDeliverySelection.test.ts src/test/game/NpatchSpawnSelection.test.ts`
+- `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-npatch-base-type-select.ts`
+
+Verified 25 focused tests, 654 assertions and four offline Chromium route/edition scenarios (32 selection subscenarios), with no external resource, socket or page error. No retail art/music/native client was retrieved. Other unlisted MCV definitions, ambiguous cross-type/mixed authored group interactions beyond the tested cases, native selection/presentation parity, and owned-content campaigns remain unqualified.

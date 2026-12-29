@@ -1,3 +1,4 @@
+import { fnv32aStrings } from "@/util/math";
 import { Coords } from '@/game/Coords';
 import { GameSpeed } from '@/game/GameSpeed';
 import { RangeHelper } from '@/game/gameobject/unit/RangeHelper';
@@ -12,6 +13,18 @@ export class PsychicDetectorTrait {
         target: any;
     }>;
     private nextScan: number;
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * the detector's scan timer decides when it looks again, so two clients that disagree about it look at different times.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "PsychicDetectorTrait",
+            this.radiusTiles,
+            this.nextScan,
+        ]);
+    }
     constructor(radiusTiles: number) {
         this.radiusTiles = radiusTiles;
         this.detectionLines = [];

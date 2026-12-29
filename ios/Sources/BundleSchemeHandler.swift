@@ -1,13 +1,12 @@
 import WebKit
 import UniformTypeIdentifiers
 
-/// Serves the built web app (WebDist) and the imported game assets (GameRes)
-/// out of the app bundle under the custom scheme `ra2app://app/...`.
+/// Serves the built web app and imported game assets under `ra2app://app/...`.
 ///
 /// Layout:
 ///   ra2app://app/<path>            -> Resources/WebDist/<path>
-///   ra2app://app/gameres/<path>         -> legacy game-resource path
-///   ra2app://app/gameres-bundle/<path>  -> Resources/GameRes/<path>
+///   ra2app://app/gameres/<path>    -> app-private import, then QA bundle
+///   ra2app://app/gameres-bundle/<path> -> Resources/GameRes/<path>
 final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "ra2app"
 
@@ -18,7 +17,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     private static let chunkSize = 4 * 1024 * 1024
 
     private let webRoot: URL
-    private let gameResRoot: URL
+    private let bundledGameResRoot: URL
+    private let importedGameResRoot: URL
     private let ioQueue = DispatchQueue(label: "ra2.scheme.io", qos: .userInitiated)
     /// One-way cancellation flag, one per streaming task. The I/O block holds
     /// the object directly, so cleanup can never "un-cancel" a task ahead of an
@@ -31,7 +31,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     override init() {
         let bundle = Bundle.main.resourceURL!
         webRoot = bundle.appendingPathComponent("WebDist", isDirectory: true)
-        gameResRoot = bundle.appendingPathComponent("GameRes", isDirectory: true)
+        bundledGameResRoot = bundle.appendingPathComponent("GameRes", isDirectory: true)
+        importedGameResRoot = GameResourceStore.directory
         super.init()
     }
 
@@ -93,9 +94,13 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
             // This branch is intentionally bundle-only. It must not be
             // redirected to any future private import directory: the web
             // seed uses it only to detect optional packaged resources.
-            fileURL = gameResRoot.appendingPathComponent(bundledPath)
+            fileURL = bundledGameResRoot.appendingPathComponent(bundledPath)
         } else if relative.hasPrefix("gameres/") {
-            fileURL = gameResRoot.appendingPathComponent(String(relative.dropFirst("gameres/".count)))
+            let gamePath = String(relative.dropFirst("gameres/".count))
+            let importedFile = importedGameResRoot.appendingPathComponent(gamePath)
+            fileURL = FileManager.default.fileExists(atPath: importedFile.path)
+                ? importedFile
+                : bundledGameResRoot.appendingPathComponent(gamePath)
         } else {
             fileURL = webRoot.appendingPathComponent(relative)
         }
@@ -143,12 +148,30 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         guard allowed.contains(where: { $0.caseInsensitiveCompare(filename) == .orderedSame }) else {
             return nil
         }
-        let direct = gameResRoot.appendingPathComponent(filename)
+        let direct = importedGameResRoot.appendingPathComponent(filename)
         if FileManager.default.fileExists(atPath: direct.path) {
             return direct
         }
+        let bundledDirect = bundledGameResRoot.appendingPathComponent(filename)
+        if FileManager.default.fileExists(atPath: bundledDirect.path) {
+            return bundledDirect
+        }
         guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: gameResRoot,
+            at: importedGameResRoot,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return bundledMenuVideoFile(named: filename)
+        }
+        if let imported = entries.first(where: { $0.lastPathComponent.caseInsensitiveCompare(filename) == .orderedSame }) {
+            return imported
+        }
+        return bundledMenuVideoFile(named: filename)
+    }
+
+    private func bundledMenuVideoFile(named filename: String) -> URL? {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: bundledGameResRoot,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ) else {

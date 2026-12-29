@@ -1,0 +1,9 @@
+# Ground unit ammunition: positive frame intervals
+
+Ares [0.1 ground reload fix](https://ares-developers.github.io/Ares-docs/bugfixes/type2/buildingtypesandinfantrytypesdonotreloadammoproperly.html) and [0.B reload amounts](https://ares-developers.github.io/Ares-docs/new/reload.html), as documented in the 3.0 manual. This is **not aircraft dock service**: the latter operates on game minutes, not the ground unit’s frame interval.
+
+For a finite magazine and a positive authored frame interval, infantry, vehicles and buildings in the shared game simulation gain the type’s ReloadAmount (default one) every Reload interval while below capacity. At zero ammo EmptyReload overrides the interval (-1 or absent uses Reload), and EmptyReloadAmount overrides the amount (absent uses ReloadAmount). Negative normal amounts drain; a zero/negative empty amount does not replenish. Actual ammo changes restart the current interval. Full magazines do not accumulate time. Hospital and Armory buildings, manual-reload types and aircraft are excluded from automatic ground reloading. Absent positive intervals retain the engine's previous behavior.
+
+The test uses independently authored INI and actual map-created infantry, vehicle and structure objects. One player-order case spends a single round to damage a target, waits for reloading, then damages the target again. A world snapshot restores ticks already accrued into a second fresh running game. Older snapshots lacking the optional elapsed value start their reload interval at zero. Existing zero-phase hashes are unchanged; mixed-revision matches with this behavior are not certified.
+
+Not covered: native differential frame reconciliation, zero-delay behavior, ReloadIncrement/PipWrap, damage-reduced readiness, native saves and complete mod gameplay. Ground weapon costs have a [separate bounded test suite](ARES_WEAPON_AMMO.md).

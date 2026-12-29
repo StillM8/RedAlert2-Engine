@@ -1,4 +1,7 @@
 import { EventDispatcher } from '@/util/event';
+import { LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH,
+    isLanRelayBuildId, isLocalRelayBrowserOrigin, parseLanRelayCode,
+    type LanRelayRole, type RelayClientMessage, type RelayServerMessage } from '../../../scripts/lan-relay-protocol';
 import {
     decodeLanQrPacket,
     encodeLanQrPacket,
@@ -93,6 +96,8 @@ export interface LanMeshSnapshot {
     roomId?: string;
     isInRoom: boolean;
     roomReady: boolean;
+    transport?: 'relay' | 'webrtc';
+    relayConnecting?: boolean;
     directPeerCount: number;
     members: LanMemberSnapshot[];
     activeQrPayloadText: string;
@@ -140,8 +145,17 @@ function createPeerConnection(): RTCPeerConnection {
     if (typeof RTCPeerConnection === 'undefined') {
         throw new Error('This browser does not support WebRTC.');
     }
+    // Public STUN servers are safe for LAN: they only help peers discover
+    // their public socket addresses for NAT traversal; media/data still flow
+    // peer-to-peer. Without them, Android WebView and desktop WebViews often
+    // expose only mDNS host candidates, which fail under AP isolation or
+    // across subnets. STUN dramatically improves cross-platform connectivity.
+    const iceServers: RTCIceServer[] = [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+        { urls: ['stun:stun.cloudflare.com:3478'] },
+    ];
     return new RTCPeerConnection({
-        iceServers: [],
+        iceServers,
     });
 }
 
@@ -156,6 +170,7 @@ export class LanMeshSession {
     private readonly directLinks = new Map<string, LinkContext>();
     private pendingInvite?: PendingInvite;
     private activeQrPayload?: ActiveQrPayload;
+    private relay?: {socket: WebSocket; role: LanRelayRole; connected: boolean; cancel: () => void};
 
     public readonly onSnapshotChange = new EventDispatcher<this, LanMeshSnapshot>();
     public readonly onLog = new EventDispatcher<this, LanMeshLogEntry>();
@@ -187,13 +202,132 @@ export class LanMeshSession {
         }
         this.self.name = trimmed.slice(0, 24);
         this.members.set(this.self.id, { ...this.self });
-        if (this.isInRoom()) {
+        if (this.relay?.connected) {
+            this.sendRelay({type:'name',name:this.self.name});
+        } else if (this.isInRoom()) {
             this.broadcastRoomSync();
         }
         this.dispatchSnapshot();
     }
 
+    /**
+     * An explicit private-LAN alternative to the existing QR/WebRTC route.
+     * A host keeps the already-selected lobby/map and adopts the server room
+     * id only after authenticated admission. Guests start from LAN entry.
+     */
+    async connectLocalRelay(codeText: string): Promise<void> {
+        const code = parseLanRelayCode(codeText);
+        if (!isLocalRelayBrowserOrigin(globalThis.location?.origin ?? '')) {
+            throw new Error('Local Relay currently requires the desktop engine served over http://localhost or http://127.0.0.1. Native and HTTPS clients are not supported by this prototype.');
+        }
+        const buildId = typeof __RA2_LOCAL_RELAY_BUILD_ID__ === 'undefined' ? null : __RA2_LOCAL_RELAY_BUILD_ID__;
+        if (!isLanRelayBuildId(buildId)) throw new Error('This build has no local relay identity. Use the same updated portable prototype ZIP, or explicit development setup.');
+        if (typeof WebSocket === 'undefined') throw new Error('This browser does not support the local relay.');
+        if (this.relay || this.linksByKey.size || this.pendingInvite || this.members.size > 1) {
+            throw new Error('A LAN connection is already active. Leave the room before switching transport.');
+        }
+        if (code.role === 'host' ? !this.roomId : !!this.roomId) {
+            throw new Error(code.role === 'host'
+                ? 'Create a LAN room and select a map before entering the host relay code.'
+                : 'Leave the current room before entering a guest relay code.');
+        }
+        const socket = new WebSocket(`ws://${code.address}:${code.port}/lan`);
+        await new Promise<void>((resolve,reject) => {
+            let settled = false;
+            const fail = (message: string) => {
+                if (!settled) {settled=true;clearTimeout(timer);reject(new Error(message));}
+            };
+            const relay = {socket,role:code.role,connected:false,cancel:()=>fail('Local relay connection cancelled.')};
+            const timer = setTimeout(()=>{
+                fail('Local relay connection timed out. Check the host address, firewall, and room code.');
+                socket.close();
+            },8000);
+            this.relay = relay;
+            this.dispatchSnapshot();
+            socket.onopen = () => {
+                if (this.relay !== relay) return;
+                this.sendRelay({type:'auth',version:LAN_RELAY_AUTH_VERSION,buildId,role:code.role,token:code.token,self:{...this.self}});
+            };
+            socket.onmessage = event => {
+                if (this.relay !== relay) return;
+                try {
+                    if (typeof event.data !== 'string' || event.data.length > LAN_RELAY_MAX_FRAME) throw new Error('Invalid relay frame');
+                    const message = JSON.parse(event.data) as RelayServerMessage;
+                    if (!relay.connected) {
+                        if (message.type !== 'welcome' || message.version !== LAN_RELAY_AUTH_VERSION || message.buildId !== buildId) {
+                            fail(LAN_RELAY_BUILD_MISMATCH);
+                            socket.close(1008,'Incompatible relay build');
+                            return;
+                        }
+                        if (typeof message.roomId !== 'string' ||
+                            !Array.isArray(message.members) || !message.members.some(m=>m.id===this.self.id) ||
+                            !message.members.some(m=>m.id===message.hostId) ||
+                            (code.role==='host') !== (message.hostId===this.self.id)) throw new Error('Invalid relay admission');
+                        this.roomId=message.roomId;
+                        this.activeQrPayload=undefined;
+                        relay.connected=true;
+                        this.applyRelayRoster(message.members);
+                        settled=true;
+                        clearTimeout(timer);
+                        resolve();
+                        return;
+                    }
+                    if (message.type === 'members') {
+                        this.applyRelayRoster(message.members);
+                    } else if (message.type === 'app' && message.from?.id !== this.self.id && this.members.has(message.from?.id)) {
+                        this.onAppMessage.dispatch(this,{from:{...this.members.get(message.from.id)!},payload:message.payload,timestamp:Date.now()});
+                    } else if (message.type === 'chat' && this.members.has(message.from?.id)) {
+                        this.onChat.dispatch(this,{from:{...this.members.get(message.from.id)!},text:message.text,timestamp:message.timestamp});
+                    }
+                } catch {
+                    fail('Local relay returned an invalid response.');
+                    this.log('error','Invalid local relay message; connection closed.');
+                    socket.close(1008,'Invalid relay message');
+                }
+            };
+            socket.onerror = () => {
+                if (this.relay !== relay) return;
+                fail('Unable to connect to the local relay. Check the host, firewall, browser permission, and code.');
+                socket.close();
+            };
+            socket.onclose = event => {
+                if (this.relay !== relay) return;
+                this.relay=undefined;
+                fail(event.reason === LAN_RELAY_BUILD_MISMATCH ? event.reason :
+                    (event.reason ? `${event.reason}. Check the same updated prototype ZIP, code, and host connection.` :
+                        'Local relay refused or closed the connection. Check the same updated prototype ZIP, code, and that the host connected first.'));
+                if (relay.connected) {
+                    this.roomId=undefined;
+                    this.members.clear();
+                    this.members.set(this.self.id,{...this.self});
+                    this.log('warn',event.reason || 'Local relay disconnected.');
+                }
+                this.dispatchSnapshot();
+            };
+        });
+    }
+
+    private applyRelayRoster(members: LanPeerIdentity[]): void {
+        if (!Array.isArray(members) || !members.some(m=>m.id===this.self.id)) throw new Error('Relay roster missing local member');
+        this.members.clear();
+        members.forEach(m=>this.members.set(m.id,{id:m.id,name:m.name}));
+        this.dispatchSnapshot();
+    }
+
+    private sendRelay(message: RelayClientMessage): void {
+        const socket=this.relay?.socket;
+        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+        const serialized=JSON.stringify(message);
+        if (new TextEncoder().encode(serialized).length > LAN_RELAY_MAX_FRAME || socket.bufferedAmount > LAN_RELAY_MAX_BUFFER) {
+            this.log('error','Local relay message or traffic buffer limit exceeded; connection closed.');
+            socket.close(1009,'Local relay traffic limit');
+            return;
+        }
+        socket.send(serialized);
+    }
+
     async createRoomInvite(): Promise<void> {
+        if (this.relay) throw new Error('Local relay is active; share the guest code printed by the relay instead.');
         this.ensureRoom();
         this.disposePendingInvite();
 
@@ -229,6 +363,7 @@ export class LanMeshSession {
     }
 
     async importPayload(payloadText: string): Promise<void> {
+        if (this.relay) throw new Error('Leave the local relay room before using a QR invite.');
         const packet = await decodeLanQrPacket(payloadText);
 
         if (packet.kind === 'invite') {
@@ -242,6 +377,11 @@ export class LanMeshSession {
     async sendChat(text: string): Promise<void> {
         const normalizedText = text.trim();
         if (!normalizedText) {
+            return;
+        }
+        if (this.relay?.connected) {
+            if (normalizedText.length > 512) throw new Error('LAN chat messages are limited to 512 characters.');
+            this.sendRelay({type:'chat',text:normalizedText});
             return;
         }
         if (!this.directLinks.size) {
@@ -267,6 +407,10 @@ export class LanMeshSession {
         if (!this.roomId) {
             throw new Error('There is no LAN room yet.');
         }
+        if (this.relay?.connected) {
+            if (this.members.size > 1) this.sendRelay({type:'app',payload,except:excludedPeerId});
+            return;
+        }
         const envelope: ControlEnvelope = {
             type: 'app-message',
             roomId: this.roomId,
@@ -280,6 +424,10 @@ export class LanMeshSession {
         if (!this.roomId) {
             throw new Error('There is no LAN room yet.');
         }
+        if (this.relay?.connected) {
+            if (peerId !== this.self.id && this.members.has(peerId)) this.sendRelay({type:'app',to:peerId,payload});
+            return;
+        }
         this.sendDirectEnvelope(peerId, {
             type: 'app-message',
             roomId: this.roomId,
@@ -289,7 +437,7 @@ export class LanMeshSession {
     }
 
     leaveRoom(): void {
-        if (this.isInRoom()) {
+        if (this.isInRoom() && !this.relay) {
             this.broadcastEnvelope({
                 type: 'member-leave',
                 roomId: this.roomId!,
@@ -301,6 +449,9 @@ export class LanMeshSession {
     }
 
     reset(): void {
+        const relay=this.relay;
+        this.relay=undefined;
+        if(relay){relay.cancel();relay.socket.close();}
         this.disposePendingInvite();
         Array.from(this.linksByKey.values()).forEach((context) => this.disposeLink(context));
         this.linksByKey.clear();
@@ -331,10 +482,12 @@ export class LanMeshSession {
                 return {
                     ...member,
                     isSelf: member.id === this.self.id,
-                    isDirect: member.id === this.self.id || Boolean(directLink),
+                    isDirect: member.id === this.self.id || Boolean(directLink) || !!this.relay?.connected,
                     status: member.id === this.self.id
                         ? 'self'
-                        : !directLink
+                        : this.relay?.connected
+                            ? 'connected'
+                            : !directLink
                             ? 'known'
                             : directLink.status === 'connected'
                                 ? 'connected'
@@ -355,8 +508,10 @@ export class LanMeshSession {
             self: { ...this.self },
             roomId: this.roomId,
             isInRoom: this.isInRoom(),
-            roomReady: this.directLinks.size > 0,
-            directPeerCount: Array.from(this.directLinks.values()).filter((context) => context.status === 'connected').length,
+            roomReady: this.relay?.connected ? this.members.size > 1 : this.directLinks.size > 0,
+            transport: this.relay?.connected ? 'relay' : this.roomId ? 'webrtc' : undefined,
+            relayConnecting: !!this.relay && !this.relay.connected,
+            directPeerCount: this.relay?.connected ? this.members.size-1 : Array.from(this.directLinks.values()).filter((context) => context.status === 'connected').length,
             members,
             activeQrPayloadText: this.activeQrPayload?.text ?? '',
             activeQrPayloadKind: this.activeQrPayload?.kind,

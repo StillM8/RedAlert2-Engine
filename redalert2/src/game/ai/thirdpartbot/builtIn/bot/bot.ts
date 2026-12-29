@@ -1,3 +1,5 @@
+import { isNpatchPlanRequestFilled } from "@/extensions/npatch/BasePlanningCount";
+import { aresBuildCountReached, makeAresAiBuildCounts } from "@/extensions/ares/AresAiBuildCounts";
 import { ApiEventType, Bot, GameApi, ApiEvent, ObjectType, FactoryType, QueueType, OrderType } from "../game-api";
 
 import { MissionController } from "./logic/mission/missionController";
@@ -14,6 +16,7 @@ import { SuperweaponOfficer } from "./logic/superweapons";
 import { AttackMission, AttackMissionState } from "./logic/mission/missions/attackMission";
 import { DefenceMission } from "./logic/mission/missions/defenceMission";
 import { rollMatchDoctrine, rollMatchIdentity } from "./strategy/doctrines";
+import { shouldAiFirstTimeInit } from "./logic/common/aresAiRules";
 
 const DEBUG_STATE_UPDATE_INTERVAL_SECONDS = 6;
 
@@ -26,6 +29,11 @@ export class BuiltInBot extends Bot {
     private tickRatio?: number;
     private phaseOffset = 0;
     private botUpdateCount = 0;
+    private authoredBuildingCounts: ReadonlyMap<string, number> = new Map();
+    isBuildRequestSatisfied(name: string, game: GameApi): boolean {
+        return aresBuildCountReached(this.authoredBuildingCounts, name, game, this.name) ||
+            isNpatchPlanRequestFilled(this.missionController?.getRequestedUnitTypes().get(name)?.planTarget,name,this.name,game);
+    }
     // How many bot updates between mission/strategy passes (set in onGameStart).
     private missionUpdateDivisor = 3;
     private queueController: QueueController;
@@ -108,7 +116,6 @@ export class BuiltInBot extends Bot {
         if (!this.strategyOverride) {
             this.strategy = new DefaultStrategy(config);
         }
-        this.queueController.setConfig(config);
         this.superweaponOfficer = new SuperweaponOfficer(config);
         const doctrine = config.matchDoctrine;
         this.logBotStatus(
@@ -119,15 +126,23 @@ export class BuiltInBot extends Bot {
         );
         this.missionController = new MissionController((message, sayInGame) => this.logBotStatus(message, sayInGame));
 
+        const authoredBuildingCounts = makeAresAiBuildCounts(
+            game.rulesApi.buildingRules.values(), config.difficultyId,
+            (min, max) => game.generateRandomInt(min, max), myPlayer.country.sideId,
+        );
+
+        this.authoredBuildingCounts = authoredBuildingCounts;
+        this.queueController.setConfig(config, authoredBuildingCounts);
+
         // TODO: Strategy should have an onGameStart call which sets up the initial missions.
         this.missionController.addMission(
             new BaseBuildingMission(QueueType.Structures, (message, sayInGame) =>
                 this.logBotStatus(message, sayInGame),
-            config),
+            config, authoredBuildingCounts),
         );
         this.missionController.addMission(
             new BaseBuildingMission(QueueType.Armory, (message, sayInGame) => this.logBotStatus(message, sayInGame),
-            config),
+            config, authoredBuildingCounts),
         );
 
         this.matchAwareness = new MatchAwarenessImpl(
@@ -442,10 +457,17 @@ export class BuiltInBot extends Bot {
      * so they stood idle even while the base was being razed. One Guard order
      * at game start makes the engine auto-engage anything in range; missions
      * freely re-task them later.
+     *
+     * Antares' AIFirstTimeInit gates that opening setup. With the flag off the
+     * AI skips it and the starting units stay idle until a mission claims
+     * them, which is the behaviour vanilla ships.
      */
     private initialGuardIssued = false;
     private tryInitialGuardOrders(game: GameApi): void {
         if (this.initialGuardIssued) {
+            return;
+        }
+        if (!shouldAiFirstTimeInit(game)) {
             return;
         }
         this.initialGuardIssued = true;

@@ -1,5 +1,7 @@
 declare global {
     const __RA2_TAURI_BUILD__: boolean;
+    const __RA2_E2E_ENABLED__: boolean;
+    const __RA2_LOCAL_RELAY_BUILD_ID__: string | null;
     interface Window {
         showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
     }

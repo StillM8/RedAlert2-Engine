@@ -1,3 +1,7 @@
+import { ObjectType } from "@/engine/type/ObjectType";
+import {LocomotorType} from "@/game/type/LocomotorType";
+import {MovementZone} from "@/game/type/MovementZone";
+import {SpeedType} from "@/game/type/SpeedType";
 import { Building, BuildStatus } from "@/game/gameobject/Building";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { ProductionQueue, QueueType, QueueStatus } from "@/game/player/production/ProductionQueue";
@@ -25,6 +29,7 @@ import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { TaskGroup } from "@/game/gameobject/task/system/TaskGroup";
 import { getFoundationBounds, getFoundationRallyCell, getNearestFoundationCell } from "@/game/art/Foundation";
 import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
+import { produceAresClones } from "@/extensions/ares/AresCloning";
 export enum FactoryStatus {
     Idle = 0,
     Delivering = 1
@@ -103,29 +108,58 @@ export class FactoryTrait {
                     this.unitIsInsideFactory(unit, building, world)) {
                     if (this.exitRetryTicks-- <= 0) {
                         this.exitRetryTicks = 90;
-                        const rally = this.deliveryRally;
+                        const rally = this.deliveryRally && this.recoverBlockedInfantryRetry(building, unit, world, this.deliveryRally);
                         if (rally) {
+                            this.deliveryRally = rally;
+                            unit.harvesterTrait?.clearPaidOrdinaryOrigin?.();
                             unit.unitOrderTrait.addTask(new ExitFactoryTask(world, building, rally.rallyPoint, rally.rallyNode));
                         }
                     }
                 }
                 return;
             }
+            // A real cleared member is releasing this factory now. Only
+            // its qualified paid infantry or tracked vehicle tail may record a task-local
+            // receipt; do not create/retry a unit or change ordinary release.
+            if(this.deliveringUnit&&!this.deliveringUnit.isDestroyed){
+                const task=this.deliveringUnit.unitOrderTrait?.getCurrentTask?.();
+                if(this.type===FactoryType.UnitType)task?.recordPaidVehicleTailRelease?.(building,this.deliveringUnit,world);
+                else if(this.type===FactoryType.InfantryType)task?.recordPaidInfantryTailRelease?.(building,this.deliveringUnit,world);
+            }
             this.status = FactoryStatus.Idle;
             this.deliveringUnit = undefined;
             this.deliveryRally = undefined;
             return;
         }
-        if (building.owner.production && isAresEmpOperational(building)) {
-            const primaryFactory = building.owner.production.getPrimaryFactory(this.type);
-            if ((primaryFactory?.warpedOutTrait.isActive() ||
-                primaryFactory === building ||
-                (primaryFactory?.factoryTrait?.deliveringUnit &&
-                    primaryFactory.factoryTrait.type === FactoryType.UnitType)) &&
+        if (!this.isCloningVats && building.owner.production && isAresEmpOperational(building)) {
+            const production = building.owner.production;
+            const primaryFactory = production.getPrimaryFactory(this.type);
+            const queue = this.type !== FactoryType.BuildingType ? production.getQueueForFactory(this.type) : undefined;
+            // A real ownership change may fill the selected aggregate group
+            // before a Ready (fully paid but unmaterialized) ticket delivers.
+            // Validate that queue at the transition, never the existing
+            // Delivering member or its independent exit provenance.
+            if (queue?.status === QueueStatus.Ready) production.recheckPhobosBuildLimitGroups?.(queue);
+            const item = queue?.status === QueueStatus.Ready ? queue.getFirst() : undefined;
+            const routed = item && production.usesAresFactoryRouting?.(item.rules);
+            // NPatch Extended #169 B49: an ordinary war-factory ticket
+            // must not be delivered from a factory still under construction.
+            // Keep the player's actual primary selection intact; while
+            // that primary builds, use the existing deterministic ready,
+            // idle permitted facility resolver or leave the paid ticket Ready.
+            // Authored Ares routes already enforce their own readiness.
+            const npatchReadyFactory = world.rules?.npatchEdition === "extended-169" &&
+                this.type === FactoryType.UnitType && !routed;
+            const unfinishedPrimary = npatchReadyFactory && item &&
+                primaryFactory?.buildStatus === BuildStatus.BuildUp;
+            const canDeliver = (routed || unfinishedPrimary) ? production.getAresRoutedFactory(item.rules) === building :
+                (primaryFactory?.warpedOutTrait.isActive() ||
+                    primaryFactory === building ||
+                    (primaryFactory?.factoryTrait?.deliveringUnit &&
+                        primaryFactory.factoryTrait.type === FactoryType.UnitType));
+            if (canDeliver && (!npatchReadyFactory || building.buildStatus === BuildStatus.Ready) &&
                 this.type !== FactoryType.BuildingType) {
-                const queue = building.owner.production.getQueueForFactory(this.type);
                 if (queue && queue.status === QueueStatus.Ready) {
-                    const item = queue.getFirst();
                     if (this.type === FactoryType.AircraftType) {
                         let produced = this.produceAircraftAt(building, item, world);
                         if (!produced) {
@@ -140,15 +174,19 @@ export class FactoryTrait {
                             return;
                     }
                     else {
-                        this.produceGroundUnitAt(building, item, world);
-                        if (!this.isCloningVats && this.type === FactoryType.InfantryType) {
-                            const cloningVats = [...building.owner.buildings].filter((b: any) => b.factoryTrait && b.rules.cloning);
-                            for (const vat of cloningVats) {
-                                if (vat.factoryTrait.status === FactoryStatus.Idle) {
-                                    vat.factoryTrait.produceGroundUnitAt(vat, item, world);
-                                }
-                            }
+                        let ordinaryNavalSpawn;
+                        if (this.isOrdinarySurfaceNavalPlacement(building, item.rules, production)) {
+                            const rally = building.rallyTrait?.getRallyPoint();
+                            const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, world.map);
+                            if (!internal) return;
+                            ordinaryNavalSpawn = building.rallyTrait.findOrdinaryNavalSpawnTile(internal, world.map, building.tile.z);
+                            // A failed legal-cell search must not allocate an
+                            // ID, register ownership, consume or refund the
+                            // fully paid ticket, or advance its history. Try
+                            // the very same factory route again next tick.
+                            if (!ordinaryNavalSpawn) return;
                         }
+                        this.produceGroundUnitAt(building, item, world, ordinaryNavalSpawn);
                     }
                     building.owner.addUnitsBuilt(item.rules, 1);
                     item.creditsSpent = 0;
@@ -157,9 +195,126 @@ export class FactoryTrait {
                     if (queue.currentSize) {
                         queue.status = QueueStatus.Active;
                     }
+                    // A failed clone must never leave the already delivered
+                    // paid original queued to be delivered a second time.
+                    if (this.type !== FactoryType.AircraftType) produceAresClones(building, item.rules, world);
                 }
             }
         }
+    }
+    /** Retry only the existing paid ordinary foot member after its exit task
+     * has ended inside the completed factory. Other categories, live tasks,
+     * transient unit blockers and unblocked old targets retain the original
+     * route. A late legal building can block a cached internal rally even if
+     * the player has since changed the factory's visible rally point. */
+    private recoverBlockedInfantryRetry(building: any, unit: any, world: any, rally: { rallyPoint: any; rallyNode: any }): { rallyPoint: any; rallyNode: any } {
+        const map = world.map, old = rally.rallyPoint, trait = building.rallyTrait;
+        if (this.type !== FactoryType.InfantryType || this.isCloningVats || building.buildStatus !== BuildStatus.Ready ||
+            building.rules?.factory !== FactoryType.InfantryType || building.rules?.deployTime || building.rules?.aresBuilding?.factoryExplicitOnly ||
+            building.getFoundation().custom || unit.owner !== building.owner || !unit.isSpawned || !unit.isInfantry() ||
+            unit.zone !== ZoneType.Ground || unit.onBridge || unit.rules.consideredAircraft ||
+            unit.rules.locomotor !== LocomotorType.Infantry || unit.rules.speedType !== SpeedType.Foot ||
+            unit.rules.movementZone !== MovementZone.Infantry || !Number.isSafeInteger(unit.purchaseValue) || unit.purchaseValue <= 0 ||
+            !old || !trait?.findOrdinaryInfantryRetryTile) return rally;
+        // Do not redirect for a temporarily occupied infantry subcell. The
+        // existing wait/retry remains appropriate until the static route is
+        // actually unusable.
+        if (map.terrain.getPassableSpeed(old, SpeedType.Foot, true, false) > 0 &&
+            !map.terrain.findObstacles({ tile: old, onBridge: undefined }, unit).some((obstacle: any) => obstacle.static)) return rally;
+        const isOutsideEdge = (tile: any): boolean => !!tile && !map.tileOccupation.isTileOccupiedBy(tile, building) &&
+            [[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy]) => {
+                const neighbor = map.tiles.getByMapCoords(tile.rx + dx, tile.ry + dy);
+                return neighbor && map.tileOccupation.isTileOccupiedBy(neighbor, building);
+            });
+        const usable = (tile: any): boolean => isOutsideEdge(tile) &&
+            trait.findOrdinaryInfantryRetryTile(unit, tile, map, building.tile.z, 0) === tile;
+        const desired = trait.getRallyPoint();
+        const normal = trait.findOrdinaryInfantryRetryTile(unit, old, map, building.tile.z);
+        // An exact adjacent player rally takes priority; otherwise use the
+        // existing radial resolver if it selects an outside edge. Searching
+        // only the perimeter then gives a deterministic other exit without
+        // teleporting or treating a diagonal corner as an open doorway.
+        const tile = usable(desired) ? desired : usable(normal) ? normal : new RadialTileFinder(
+            map.tiles, map.mapBounds, building.tile, building.getFoundation(), 1, 1, usable).getNextTile();
+        if (!tile) return rally; // all adjacent exits blocked: retain the existing wait/retry
+        const node = desired !== tile ? trait.findRallyNodeForUnit(unit, map) : undefined;
+        return { rallyPoint: tile, rallyNode: node?.tile !== tile ? node : undefined };
+    }
+    /** Exact live provenance of the ordinary first paid infantry exit.
+     * Not a general factory/rally serializer or a delivery repair method. */
+    capturePaidInfantryExitDelivery(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const rally=this.deliveryRally,point=rally?.rallyPoint;
+        if(this.type!==FactoryType.InfantryType||this.isCloningVats||this.status!==FactoryStatus.Delivering||
+            this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            !this.unitIsInsideFactory(unit,building,world)||!point||rally.rallyNode!==undefined||
+            building.rallyTrait?.getRallyPoint()!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:{rx:point.rx,ry:point.ry},rallyNode:null};
+    }
+    /** Only the exact live ordinary paid vehicle member before footprint
+     * clearance; never used to create/retry a delivery or change its rally. */
+    capturePaidVehicleExitDelivery(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const rally=this.deliveryRally,point=rally?.rallyPoint;
+        if(this.type!==FactoryType.UnitType||this.isCloningVats||this.status!==FactoryStatus.Delivering||
+            this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            !this.unitIsInsideFactory(unit,building,world)||!point||rally.rallyNode!==undefined||
+            building.rallyTrait?.getRallyPoint()!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:{rx:point.rx,ry:point.ry},rallyNode:null};
+    }
+    /** Read-only exact state of the one ordinary paid foot member after
+     * crossing the footprint, before the factory's real release tick. */
+    captureHeldPaidInfantryTail(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const rally=this.deliveryRally,point=rally?.rallyPoint;
+        if(this.type!==FactoryType.InfantryType||this.isCloningVats||this.status!==FactoryStatus.Delivering||
+            this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            this.unitIsInsideFactory(unit,building,world)||!this.unitHasClearedFactory(unit,building,world)||
+            !point||unit.tile!==point||rally.rallyNode!==undefined||
+            building.rallyTrait?.getRallyPoint()!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        const cell={rx:point.rx,ry:point.ry};
+        return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:cell,rallyNode:null,deliveryRally:{point:cell,node:null}};
+    }
+    /** Real Idle state only; never reattach the former delivering unit or
+     * synthesize a factory release from this query. Task receipt is separate. */
+    captureReleasedPaidInfantryTail(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const point=building.rallyTrait?.getRallyPoint();
+        if(this.type!==FactoryType.InfantryType||this.isCloningVats||this.status!==FactoryStatus.Idle||
+            this.deliveringUnit!==undefined||this.deliveryRally!==undefined||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            this.unitIsInsideFactory(unit,building,world)||!this.unitHasClearedFactory(unit,building,world)||
+            !point||unit.tile!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        return {factory:building.id,member:null,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:{rx:point.rx,ry:point.ry},rallyNode:null,deliveryRally:null};
+    }
+    /** Read-only exact state of the one ordinary paid tracked vehicle member after
+     * crossing the footprint, before the factory's real release tick. */
+    captureHeldPaidVehicleTail(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const rally=this.deliveryRally,point=rally?.rallyPoint;
+        if(this.type!==FactoryType.UnitType||this.isCloningVats||this.status!==FactoryStatus.Delivering||
+            this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            this.unitIsInsideFactory(unit,building,world)||!this.unitHasClearedFactory(unit,building,world)||
+            !point||unit.tile!==point||rally.rallyNode!==undefined||
+            building.rallyTrait?.getRallyPoint()!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        const cell={rx:point.rx,ry:point.ry};
+        return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:cell,rallyNode:null,deliveryRally:{point:cell,node:null}};
+    }
+    /** Real Idle state only; never reattach the former delivering unit or
+     * synthesize a factory release from this query. Task receipt is separate. */
+    captureReleasedPaidVehicleTail(building:any,unit:any,world:any):Record<string,unknown>|undefined{
+        const point=building.rallyTrait?.getRallyPoint();
+        if(this.type!==FactoryType.UnitType||this.isCloningVats||this.status!==FactoryStatus.Idle||
+            this.deliveringUnit!==undefined||this.deliveryRally!==undefined||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            this.unitIsInsideFactory(unit,building,world)||!this.unitHasClearedFactory(unit,building,world)||
+            !point||unit.tile!==point||this.computeDefaultRallyPoint(building,this.type,world.map)!==point||
+            world.map.tiles.getByMapCoords(point.rx,point.ry)!==point)return undefined;
+        return {factory:building.id,member:null,status:this.status,retryTicks:this.exitRetryTicks,
+            rally:{rx:point.rx,ry:point.ry},rallyNode:null,deliveryRally:null};
     }
     unitIsInsideFactory(unit: any, building: any, world: any): boolean {
         return world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) &&
@@ -169,16 +324,42 @@ export class FactoryTrait {
         return !world.map.tileOccupation.isTileOccupiedBy(unit.tile, building) ||
             (unit.rules.consideredAircraft && unit.position.tileElevation >= building.art.height);
     }
-    produceGroundUnitAt(building: any, item: any, world: any): void {
+    /** The actual winning ordinary surface Float/Water provider only.
+     * Ares routing can activate merely because an unrelated owned
+     * explicit-only factory exists; that does not make this eligible
+     * ordinary provider or hull special. Keep the existing winning-source
+     * resolver and all actual special provider/type/plan exclusions. */
+    private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any): boolean {
+        return this.type === FactoryType.NavalUnitType && !this.isCloningVats &&
+            // Existing routing can select an ordinary yard while it is building.
+            // Keep legal early deliveries, but never allocate on an illegal fallback.
+            (building.buildStatus === BuildStatus.Ready || building.buildStatus === BuildStatus.BuildUp) &&
+            building.rules?.factory === FactoryType.NavalUnitType &&
+            building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
+            !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
+            rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
+            rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
+            !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
+            !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
+            !rules.deployer && !rules.deployFire && !rules.deploysInto && !rules.undeploysInto && !rules.ini?.getBool("IsSimpleDeployer", false) &&
+            !rules.teleporter && !rules.slaved && !rules.harvester && !rules.poweredUnit && !rules.aresAntaresType?.convert &&
+            !rules.aresCustomMissile && !rules.aresChronoPrison && !rules.aresAttachEffect && !rules.ares?.poweredBy?.providers?.length &&
+            !rules.clonedAt?.length && !rules.clonedAs && !rules.builtAt?.length && !rules.factoryOwners?.length && !rules.factoryOwnersForbidden?.length &&
+            !rules.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none") &&
+            !production.hasReverseEngineeredPlan?.(rules) && !production.hasSecretLabPlan?.(rules) &&
+            ![...(building.owner.buildings ?? [])].some((other: any) => other.rules?.aresBuilding?.cloningFacility || other.rules?.cloning);
+    }
+    produceGroundUnitAt(building: any, item: any, world: any, ordinaryNavalSpawn?: any): void {
         const unit = world.createUnitForPlayer(item.rules, building.owner);
+        if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;
         if (item.rules.trainable && building.owner.canProduceVeteran(unit.rules)) {
-            unit.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
+            unit.veteranTrait?.ensureStartingVeterancy(VeteranLevel.Veteran);
         }
         if (unit.isInfantry()) {
             unit.position.subCell = Infantry.SUB_CELLS[0];
         }
-        let rallyPoint = this.computeInternalRallyPoint(building, this.type, building.rallyTrait.getRallyPoint(), world.map);
-        if (this.type !== FactoryType.UnitType) {
+        let rallyPoint = ordinaryNavalSpawn ?? this.computeInternalRallyPoint(building, this.type, building.rallyTrait.getRallyPoint(), world.map);
+        if (this.type !== FactoryType.UnitType && !ordinaryNavalSpawn) {
             rallyPoint = building.rallyTrait.findRallyPointforUnit(unit, rallyPoint, world.map, false, building.tile.z);
         }
         let spawnTile: any;
@@ -211,7 +392,33 @@ export class FactoryTrait {
                 }));
             }
             else {
-                unit.unitOrderTrait.addTaskNext(new ExitFactoryTask(world, building, rallyPoint, rallyNode));
+                // Only an actual sole Ready, fully paid ordinary infantry
+                // or ground vehicle ticket mints first-delivery provenance.
+                // Retried exits, timed deploy and routed/other classes use
+                // the original unmarked constructor.
+                const infantry=this.type===FactoryType.InfantryType&&unit.isInfantry();
+                const vehicle=this.type===FactoryType.UnitType&&unit.isVehicle()&&!unit.rules.naval&&!unit.rules.consideredAircraft&&
+                    !unit.rules.balloonHover&&!unit.transportTrait&&!unit.harvesterTrait&&unit.rules.locomotor===LocomotorType.Vehicle&&
+                    unit.rules.movementZone===MovementZone.Normal&&unit.rules.speedType===SpeedType.Track&&
+                    !unit.owner.isAi&&!unit.owner.isNeutral&&!unit.owner.isObserver;
+                const miner=this.type===FactoryType.UnitType&&unit.isVehicle()&&unit.harvesterTrait&&unit.rules.harvester===true&&
+                    !unit.rules.teleporter&&!unit.rules.slaved&&!unit.rules.enslaves&&!unit.rules.naval&&!unit.rules.consideredAircraft&&
+                    !unit.rules.balloonHover&&!unit.transportTrait&&unit.rules.locomotor===LocomotorType.Vehicle&&
+                    unit.rules.movementZone===MovementZone.Normal&&unit.rules.speedType===SpeedType.Track&&
+                    !unit.owner.isAi&&!unit.owner.isNeutral&&!unit.owner.isObserver;
+                const production=building.owner.production,queue=(infantry||vehicle||miner)?production?.getQueueForFactory(this.type):undefined;
+                const paid=(infantry||vehicle||miner)&&!this.isCloningVats&&!building.rules.deployTime&&
+                    queue?.status===QueueStatus.Ready&&queue.currentSize===1&&queue.getFirst()===item&&
+                    item.quantity===1&&item.progress===1&&Number.isSafeInteger(item.creditsEach)&&item.creditsEach>0&&
+                    item.creditsSpent===item.creditsEach&&unit.purchaseValue===item.creditsEach&&
+                    production.getPrimaryFactory(this.type)===building&&!production.usesAresFactoryRouting?.(item.rules);
+                if(paid&&miner&&rallyNode===undefined&&building.rallyTrait.getRallyPoint()===rallyPoint&&
+                    this.computeDefaultRallyPoint(building,this.type,world.map)===rallyPoint)unit.harvesterTrait.recordPaidOrdinaryOrigin?.({version:1,actor:unit.id,owner:unit.owner.playerListIndex,
+                    factory:building.id,price:item.creditsEach,tick:world.currentTick});
+                unit.unitOrderTrait.addTaskNext(paid&&!miner
+                    ?(infantry?ExitFactoryTask.forPaidInfantryDelivery(world,building,rallyPoint,rallyNode,unit,item.creditsEach)
+                        :ExitFactoryTask.forPaidVehicleDelivery(world,building,rallyPoint,rallyNode,unit,item.creditsEach))
+                    :new ExitFactoryTask(world,building,rallyPoint,rallyNode));
             }
         };
         unit.direction = 270;
@@ -219,7 +426,7 @@ export class FactoryTrait {
         world.traits.filter(NotifyProduceUnit).forEach((trait: any) => {
             trait[NotifyProduceUnit.onProduce](unit, world);
         });
-        world.events.dispatch(new FactoryProduceUnitEvent(unit));
+        world.events.dispatch(new FactoryProduceUnitEvent(unit, true));
         if (building.rules.deployTime) {
             unit.unitOrderTrait.addTask(new TaskGroup(new WaitMinutesTask(building.rules.deployTime), new CallbackTask(() => {
                 if (building.isSpawned && building.buildStatus !== BuildStatus.BuildDown) {
@@ -243,8 +450,9 @@ export class FactoryTrait {
         if (dockNumber === undefined)
             return false;
         const unit = world.createUnitForPlayer(item.rules, building.owner);
+        if (item.creditsEach !== undefined) unit.purchaseValue = item.creditsEach;
         if (item.rules.trainable && building.owner.canProduceVeteran(unit.rules)) {
-            unit.veteranTrait?.setVeteranLevel(VeteranLevel.Veteran);
+            unit.veteranTrait?.ensureStartingVeterancy(VeteranLevel.Veteran);
         }
         const dockOffset = dockTrait.getDockOffset(dockNumber);
         unit.position.moveToLeptons(building.position.getMapPosition());
@@ -257,7 +465,7 @@ export class FactoryTrait {
         world.traits.filter(NotifyProduceUnit).forEach((trait: any) => {
             trait[NotifyProduceUnit.onProduce](unit, world);
         });
-        world.events.dispatch(new FactoryProduceUnitEvent(unit));
+        world.events.dispatch(new FactoryProduceUnitEvent(unit, true));
         return true;
     }
     computeExitCoords(building: any, factoryType: FactoryType): {
@@ -386,10 +594,16 @@ export class FactoryTrait {
             x: foundation.width - 1,
             y: Math.floor(foundation.height / 2),
         });
-        return {
-            rx: building.tile.rx + cell.x,
-            ry: building.tile.ry + cell.y,
-        };
+        const rx = building.tile.rx + cell.x;
+        const ry = building.tile.ry + cell.y;
+        const spawn = this.computeWarFactoryExitCoords(building);
+        // A zero-length ramp leg completes before moving off the footprint
+        // (e.g. a 1x1 factory). Aim the ordinary pathfinding exit task at the
+        // existing outside foundation rally cell; never spawn/teleport outside.
+        if (rx === spawn.rx && ry === spawn.ry) {
+            return this.computeWarFactoryDefaultRallyCoords(building);
+        }
+        return { rx, ry };
     }
     computeWarFactoryDefaultRallyCoords(building: any): {
         rx: number;

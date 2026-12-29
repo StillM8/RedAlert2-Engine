@@ -1,6 +1,11 @@
 import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
 import { BoxedVar } from "@/util/BoxedVar";
+import {
+    parseAresGraphicsAdvancedRules,
+    resolveAresForcedRendererPath,
+    type AresGraphicsAdvancedRules,
+} from "@/extensions/ares/AresUiSettings";
 interface Resolution {
     width: number;
     height: number;
@@ -12,6 +17,15 @@ export class GraphicsOptions {
     // Rendered frames per second cap (0 = display rate). Only limits drawing;
     // the sim tick rate is unaffected.
     frameLimit: BoxedVar<number>;
+    /**
+     * Antares `[Graphics.Advanced]`/`DirectX.Force`.
+     *
+     * Antares forces the hardware or the emulation DirectX backend. The
+     * engine has one renderer but two model paths, so the forced path selects
+     * between the full model path and the reduced one. Undefined when the
+     * content authors nothing, in which case the player's own choice wins.
+     */
+    aresForcedRenderer?: "hardware" | "emulation";
     constructor() {
         this.resolution = new BoxedVar<Resolution | undefined>(undefined);
         this.models = new BoxedVar(ModelQuality.High);
@@ -31,6 +45,27 @@ export class GraphicsOptions {
     }
     /** Bumped only when a stored value needs migrating; see unserialize. */
     private static readonly SCHEMA_VERSION = 1;
+    /**
+     * Apply the Antares `[Graphics.Advanced]` section.
+     *
+     * A forced path overrides the player's model-quality choice, which is
+     * what Antares does: the forced backend is not negotiable.
+     */
+    applyAresGraphicsAdvanced(rules: AresGraphicsAdvancedRules | undefined): void {
+        const forced = resolveAresForcedRendererPath(rules);
+        if (!forced) return;
+        this.aresForcedRenderer = forced;
+        this.models.value = forced === "emulation" ? ModelQuality.Low : ModelQuality.High;
+    }
+    /**
+     * Read the Antares `[Graphics.Advanced]` section from an INI file.
+     */
+    applyAresGraphicsAdvancedIni(ini: { getSection(name: string): any } | undefined): void {
+        if (!ini) return;
+        const section = ini.getSection("Graphics.Advanced");
+        if (!section) return;
+        this.applyAresGraphicsAdvanced(parseAresGraphicsAdvancedRules(section));
+    }
     /** Coarse pointer == phone/tablet, where sustained power matters most. */
     private static isTouchDevice(): boolean {
         return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;

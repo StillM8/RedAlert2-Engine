@@ -1,4 +1,20 @@
 import { CompositeDisposable } from '../util/disposable/CompositeDisposable';
+/** Inverse of the logical canvas conversion used by the real pointer.
+ * Debug/automation projection gets logical scene pixels, while DOM mouse
+ * coordinates are CSS viewport pixels (also under CSS scaling/resize).
+ */
+export function canvasLogicalToClient(canvas: Pick<HTMLCanvasElement, "clientWidth" | "clientHeight" | "width" | "height" | "getBoundingClientRect"> | undefined | null, x: number, y: number): { x: number; y: number } {
+    if (!canvas) return { x, y };
+    const rect = canvas.getBoundingClientRect();
+    const width = canvas.clientWidth || canvas.width;
+    const height = canvas.clientHeight || canvas.height;
+    const displayWidth = rect.width || width;
+    const displayHeight = rect.height || height;
+    return {
+        x: rect.left + x * (width > 0 ? displayWidth / width : 1),
+        y: rect.top + y * (height > 0 ? displayHeight / height : 1),
+    };
+}
 export class CanvasMetrics {
     public x: number;
     public y: number;

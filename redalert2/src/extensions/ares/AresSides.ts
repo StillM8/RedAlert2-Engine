@@ -1,4 +1,10 @@
 import { SideType } from "@/game/SideType";
+import {
+    parseAresCampaignScoreRules,
+    parseAresSideBaseDefenseRules,
+    type AresCampaignScoreRules,
+    type AresSideBaseDefenseRules,
+} from "@/extensions/ares/AresSideExtensions";
 
 export type SideId = string;
 export type CountryId = string;
@@ -27,6 +33,8 @@ export interface SideDescriptor {
     tooltipColor?: string;
     evaTag?: string;
     loadingTheme?: string;
+    graphicalTextImage?: string;
+    graphicalTextPalette?: string;
     multiplayerScoreBackground?: string;
     multiplayerScorePalette?: string;
     multiplayerScoreBars?: string;
@@ -37,10 +45,16 @@ export interface SideDescriptor {
     technician?: string;
     survivorDivisor?: number;
     defaultDisguise?: string;
+    /** Ares side-level parachute fallback. */
+    parachuteAnim?: string;
     /** Antares side-level Hunter Seeker TechnoType fallback. */
     hunterSeeker?: string;
     /** Preserve unmodeled side fields for diagnostics and later capability parsing. */
     properties?: Readonly<Record<string, string>>;
+    /** Antares `AI.BaseDefenseCounts`: per-difficulty AI static-defense budget. */
+    baseDefense?: AresSideBaseDefenseRules;
+    /** Antares `CampaignScore.*`: the campaign score screen assets. */
+    campaignScore?: AresCampaignScoreRules;
 }
 
 export type HudLayout = "allied" | "soviet" | "yuri";
@@ -58,6 +72,8 @@ export interface SidePresentation {
     tooltipColor?: string;
     evaTag?: string;
     loadingTheme?: string;
+    graphicalTextImage: string;
+    graphicalTextPalette: string;
 }
 
 export interface MultiplayerScorePresentation {
@@ -66,6 +82,39 @@ export interface MultiplayerScorePresentation {
     bars: string;
     winTheme?: string;
     loseTheme?: string;
+}
+
+/**
+ * Ares' campaign score screen assets.
+ *
+ * `CampaignScore.Background` is the image behind the campaign score table
+ * and `CampaignScore.Transition` is the transition art played while the
+ * screen appears. The themes are music names used for the under-par and
+ * over-par results.
+ */
+export interface CampaignScorePresentation {
+    background?: string;
+    palette?: string;
+    transition?: string;
+    underParTheme?: string;
+    overParTheme?: string;
+}
+
+export const ARES_MULTIPLAYER_SCORE_BAR_COUNT = 10;
+
+/**
+ * Expands Ares' MultiplayerScore.Bars filename pattern. Ares reserves ten
+ * files: two caption bars followed by up to eight player bars. A pattern
+ * without `~~` is kept as one explicit asset so custom clients can still use
+ * a single decorative bar without manufacturing ten duplicate names.
+ */
+export function expandAresMultiplayerScoreBars(pattern: string | undefined): string[] {
+    const filename = pattern?.trim();
+    if (!filename) return [];
+    if (!filename.includes("~~")) return [filename];
+    return Array.from({ length: ARES_MULTIPLAYER_SCORE_BAR_COUNT }, (_, index) =>
+        filename.replace(/~~/g, String(index + 1).padStart(2, "0")),
+    );
 }
 
 export interface CountryDescriptor {
@@ -90,6 +139,8 @@ export interface CountryDescriptor {
     loadScreen?: string;
     loadScreenPalette?: string;
     loadingTheme?: string;
+    /** Ares country-level parachute fallback, overriding the side default. */
+    parachuteAnim?: string;
     /** Preserve unmodeled country fields without losing extension data. */
     properties?: Readonly<Record<string, string>>;
 }
@@ -158,7 +209,54 @@ export function resolveSidePresentation(
         tooltipColor: parseTooltipColor(side?.tooltipColor),
         evaTag: side?.evaTag,
         loadingTheme: side?.loadingTheme,
+        graphicalTextImage: side?.graphicalTextImage ?? "grfxtxt.shp",
+        graphicalTextPalette: side?.graphicalTextPalette ?? "grfxtxt.pal",
     };
+}
+
+/**
+ * Resolves Ares' per-side campaign score assets.
+ *
+ * Antares reads `CampaignScore.Background`, `CampaignScore.Palette`, `CampaignScore.Transition` and
+ * the under-par/over-par themes from the `[Sides]` section.
+ */
+export function resolveCampaignScorePresentation(
+    side: SideDescriptor | undefined,
+): CampaignScorePresentation | undefined {
+    const campaignScore = side?.campaignScore;
+    if (!campaignScore) return undefined;
+    if (!campaignScore.background && !campaignScore.palette && !campaignScore.transition &&
+        !campaignScore.underParTheme && !campaignScore.overParTheme) {
+        return undefined;
+    }
+    return { ...campaignScore };
+}
+
+/**
+ * Documented campaign score artwork defaults are selected by authored side
+ * order (first, second, all others), not a custom side's display name.
+ * The legacy adapter is only needed when a side descriptor is unavailable.
+ */
+export function resolveDefaultCampaignScoreArt(
+    side: SideDescriptor | undefined,
+    legacySide: SideType = SideType.Civilian,
+): { image: string; palette: string } {
+    const order = [side?.order, side?.index].find(value =>
+        typeof value === "number" && Number.isInteger(value) && value >= 0);
+    const slot = order ?? (legacySide === SideType.GDI ? 0 : legacySide === SideType.Nod ? 1 : 2);
+    return slot === 0
+        ? { image: "ascrbkmd.shp", palette: "ascore.pal" }
+        : slot === 1
+            ? { image: "sscrbkmd.shp", palette: "sscore.pal" }
+            : { image: "sycrbkmd.shp", palette: "yscore.pal" };
+}
+
+/** Country overrides take precedence over the side default for multiplayer loading audio. */
+export function resolveLoadingTheme(
+    side: SideDescriptor | undefined,
+    country: Pick<CountryDescriptor, "loadingTheme"> | undefined,
+): string | undefined {
+    return country?.loadingTheme ?? side?.loadingTheme;
 }
 
 /**
@@ -286,6 +384,8 @@ export class AresSideRegistry {
                 tooltipColor: sectionValue(section, "ToolTipColor"),
                 evaTag: sectionValue(section, "EVA.Tag"),
                 loadingTheme: sectionValue(section, "LoadingTheme"),
+                graphicalTextImage: sectionValue(section, "GraphicalText.Image"),
+                graphicalTextPalette: sectionValue(section, "GraphicalText.Palette"),
                 multiplayerScoreBackground: sectionValue(section, "MultiplayerScore.Background"),
                 multiplayerScorePalette: sectionValue(section, "MultiplayerScore.Palette"),
                 multiplayerScoreBars: sectionValue(section, "MultiplayerScore.Bars"),
@@ -298,7 +398,10 @@ export class AresSideRegistry {
                     ? undefined
                     : sectionNumber(section, "SurvivorDivisor", 0),
                 defaultDisguise: sectionValue(section, "DefaultDisguise"),
+                parachuteAnim: sectionValue(section, "Parachute.Anim"),
                 hunterSeeker: sectionValue(section, "HunterSeeker"),
+                baseDefense: parseAresSideBaseDefenseRules(section as any),
+                campaignScore: parseAresCampaignScoreRules(section as any),
                 properties: sectionProperties(section),
             });
         });
@@ -399,6 +502,7 @@ export class AresCountryRegistry {
                 loadScreen: sectionValue(section, "File.LoadScreen") ?? sectionValue(section, "LoadingScreen") ?? sectionValue(section, "LoadScreen"),
                 loadScreenPalette: sectionValue(section, "File.LoadScreenPAL") ?? sectionValue(section, "LoadingScreenPalette") ?? sectionValue(section, "LoadScreenPalette"),
                 loadingTheme: sectionValue(section, "LoadingTheme"),
+                parachuteAnim: sectionValue(section, "Parachute.Anim"),
                 properties: sectionProperties(section),
             });
         }

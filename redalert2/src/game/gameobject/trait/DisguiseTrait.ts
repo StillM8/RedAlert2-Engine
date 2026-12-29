@@ -1,4 +1,6 @@
+import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { LocomotorType } from "@/game/type/LocomotorType";
 import { ObjectDisguiseChangeEvent } from "@/game/event/ObjectDisguiseChangeEvent";
 import { SideType } from "@/game/SideType";
 import { AttackTrait, AttackState } from "@/game/gameobject/trait/AttackTrait";
@@ -13,18 +15,80 @@ export class DisguiseTrait {
         rules: any;
         owner: any;
     };
-    constructor() {
+    constructor(private readonly phobosDisguiseSpeedEnabled: boolean = false) {
         this.isActive = false;
         this.cooldownTicks = 0;
     }
+    captureState(): Record<string, unknown> {
+        return {
+            version: 1,
+            active: this.isActive,
+            cooldownTicks: this.cooldownTicks,
+            disguiseName: this.disguisedAs?.rules?.name ?? null,
+            disguiseType: this.disguisedAs?.rules?.type ?? null,
+            ownerIndex: this.disguisedAs?.owner?.playerListIndex ?? null,
+        };
+    }
+    restoreState(state: any, context: { resolveRules?: (name: string, type: ObjectType) => any; resolvePlayerByIndex?: (index: number) => any; strict?: boolean } = {}): void {
+        if (!state || state.version !== 1 || typeof state.active !== "boolean" ||
+            !Number.isSafeInteger(state.cooldownTicks) || state.cooldownTicks < 0) {
+            throw new Error("Invalid disguise state");
+        }
+        this.isActive = state.active;
+        this.cooldownTicks = state.cooldownTicks;
+        if (state.disguiseName === null) {
+            this.disguisedAs = undefined;
+            return;
+        }
+        const rules = context.resolveRules?.(state.disguiseName, state.disguiseType);
+        const owner = state.ownerIndex === null ? undefined : context.resolvePlayerByIndex?.(state.ownerIndex);
+        if ((!rules || (state.ownerIndex !== null && !owner)) && context.strict) {
+            throw new Error("Cannot restore disguise: unresolved");
+        }
+        this.disguisedAs = rules ? { rules, owner } : undefined;
+    }
     isDisguised(): boolean {
         return this.isActive;
+    }
+    /**
+     * The trait's contribution to the lockstep fingerprint.
+     *
+     * A disguised unit shows another unit's type, so the enemy sees and
+     * shoots at something else, and the cooldown decides when it may
+     * disguise again.
+     */
+    getHash(): number {
+        return fnv32aStrings([
+            "DisguiseTrait",
+            this.isActive ? 1 : 0,
+            this.cooldownTicks,
+            this.disguisedAs?.rules?.name ?? "-",
+            this.disguisedAs?.rules?.type ?? -1,
+            this.disguisedAs?.owner?.playerListIndex ?? -1,
+        ]);
     }
     getDisguise(): {
         rules: any;
         owner: any;
     } | undefined {
         return this.isActive ? this.disguisedAs : undefined;
+    }
+    /** Phobos v0.4.0.2 TechnoClass_GetMaxSpeed uses the logical disguise,
+     * not any observer's ability to see through it. For ordinary infantry
+     * both rules already encode the same walking lepton-speed scale. Do not
+     * substitute terrain or a different/exotic locomotor's converted speed. */
+    getMovementSpeedOverride(sourceRules: any): number | undefined {
+        if (!this.phobosDisguiseSpeedEnabled ||
+            sourceRules?.phobosUseDisguiseMovementSpeed !== true ||
+            sourceRules.type !== ObjectType.Infantry ||
+            sourceRules.locomotor !== LocomotorType.Infantry) {
+            return undefined;
+        }
+        const disguise = this.getDisguise()?.rules;
+        return disguise?.type === ObjectType.Infantry &&
+            disguise.locomotor === LocomotorType.Infantry &&
+            Number.isFinite(disguise.speed) && disguise.speed >= 0
+            ? disguise.speed : undefined;
     }
     hasTerrainDisguise(): boolean {
         return this.getDisguise()?.rules.type === ObjectType.Terrain;
@@ -39,11 +103,40 @@ export class DisguiseTrait {
         this.isActive = false;
         context.events.dispatch(new ObjectDisguiseChangeEvent(gameObject));
     }
+    /** Phobos RemoveDisguise: revealing a spy does not add a mirage cooldown.
+     * A vehicle follows the engine's existing temporary-reveal lifecycle. */
+    removeOnImpact(gameObject:any,context:any):void {
+        if(!this.isActive)return;
+        if(gameObject.isInfantry()){
+            this.isActive=false;
+            context.events.dispatch(new ObjectDisguiseChangeEvent(gameObject));
+        }else if(gameObject.isVehicle()){
+            this.revealDisguise(gameObject,context);
+        }
+    }
     [NotifySpawn.onSpawn](gameObject: any, context: any): void {
         if (!this.disguisedAs &&
             gameObject.rules.permaDisguise &&
             gameObject.isInfantry() &&
             gameObject.owner.country) {
+            // Phobos v0.4.0.2 TechnoClass_Init_DefaultDisguise assigns a
+            // resolved InfantryType and the actual owner before falling back
+            // to the stock/Ares side defaults. Only the creation-time permanent
+            // infantry disguise lifecycle is extended here.
+            const authored = context.rules.phobosEdition === "0.4.0.2"
+                ? gameObject.rules.phobosDefaultDisguise : undefined;
+            if (authored) {
+                const candidates = context.rules.infantryRules as ReadonlyMap<string, any>;
+                const folded = authored.toLowerCase();
+                const alternatives = [...candidates.keys()].filter(name => name.toLowerCase() === folded);
+                const infantryRules = candidates.get(authored) ??
+                    (alternatives.length === 1 ? candidates.get(alternatives[0]) : undefined);
+                if (infantryRules) {
+                    this.disguisedAs = { rules: infantryRules, owner: gameObject.owner };
+                    this.isActive = true;
+                    return;
+                }
+            }
             const defaultDisguise = gameObject.owner.country.sideDefinition?.defaultDisguise ??
                 this.getDefaultInfantryDisguise(gameObject.owner.country.side, context.rules.general);
             if (defaultDisguise) {

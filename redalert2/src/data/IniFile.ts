@@ -4,6 +4,17 @@ import { VirtualFile } from './vfs/VirtualFile';
 export { IniSection } from './IniSection';
 export class IniFile {
     public sections: Map<string, IniSection>;
+    private usePhobosInheritance=false;
+    private readonly findInheritanceSection=(name:string)=>this.getSection(name);
+    /** Link root sections only within their own loaded document. Clones rebind
+     * their links to the clone; edits/overlays are visible without stale caches. */
+    public setPhobosInheritance(enabled:boolean):this {
+        if (this.usePhobosInheritance!==enabled) {
+            this.usePhobosInheritance=enabled;
+            for(const section of this.sections.values()) section.setInheritanceResolver(enabled ? this.findInheritanceSection : undefined);
+        }
+        return this;
+    }
     private sectionKeys = new Map<string, string>();
     constructor(source?: VirtualFile | Record<string, any> | string) {
         this.sections = new Map();
@@ -58,7 +69,7 @@ export class IniFile {
         return sectionStrings.join("\r\n");
     }
     public clone(): IniFile {
-        const newIniFile = new IniFile();
+        const newIniFile = new IniFile().setPhobosInheritance(this.usePhobosInheritance);
         this.sections.forEach((section, sectionName) => {
             newIniFile.getOrCreateSection(sectionName).mergeWith(section);
         });
@@ -92,6 +103,7 @@ export class IniFile {
         let section = existingSectionName === undefined ? undefined : this.sections.get(existingSectionName);
         if (!section) {
             section = new IniSection(sectionName);
+            if(this.usePhobosInheritance) section.setInheritanceResolver(this.findInheritanceSection);
             this.sections.set(sectionName, section);
             this.sectionKeys.set(this.canonicalSectionName(sectionName), sectionName);
         }

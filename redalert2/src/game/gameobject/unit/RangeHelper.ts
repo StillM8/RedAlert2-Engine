@@ -167,10 +167,14 @@ export class RangeHelper {
         const distance = this.distance2(source, target) / Coords.LEPTONS_PER_TILE;
         return MathUtil.isBetween(distance, minRange, maxRange);
     }
-    public distance3(source: RangeTarget, target: RangeTarget): number {
+    public distance3(source: RangeTarget, target: RangeTarget, altitudeScale = 1): number {
         const sourcePos = this.getWorldPosition3D(source);
         const targetPos = this.getWorldPosition3D(target);
-        return sourcePos.distanceTo(targetPos);
+        if (altitudeScale === 1 || sourcePos.y === targetPos.y) {
+            return sourcePos.distanceTo(targetPos);
+        }
+        return Math.hypot(sourcePos.x - targetPos.x,
+            altitudeScale * (sourcePos.y - targetPos.y), sourcePos.z - targetPos.z);
     }
     public distance2(source: RangeTarget, target: RangeTarget): number {
         const sourcePos = this.getWorldPosition2D(source);

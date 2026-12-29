@@ -6,6 +6,7 @@ export class RepairRules {
     private uRepairRate: number = 0;
     private iRepairRate: number = 0;
     private iRepairStep: number = 0;
+    public repairStopOnInsufficientFunds: boolean = true;
     readIni(ini: any): RepairRules {
         this.reloadRate = ini.getNumber("ReloadRate");
         this.repairPercent = ini.getNumber("RepairPercent");
@@ -14,6 +15,7 @@ export class RepairRules {
         this.uRepairRate = ini.getNumber("URepairRate");
         this.iRepairRate = ini.getNumber("IRepairRate");
         this.iRepairStep = ini.getNumber("IRepairStep");
+        this.repairStopOnInsufficientFunds = ini.getBool("RepairStopOnInsufficientFunds", true);
         return this;
     }
 }

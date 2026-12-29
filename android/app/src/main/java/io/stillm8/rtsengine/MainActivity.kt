@@ -1,5 +1,6 @@
 package io.stillm8.rtsengine
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.Manifest
 import android.content.Intent
@@ -28,7 +29,6 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.BufferedInputStream
 import java.io.FileOutputStream
 import java.io.FileInputStream
 import java.io.IOException
@@ -37,7 +37,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.ZipInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -487,7 +486,7 @@ class MainActivity : Activity() {
                     connectTimeout = 20_000
                     readTimeout = 45_000
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "OpenRTSEngine-Android/0.1")
+                    setRequestProperty("User-Agent", "OpenRTSEngine-Android/${BuildConfig.VERSION_NAME}")
                     setRequestProperty("Accept", "application/octet-stream,*/*")
                 }
                 job.connection = connection
@@ -656,71 +655,28 @@ class MainActivity : Activity() {
                 if (!staging.mkdirs() && !staging.isDirectory) {
                     throw IOException("Could not create the mod import directory")
                 }
-                val orderedUris = uris.sortedBy { queryDisplayName(it).lowercase() }
-                val importedPaths = mutableMapOf<String, String>()
-                var extractedBytes = 0L
-                var entryCount = 0
-                for (uri in orderedUris) {
+                val orderedUris = uris.sortedBy { queryDisplayName(it).lowercase(Locale.ROOT) }
+                val archives = orderedUris.map { uri ->
                     val displayName = queryDisplayName(uri)
-                    Log.i(TAG, "Extracting mod archive $displayName")
-                    val archivePaths = mutableMapOf<String, String>()
-                    val input = contentResolver.openInputStream(uri)
-                        ?: throw IOException("Could not open selected archive $displayName")
-                    input.use { source ->
-                        ZipInputStream(BufferedInputStream(source, 1024 * 1024)).use { archive ->
-                            val buffer = ByteArray(1024 * 1024)
-                            while (true) {
-                                val entry = archive.nextEntry ?: break
-                                entryCount++
-                                if (entryCount > MAX_IMPORTED_FILE_COUNT) {
-                                    throw IOException("The selected archives contain too many entries")
-                                }
-                                val outputName = normalizeArchivePath(entry.name) ?: continue
-                                if (entry.size > MAX_IMPORTED_FILE_BYTES) {
-                                    throw IOException("Mod archive entry is too large: ${entry.name}")
-                                }
-                                val destination = File(staging, outputName).canonicalFile
-                                val root = staging.canonicalFile
-                                if (!destination.path.startsWith(root.path + File.separator)) {
-                                    throw IOException("Unsafe mod archive path: ${entry.name}")
-                                }
-                                val pathKey = outputName.lowercase(Locale.ROOT)
-                                if (archivePaths.putIfAbsent(pathKey, outputName) != null) {
-                                    throw IOException("Duplicate case-insensitive path in archive: $outputName")
-                                }
-                                importedPaths[pathKey]?.let { previousPath ->
-                                    // Multiple selected archives are an
-                                    // intentional overlay. Replace the prior
-                                    // file at the same Windows-style path,
-                                    // including case-only name differences.
-                                    File(staging, previousPath).delete()
-                                }
-                                importedPaths[pathKey] = outputName
-                                destination.parentFile?.mkdirs()
-                                var entryBytes = 0L
-                                FileOutputStream(destination).use { output ->
-                                    while (true) {
-                                        val count = archive.read(buffer)
-                                        if (count < 0) break
-                                        if (count > 0) {
-                                            entryBytes += count
-                                            extractedBytes += count
-                                            if (entryBytes > MAX_IMPORTED_FILE_BYTES || extractedBytes > MAX_IMPORTED_BYTES) {
-                                                throw IOException("The selected archives exceed the safe extraction limit")
-                                            }
-                                            output.write(buffer, 0, count)
-                                        }
-                                    }
-                                }
-                                if (entry.size >= 0 && entryBytes != entry.size) {
-                                    throw IOException("Truncated mod archive entry: ${entry.name}")
-                                }
-                                archive.closeEntry()
-                            }
-                        }
-                    }
+                    ModZipExtractor.Archive(displayName, ModZipExtractor.InputOpener {
+                        Log.i(TAG, "Reading mod archive $displayName")
+                        contentResolver.openInputStream(uri)
+                            ?: throw IOException("Could not open selected archive $displayName")
+                    })
                 }
-                val files = collectImportedFiles(staging)
+                val merged = ModZipExtractor.extract(
+                    staging,
+                    archives,
+                    ModZipExtractor.Limits(
+                        MAX_IMPORTED_FILE_COUNT,
+                        MAX_IMPORTED_PATH_DEPTH,
+                        MAX_IMPORTED_SEGMENT_LENGTH,
+                        MAX_IMPORTED_FILE_BYTES,
+                        MAX_IMPORTED_BYTES,
+                        MAX_IMPORTED_BYTES,
+                    ),
+                )
+                val files = collectImportedFiles(merged)
                     .filter { !it.path.equals("manifest.json", ignoreCase = true) }
                     .sortedBy { it.path.lowercase() }
                 if (files.isEmpty()) {
@@ -736,9 +692,10 @@ class MainActivity : Activity() {
                             .put("size", file.size),
                     )
                 }
-                File(staging, "manifest.json").writeText(
+                File(merged, "manifest.json").writeText(
                     JSONObject()
                         .put("files", manifestFiles)
+                        .put("archiveRootsNormalized", true)
                         .put("sourceName", queryDisplayName(orderedUris.firstOrNull() ?: uris.first()))
                         .toString(),
                     Charsets.UTF_8,
@@ -748,7 +705,7 @@ class MainActivity : Activity() {
                 if (destination.exists() && !destination.deleteRecursively()) {
                     throw IOException("Could not replace the previous native mod import")
                 }
-                if (!staging.renameTo(destination)) {
+                if (!merged.renameTo(destination)) {
                     throw IOException("Could not commit the native mod import")
                 }
                 notifyNativeModImport(true, token = token)
@@ -760,6 +717,9 @@ class MainActivity : Activity() {
                 notifyNativeModImport(false, error.message ?: "Could not import the selected mod archives")
             }
             finally {
+                // Only the merged child was committed; compressed/partial
+                // scratch files never leave this private staging directory.
+                staging.deleteRecursively()
                 modArchivePickerActive = false
                 if (!handedOffToWeb) {
                     stopModImportKeepAlive()
@@ -932,6 +892,7 @@ class MainActivity : Activity() {
     }
 
     private fun importGameDirectory(treeUri: Uri) {
+        startModImportKeepAlive()
         importExecutor.execute {
             val staging = File(filesDir, ".gameres-importing")
             try {
@@ -943,7 +904,22 @@ class MainActivity : Activity() {
                 }
                 val files = mutableListOf<ImportedFile>()
                 val rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-                copyTree(treeUri, rootDocumentId, staging, "", files)
+                val progress = ModImportProgress()
+                notifyGameDirectoryProgress(progress, "scanning", force = true)
+                measureTree(treeUri, rootDocumentId, progress)
+                if (progress.totalFiles > MAX_IMPORTED_FILE_COUNT) {
+                    throw IOException("The selected game folder contains too many files")
+                }
+                if (progress.totalBytes > MAX_IMPORTED_BYTES) {
+                    throw IOException("The selected game folder exceeds the safe storage limit")
+                }
+                notifyGameDirectoryProgress(progress, "copying", force = true)
+                copyTree(treeUri, rootDocumentId, staging, "", files, progress) { update ->
+                    notifyGameDirectoryProgress(update, "copying")
+                }
+                notifyGameDirectoryProgress(progress, "copying", force = true)
+                files.removeAll { it.path.equals("manifest.json", ignoreCase = true) }
+                File(staging, "manifest.json").delete()
                 if (files.isEmpty()) {
                     throw IOException("The selected folder does not contain any readable files")
                 }
@@ -965,7 +941,10 @@ class MainActivity : Activity() {
                     )
                 }
                 File(staging, "manifest.json").writeText(
-                    JSONObject().put("files", manifestFiles).toString(1),
+                    JSONObject()
+                        .put("generation", UUID.randomUUID().toString())
+                        .put("files", manifestFiles)
+                        .toString(1),
                     Charsets.UTF_8,
                 )
 
@@ -976,6 +955,9 @@ class MainActivity : Activity() {
                 staging.deleteRecursively()
                 Log.e(TAG, "Game-resource folder import failed", error)
                 notifyGameDirectoryResult(false, error.message ?: "Could not import the selected folder")
+            }
+            finally {
+                stopModImportKeepAlive()
             }
         }
     }
@@ -1005,6 +987,10 @@ class MainActivity : Activity() {
     /** Recover a commit interrupted after the old directory was renamed. */
     private fun recoverGameResourceImport() {
         val destination = File(filesDir, GAME_RES_DIR)
+        val abandonedStaging = File(filesDir, ".gameres-importing")
+        if (abandonedStaging.exists() && !abandonedStaging.deleteRecursively()) {
+            Log.w(TAG, "Could not remove interrupted game-resource staging")
+        }
         val backups = filesDir.listFiles()
             ?.filter { it.name.startsWith(GAME_RES_BACKUP_PREFIX) && it.isDirectory }
             ?.sortedByDescending { it.lastModified() }
@@ -1090,6 +1076,7 @@ class MainActivity : Activity() {
         relativeDirectory: String,
         files: MutableList<ImportedFile>,
         progress: ModImportProgress? = null,
+        reportProgress: (ModImportProgress) -> Unit = { update -> notifyNativeModImportProgress(update) },
     ) {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val projection = arrayOf(
@@ -1124,14 +1111,18 @@ class MainActivity : Activity() {
                     if (!destination.mkdirs() && !destination.isDirectory) {
                         throw IOException("Could not create $relativePath")
                     }
-                    copyTree(treeUri, documentIdValue, destinationRoot, relativePath, files, progress)
+                    copyTree(treeUri, documentIdValue, destinationRoot, relativePath, files, progress, reportProgress)
                 } else {
-                    copyDocument(childUri, destination)
+                    copyDocument(childUri, destination) { copiedBytes ->
+                        if (progress != null) {
+                            progress.copiedBytes += copiedBytes
+                            reportProgress(progress)
+                        }
+                    }
                     files += ImportedFile(relativePath, destination.length())
                     if (progress != null) {
-                        progress.copiedBytes += destination.length()
                         progress.copiedFiles++
-                        notifyNativeModImportProgress(progress)
+                        reportProgress(progress)
                     }
                 }
             }
@@ -1158,14 +1149,22 @@ class MainActivity : Activity() {
                     progress.totalFiles++
                     if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) {
                         val size = cursor.getLong(sizeColumn)
-                        if (size > 0) progress.totalBytes += size
+                        if (size > MAX_IMPORTED_FILE_BYTES) {
+                            throw IOException("Imported file is too large: $childId")
+                        }
+                        if (size > 0) {
+                            if (progress.totalBytes > Long.MAX_VALUE - size) {
+                                throw IOException("The selected folder is too large to measure")
+                            }
+                            progress.totalBytes += size
+                        }
                     }
                 }
             }
         } ?: throw IOException("Could not read the selected folder")
     }
 
-    private fun copyDocument(sourceUri: Uri, destination: File) {
+    private fun copyDocument(sourceUri: Uri, destination: File, onBytesCopied: (Long) -> Unit = {}) {
         destination.parentFile?.mkdirs()
         val input = contentResolver.openInputStream(sourceUri)
             ?: throw IOException("Could not open $sourceUri")
@@ -1175,7 +1174,10 @@ class MainActivity : Activity() {
                 while (true) {
                     val count = source.read(buffer)
                     if (count < 0) break
-                    if (count > 0) target.write(buffer, 0, count)
+                    if (count > 0) {
+                        target.write(buffer, 0, count)
+                        onBytesCopied(count.toLong())
+                    }
                 }
             }
         }
@@ -1187,6 +1189,34 @@ class MainActivity : Activity() {
         if (error != null) result.put("error", error)
         val script = "window.__RA2_NATIVE_GAME_RES_CALLBACK__ && " +
             "window.__RA2_NATIVE_GAME_RES_CALLBACK__($result);"
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
+    private fun notifyGameDirectoryProgress(
+        progress: ModImportProgress,
+        phase: String,
+        force: Boolean = false,
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && now - progress.lastReportedAt < 250L) return
+        progress.lastReportedAt = now
+        val copiedMb = progress.copiedBytes / 1_048_576L
+        val totalMb = progress.totalBytes / 1_048_576L
+        val notificationText = when {
+            phase == "scanning" -> "Scanning the selected game folder"
+            progress.totalBytes > 0L -> "Copying game files: $copiedMb / $totalMb MB (${progress.copiedFiles} / ${progress.totalFiles})"
+            else -> "Copying game files: $copiedMb MB (${progress.copiedFiles} files)"
+        }
+        updateModImportKeepAlive(progress, notificationText)
+        if (!::webView.isInitialized) return
+        val result = JSONObject()
+            .put("phase", phase)
+            .put("copiedBytes", progress.copiedBytes)
+            .put("totalBytes", progress.totalBytes)
+            .put("copiedFiles", progress.copiedFiles)
+            .put("totalFiles", progress.totalFiles)
+        val script = "window.__RA2_NATIVE_GAME_RES_PROGRESS__ && " +
+            "window.__RA2_NATIVE_GAME_RES_PROGRESS__($result);"
         webView.post { webView.evaluateJavascript(script, null) }
     }
 
@@ -1228,6 +1258,7 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Use Activity Result APIs when this shell grows more activities")
+    @SuppressLint("WrongConstant")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == GAME_DIRECTORY_REQUEST) {
@@ -1318,7 +1349,7 @@ class MainActivity : Activity() {
         (view.parent as? android.view.ViewGroup)?.removeView(view)
         view.destroy()
         if (rendererRecoveryCount > MAX_RENDERER_RECOVERIES) {
-            showFatalMessage("${gameDisplayName()} ran out of memory and could not recover.\n\nClose other apps and launch again.")
+            showFatalMessage("Open RTS Engine ran out of memory and could not recover.\n\nClose other apps and launch again.")
             return
         }
 

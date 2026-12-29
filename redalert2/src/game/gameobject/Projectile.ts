@@ -1,3 +1,7 @@
+import {isNpatchDescendingInfantry,isPositiveNpatchShrapnelBodyDamage,qualifiesNpatchOrdinaryShrapnelImpact} from "@/extensions/npatch/ShrapnelParadropDamage";
+import type {WarheadRules as ParsedWarheadRules} from "@/game/rules/WarheadRules";
+import type { GarrisonFiringAttribution } from "@/extensions/npatch/GarrisonFireAttribution";
+import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
 import { GameObject } from './GameObject';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { Weapon } from '@/game/Weapon';
@@ -11,13 +15,20 @@ import { RangeHelper } from './unit/RangeHelper';
 import { TargetUtil } from './unit/TargetUtil';
 import * as geometry from '@/game/math/geometry';
 import { RandomTileFinder } from '@/game/map/tileFinder/RandomTileFinder';
-import { clamp, lerp } from '@/util/math';
+import { clamp, lerp, fnv32aStrings } from "@/util/math";
 import { TriggerAnimEvent } from '@/game/event/TriggerAnimEvent';
+import { AresIvanBombAttachEvent } from '@/game/event/AresIvanBombAttachEvent';
 import { MovementZone } from '@/game/type/MovementZone';
 import { StanceType } from './infantry/StanceType';
 import { MovePositionHelper } from './unit/MovePositionHelper';
-import { GameSpeed } from '@/game/GameSpeed';
 import { VeteranLevel } from './unit/VeteranLevel';
+import {
+    advanceAresWave,
+    createAresWaveState,
+    resolveAresWaveKind,
+    type AresWaveState,
+    type AresWaveKind,
+} from '@/extensions/ares/AresWaveLifecycle';
 import { ScatterTask } from './task/ScatterTask';
 import { Warhead } from '@/game/Warhead';
 import { ObjectRules } from '@/game/rules/ObjectRules';
@@ -32,15 +43,24 @@ import {
     hasAresProjectileSplitBehavior,
     sortAresSplitCandidates,
     shouldRetargetAresSplit,
+    resolveAresRangedTravel,
+    traceAresWaveCells,
 } from '@/extensions/ares/AresProjectileExtensions';
 import {
     applyAresFirestormWallDamage,
     isAresActiveFirestormWall,
 } from '@/extensions/ares/AresFirestorm';
 import {
+    canAffectAresWarheadTarget,
+    resolveAresPreImpactDurationTicks,
+} from '@/extensions/ares/AresWarheadEffects';
+import {
     getAresUrbanCombatPassThroughChance,
     resolveAresUrbanCombatHit,
 } from '@/extensions/ares/AresUrbanCombatRuntime';
+import { resolveAresIvanBombRules } from '@/extensions/ares/AresIvanBombs';
+import { isAresImmuneToBerserk } from '@/extensions/ares/AresTechnoUnitRules';
+import { composePrismProjectileDamage } from '@/extensions/ares/AresPrismForwarding';
 export enum ProjectileState {
     Travel = 0,
     Impact = 1,
@@ -48,23 +68,40 @@ export enum ProjectileState {
 }
 export class Projectile extends GameObject {
     private _fromObject?: any;
+    public npatchGarrisonFiring?: GarrisonFiringAttribution;
     private tileOccupation: TileOccupation;
     private state: ProjectileState;
     private detonationTimer: number;
+    private preImpactPending: boolean = false;
+    private preImpactCollisionType: CollisionType = CollisionType.None;
+    private preImpactAnimName?: string;
+    /** Antares `PreImpactAnim.Moves`: the projectile keeps moving. */
+    private preImpactMoves: boolean = false;
+    /** Game tick the projectile spawned; used for wave expansion rendering. */
+    public spawnTick?: number;
+    /** Simulation-age clock for deterministic Ares projectile presentation. */
+    public ageTicks = 0;
     private collisionType: CollisionType;
     private direction: number;
     private zone: ZoneType;
     private isShrapnel: boolean;
     private isNuke: boolean;
     private baseDamageMultiplier: number;
+    public baseDamageBonus: number;
+    public prismBeamThicknessOffset: number;
     private veteranDamageMult: number;
     private snapToTarget: boolean;
     private targetLockLost: boolean;
     private limboTravelTicks: number;
     private homingTravelDistance: number;
+    /** Total physical travel distance used by Ares Ranged=yes fuel limits. */
+    private travelDistance: number;
     private homingTravelTicks: number;
     private velocity: Vector3;
-    private sonicVisitedObjects: Map<any, Set<any>>;
+    private ambientDamageVisitedObjects: Set<any>;
+    private waveImpactCell?: { rx: number; ry: number };
+    /** The native Ares wave lifecycle state, when this projectile is a wave. */
+    private waveState?: AresWaveState;
     private collisionHelper: CollisionHelper;
     private initialSelfPosition?: Vector3;
     private target: any;
@@ -109,18 +146,23 @@ export class Projectile extends GameObject {
         this.isShrapnel = false;
         this.isNuke = false;
         this.baseDamageMultiplier = 1;
+        this.baseDamageBonus = 0;
+        this.prismBeamThicknessOffset = 0;
         this.veteranDamageMult = 1;
         this.snapToTarget = false;
         this.targetLockLost = false;
         this.limboTravelTicks = 0;
         this.homingTravelDistance = 0;
+        this.travelDistance = 0;
         this.homingTravelTicks = 0;
         this.velocity = new Vector3();
-        this.sonicVisitedObjects = new Map();
+        this.ambientDamageVisitedObjects = new Set();
         this.collisionHelper = new CollisionHelper(tileOccupation);
     }
     onSpawn(game: any): void {
         super.onSpawn(game);
+        this.ambientDamageVisitedObjects.clear();
+        this.waveImpactCell = undefined;
         this.initialSelfPosition = this.position.worldPosition.clone();
         if (!this.target.obj ||
             this.fromWeapon.type === WeaponType.DeathWeapon ||
@@ -186,9 +228,14 @@ export class Projectile extends GameObject {
                 this.snapToTarget = !targetMoved &&
                     isFinite(this.maxSpeed!) &&
                     !this.fromWeapon.warhead.rules.sonic;
-                if (this.rules.inaccurate || this.rules.flakScatter) {
+                const hasFlakInvisoScatter = this.rules.flakScatter &&
+                    this.rules.inviso &&
+                    (!this.rules.ranged || this.rules.inaccurate);
+                if (this.rules.inaccurate || hasFlakInvisoScatter) {
                     this.adjustAimForBallisticScatter(game, aimPoint);
-                    this.snapToTarget = false;
+                    if (this.rules.inaccurate || !this.rules.ranged) {
+                        this.snapToTarget = false;
+                    }
                 }
                 if (!targetMoved && this.rules.arcing) {
                     if (this.rules.inaccurate) {
@@ -211,24 +258,65 @@ export class Projectile extends GameObject {
         }
     }
     private adjustAimForBallisticScatter(game: any, aimPoint: Vector3): void {
-        let scatter = game.rules.combatDamage.ballisticScatter;
-        let scatterAmount: number;
-        if (this.rules.flakScatter) {
-            if (this.rules.inviso) {
-                scatter *= 2;
+        // NPatch Extended #169 F11: a positive projectile ScatterRadius
+        // replaces the general BallisticScatter for an authored inaccurate
+        // flak projectile. Use the identical existing scatter/RNG path;
+        // other editions and independently authored Ares min/max keys keep
+        // their existing behavior.
+        const local = this.rules.npatchScatterRadius;
+        const ballisticScatter = game.rules.npatchEdition === "extended-169" &&
+            this.rules.inaccurate && this.rules.flakScatter && Number.isFinite(local) && local > 0
+            ? local : Number(game.rules.combatDamage.ballisticScatter) || 0;
+        const targetPoint = aimPoint.clone();
+        if (this.rules.inaccurate && !this.rules.arcing) {
+            this.applyBallisticScatter(game, aimPoint, targetPoint, 0, ballisticScatter, false);
+        }
+        else if (this.rules.inaccurate && this.rules.arcing) {
+            const defaultMin = !this.rules.flakScatter || this.rules.inviso
+                ? ballisticScatter / 2
+                : 0;
+            this.applyBallisticScatter(
+                game,
+                aimPoint,
+                targetPoint,
+                this.rules.ballisticScatterMin ?? defaultMin,
+                this.rules.ballisticScatterMax ?? ballisticScatter,
+                this.rules.flakScatter && !this.rules.inviso,
+            );
+        }
+        if (this.rules.flakScatter && this.rules.inviso) {
+            this.applyBallisticScatter(game, aimPoint, targetPoint, 0, ballisticScatter * 2, true);
+        }
+    }
+    private applyBallisticScatter(
+        game: any,
+        aimPoint: Vector3,
+        targetPoint: Vector3,
+        minimum: number,
+        maximum: number,
+        scaleByRange: boolean,
+    ): void {
+        const min = Number.isFinite(minimum) ? minimum : 0;
+        const max = Number.isFinite(maximum) ? maximum : min;
+        const lower = Math.min(min, max);
+        const upper = Math.max(min, max);
+        const random = Math.max(0, Math.min(1, game.generateRandom()));
+        let scatterDistance = (lower + (upper - lower) * random) * Coords.LEPTONS_PER_TILE;
+        if (scaleByRange) {
+            const weaponRange = this.fromWeapon?.range;
+            if (weaponRange === 0 || weaponRange === Number.POSITIVE_INFINITY) {
+                scatterDistance = 0;
             }
-            scatterAmount = game.generateRandom() * scatter;
+            else if (Number.isFinite(weaponRange) && weaponRange > 0) {
+                const distanceToTarget = targetPoint.clone().sub(this.initialSelfPosition!).length();
+                scatterDistance *= distanceToTarget / (weaponRange * Coords.LEPTONS_PER_TILE);
+            }
         }
-        else {
-            scatterAmount = scatter / 2 + game.generateRandom() * (scatter / 2);
-        }
-        let scatterDistance = scatterAmount * Coords.LEPTONS_PER_TILE;
-        if (this.rules.flakScatter) {
-            const distanceToTarget = aimPoint.clone().sub(this.initialSelfPosition!).length();
-            scatterDistance *= distanceToTarget / (this.fromWeapon.range * Coords.LEPTONS_PER_TILE);
-        }
-        const scatterVec = geometry.rotateVec2(new Vector2(scatterDistance, 0), game.generateRandomInt(0, 360));
-        const scatterTile = Coords.vecWorldToGround(aimPoint)
+        const scatterVec = geometry.rotateVec2(
+            new Vector2(Math.max(0, scatterDistance), 0),
+            game.generateRandomInt(0, 360),
+        );
+        const scatterTile = Coords.vecWorldToGround(targetPoint)
             .add(scatterVec)
             .multiplyScalar(1 / Coords.LEPTONS_PER_TILE)
             .floor();
@@ -252,16 +340,116 @@ export class Projectile extends GameObject {
     private calculateInaccurateBallisticOvershoot(game: any): number {
         return game.generateRandom() <= 0.5 ? 2 : 0;
     }
+    /**
+     * Advance the wave's own lifecycle.
+     *
+     * A wave is not a projectile in the retail engine: it is its own object
+     * with an energy counter. A laser wave loses six points a frame and is
+     * finished below 32; every other wave loses one point a frame and is
+     * finished when it runs out. Returns true when the wave is done.
+     */
+    /**
+     * The wave's state, for the save and the lockstep fingerprint.
+     *
+     * The wave's remaining energy and its age are part of the projectile's
+     * state, so a save taken mid-wave restores the wave where it was and
+     * the fingerprint records the difference.
+     */
+    /**
+     * The projectile's contribution to the lockstep fingerprint.
+     *
+     * The Ares wave's remaining energy and its age decide how the wave
+     * behaves, so they are part of the canonical state: two peers that
+     * disagree about them are not in the same game.
+     */
+    getHash(): number {
+        const objectHash = super.getHash();
+        const attribution = this.npatchGarrisonFiring;
+        const base = attribution ? fnv32aStrings([objectHash, "npatch-garrison-shot", attribution.occupant.id,
+            attribution.owner.playerListIndex]) : objectHash;
+        if (!this.waveState) {
+            return base;
+        }
+        return fnv32aStrings([
+            base,
+            this.waveState.kind,
+            this.waveState.energy,
+            this.waveState.ageFrames,
+            this.waveState.travelling ? 1 : 0,
+            this.waveState.finished ? 1 : 0,
+        ]);
+    }
+
+    captureAresWaveState(): AresWaveState | undefined {
+        return this.waveState ? { ...this.waveState } : undefined;
+    }
+
+    /**
+     * Restore the wave's state from a save.
+     *
+     * A wave that had not begun keeps its default, so a projectile that
+     * never fired one is left alone.
+     */
+    restoreAresWaveState(state: unknown): boolean {
+        if (!state || typeof state !== "object") {
+            return false;
+        }
+        const value = state as Partial<AresWaveState>;
+        if (typeof value.kind !== "string" ||
+            !Number.isFinite(value.energy) ||
+            !Number.isSafeInteger(value.ageFrames) ||
+            typeof value.travelling !== "boolean" ||
+            typeof value.finished !== "boolean") {
+            return false;
+        }
+        this.waveState = {
+            kind: value.kind as AresWaveKind,
+            energy: value.energy as number,
+            ageFrames: value.ageFrames as number,
+            travelling: value.travelling,
+            finished: value.finished,
+        };
+        return true;
+    }
+
+    private advanceWaveLifecycle(): boolean {
+        if (!this.isWaveWeapon()) {
+            return false;
+        }
+        if (!this.waveState) {
+            this.waveState = createAresWaveState(resolveAresWaveKind(this.fromWeapon.rules));
+        }
+        this.waveState = advanceAresWave(this.waveState);
+        return this.waveState.finished;
+    }
     update(game: any): void {
         if (this.maxSpeed === undefined)
             return;
         super.update(game);
+        this.ageTicks++;
+        // A wave runs on its own energy counter and finishes when that
+        // counter runs out, rather than when it reaches its target.
+        if (this.advanceWaveLifecycle()) {
+            game.unspawnObject(this);
+            return;
+        }
+        this.waveImpactCell = undefined;
         if (this.state === ProjectileState.Impact) {
             if (this.detonationTimer > 0) {
                 this.detonationTimer--;
             }
-            else {
-                this.detonate(game, this.collisionType);
+            // Antares `PreImpactAnim.Moves`: the projectile keeps travelling
+            // towards its target while the pre-impact animation plays.
+            if (this.detonationTimer > 0 && this.preImpactMoves) {
+                this.moveTowardsTargetDuringPreImpact(game);
+            }
+            if (this.detonationTimer <= 0) {
+                if (this.preImpactPending) {
+                    this.completeDetonation(game, this.preImpactCollisionType);
+                }
+                else {
+                    this.completeDetonation(game, this.collisionType);
+                }
             }
             return;
         }
@@ -346,10 +534,11 @@ export class Projectile extends GameObject {
             }
             this.direction = FacingUtil.fromMapCoords(new Vector2(this.homingMoveDir.x, this.homingMoveDir.z));
             const distanceToTarget = toTarget.length();
-            const moveDistance = Math.min(distanceToTarget, currentSpeed);
+            const rangedTravel = this.resolveRangedTravel(Math.min(distanceToTarget, currentSpeed));
+            const moveDistance = rangedTravel.distance;
             this.homingTravelDistance += moveDistance;
             this.homingTravelTicks++;
-            let shouldDetonate = false;
+            let shouldDetonate = rangedTravel.exhausted;
             let collisionType = CollisionType.None;
             let collisionTarget: any;
             if (moveDistance >= 1) {
@@ -375,7 +564,15 @@ export class Projectile extends GameObject {
                 }
             }
             else {
-                this.position.moveByLeptons3(toTarget);
+                // A Ranged projectile can consume its final fraction of fuel
+                // before reaching the target. Do not snap that final sub-lepton
+                // step to the target; detonate at the exact exhausted position.
+                const finalStep = rangedTravel.exhausted && moveDistance < distanceToTarget
+                    ? this.homingMoveDir.clone().setLength(moveDistance)
+                    : toTarget;
+                if (moveDistance > 0) {
+                    this.position.moveByLeptons3(finalStep);
+                }
                 shouldDetonate = true;
             }
             if (shouldDetonate) {
@@ -397,7 +594,8 @@ export class Projectile extends GameObject {
             if (this.rules.arcing) {
                 toAimPoint.y = 0;
             }
-            const moveDistance = Math.min(toAimPoint.length(), currentSpeed);
+            const rangedTravel = this.resolveRangedTravel(Math.min(toAimPoint.length(), currentSpeed));
+            const moveDistance = rangedTravel.distance;
             toAimPoint.setLength(moveDistance);
             if (this.rules.arcing) {
                 const currentOffset = Coords.vecWorldToGround(this.position.worldPosition
@@ -417,7 +615,7 @@ export class Projectile extends GameObject {
                         this.initialSelfPosition!.y -
                         this.position.worldPosition.y;
             }
-            let shouldDetonate = false;
+            let shouldDetonate = rangedTravel.exhausted;
             const newPos = toAimPoint.clone().add(this.position.worldPosition);
             if (game.map.isWithinHardBounds(newPos)) {
                 this.position.moveByLeptons3(toAimPoint);
@@ -452,7 +650,7 @@ export class Projectile extends GameObject {
                         this.position.moveByLeptons3(wallPos.clone().sub(this.position.worldPosition));
                     }
                 }
-                else if (this.overshootTiles) {
+                else if (!rangedTravel.exhausted && this.overshootTiles) {
                     const overshootVec = Coords.vecWorldToGround(oldVelocity).setLength(this.overshootTiles * Coords.LEPTONS_PER_TILE);
                     geometry.rotateVec2(overshootVec, game.generateRandomInt(-45, 45));
                     const overshootPos = Coords.vecGroundToWorld(overshootVec).add(this.position.worldPosition);
@@ -462,7 +660,7 @@ export class Projectile extends GameObject {
                     }
                     this.position.moveByLeptons(overshootVec.x, overshootVec.y);
                 }
-                else if (this.snapToTarget && !this.targetLockLost) {
+                else if (!rangedTravel.exhausted && this.snapToTarget && !this.targetLockLost) {
                     if (!game.map.isWithinHardBounds(targetPos)) {
                         game.unspawnObject(this);
                         return;
@@ -470,58 +668,127 @@ export class Projectile extends GameObject {
                     this.position.moveByLeptons3(targetPos.clone().sub(this.position.worldPosition));
                 }
                 this.collisionType = collisionType;
-                if (this.isNuke) {
-                    this.state = ProjectileState.Impact;
-                    this.detonationTimer = 2.5 * GameSpeed.BASE_TICKS_PER_SECOND;
-                }
-                else {
-                    this.detonate(game, collisionType);
-                }
+                this.detonate(game, collisionType);
             }
         }
+        this.processWaveAmbientDamage(game, oldPosition.worldPosition, this.position.worldPosition);
+    }
+    /**
+     * Apply the wave's ambient damage.
+     *
+     * The wave's damage is traced along the path the wave travelled and
+     * applied once to every object it passes. The cells are ordered
+     * deterministically, so two lockstep clients apply the same damage in
+     * the same order.
+     */
+    private processWaveAmbientDamage(game: any, start: any, end: any): void {
+        const weaponRules = this.fromWeapon?.rules;
+        const ambientDamage = weaponRules?.ambientDamage;
+        if (!this.isWaveWeapon() || typeof ambientDamage !== "number" || !Number.isFinite(ambientDamage) || ambientDamage === 0) {
+            return;
+        }
+        const cells = traceAresWaveCells(start, end, Coords.LEPTONS_PER_TILE);
+        this.ambientDamageVisitedObjects ??= new Set();
         const warhead = this.fromWeapon.warhead;
-        if (warhead.rules.sonic) {
-            const sonicRadius = (11 / 30) * Coords.LEPTONS_PER_TILE;
-            const sonicPos = this.position.worldPosition
-                .clone()
-                .add(this.velocity.clone().setLength(sonicRadius));
-            const sonicTile = Coords.vecWorldToGround(sonicPos)
-                .multiplyScalar(1 / Coords.LEPTONS_PER_TILE)
-                .floor();
-            const tile = game.map.tiles.getByMapCoords(sonicTile.x, sonicTile.y);
-            if (tile && tile !== this.fromObject?.tile) {
-                const tileZone = game.map.getTileZone(tile);
-                for (const obj of game.map.getGroundObjectsOnTile(tile)) {
-                    if ((!obj.isUnit() || !obj.onBridge) &&
-                        (!obj.isTechno() ||
-                            !obj.rules.typeImmune ||
-                            obj.owner !== this.fromPlayer ||
-                            obj.name !== this.fromObject?.name) &&
-                        (!obj.isAircraft() || !obj.rules.spawned) &&
-                        warhead.canDamage(obj, tile, tileZone)) {
-                        let visitedTiles = this.sonicVisitedObjects.get(obj) ?? new Set();
-                        visitedTiles.add(tile);
-                        this.sonicVisitedObjects.set(obj, visitedTiles);
-                    }
-                }
+        const sourcePlayer = this.fromPlayer;
+        for (const cell of cells) {
+            if (this.waveImpactCell?.rx === cell.x && this.waveImpactCell.ry === cell.y) {
+                continue;
             }
-            for (const [obj, tiles] of this.sonicVisitedObjects) {
-                for (const visitedTile of tiles) {
-                    if (game.map.tileOccupation.isTileOccupiedBy(visitedTile, obj) &&
-                        obj.isSpawned) {
-                        let damage = this.fromWeapon.rules.ambientDamage *
-                            this.veteranDamageMult *
-                            this.baseDamageMultiplier;
-                        damage = warhead.computeDamage(damage, obj, game);
-                        warhead.inflictDamage(damage, obj, {
-                            player: this.fromPlayer,
-                            weapon: this.fromWeapon,
-                            obj: this.fromObject,
-                        }, game, obj !== this.target.obj);
-                    }
+            const tile = game.map.tiles.getByMapCoords(cell.x, cell.y);
+            if (!tile) {
+                continue;
+            }
+            const tileZone = game.map.getTileZone(tile);
+            const objects = (typeof game.map.getObjectsOnTile === "function"
+                ? game.map.getObjectsOnTile(tile)
+                : game.map.getGroundObjectsOnTile(tile)) ?? [];
+            const orderedObjects = objects
+                .map((object: any, index: number) => ({ object, index }))
+                .sort((first: any, second: any) => {
+                    const firstId = Number(first.object?.id);
+                    const secondId = Number(second.object?.id);
+                    const firstHasId = Number.isSafeInteger(firstId);
+                    const secondHasId = Number.isSafeInteger(secondId);
+                    if (firstHasId && secondHasId && firstId !== secondId) return firstId - secondId;
+                    if (firstHasId !== secondHasId) return firstHasId ? -1 : 1;
+                    const firstName = String(first.object?.name ?? "");
+                    const secondName = String(second.object?.name ?? "");
+                    return firstName.localeCompare(secondName) || first.index - second.index;
+                })
+                .map((entry: any) => entry.object);
+            for (const object of orderedObjects) {
+                if (this.ambientDamageVisitedObjects.has(object) || object === this.fromObject) {
+                    continue;
                 }
+                if (!this.canApplyWaveAmbientDamage(object, tile, tileZone, warhead, game)) {
+                    continue;
+                }
+                this.ambientDamageVisitedObjects.add(object);
+                let damage = ambientDamage * this.veteranDamageMult * this.baseDamageMultiplier;
+                damage = warhead.computeDamage(damage, object, game);
+                if (!damage && !(warhead.rules?.allowZeroDamage ?? false)) {
+                    continue;
+                }
+                warhead.inflictDamage(damage, object, {
+                    player: sourcePlayer,
+                    weapon: this.fromWeapon,
+                    obj: this.fromObject,
+                }, game, object !== this.target?.obj);
             }
         }
+    }
+    private canApplyWaveAmbientDamage(
+        object: any,
+        tile: any,
+        tileZone: any,
+        warhead: any,
+        game: any,
+    ): boolean {
+        if (object?.isDestroyed === true || object?.isCrashing === true || object?.isDisposed === true || object?.isSpawned === false) {
+            return false;
+        }
+        if (this.fromObject && object?.isTechno?.() && object.rules?.typeImmune &&
+            object.owner === this.fromPlayer && object.name === this.fromObject.name) {
+            return false;
+        }
+        if (object?.isAircraft?.() && object.rules?.spawned) {
+            return false;
+        }
+        if (typeof warhead.canDamage !== "function" || !warhead.canDamage(object, tile, tileZone)) {
+            return false;
+        }
+        const sourcePlayer = this.fromPlayer;
+        if (sourcePlayer && typeof warhead.canAffectTarget === "function" &&
+            !warhead.canAffectTarget(object, sourcePlayer, game)) {
+            return false;
+        }
+        if (!sourcePlayer) {
+            return true;
+        }
+        const rules = warhead.rules ?? {};
+        const isOwner = object?.owner === sourcePlayer;
+        const isFriendly = isOwner || game.alliances?.areAllied?.(object.owner, sourcePlayer) === true;
+        if (isOwner) {
+            return rules.affectsOwner ?? rules.affectsAllies ?? true;
+        }
+        if (isFriendly) {
+            return rules.affectsAllies ?? true;
+        }
+        return rules.affectsEnemies ?? true;
+    }
+    private isWaveWeapon(): boolean {
+        // A projectile can exist without the rules of the weapon that fired
+        // it, for instance when it is spawned rather than fired, so the
+        // absence of the rules is not a fault.
+        const weaponRules = this.fromWeapon?.rules;
+        if (!weaponRules) {
+            return false;
+        }
+        return weaponRules.isSonic ||
+            weaponRules.isMagBeam ||
+            weaponRules.aresWeaponVisuals?.waveIsLaser ||
+            weaponRules.aresWeaponVisuals?.waveIsBigLaser;
     }
     private isHoming(): boolean {
         return !!this.rot && !this.rules.arcing;
@@ -551,6 +818,16 @@ export class Projectile extends GameObject {
             }
         }
         return inRange;
+    }
+    private resolveRangedTravel(requestedDistance: number) {
+        const decision = resolveAresRangedTravel(
+            requestedDistance,
+            this.travelDistance,
+            !!this.rules.ranged,
+            (this.fromWeapon?.rules?.projectileRange ?? 390) * Coords.LEPTONS_PER_TILE,
+        );
+        this.travelDistance = decision.travelDistance;
+        return decision;
     }
     private updateSpeed(maxSpeed: number): number {
         let speed: number;
@@ -586,6 +863,14 @@ export class Projectile extends GameObject {
         if (this.fromWeapon.rules.limboLaunch) {
             return { type: CollisionType.None };
         }
+        if (this.rules.subjectToBuildings) {
+            const buildingCollision = this.collisionHelper.checkSolidBuildingCollisions(
+                this.position,
+                oldPosition,
+                this.rules.solidLevel ?? 0,
+            );
+            if (buildingCollision.type) return buildingCollision;
+        }
         return this.collisionHelper.checkCollisions(this.position, oldPosition, {
             cliffs: this.rules.subjectToCliffs,
             ground: this.isHoming(),
@@ -599,12 +884,8 @@ export class Projectile extends GameObject {
                     !game.alliances.areAllied(this.fromPlayer, owner)),
         });
     }
-    private isPrismSupportBeam(game: any): boolean {
-        const prismType = game.rules.general.prism.type;
-        return !!prismType &&
-            this.fromWeapon.type === WeaponType.Secondary &&
-            !!this.fromObject?.isBuilding() &&
-            this.fromObject.name === prismType;
+    private isPrismSupportBeam(_game: any): boolean {
+        return (this.fromWeapon as any)?.isPrismSupportBeam === true;
     }
 
     private computeBaseDamage(game: any): number {
@@ -612,14 +893,36 @@ export class Projectile extends GameObject {
         const warhead = weapon.warhead;
         let damage = weapon.rules.damage;
         if (weapon.type === WeaponType.DeathWeapon && warhead.rules.ivanBomb) {
-            damage = game.rules.combatDamage.ivanDamage;
+            damage = this.resolveIvanBombRules(game).damage;
         }
-        let totalDamage = damage * this.baseDamageMultiplier;
+        let totalDamage = composePrismProjectileDamage(
+            damage,
+            this.baseDamageBonus ?? 0,
+            this.baseDamageMultiplier,
+        );
         if (weapon.type === WeaponType.DeathWeapon && this.fromObject) {
             totalDamage *= this.fromObject.rules.deathWeaponDamageModifier;
         }
         totalDamage *= this.veteranDamageMult;
         return totalDamage;
+    }
+    private resolveIvanBombRules(game: any, targetObj: any = this.target?.obj): any {
+        const source = this.fromObject;
+        const alliedTarget = !!targetObj && (
+            (source && typeof game.areFriendly === "function" && game.areFriendly(source, targetObj)) ||
+            (!source && targetObj.owner === this.fromPlayer)
+        );
+        return resolveAresIvanBombRules(
+            this.fromWeapon.rules.aresIvanBomb ?? {
+                deathBomb: false,
+                deathBombOnAllies: false,
+                destroysBridges: true,
+                detachable: true,
+                detonateOnSell: true,
+            },
+            game.rules.combatDamage,
+            alliedTarget,
+        );
     }
     /**
      * Applies the optional generic Urban Combat building rule before ordinary
@@ -672,9 +975,17 @@ export class Projectile extends GameObject {
         if (decision.kind === "building") return false;
 
         const weaponInfo = {
+            minRange: weapon.minRange,
+            range: weapon.range,
+            speed: weapon.speed,
+            type: weapon.type,
+            rules: weapon.rules,
+            projectileRules: weapon.projectileRules,
+            warhead,
+            weapon: weapon.rules,
             player: this.fromPlayer,
-            weapon,
             obj: this.fromObject,
+            ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
         };
         if (decision.kind === "occupant-fatal") {
             warhead.inflictDamage(Number.POSITIVE_INFINITY, occupant, weaponInfo, game, true);
@@ -692,15 +1003,61 @@ export class Projectile extends GameObject {
     }
     private detonate(game: any, collisionType: CollisionType = CollisionType.None): void {
         const weapon = this.fromWeapon;
+        const preImpactAnim = weapon?.warhead?.rules?.preImpactAnim;
+        if (preImpactAnim) {
+            this.preImpactPending = true;
+            this.preImpactCollisionType = collisionType;
+            this.preImpactAnimName = preImpactAnim;
+            this.impactAnim = preImpactAnim;
+            this.state = ProjectileState.Impact;
+            // Antares `PreImpactAnim.Moves`: the projectile keeps travelling
+            // towards its target while the pre-impact animation plays.
+            this.preImpactMoves = weapon?.warhead?.rules?.aresExtension?.preImpactAnimMoves === true;
+            const animation = game?.art?.getAnimation?.(preImpactAnim);
+            this.detonationTimer = resolveAresPreImpactDurationTicks(animation);
+            return;
+        }
+        this.completeDetonation(game, collisionType);
+    }
+
+    /**
+     * Antares `PreImpactAnim.Moves`.
+     *
+     * While the pre-impact animation plays, the projectile keeps moving
+     * towards its target. Ares simply places the projectile at the target's
+     * coordinates, so the same effect is reproduced by moving the projectile
+     * onto the target's cell.
+     */
+    private moveTowardsTargetDuringPreImpact(game: any): void {
+        const targetObj = this.target?.obj;
+        if (!targetObj) return;
+        if (targetObj.isDestroyed || targetObj.isDisposed || !targetObj.isSpawned) return;
+        const targetTile = targetObj.tile;
+        if (!targetTile) return;
+        const currentTile = this.tile;
+        if (!currentTile || (currentTile.rx === targetTile.rx && currentTile.ry === targetTile.ry)) {
+            return;
+        }
+        this.position.moveToLeptons(targetObj.position.getMapPosition());
+        this.position.tileElevation = targetObj.position.tileElevation;
+        this.position.subCell = targetObj.position.subCell;
+        this.onBridge = targetObj.onBridge;
+    }
+
+    private completeDetonation(game: any, collisionType: CollisionType = CollisionType.None): void {
+        const weapon = this.fromWeapon;
         let warhead = weapon.warhead;
+        const targetObj = this.target.obj;
         const detonationZone = this.zone = this.collisionHelper.computeDetonationZone(this.tile, this.tileElevation, collisionType);
         const detonationTile = this.tile;
         if (weapon.type === WeaponType.DeathWeapon && warhead.rules.ivanBomb) {
-            warhead = new Warhead(game.rules.getWarhead(game.rules.combatDamage.ivanWarhead));
+            warhead = new Warhead(game.rules.getWarhead(this.resolveIvanBombRules(game).warhead));
         }
         const damage = this.computeBaseDamage(game);
-        game.destroyObject(this);
+        this.preImpactPending = false;
+        this.preImpactAnimName = undefined;
         this.state = ProjectileState.Detonation;
+        game.destroyObject(this);
 
         // Antares replaces ordinary detonation for Airburst/Splits bullets:
         // the configured AirburstWeapon projectiles carry the actual warhead.
@@ -711,7 +1068,16 @@ export class Projectile extends GameObject {
             return;
         }
 
-        const targetObj = this.target.obj;
+        // Once per completed bullet, not per object in its damage radius. A live
+        // firer can change sides during flight; an absent one uses launch house.
+        const firer = this.fromObject;
+        const impactHouse = firer && !firer.isDisposed && !firer.isDestroyed ? firer.owner ?? this.fromPlayer : this.fromPlayer;
+        // Untagged stock and Ares warheads do not enter a Phobos vision dispatch.
+        if (warhead.rules.phobosImpactSpySat || warhead.rules.phobosImpactBigGap) {
+            warhead.applyImpactVision(game,impactHouse);
+        }
+        if(warhead.rules.impactMoney) warhead.settleCredits(game,impactHouse,firer,detonationTile,this.tileElevation,this.position.worldPosition);
+
         let parasiteSuccess = false;
         // Flag for a parasite warhead instantly killing infantry (distinct from vehicle parasitism; after an infantry kill the attacking unit must return to the map)
         let parasiteInfantryKill = false;
@@ -753,31 +1119,55 @@ export class Projectile extends GameObject {
                 !targetObj.tntChargeTrait.hasCharge() &&
                 !targetObj.isDestroyed &&
                 !targetObj.warpedOutTrait.isInvulnerable()) {
-                const delay = game.rules.combatDamage.ivanTimedDelay;
-                targetObj.tntChargeTrait.setCharge(delay, game.currentTick, {
+                const bombRules = this.resolveIvanBombRules(game, targetObj);
+                const planted = targetObj.tntChargeTrait.setCharge(bombRules.delay, game.currentTick, {
                     player: this.fromPlayer,
-                });
+                    weapon,
+                    obj: this.fromObject,
+                }, bombRules);
+                if (planted && bombRules.attachSound) {
+                    game.events.dispatch(new AresIvanBombAttachEvent(
+                        targetObj,
+                        bombRules.attachSound,
+                        this.fromPlayer,
+                    ));
+                }
             }
         }
         if (warhead.rules.bombDisarm) {
             shouldDetonate = false;
             if (targetObj?.isTechno() &&
                 targetObj.tntChargeTrait?.hasCharge() &&
-                !targetObj.isDestroyed) {
+                !targetObj.isDestroyed &&
+                targetObj.tntChargeTrait.canBeDisarmed?.() !== false) {
                 targetObj.tntChargeTrait.removeCharge();
             }
         }
         if (warhead.rules.mindControl) {
             shouldDetonate = false;
-            if (this.fromObject &&
-                !this.fromObject.isDestroyed &&
-                targetObj?.isTechno() &&
-                targetObj.mindControllableTrait &&
-                !targetObj.mindControllableTrait?.isActive() &&
-                !game.areFriendly(targetObj, this.fromObject) &&
+            const permanent = warhead.rules.mindControlPermanent === true;
+            const sourcePlayer = this.fromPlayer ?? this.fromObject?.owner;
+            const targetTrait = targetObj?.mindControllableTrait;
+            // #169 B68 presupposes temporary building control. Admit only a
+            // building explicitly made psionically susceptible in this profile;
+            // do not change defaults or the permanent-capture route.
+            const ordinaryTarget = !!targetObj && (!targetObj.isBuilding() ||
+                (game.rules.npatchEdition === "extended-169" && targetObj.rules.npatchMindControlBuilding === true));
+            const eligible = !!targetObj &&
+                !!sourcePlayer &&
+                !!targetTrait &&
+                (permanent ? true : ordinaryTarget) &&
+                (permanent || !targetTrait.isPermanent()) &&
+                !targetObj.invulnerableTrait?.isActive?.() &&
                 warhead.canDamage(targetObj, detonationTile, detonationZone) &&
-                !targetObj.invulnerableTrait.isActive()) {
-                this.fromObject.mindControllerTrait.control(targetObj, game);
+                canAffectAresWarheadTarget(targetObj, sourcePlayer, game, warhead.rules);
+            if (eligible) {
+                if (permanent) {
+                    targetTrait.capturePermanent(sourcePlayer, game);
+                }
+                else if (this.fromObject && !this.fromObject.isDestroyed && this.fromObject.mindControllerTrait) {
+                    this.fromObject.mindControllerTrait.control(targetObj, game);
+                }
             }
         }
         if (warhead.rules.isLocomotor) {
@@ -824,6 +1214,10 @@ export class Projectile extends GameObject {
                         continue;
                     if (!obj.berserkTrait)
                         continue;
+                    // Antares `ImmuneToBerserk`: the type cannot be berserked.
+                    if (isAresImmuneToBerserk(obj.rules)) {
+                        continue;
+                    }
                     if (!warhead.canDamage(obj, gasTile, detonationZone))
                         continue;
                     const distance = rangeHelper.distance3(obj, this.position.worldPosition) / Coords.LEPTONS_PER_TILE;
@@ -841,7 +1235,13 @@ export class Projectile extends GameObject {
             }
             // Normal detonation is skipped, so play the gas anim manually
             if (warhead.rules.animList.length) {
-                game.events.dispatch(new TriggerAnimEvent(warhead.rules.animList[0], detonationTile));
+                game.events.dispatch(new TriggerAnimEvent(
+                    warhead.rules.animList[0],
+                    detonationTile,
+                    undefined,
+                    this.fromPlayer,
+                    this.fromObject,
+                ));
             }
         }
         if (warhead.rules.temporal) {
@@ -884,6 +1284,7 @@ export class Projectile extends GameObject {
             shouldDetonate = false;
         }
         if (shouldDetonate) {
+            this.waveImpactCell = { rx: detonationTile.rx, ry: detonationTile.ry };
             const occupantHit = this.applyAresUrbanCombatOccupantHit(
                 game,
                 targetObj,
@@ -892,11 +1293,38 @@ export class Projectile extends GameObject {
                 damage,
             );
             if (!occupantHit) {
+                // B48 is per actual ordinary ShrapnelWeapon child and per
+                // affected infantry at impact. Do not reuse Warhead's generic
+                // friendly flag or change direct/area or target selection.
+                const protectDescendingInfantry=this.isShrapnel &&
+                    game.rules.npatchEdition==="extended-169" && game.rules.phobosEdition==="none" &&
+                    qualifiesNpatchOrdinaryShrapnelImpact(weapon.rules,this.rules,
+                        warhead.rules as unknown as ParsedWarheadRules,damage);
                 warhead.detonate(game, damage, detonationTile, this.tileElevation, this.position.worldPosition, detonationZone, collisionType, this.target, {
+                    ordinaryProjectileImpact: true,
                     player: this.fromPlayer,
                     weapon: weapon,
                     obj: this.fromObject,
+                    projectileImpactMoneySettled: true,
+                    ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
                 }, this.isShrapnel, this.impactAnim, undefined, false, (object: any) => {
+                    // Warhead's own house mask and shrapnel-friendly
+                    // infantry gate can turn a positive computed body hit
+                    // into a flash-only impact. Preserve those exact routes.
+                    const sourcePlayer=this.fromPlayer;
+                    if (protectDescendingInfantry && isNpatchDescendingInfantry(object) &&
+                        sourcePlayer && object.owner && object.owner!==sourcePlayer &&
+                        game.alliances?.areAllied?.(object.owner,sourcePlayer)===false &&
+                        game.alliances?.areAllied?.(sourcePlayer,object.owner)===false &&
+                        game.areAllied?.(object.owner,sourcePlayer)!==true &&
+                        game.areAllied?.(sourcePlayer,object.owner)!==true &&
+                        warhead.canAffectTarget(object,sourcePlayer,game)) {
+                        // The existing damage calculation is read-only. A
+                        // live armor/effect modifier may still make positive
+                        // authored Damage heal, nullify or become nonfinite.
+                        const bodyDamage=warhead.computeDamage(damage,object,game);
+                        if (isPositiveNpatchShrapnelBodyDamage(bodyDamage,warhead.rules.percentAtMax)) return false;
+                    }
                     if (!isAresActiveFirestormWall(object, this.fromPlayer)) return true;
                     const coefficient = game.rules.general.damageToFirestormDamageCoefficient ?? 1;
                     applyAresFirestormWallDamage(
@@ -906,23 +1334,47 @@ export class Projectile extends GameObject {
                     );
                     return false;
                 });
+                // #169's ordinary impact delivers its own warhead first;
+                // the independent AirburstWeapon can then emit child shots.
+                // The legacy Airburst=yes/Splits trajectory remains above.
+                if (!warhead.rules.nukeMaker && !this.isShrapnel) {
+                    this.spawnNpatchImpactAirburst(game, detonationTile);
+                }
             }
         }
         if (warhead.rules.nukeMaker) {
-            let nukeProjectile: Projectile;
-            if (this.fromObject) {
-                const nukeWeapon = Weapon.factory(Weapon.NUKE_PAYLOAD_NAME, WeaponType.Primary, this.fromObject, game.rules);
-                nukeProjectile = game.createProjectile(nukeWeapon.projectileRules.name, this.fromObject, nukeWeapon, this.target, false);
+            const payloadName = (weapon as any)?.nukePayloadName ?? Weapon.NUKE_PAYLOAD_NAME;
+            try {
+                let nukeProjectile: Projectile | undefined;
+                let nukeWeapon: any;
+                if (this.fromObject) {
+                    nukeWeapon = Weapon.factory(payloadName, WeaponType.Primary, this.fromObject, game.rules);
+                    nukeProjectile = game.createProjectile(nukeWeapon.projectileRules.name, this.fromObject, nukeWeapon, this.target, false);
+                }
+                else {
+                    nukeProjectile = game.createLooseProjectile(payloadName, this.fromPlayer, this.target);
+                    nukeWeapon = nukeProjectile?.fromWeapon;
+                }
+                if (!nukeProjectile) throw new Error("Missing nuke projectile");
+                const overrideDamage = (weapon as any)?.nukeDamage;
+                const overrideWarhead = (weapon as any)?.nukeWarheadName;
+                if (nukeWeapon && overrideDamage !== undefined) {
+                    nukeWeapon.rules = { ...(nukeWeapon.rules ?? {}), damage: overrideDamage };
+                }
+                if (nukeWeapon && overrideWarhead) {
+                    nukeWeapon.rules = { ...(nukeWeapon.rules ?? {}), warhead: overrideWarhead };
+                    nukeWeapon.warhead = new Warhead(game.rules.getWarhead(overrideWarhead));
+                }
+                nukeProjectile.isNuke = true;
+                nukeProjectile.impactAnim = "NUKEBALL";
+                const nukeTile = this.target.tile;
+                nukeProjectile.position.moveToTileCoords(nukeTile.rx + 0.5, nukeTile.ry + 0.5);
+                nukeProjectile.position.tileElevation = this.position.tileElevation;
+                game.spawnObject(nukeProjectile, nukeTile);
             }
-            else {
-                nukeProjectile = game.createLooseProjectile(Weapon.NUKE_PAYLOAD_NAME, this.fromPlayer, this.target);
+            catch (error) {
+                console.warn(`Nuke payload "${payloadName}" could not be spawned.`, error);
             }
-            nukeProjectile.isNuke = true;
-            nukeProjectile.impactAnim = "NUKEBALL";
-            const nukeTile = this.target.tile;
-            nukeProjectile.position.moveToTileCoords(nukeTile.rx + 0.5, nukeTile.ry + 0.5);
-            nukeProjectile.position.tileElevation = this.position.tileElevation;
-            game.spawnObject(nukeProjectile, nukeTile);
         }
         if (this.rules.shrapnelCount &&
             this.rules.shrapnelWeapon &&
@@ -1032,6 +1484,28 @@ export class Projectile extends GameObject {
         game.spawnObject(shrapnel, shrapnel.position.tile);
     }
 
+    private spawnNpatchImpactAirburst(game: any, detonationTile: any): void {
+        const plan = planNpatchImpactAirburst(game.rules.npatchEdition, this.fromWeapon.rules, this.rules, game.rules);
+        if (!plan) return;
+        if ("error" in plan) {
+            console.warn("NPatch #169 impact child refused [" + this.fromWeapon.rules.name + "]: " + plan.error);
+            return;
+        }
+        const cells = npatchImpactAirburstCells(detonationTile, plan.count, (rx, ry) => {
+            const cell = game.map.tiles.getByMapCoords(rx, ry);
+            return cell && game.map.mapBounds.isWithinBounds(cell) ? cell : undefined;
+        }, max => game.generateRandomInt(0, max));
+        for (const tile of cells) {
+            // Retain a live direct target in the actual impact cell, never
+            // retarget a moving object which has left that cell.
+            const obj = this.target.obj;
+            const direct = tile === detonationTile && obj?.isSpawned && !obj.isDestroyed &&
+                !obj.isDisposed && !obj.isCrashing && this.target.tile === detonationTile &&
+                (obj.isBuilding() ? obj.centerTile === tile : obj.tile === tile) ? obj : undefined;
+            this.createAresProjectileChild(game, plan.weaponName, game.createTarget(direct, tile), true);
+        }
+    }
+
     private spawnAresProjectileChildren(game: any, detonationTile: any): void {
         const rules = this.rules;
         const airburstWeaponName = rules.airburstWeapon;
@@ -1106,7 +1580,7 @@ export class Projectile extends GameObject {
     ): any[] {
         const warhead = new Warhead(game.rules.getWarhead(airburstWarheadName));
         const range = 5;
-        const candidates = sortAresSplitCandidates(game.map.technosByTile?.queryRange?.(
+        const candidates = sortAresSplitCandidates<any>(game.map.technosByTile?.queryRange?.(
             new Box2(
                 new Vector2(anchorTile.rx - range, anchorTile.ry - range),
                 new Vector2(anchorTile.rx + range + 1, anchorTile.ry + range + 1),
@@ -1135,15 +1609,16 @@ export class Projectile extends GameObject {
         return targets;
     }
 
-    private createAresProjectileChild(game: any, weaponName: string, target: any): void {
+    private createAresProjectileChild(game: any, weaponName: string, target: any, preserveFiringPlayer = false): void {
         let child: any;
-        if (this.fromObject) {
+        if (this.fromObject && (!preserveFiringPlayer || (!this.fromObject.isDestroyed && !this.fromObject.isDisposed))) {
             const weapon = Weapon.factory(weaponName, WeaponType.Primary, this.fromObject, game.rules);
             child = game.createProjectile(weapon.projectileRules.name, this.fromObject, weapon, target, false);
         }
         else {
             child = game.createLooseProjectile(weaponName, this.fromPlayer, target);
         }
+        if (preserveFiringPlayer) child.fromPlayer = this.fromPlayer;
         child.position.moveToLeptons(this.position.getMapPosition());
         child.position.tileElevation = this.position.tileElevation;
         child.direction = game.generateRandomInt(0, 359);

@@ -10,6 +10,12 @@ import { MissionContext, SupabotContext } from "../../common/context";
 import { UnitComposition } from "../../../strategy/strategy";
 import { SideComposition } from "../../../strategy/compositionUtils";
 import { AiTriggerDatabase, AiTriggerEntry, TargetIntent } from "../../ai-ini/aiTriggerDb";
+import { resolveAiTeamDiscipline, type AiSquadDiscipline, type AiTeamBehaviour } from "../../ai-ini/aiTeamDiscipline";
+import { applyAresKillDriver } from "@/extensions/ares/AresKillingDrivers";
+import { resolveAiTeamDecisionsOf } from "../../ai-ini/aiTeamDecisions";
+import type { AiTeamDecisions } from "../../ai-ini/aiTeamDecisions";
+import { resolveAiTeamBehaviourOf } from "../../ai-ini/aiTeamKeys";
+import { getAiAttackDelay, shouldAiTreatyForWar } from "../../common/aresAiRules";
 import { EffectiveBotConfig, TargetPreference } from "../../../../botProfiles";
 import { isTriggerMasked } from "../../../strategy/doctrines";
 import type { AttackLane } from "./squads/combatSquad";
@@ -43,6 +49,10 @@ const ATTACK_MISSION_MAX_PRIORITY = 50;
 // While preparing the squad, how many ticks to wait before dropping one unit from the desired squad size. If the squad size drops below the minimum, the attack mission is aborted.
 const REQUESTED_UNIT_COUNT_DECAY_TICKS = 120;
 
+// Antares' AIPreatyForWar: the number of structures the AI must own before
+// it opens a war instead of attacking with whatever it happens to have.
+const TREATY_FOR_WAR_BUILDING_COUNT = 8;
+
 /**
  * A mission that tries to attack a certain area.
  */
@@ -73,15 +83,35 @@ export class AttackMission extends Mission<AttackFailReason> {
         private targetIntent: TargetIntent = null,
         // Approach lane (Generals-style Center/Flank/Backdoor pathing).
         lane: AttackLane = "center",
+        // The team's authored discipline: whether it breaks off a lost fight.
+        discipline: AiSquadDiscipline = "standard",
+        // The authored team keys: the rank the members are created at and the
+        // way the squad behaves (threat avoidance, straggler recruitment).
+        behaviour: AiTeamBehaviour | undefined = undefined,
+        // The decisions the authored team keys lead to: whether the team may
+        // be loaded into a transport, and the rest.
+        private decisions: AiTeamDecisions | undefined = undefined,
+        // The Ares team script's Kill Drivers action: the team's own drivers
+        // are killed when the team is launched.
+        private killTeamDrivers: boolean = false,
+        // The Ares team script's Sonar Reveal action: the team's units are
+        // revealed for the duration the script names.
+        private sonarRevealSeconds: number | undefined = undefined,
+        // The Ares team script's Convert Type action: the team's members
+        // become the type their `Convert.Script` names.
+        private convertTeamMembers: boolean = false,
+        // The Ares team script's Disable Weapons action: the team's members
+        // cannot fire for the duration the script names.
+        private disableWeaponsSeconds: number | undefined = undefined,
         // Called once, on the Preparing -> Attacking transition.
         private onLaunch?: () => void,
     ) {
         super(uniqueName, logger);
-        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane);
+        this.squad = new CombatSquad(rallyArea, attackArea, radius, true, lane, discipline, behaviour, decisions);
         this.requestedUnitCount = composition.maximumUnits;
     }
 
-    private launch(currentTick: number): void {
+    private launch(currentTick: number, game?: any): void {
         this.priority = ATTACK_MISSION_INITIAL_PRIORITY;
         this.state = AttackMissionState.Attacking;
         // Start the no-target clock AT LAUNCH. It defaulted to 0, so any squad
@@ -91,7 +121,97 @@ export class AttackMission extends Mission<AttackFailReason> {
         // the disband test on its very first Attacking update and dissolved
         // before moving a single tile — the "bots turtle" symptom.
         this.lastTargetSeenAt = currentTick;
+        this.killTeamDriversIfAsked(game);
+        this.revealTeamForSonar(game);
+        this.applyConvertType(game);
+        this.disableTeamWeapons(game);
         this.onLaunch?.();
+    }
+
+    /**
+     * The Ares team script's Sonar Reveal action.
+     *
+     * The action reveals the team's units for the duration its argument
+     * names, so the enemy sees them even while they are cloaked.
+     */
+    private revealTeamForSonar(game?: any): void {
+        if (this.sonarRevealSeconds === undefined || !game) {
+            return;
+        }
+        const ticks = Math.max(0, Math.round(this.sonarRevealSeconds * 60));
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            unit?.cloakableTrait?.forceUncloak?.(game, ticks);
+        }
+    }
+
+    /**
+     * The Ares team script's Convert Type action.
+     *
+     * The action turns the team's members into the type their
+     * `Convert.Script` names. A member without the key is left alone.
+     */
+    private applyConvertType(game?: any): void {
+        if (!this.convertTeamMembers || !game) {
+            return;
+        }
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            const targetName = unit?.rules?.aresAntaresType?.convert?.script;
+            if (!targetName) {
+                continue;
+            }
+            unit?.aresConvertTrait?.convertForScript?.(targetName, game);
+        }
+    }
+
+    /**
+     * The Ares team script's Disable Weapons action.
+     *
+     * The action stops the team's members firing for the duration its
+     * argument names. It goes through the same warhead effect the warhead's
+     * own `DisableWeapons.Duration` uses, so the timers behave the same way.
+     */
+    private disableTeamWeapons(game?: any): void {
+        if (this.disableWeaponsSeconds === undefined || !game) {
+            return;
+        }
+        for (const unitId of this.getUnitIds()) {
+            const unit = game.getGameObjectData?.(unitId);
+            unit?.aresWarheadEffectTrait?.disableWeapons?.(this.disableWeaponsSeconds);
+        }
+    }
+
+    /**
+     * The Ares team script's Kill Drivers action.
+     *
+     * The action kills the team's own drivers, so the vehicles it brings
+     * cannot be driven. The scan repeats, because killing a driver can take
+     * a member out of the team and the next one then has to be looked at.
+     */
+    private killTeamDriversIfAsked(game?: any): void {
+        if (!this.killTeamDrivers || !game) {
+            return;
+        }
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const unitId of this.getUnitIds()) {
+                const unit = game.getGameObjectData?.(unitId);
+                if (!unit || !unit.isTechno?.()) {
+                    continue;
+                }
+                const killed = applyAresKillDriver(
+                    unit as any,
+                    undefined,
+                    game as any,
+                    { killDriver: true } as any,
+                );
+                if (killed) {
+                    changed = true;
+                }
+            }
+        }
     }
 
     _onAiUpdate(context: MissionContext): MissionAction {
@@ -119,7 +239,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         if (timedOut) {
             if (currentUnits >= partialLaunchFloor) {
                 this.logger(`Attack ${this.getUniqueName()} launching after timeout with ${currentUnits} units.`);
-                this.launch(currentTick);
+                this.launch(currentTick, game);
                 return noop();
             }
             return disbandMission(AttackFailReason.UnableToAcquireUnits);
@@ -129,7 +249,7 @@ export class AttackMission extends Mission<AttackFailReason> {
         if (this.requestedUnitCount < this.composition.minimumUnits) {
             if (currentUnits >= partialLaunchFloor) {
                 this.logger(`Attack ${this.getUniqueName()} launching with partial squad (${currentUnits}).`);
-                this.launch(currentTick);
+                this.launch(currentTick, game);
                 return noop();
             }
             return disbandMission(AttackFailReason.UnableToAcquireUnits);
@@ -149,7 +269,7 @@ export class AttackMission extends Mission<AttackFailReason> {
             );
             return requestUnits(unitPriorities);
         } else {
-            this.launch(currentTick);
+            this.launch(currentTick, game);
             return noop();
         }
     }
@@ -442,6 +562,13 @@ export class AttackMissionFactory {
     // one extra squad may assemble: hit them while they're weak.
     private counterattackUntilTick = 0;
 
+    /**
+     * The trigger database the missions pick their teams from.
+     */
+    getTriggerDatabase(): AiTriggerDatabase | null {
+        return this.triggerDb ?? null;
+    }
+
     constructor(
         private config?: EffectiveBotConfig,
         private triggerDb?: AiTriggerDatabase | null,
@@ -599,9 +726,12 @@ export class AttackMissionFactory {
     ): { composition: SideComposition; triggerEntry: AiTriggerEntry | null } | null {
         const { game } = context;
         const playerData = game.getPlayerData(context.player.name);
+        if (playerData.aiTriggersEnabled === false) {
+            return null;
+        }
         const armySizeMultiplier = this.config?.armySizeMultiplier ?? 1;
 
-        if (this.triggerDb && playerData.country) {
+        if (this.triggerDb && playerData.country && !game.shouldIgnoreGlobalAITriggers?.()) {
             const difficulty =
                 this.config?.difficultyId === "easy"
                     ? "easy"
@@ -659,9 +789,23 @@ export class AttackMissionFactory {
     ): void {
         const { game, matchAwareness } = context;
         const playerData = game.getPlayerData(context.player.name);
+        if (playerData.aiTriggersEnabled === false) {
+            return;
+        }
         const counterattacking = game.getCurrentTick() < this.counterattackUntilTick;
 
-        if (game.getCurrentTick() < this.firstAttackAllowedTick) {
+        // Antares' AIAttackDelay holds the first attack back by an authored
+        // number of ticks. It only ever DELAYS the opening: the bot's own
+        // first-attack gate still applies, and a zero delay changes nothing.
+        const aresAttackDelay = getAiAttackDelay(game);
+        const firstAttackTick = this.firstAttackAllowedTick + aresAttackDelay;
+        if (game.getCurrentTick() < firstAttackTick) {
+            return;
+        }
+        // Antares' AIPreatyForWar makes the AI build up before it attacks: it
+        // holds the first wave back until its base carries a minimum number
+        // of structures. Without the flag the AI attacks as soon as it can.
+        if (shouldAiTreatyForWar(game) && !this.hasBuiltUp(game, playerData)) {
             return;
         }
         // Cooldown counts from the previous LAUNCH: assembly happens during
@@ -710,6 +854,13 @@ export class AttackMissionFactory {
         const squadName = "attack_" + game.getCurrentTick();
         const lane = this.rollLane(game);
 
+        // Antares team script action 65 grants the house auxiliary power when
+        // the team is launched. The grant is the house's own, so it is
+        // applied to the house rather than to the squad.
+        if (triggerEntry?.auxiliaryPower !== undefined && triggerEntry.auxiliaryPower !== 0) {
+            game.grantAresAuxiliaryPower?.(context.player.name, triggerEntry.auxiliaryPower);
+        }
+
         const triggerDb = this.triggerDb;
         const tryAttack = missionController.addMission(
             new AttackMission(
@@ -723,6 +874,22 @@ export class AttackMissionFactory {
                 this.launchTimeoutTicks,
                 intent,
                 lane,
+                resolveAiTeamDiscipline(triggerEntry?.teamType),
+                // The authored team keys: the rank the members are created at
+                // and the way the squad behaves. A team without them keeps
+                // the behaviour the bot had before.
+                resolveAiTeamBehaviourOf(triggerEntry?.teamType),
+                // The decisions the authored team keys lead to: whether the
+                // team may be loaded into a transport, and the rest.
+                resolveAiTeamDecisionsOf(triggerEntry?.teamType),
+                // The Ares team script's Kill Drivers action.
+                triggerEntry?.killDrivers === true,
+                // The Ares team script's Sonar Reveal action.
+                triggerEntry?.sonarRevealSeconds,
+                // The Ares team script's Convert Type action.
+                triggerEntry?.convertType === true,
+                // The Ares team script's Disable Weapons action.
+                triggerEntry?.disableWeaponsSeconds,
                 () => {
                     this.lastLaunchAt = game.getCurrentTick();
                     this.waveIndex++;
@@ -759,5 +926,20 @@ export class AttackMissionFactory {
         if (tryAttack) {
             this.lastAttackAt = game.getCurrentTick();
         }
+    }
+
+    /**
+     * Whether the AI's base carries enough structures to open a war.
+     *
+     * Used by Antares' AIPreatyForWar: the AI builds up first instead of
+     * attacking with whatever it happens to own.
+     */
+    private hasBuiltUp(game: GameApi, playerData: PlayerData): boolean {
+        const buildings = game.getVisibleUnits(
+            playerData.name,
+            "self",
+            (r) => r.type === ObjectType.Building,
+        ).length;
+        return buildings >= TREATY_FOR_WAR_BUILDING_COUNT;
     }
 }

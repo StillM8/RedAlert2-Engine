@@ -13,6 +13,7 @@ describe("Engine map discovery", () => {
             activeProfile: (Engine as any).activeProfile,
             vfs: Engine.vfs,
             matchContentPromise: (Engine as any).matchContentPromise,
+            preparedVfsGeneration: (Engine as any).preparedVfsGeneration,
             loadRules: (Engine as any).loadRules,
         };
         let deferredLoads = 0;
@@ -23,6 +24,7 @@ describe("Engine map discovery", () => {
             (Engine as any).matchContentPromise = undefined;
             Engine.vfs = {
                 loadDeferredExtraMixFiles: async () => { deferredLoads++; },
+                getContentGeneration: () => 0,
             } as any;
             (Engine as any).loadRules = () => { rulesReloads++; };
 
@@ -37,9 +39,10 @@ describe("Engine map discovery", () => {
         finally {
             Engine.vfs = previous.vfs;
             (Engine as any).activeProfile = previous.activeProfile;
-            (Engine as any).matchContentPromise = previous.matchContentPromise;
             (Engine as any).loadRules = previous.loadRules;
             Engine.setActiveEngine(previous.activeEngine);
+            (Engine as any).matchContentPromise = previous.matchContentPromise;
+            (Engine as any).preparedVfsGeneration = previous.preparedVfsGeneration;
         }
     });
 

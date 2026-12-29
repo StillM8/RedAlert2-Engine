@@ -1,3 +1,4 @@
+import { ActionType } from '@/game/action/ActionType';
 import { Replay, ReplayEventType } from './Replay';
 
 export class ReplayRecorder {
@@ -23,18 +24,22 @@ export class ReplayRecorder {
                 });
                 continue;
             }
-            if (!serialized || serialized.length === 0) {
+            // A zero-length operand is meaningful for clear-selection, observe, resign and drop.
+            // Only an explicit no-op (or absent serialization) is non-recordable.
+            if (!serialized || action.actionType === ActionType.NoAction) {
                 continue;
             }
             this.replay.actionRecords.push({
                 tick,
-                playerId: action.player?.index ?? 0,
+                playerId: this.resolvePlayerObjectId(action.player),
                 actionType: action.actionType,
                 data: serialized,
             });
         }
+    }
 
-        // Periodic hash checkpoints
+    /** ReplayTurnManager verifies immediately before applying commands for this tick. */
+    recordPreTurn(tick: number): void {
         if (tick > 0 && tick % this.checkpointInterval === 0 &&
             (this.replay.hashCheckpoints.length === 0 ||
              this.replay.hashCheckpoints[this.replay.hashCheckpoints.length - 1].tick !== tick)) {
@@ -66,11 +71,24 @@ export class ReplayRecorder {
     }
 
     private resolvePlayerId(playerName: string): number {
-        try {
-            const player = this.game.getPlayerByName(playerName);
-            return player?.index ?? 0;
-        } catch {
-            return 0;
+        const player = this.game.getPlayerByName(playerName);
+        return this.resolvePlayerObjectId(player);
+    }
+
+    /** Replay wire fields already carry a numeric player slot. Keep that
+     * format, but source it from the canonical PlayerList membership rather
+     * than the display name or an unstable object property. */
+    private resolvePlayerObjectId(player: any): number {
+        let index: unknown;
+        if (player && typeof this.game.getPlayerNumber === 'function') {
+            index = this.game.getPlayerNumber(player);
         }
+        else {
+            index = player?.playerListIndex;
+        }
+        if (!Number.isSafeInteger(index) || (index as number) < 0 || (index as number) > 255) {
+            throw new Error('Replay player is not registered in the canonical PlayerList');
+        }
+        return index as number;
     }
 }

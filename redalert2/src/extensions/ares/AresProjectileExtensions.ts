@@ -21,6 +21,125 @@ export interface AresCellOffset {
     y: number;
 }
 
+export function traceAresWaveCells(
+    start: { x: number; z: number },
+    end: { x: number; z: number },
+    tileSize: number = 256,
+): AresCellOffset[] {
+    if (![start.x, start.z, end.x, end.z].every(Number.isFinite)) return [];
+    const size = Number.isFinite(tileSize) && tileSize > 0 ? tileSize : 256;
+    let x = Math.floor(start.x / size);
+    let y = Math.floor(start.z / size);
+    const endX = Math.floor(end.x / size);
+    const endY = Math.floor(end.z / size);
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dz > 0 ? 1 : -1;
+    const nextBoundaryX = (dx > 0 ? x + 1 : x) * size;
+    const nextBoundaryY = (dz > 0 ? y + 1 : y) * size;
+    let tMaxX = dx === 0 ? Number.POSITIVE_INFINITY : (nextBoundaryX - start.x) / dx;
+    let tMaxY = dz === 0 ? Number.POSITIVE_INFINITY : (nextBoundaryY - start.z) / dz;
+    const tDeltaX = dx === 0 ? Number.POSITIVE_INFINITY : size / Math.abs(dx);
+    const tDeltaY = dz === 0 ? Number.POSITIVE_INFINITY : size / Math.abs(dz);
+    const cells: AresCellOffset[] = [{ x, y }];
+    const epsilon = 1e-12;
+    while (x !== endX || y !== endY) {
+        if (x === endX) {
+            y += stepY;
+            tMaxY += tDeltaY;
+        }
+        else if (y === endY) {
+            x += stepX;
+            tMaxX += tDeltaX;
+        }
+        else if (tMaxX < tMaxY - epsilon) {
+            x += stepX;
+            tMaxX += tDeltaX;
+        }
+        else if (tMaxY < tMaxX - epsilon) {
+            y += stepY;
+            tMaxY += tDeltaY;
+        }
+        else {
+            x += stepX;
+            y += stepY;
+            tMaxX += tDeltaX;
+            tMaxY += tDeltaY;
+        }
+        cells.push({ x, y });
+    }
+    return cells;
+}
+
+export interface AresProjectileAnimationFrameInput {
+    direction: number;
+    rotates: boolean;
+    animLength: number;
+    animRate: number;
+    ageTicks: number;
+    frameCount: number;
+}
+
+/**
+ * Resolve the SHP frame for Ares animated Rotates=yes projectiles. Each of
+ * the 32 facings owns AnimLength consecutive frames. Simulation age is used
+ * so render-frame rate cannot change the selected frame.
+ */
+export function resolveAresProjectileAnimationFrame(input: AresProjectileAnimationFrameInput): number {
+    const frameCount = Math.max(1, Math.floor(input.frameCount));
+    if (!input.rotates) return 0;
+    const animLength = Math.max(1, Math.floor(input.animLength));
+    const animRate = Math.max(1, Math.floor(input.animRate));
+    const facing = Math.round((((input.direction - 45 + 360) % 360) / 360) * 32) % 32;
+    const animationFrame = Math.floor(Math.max(0, input.ageTicks) / animRate) % animLength;
+    return Math.min(frameCount - 1, facing * animLength + animationFrame);
+}
+
+export interface AresRangedTravelDecision {
+    /** Distance the projectile may move this tick in the caller's units. */
+    distance: number;
+    /** Accumulated distance after applying this movement. */
+    travelDistance: number;
+    /** True when the projectile has consumed all configured fuel/range. */
+    exhausted: boolean;
+}
+
+/**
+ * Resolve one deterministic movement step for Ares Ranged=yes projectiles.
+ *
+ * Keeping this unit-agnostic makes the rule independently testable; the game
+ * passes both distances in leptons.  Non-ranged projectiles are deliberately
+ * unchanged.  A zero range therefore detonates before travelling, while the
+ * documented default is supplied by WeaponRules as 390 cells.
+ */
+export function resolveAresRangedTravel(
+    requestedDistance: number,
+    travelDistance: number,
+    ranged: boolean,
+    maxTravelDistance: number,
+): AresRangedTravelDecision {
+    const requested = Math.max(0, requestedDistance);
+    const traveled = Math.max(0, travelDistance);
+    if (!ranged) {
+        return {
+            distance: requested,
+            travelDistance: traveled + requested,
+            exhausted: false,
+        };
+    }
+
+    const maximum = Math.max(0, maxTravelDistance);
+    const remaining = Math.max(0, maximum - traveled);
+    const distance = Math.min(requested, remaining);
+    const nextTravelDistance = traveled + distance;
+    return {
+        distance,
+        travelDistance: nextTravelDistance,
+        exhausted: nextTravelDistance >= maximum,
+    };
+}
+
 /**
  * Antares treats either Airburst or Splits as replacing the projectile's
  * ordinary detonation with child projectiles.

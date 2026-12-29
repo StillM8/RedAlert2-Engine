@@ -1,5 +1,12 @@
 # Porting Playbook — Red Alert 2 to iPhone & iPad
 
+> **Historical engineering notes.** This document records past investigations,
+> not the current platform specification. Normal iOS builds import resources
+> into app-private storage; see the [iOS guide](../ios/README.md),
+> [release CI](ReleaseCI.md), and [team backlog](TEAM_BACKLOG.md) for current
+> instructions, packaging risks, and open work. Revalidate historical claims
+> against the current code and target device.
+
 The complete engineering log of bringing the Chronodivide-lineage RA2 engine to
 iOS: the architecture, the decisions, and every bug hunt worth remembering. Read
 the [README](../README.md) first for the shape of the project.

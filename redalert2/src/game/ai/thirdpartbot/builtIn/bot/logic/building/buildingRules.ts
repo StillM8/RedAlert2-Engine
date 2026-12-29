@@ -23,6 +23,7 @@ import { Harvester } from "./harvester";
 import { uniqBy } from "../common/utils";
 import { AntiAirStaticDefence } from "./antiAirStaticDefence";
 import { computeAdjacentRect, getAdjacentTiles } from "../common/tileUtils";
+import { canAiMakeWall, canAiWallCheat } from "../common/aresAiRules";
 
 export interface AiBuildingRules {
     getPriority(
@@ -68,7 +69,10 @@ export function getAdjacencyTiles(
     const removedTiles = new Set<string>();
     for (let buildingId of buildings) {
         const building = game.getUnitData(buildingId);
-        if (!building?.rules?.baseNormal) {
+        // Antares `AIBaseNormal`: the building may opt out of (or into) the
+        // AI's normal base layout. A building that opts out is ignored when
+        // the AI computes adjacency.
+        if (!isAresBaseNormalBuilding(building?.rules)) {
             // This building is not considered for adjacency checks.
             continue;
         }
@@ -169,7 +173,15 @@ export function getDefaultPlacementLocation(
         return { tile, score };
     }).sort((a, b) => a.score - b.score);
 
-    for (const entry of scored) {
+    // Antares `AIInnerBase`: a building the AI wants in its inner base is
+    // placed close to the construction yard, while an ordinary building is
+    // pushed outwards. The score is biased by the authored flag.
+    const innerBase = isAresInnerBaseBuilding(technoRules);
+    const ordered = innerBase
+        ? scored.slice().sort((a, b) => a.score - b.score)
+        : scored;
+
+    for (const entry of ordered) {
         if (entry.tile && game.canPlaceBuilding(playerData.name, technoRules.name, entry.tile)) {
             return entry.tile;
         }
@@ -177,10 +189,130 @@ export function getDefaultPlacementLocation(
     return undefined;
 }
 
+/**
+ * Antares `AIBaseNormal`: the building takes part in the AI's normal base
+ * layout.
+ *
+ * Antares defaults the flag to the type's own `BaseNormal` value, and an
+ * authored value wins over it.
+ */
+export function isAresBaseNormalBuilding(technoRules: TechnoRules | undefined): boolean {
+    const authored = (technoRules as any)?.aresBuilding?.aiBaseNormal;
+    if (authored !== undefined) {
+        return authored;
+    }
+    return !!technoRules?.baseNormal;
+}
+
+/**
+ * Antares `AIInnerBase`: the building belongs to the AI's inner base.
+ *
+ * Antares defaults the flag to "this building is a cloak generator", which
+ * is the classic inner-base building. An authored value wins.
+ */
+export function isAresInnerBaseBuilding(technoRules: TechnoRules): boolean {
+    const authored = (technoRules as any)?.aresBuilding?.aiInnerBase;
+    if (authored !== undefined) {
+        return authored;
+    }
+    return !!technoRules?.cloakable && !technoRules?.wall;
+}
+
 // Priority 0 = don't build.
 export type TechnoRulesWithPriority = { unit: TechnoRules; priority: number };
 
 export const DEFAULT_BUILDING_PRIORITY = 0;
+
+/**
+ * The AI's wall segments.
+ *
+ * Antares gates wall building with two `[General]` keys:
+ *
+ * - `AICanMakeWall` — whether the AI may build walls at all.
+ * - `CanWallCheat` — whether the AI may place those walls OUTSIDE its base.
+ *
+ * Without `AICanMakeWall` the AI never requests a wall, which is the
+ * behaviour vanilla ships. Without `CanWallCheat` the walls are confined to
+ * the AI's own base footprint; with it, the AI may line its perimeter with
+ * walls on open ground as well.
+ */
+export class AiWallSegment implements AiBuildingRules {
+    // A wall run is never more than a dozen segments: past that the wall
+    // stops being a perimeter and starts eating the base's build space.
+    static readonly MAX_WALL_SEGMENTS = 12;
+
+    constructor(
+        private readonly limit: number = AiWallSegment.MAX_WALL_SEGMENTS,
+    ) {}
+
+    getPlacementLocation(
+        game: GameApi,
+        playerData: PlayerData,
+        technoRules: TechnoRules,
+    ): { rx: number; ry: number } | undefined {
+        if (!canAiMakeWall(game)) {
+            return undefined;
+        }
+        // CanWallCheat lets the AI put walls on open ground. Without it the
+        // walls stay inside the base, so the placement is anchored on the
+        // AI's own start location instead of the enemy-facing perimeter.
+        const anchor = canAiWallCheat(game)
+            ? undefined
+            : playerData.startLocation;
+        return getDefaultPlacementLocation(
+            game,
+            playerData,
+            anchor ?? playerData.startLocation,
+            technoRules,
+            false,
+            2,
+        );
+    }
+
+    getPriority(
+        game: GameApi,
+        playerData: PlayerData,
+        technoRules: TechnoRules,
+        threatCache: GlobalThreat | null,
+    ): number {
+        if (!canAiMakeWall(game)) {
+            return 0;
+        }
+        const numOwned = game.getVisibleUnits(
+            playerData.name,
+            "self",
+            (r) => r.name === technoRules.name,
+        ).length;
+        if (numOwned >= this.limit) {
+            // Hard cap: stop requesting so the queue controller cancels at
+            // Ready instead of re-queuing the same wall forever.
+            return -1;
+        }
+        // Walls are cheap and only worth building once the base is worth
+        // defending at all: a bot that has not lost a building yet does not
+        // need a wall run.
+        const hasDefenses = game.getVisibleUnits(
+            playerData.name,
+            "self",
+            (r) => (r as any).isBaseDefense,
+        ).length > 0;
+        if (!hasDefenses) {
+            return 0;
+        }
+        // Lower priority than the defences themselves: the wall is the
+        // fallback, not the fortification.
+        return 1;
+    }
+
+    getMaxCount(
+        game: GameApi,
+        playerData: PlayerData,
+        technoRules: TechnoRules,
+        threatCache: GlobalThreat | null,
+    ): number | null {
+        return this.limit;
+    }
+}
 
 export const BUILDING_NAME_TO_RULES = new Map<string, AiBuildingRules>([
     // Allied
@@ -205,7 +337,7 @@ export const BUILDING_NAME_TO_RULES = new Map<string, AiBuildingRules>([
     ["ATESLA", new AntiGroundStaticDefence(2, 4, 10, 4)], // Prism Cannon
     ["GTGCAN", new AntiGroundStaticDefence(2, 4, 10, 4)], // Grand Cannon (France)
     ["NASAM", new AntiAirStaticDefence(1, 4, 7.5)], // Patriot Missile
-    ["GAWALL", new AntiGroundStaticDefence(0, 0, 0, 0)], // Walls
+    ["GAWALL", new AiWallSegment()], // Walls (Antares AICanMakeWall)
     ["GAROBO", new BasicBuilding(4, 2, 1500)], // Robot Control Center (powers ROBO; keep a spare)
     ["GASPYSAT", new BasicBuilding(4, 1, 2500)], // Spy Satellite (map reveal)
     ["GAOREP", new BasicBuilding(8, 1, 4000)], // Ore Purifier
@@ -248,8 +380,8 @@ export const BUILDING_NAME_TO_RULES = new Map<string, AiBuildingRules>([
 
     ["NALASR", new AntiGroundStaticDefence(2, 6, 7.5, 6)], // Sentry Gun
     ["NAFLAK", new AntiAirStaticDefence(1, 4, 7.5)], // Flak Cannon
+    ["NAWALL", new AiWallSegment()], // Walls (Antares AICanMakeWall)
     ["TESLA", new AntiGroundStaticDefence(2, 4, 10, 4)], // Tesla Coil
-    ["NAWALL", new AntiGroundStaticDefence(0, 0, 0, 0)], // Walls
 
     ["E2", new BasicGroundUnit(2, 2, 0.2, 0)], // Conscript
     ["SENGINEER", new BasicGroundUnit(1, 0, 0)], // Soviet Engineer

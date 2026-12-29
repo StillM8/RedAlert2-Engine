@@ -1,3 +1,4 @@
+import { isLocalRelayBrowserOrigin } from '../../../../../../scripts/lan-relay-protocol';
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import { List, ListItem } from '@/gui/component/List';
@@ -34,6 +35,7 @@ interface LanSetupProps {
     resetNonce?: number;
     inviteNonce?: number;
     joinNonce?: number;
+    relayNonce?: number;
     recentSessions: LanRecentPlayRecord[];
     onStartGame: () => Promise<void>;
     onLeaveRoom: () => Promise<void>;
@@ -92,8 +94,8 @@ function describeCompactRoomState(roomSnapshot: LanRoomSnapshot): string {
     if (roomSnapshot.canStart) {
         return 'All connected';
     }
-    if (roomSnapshot.roomState && !roomSnapshot.roomState.gameOpts.mapOfficial) {
-        return 'Waiting for map sync';
+    if (roomSnapshot.roomState && roomSnapshot.members.some(member => member.mapTransfer.status !== "complete")) {
+        return 'Waiting for map verification';
     }
     return 'Waiting for members to connect';
 }
@@ -105,15 +107,13 @@ function describeMemberRoleTone(member: LanRoomSnapshot['members'][number]): 'go
     return member.isConnected ? 'warn' : 'bad';
 }
 
-function describeCustomMapTransfer(roomSnapshot: LanRoomSnapshot): { text: string; tone: 'good' | 'warn' | 'bad' } | undefined {
-    if (!roomSnapshot.roomState || roomSnapshot.roomState.gameOpts.mapOfficial) {
-        return undefined;
-    }
+function describeMapTransfer(roomSnapshot: LanRoomSnapshot): { text: string; tone: 'good' | 'warn' | 'bad' } | undefined {
+    if (!roomSnapshot.roomState) return undefined;
 
     const failedMember = roomSnapshot.members.find((member) => member.mapTransfer.status === 'error');
     if (failedMember) {
         return {
-            text: `Map sync failed: ${failedMember.name}`,
+            text: `Map sync failed: ${failedMember.name}${failedMember.mapTransfer.error ? " — " + failedMember.mapTransfer.error : ""}`,
             tone: 'bad',
         };
     }
@@ -164,6 +164,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     resetNonce = 0,
     inviteNonce = 0,
     joinNonce = 0,
+    relayNonce = 0,
     recentSessions,
     onHostPregameChanged,
     onCommitName,
@@ -186,14 +187,27 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const [clipboardHint, setClipboardHint] = useState<string>();
     const [joinDialogOpen, setJoinDialogOpen] = useState(false);
     const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+    const [relayDialogOpen, setRelayDialogOpen] = useState(false);
+    const [relayCode, setRelayCode] = useState('');
+    const [relayBusy, setRelayBusy] = useState(false);
+    const [relayError, setRelayError] = useState<string>();
     const [showAdvancedJoin, setShowAdvancedJoin] = useState(false);
     const [showAdvancedInvite, setShowAdvancedInvite] = useState(false);
     const lastResetNonceRef = useRef(resetNonce);
     const lastInviteNonceRef = useRef(inviteNonce);
     const lastJoinNonceRef = useRef(joinNonce);
+    const lastRelayNonceRef = useRef(relayNonce);
     const appMessageLogRef = useRef<any[]>([]);
 
     const supported = typeof RTCPeerConnection !== 'undefined';
+    const relaySupported = typeof WebSocket !== 'undefined' && isLocalRelayBrowserOrigin(globalThis.location?.origin ?? '');
+    // Entering a LAN waiting room is not an intent to compose chat. Avoid
+    // triggering a soft keyboard on touch devices (including Android WebViews
+    // which can report an unexpected primary pointer). Mouse/keyboard-only
+    // clients keep their existing initial focus.
+    const initialChatFocus = !(navigator.maxTouchPoints > 0 ||
+        window.matchMedia?.('(pointer: coarse)').matches ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
 
     const appendMessage = (message: UiChatMessage) => {
         chatHistory.addChatMessage(message);
@@ -270,6 +284,9 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         setClipboardHint(undefined);
         setJoinDialogOpen(false);
         setInviteDialogOpen(false);
+        setRelayDialogOpen(false);
+        setRelayCode('');
+        setRelayError(undefined);
         setShowAdvancedJoin(false);
         setShowAdvancedInvite(false);
         const nextSnapshot = meshSession.getSnapshot();
@@ -296,7 +313,15 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     }, [joinNonce]);
 
     useEffect(() => {
-        if (inviteDialogOpen && meshSnapshot.isInRoom) {
+        if (lastRelayNonceRef.current === relayNonce) return;
+        lastRelayNonceRef.current = relayNonce;
+        setRelayError(undefined);
+        setRelayCode('');
+        setRelayDialogOpen(true);
+    }, [relayNonce]);
+
+    useEffect(() => {
+        if (inviteDialogOpen && meshSnapshot.isInRoom && meshSnapshot.transport !== 'relay') {
             void handleCreateInvite();
         }
     }, [inviteDialogOpen, meshSnapshot.isInRoom]);
@@ -338,6 +363,22 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         if (roomSnapshot.isHost && roomSnapshot.roomState) {
             pregameController.updateSelfName(nextSelf.name);
             onHostPregameChanged();
+        }
+    };
+
+    const handleConnectRelay = async () => {
+        if (relayBusy) return;
+        setRelayBusy(true);
+        setRelayError(undefined);
+        try {
+            commitName();
+            await meshSession.connectLocalRelay(relayCode.trim());
+            setRelayCode('');
+            setRelayDialogOpen(false);
+        } catch (error) {
+            setRelayError((error as Error).message);
+        } finally {
+            setRelayBusy(false);
         }
     };
 
@@ -439,7 +480,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const selfAssignment = roomSnapshot.roomState?.humanAssignments.find((assignment) => assignment.peerId === meshSnapshot.self.id);
     const activeSlotIndex = selfAssignment?.slotIndex ?? 0;
     const selfMember = roomSnapshot.members.find((member) => member.isSelf);
-    const customMapTransfer = describeCustomMapTransfer(roomSnapshot);
+    const customMapTransfer = describeMapTransfer(roomSnapshot);
     const latestRecentSession = recentSessions[0];
     const waitingStatusStrip = waitingMode ? (
         <div className="lan-room-status-strip">
@@ -449,8 +490,9 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             <div className="lan-status-chip">
                 Members <strong data-lan-stat="members">{roomSnapshot.members.length || meshSnapshot.members.length}</strong>
                 <span className="lan-status-divider">/</span>
-                Direct <strong data-lan-stat="direct-peers">{meshSnapshot.directPeerCount}</strong>
+                {meshSnapshot.transport === 'relay' ? 'Relay peers' : 'Direct'} <strong data-lan-stat="direct-peers">{meshSnapshot.directPeerCount}</strong>
             </div>
+            {meshSnapshot.transport === 'relay' ? <div className="lan-status-chip tone-good">Local Relay</div> : null}
             <div className={`lan-status-chip tone-${describeRoomTone(roomSnapshot)}`}>
                 {describeCompactRoomState(roomSnapshot)}
             </div>
@@ -475,7 +517,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         pregameController.hydrate({
             gameOpts: roomSnapshot.roomState.gameOpts,
             slotsInfo: roomSnapshot.roomState.slotsInfo,
-            currentMapFile: roomSession.getResolvedCustomMapFile(),
+            currentMapFile: roomSession.getResolvedMapFile(),
         });
 
         const baseProps = pregameController.createLobbyFormProps({
@@ -546,10 +588,10 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
     return (
         <div className="lobby-form lan-setup-form lan-room-form" data-lan-view={waitingMode ? 'waiting' : 'entry'}>
-            {!supported ? (
+            {!supported && !relaySupported ? (
                 <div className="lan-panel">
                     <h3>Unsupported Environment</h3>
-                    <p>This browser has no available WebRTC implementation, so LAN connections cannot be established on this page.</p>
+                    <p>This browser has neither WebRTC nor WebSocket support.</p>
                 </div>
             ) : !waitingMode ? (
                 <div className="lan-entry-layout">
@@ -590,8 +632,8 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                 </div>
                                 <div className="lan-entry-stat">
                                     <span>Browser Support</span>
-                                    <strong className={supported ? 'tone-good' : 'tone-bad'}>
-                                        {supported ? 'WebRTC available' : 'Unavailable'}
+                                    <strong className={supported || relaySupported ? 'tone-good' : 'tone-bad'}>
+                                        {supported && relaySupported ? 'WebRTC and relay available' : relaySupported ? 'Local relay available' : 'WebRTC available'}
                                     </strong>
                                 </div>
                                 <div className="lan-entry-stat">
@@ -642,7 +684,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                 <div className="lan-waiting-main">
                     {formProps ? (
                         <div className="lan-room-form-shell lan-room-form-shell-compact">
-                            <LobbyForm {...formProps} beforeChatContent={waitingStatusStrip} />
+                            <LobbyForm {...formProps} initialChatFocus={initialChatFocus} beforeChatContent={waitingStatusStrip} />
                         </div>
                     ) : (
                         <div className="lan-panel lan-room-loading-panel lan-room-loading-panel-compact">
@@ -651,6 +693,39 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                     )}
                 </div>
             )}
+
+            {relayDialogOpen ? (
+                <div className="lan-dialog-overlay" onClick={() => {if (!relayBusy) setRelayDialogOpen(false);}}>
+                    <div className="lan-dialog" onClick={event => event.stopPropagation()}>
+                        <div className="lan-dialog-header">
+                            <h3>Local Relay</h3>
+                            <button type="button" className="lan-dialog-close" disabled={relayBusy} onClick={() => setRelayDialogOpen(false)}>×</button>
+                        </div>
+                        <div className="lan-dialog-body">
+                            <div className="lan-panel">
+                                <h3>{roomSnapshot.isHost ? 'Connect this room to your relay' : 'Join a private LAN room'}</h3>
+                                <p>{roomSnapshot.isHost ?
+                                    'Run the LAN relay on the host computer, then paste its private host code here. Give friends only the separate guest code.' :
+                                    'The host must run the LAN relay, create a room, and connect first. Paste their guest code here.'}</p>
+                                <p>Use only a trusted local network. This connection does not use QR codes, STUN, or public servers.</p>
+                                {!relaySupported ? <p role="alert">Local Relay currently requires the desktop engine served over http://localhost or http://127.0.0.1. Native/HTTPS clients are not supported.</p> : null}
+                                <label className="lan-input-label" htmlFor="lan-relay-code">{roomSnapshot.isHost ? 'Host relay code' : 'Guest relay code'}</label>
+                                <input id="lan-relay-code" className="lan-text-input" type="password" autoComplete="off" maxLength={128}
+                                    data-lan-input="relay-code" value={relayCode} disabled={relayBusy}
+                                    onChange={event => setRelayCode(event.target.value)}
+                                    onKeyDown={event => {if(event.key==='Enter' && relayCode.trim()) void handleConnectRelay();}} />
+                                {relayError ? <p className="lan-hint tone-bad" role="alert">{relayError}</p> : null}
+                                <div className="lan-actions">
+                                    <button type="button" className="dialog-button" data-lan-action="connect-relay"
+                                        disabled={!relaySupported || relayBusy || !relayCode.trim()} onClick={() => void handleConnectRelay()}>
+                                        {relayBusy ? 'Connecting…' : 'Connect Local Relay'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
 
             {inviteDialogOpen ? (
                 <div className="lan-dialog-overlay" onClick={() => setInviteDialogOpen(false)}>

@@ -1,0 +1,359 @@
+import { describe, expect, test } from "bun:test";
+import { startBranchingCampaign } from "@/test/helpers/BranchingCampaign";
+import { Replay } from "@/network/gamestate/Replay";
+import { IniFile } from "@/data/IniFile";
+import { parseCampaignIni } from "@/campaign/CampaignIniParser";
+import { createCampaignLaunch } from "@/campaign/CampaignSession";
+import {
+    campaignLaunchToGameScreenParams,
+    loadNextCampaignLaunch,
+    resolveNextCampaignLaunch,
+} from "@/campaign/CampaignLaunch";
+import type { CampaignCatalog, CampaignLaunch } from "@/campaign/CampaignTypes";
+import { ScoreScreen, getScoreCampaignVictory } from "@/gui/screen/mainMenu/score/ScoreScreen";
+import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+
+function catalog(): CampaignCatalog {
+    return parseCampaignIni({
+        battle: [{
+            fileName: "battle.ini",
+            ini: new IniFile("[Battles]\n1=ONE\n2=TWO\n[ONE]\nScenario=one.map\nNextScenario=two.map\nSide=0\nBuildOffAlly=yes\n[TWO]\nScenario=two.map\nNextScenario=three.map\nSide=1\n"),
+        }],
+        battleClients: [],
+        mission: [],
+        mapSelection: [],
+        ui: [],
+    });
+}
+
+function launch(catalogValue: CampaignCatalog = catalog()): CampaignLaunch {
+    return createCampaignLaunch(catalogValue.campaigns[0], {
+        difficulty: "hard",
+        side: 0,
+        buildOffAlly: true,
+    })!;
+}
+
+function screenHarness(catalogValue: CampaignCatalog = catalog()) {
+    const buttons: any[] = [];
+    const mainMenuCalls: any[] = [];
+    const rootCalls: any[] = [];
+    const rendered: any[] = [];
+    const controller = {
+        toggleMainVideo: () => undefined,
+        setSidebarButtons: (value: any[]) => buttons.splice(0, buttons.length, ...value),
+        showSidebarButtons: () => undefined,
+        setMainComponent: () => undefined,
+        goToScreen: (screenType: MainMenuScreenType, params?: any) => mainMenuCalls.push({ screenType, params }),
+        hideSidebarButtons: async () => undefined,
+    };
+    const rootController = {
+        goToScreen: (screenType: ScreenType, params?: any) => rootCalls.push({ screenType, params }),
+    };
+    const strings = {
+        get: (key: string) => key,
+    };
+    const screen = new ScoreScreen(
+        strings,
+        { render: (element: any) => { rendered.push(element); return [{}]; } },
+        undefined,
+        undefined,
+        rootController,
+        { catalog: catalogValue },
+    );
+    screen.setController(controller);
+    const tableProps = () => {
+        const children = rendered.at(-1)?.props.children;
+        return (Array.isArray(children) ? children : [children]).find(node => node?.props?.component?.name === "ScoreTable")?.props.props;
+    };
+    return { screen, buttons, mainMenuCalls, rootCalls, tableProps };
+}
+
+function player(defeated = false): any {
+    return {
+        name: "Player 1",
+        defeated,
+        isObserver: false,
+        country: { side: 0 },
+    };
+}
+
+function params(launchValue: CampaignLaunch, result: any, extra: any = {}): any {
+    return {
+        game: { id: "game" },
+        localPlayer: player(result?.victory === false),
+        singlePlayer: true,
+        tournament: false,
+        returnTo: { screenType: MainMenuScreenType.Home, params: undefined },
+        campaignLaunch: launchValue,
+        result,
+        ...extra,
+    };
+}
+
+describe("campaign progression", () => {
+    test("resolves nextScenario and preserves launch options", () => {
+        const source = catalog();
+        const current = launch(source);
+        const next = resolveNextCampaignLaunch(current, source, { nextScenario: "two.map" });
+        expect(next).toMatchObject({
+            mapFile: "two.map",
+            scenario: "two.map",
+            difficulty: "hard",
+            side: 0,
+            buildOffAlly: true,
+            nextScenario: "three.map",
+        });
+    });
+
+    test("resolves a nextMission identity when no scenario is supplied", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const withIdentity: CampaignLaunch = {
+            ...current,
+            nextScenario: undefined,
+            nextMission: {
+                battleId: "ONE",
+                side: 0,
+                section: "TWO",
+                scenario: "two.map",
+                mapFile: "two.map",
+                index: 1,
+                sourceFile: "battle.ini",
+            },
+        };
+        const next = resolveNextCampaignLaunch(withIdentity, source);
+        expect(next?.mapFile).toBe("two.map");
+        expect(next?.difficulty).toBe("hard");
+        const loaded = await loadNextCampaignLaunch(withIdentity, { catalog: source });
+        expect(loaded?.scenario).toBe("two.map");
+    });
+
+    test("resolves an identity that names only a mission section", () => {
+        const source = catalog();
+        const current = launch(source);
+        const next = resolveNextCampaignLaunch({
+            ...current,
+            nextScenario: undefined,
+            nextMission: {
+                battleId: "TWO",
+                side: 1,
+                section: "TWO",
+                index: 0,
+            },
+        }, source);
+        expect(next?.scenario).toBe("two.map");
+        expect(next?.side).toBe(0);
+    });
+
+    test("selects the alternate branch from the scripted result", () => {
+        const source = parseCampaignIni({
+            battle: [{ fileName: "battle.ini", ini: new IniFile("[Battles]\n1=ONE\n2=ALT\n[ONE]\nScenario=one.map\nNextScenario=base.map\nAltNextScenario=alt.map\n[ALT]\nScenario=alt.map\n") }],
+            battleClients: [],
+            mission: [],
+            mapSelection: [],
+            ui: [],
+        });
+        const current = launch(source);
+        const next = resolveNextCampaignLaunch(current, source, {
+            result: { victory: true, scripted: true, nextScenario: "alt.map" },
+        });
+        expect(next?.mapFile).toBe("alt.map");
+        expect(next?.alternateNextScenario).toBe(true);
+    });
+
+    test("returns no launch for no-next and EndOfGame", () => {
+        const source = catalog();
+        const current = launch(source);
+        const withoutNext: CampaignLaunch = {
+            ...current,
+            nextScenario: undefined,
+            nextMission: undefined,
+        };
+        expect(resolveNextCampaignLaunch(withoutNext, source, {})).toBeUndefined();
+        expect(resolveNextCampaignLaunch(current, source, { endOfGame: true, nextScenario: "two.map" })).toBeUndefined();
+        expect(resolveNextCampaignLaunch(current, { campaigns: [], allCampaigns: [] } as any, { nextScenario: "two.map" })).toBeUndefined();
+        expect(resolveNextCampaignLaunch(current, undefined as any, { nextScenario: "two.map" })).toBeUndefined();
+        expect(resolveNextCampaignLaunch(current, { campaigns: [null] } as any, { nextScenario: "two.map" })).toBeUndefined();
+    });
+});
+
+describe("campaign score routing", () => {
+    test("score display receives only the explicit authored result, and disambiguates a local quit", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: false, scripted: true }, { localPlayer: player(false) }));
+        expect(harness.tableProps()?.campaignVictory).toBe(false);
+        await harness.screen.onEnter({game:{id:"live"},singlePlayer:true,tournament:false,localPlayer:player(false),aborted:true});
+        expect(harness.tableProps()?.aborted).toBe(true);
+        expect(harness.tableProps()?.campaignVictory).toBeUndefined();
+    });
+    test("uses scripted victory and launches the resolved mission", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: true, scripted: true, nextScenario: "two.map" }));
+        expect(harness.buttons[0].label).toBe("GUI:NextMission");
+        harness.buttons[0].onClick();
+        expect(harness.rootCalls[0].screenType).toBe(ScreenType.Game);
+        expect(harness.rootCalls[0].params.campaignLaunch.mapFile).toBe("two.map");
+        expect(harness.rootCalls[0].params.campaignLaunch.difficulty).toBe("hard");
+        expect(harness.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
+        expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
+    });
+
+    test("score uses copied committed objectives without consulting a disposed game", async () => {
+        const source=catalog(),current=launch(source);
+        current.globalVariables={"008":true,"0":false,"1":true};
+        const harness=screenHarness(source);
+        await harness.screen.onEnter(params(current,{victory:true,scripted:true,nextScenario:"two.map"},{
+            campaignState:{stockObjectiveGlobals:{"7":true,"8":false,"9":true}},
+            game:{id:"game",getCampaignState(){throw Error("disposed game must not be read");}}
+        }));
+        expect(harness.buttons[0].label).toBe("GUI:NextMission");
+        harness.buttons[0].onClick();
+        expect(harness.rootCalls[0].params.campaignLaunch.globalVariables).toEqual({"0":false,"1":true,"7":true,"8":false,"9":true});
+        expect(current.globalVariables).toEqual({"008":true,"0":false,"1":true});
+    });
+
+    test("does not render a score screen when SkipScore is set", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: true, scripted: true, nextScenario: "two.map" }, { skipScore: true }));
+        expect(harness.buttons).toHaveLength(0);
+        expect(harness.rootCalls[0].screenType).toBe(ScreenType.Game);
+        expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
+    });
+
+    test("offers retry and return on scripted defeat", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: false, scripted: true }));
+        expect(harness.buttons.map((button) => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
+        harness.buttons[0].onClick();
+        expect(harness.rootCalls[0].params.campaignLaunch).toBe(current);
+        expect(harness.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
+        expect(harness.rootCalls[0].params.saveMissionStart).toBeUndefined();
+    });
+
+    test("routes a missing next mission to campaign selection", async () => {
+        const source = catalog();
+        const current = launch(source);
+        const harness = screenHarness(source);
+        await harness.screen.onEnter(params(current, { victory: true, scripted: true }, { endOfGame: true }));
+        harness.buttons[0].onClick();
+        expect(harness.mainMenuCalls[0].screenType).toBe(MainMenuScreenType.CampaignSelection);
+    });
+
+    test("keeps ordinary skirmish score continuation unchanged", async () => {
+        const harness = screenHarness(catalog());
+        await harness.screen.onEnter({
+            game: { id: "skirmish" },
+            localPlayer: player(),
+            singlePlayer: true,
+            tournament: false,
+            returnTo: { screenType: MainMenuScreenType.Home, params: undefined },
+        });
+        expect(harness.buttons[0].label).toBe("GUI:Continue");
+        harness.buttons[0].onClick();
+        expect(harness.mainMenuCalls[0].screenType).toBe(MainMenuScreenType.Home);
+        expect(harness.rootCalls).toHaveLength(0);
+    });
+
+    test("honors the scripted result over player state", () => {
+        const source = catalog();
+        const current = launch(source);
+        const screenParams = params(current, { victory: true, scripted: true });
+        expect(getScoreCampaignVictory(screenParams)).toBe(true);
+    });
+});
+
+function sequenceCatalog(battleExtra = "", extraSections = "", route = "0=start.map\n1=PASS\n2=finish.map") {
+    return parseCampaignIni({
+        battle: [{ fileName: "battlemd.ini", ini: new IniFile(
+            "[Battles]\n1=BLUE\n2=ORANGE\n" + battleExtra +
+            "\n[ORANGE]\nSide=1\nScenario=other.map\n[BLUE]\nScenario=start.map\nSide=0\nBuildOffAlly=yes\n" + extraSections) }],
+        mapSelection: [{ fileName: "mapselmd.ini", ini: new IniFile(
+            "[GDI]\n" + route + "\n[PASS]\nScenario=pass.map\n[Nod]\n0=other.map\n1=pass.map\n2=wrong.map\n") }],
+        mission: [], ui: [], battleClients: [],
+    });
+}
+function playStage(launchValue: CampaignLaunch) {
+    return startBranchingCampaign(undefined, campaignLaunchToGameScreenParams(launchValue).gameOpts, 1,
+        map => map.replace(/^NextScenario=.*$|^AltNextScenario=.*$/gm, ""));
+}
+describe("score continuation through a mapsel sequence with one selectable battle", () => {
+    test("plays three triggered victories, from independently restored checkpoints, without exposing extra campaign buttons", async () => {
+        const source = sequenceCatalog();
+        let current = createCampaignLaunch(source.campaigns.find(c => c.id === "BLUE")!, {difficulty:"hard"})!;
+        expect(source.campaigns.map(c => c.id)).toEqual(["BLUE", "ORANGE"]);
+        for (const [stage, next] of [["start.map", "pass.map"], ["pass.map", "finish.map"], ["finish.map", ""]]) {
+            expect(current.mapFile).toBe(stage);
+            const first = playStage(current);
+            try {
+                first.step(23); first.select("primary"); first.step(20);
+                const replay = new Replay(); replay.unserialize(first.checkpoint());
+                const resumed = startBranchingCampaign(replay, replay.gameOpts, 1,
+                    map => map.replace(/^NextScenario=.*$|^AltNextScenario=.*$/gm, ""));
+                try {
+                    resumed.step(replay.finishedTick);
+                    first.step(100); resumed.step(100);
+                    const result = resumed.game.getCampaignResult()!;
+                    // Project scalars: the live result also references a house and its entire game.
+                    expect([result.scripted, result.victory, result.nextScenario]).toEqual([true, true, next]);
+                    expect(resumed.status()).toEqual(first.status());
+                    const harness = screenHarness(source);
+                    await harness.screen.onEnter(params(current, result, {campaignState:resumed.game.getCampaignState()}));
+                    harness.buttons[0].onClick();
+                    if (next) {
+                        expect(harness.buttons[0].label).toBe("GUI:NextMission");
+                        current = harness.rootCalls[0].params.campaignLaunch;
+                        expect(current).toMatchObject({mapFile:next, difficulty:"hard", battleId:"BLUE", buildOffAlly:true});
+                    } else {
+                        expect(harness.rootCalls).toHaveLength(0);
+                        expect(harness.mainMenuCalls[0].screenType).toBe(MainMenuScreenType.CampaignSelection);
+                    }
+                } finally { resumed.dispose(); }
+            } finally { first.dispose(); }
+        }
+    }, 30000);
+    test("the actual index disambiguates repeated interior maps and terminates on the last entry", () => {
+        const source = sequenceCatalog("", "", "0=start.map\n1=PASS\n2=return.map\n3=PASS\n4=finish.map");
+        let current = createCampaignLaunch(source.campaigns.find(c => c.id === "BLUE")!)!;
+        for (const [index, name] of ["pass.map","return.map","pass.map","finish.map"].entries()) {
+            expect(current.nextMission).toMatchObject({index:index+1, sourceFile:"mapselmd.ini", scenario:name});
+            current = resolveNextCampaignLaunch(current, source)!;
+            expect(current.mapFile).toBe(name);
+        }
+        expect(resolveNextCampaignLaunch(current, source)).toBeUndefined();
+    });
+    test("a later revisit to the opening map follows its current route index instead of looping", () => {
+        const source = sequenceCatalog("", "", "0=start.map\n1=PASS\n2=start.map\n3=finish.map");
+        let current = createCampaignLaunch(source.campaigns.find(c => c.id === "BLUE")!)!;
+        for (const name of ["pass.map", "start.map", "finish.map"]) {
+            current = resolveNextCampaignLaunch(current, source)!;
+            expect(current.mapFile).toBe(name);
+        }
+        expect(resolveNextCampaignLaunch(current, source)).toBeUndefined();
+    });
+    test("does not infer a continuation for an index from a different source or selected scenario", () => {
+        const source = sequenceCatalog();
+        const current = createCampaignLaunch(source.campaigns.find(c => c.id === "BLUE")!)!;
+        for (const mismatch of [{sourceFile:"other.ini"}, {index:2}, {battleId:"ORANGE"}, {section:"OTHER"}]) {
+            const next = resolveNextCampaignLaunch(current, source, {nextMission:{...current.nextMission, ...mismatch}});
+            expect(next?.nextScenario).not.toBe("finish.map");
+        }
+        expect(resolveNextCampaignLaunch(current, source, {nextScenario:"elsewhere/pass.map"})?.nextScenario).not.toBe("finish.map");
+    });
+    test("explicit authored destination behavior and EndOfGame override inferred mapsel steps", () => {
+        const source = sequenceCatalog("3=PASS_BATTLE\n", "[PASS_BATTLE]\nScenario=pass.map\nNextScenario=custom.map\n");
+        const current = createCampaignLaunch(source.campaigns.find(c => c.id === "BLUE")!)!;
+        expect(resolveNextCampaignLaunch(current, source, {endOfGame:true})).toBeUndefined();
+        const next = resolveNextCampaignLaunch(current, source)!;
+        expect([next.battleId, next.nextScenario]).toEqual(["PASS_BATTLE", "custom.map"]);
+        expect(resolveNextCampaignLaunch(current, source, {nextScenario:"diversion.map"})?.nextScenario).toBeUndefined();
+    });
+});

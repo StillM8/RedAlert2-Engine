@@ -1,0 +1,886 @@
+{
+  "engine_baseline": "c0e100cd4f3922b27348174d78614f36c27c3faa",
+  "manual": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
+  "candidate_state": "Bounded authored engine behavior through B69 actual EMP sparkle presentation revision ee902a1f374469940db858e3196ea4faf6010df8, incorporating previously scoped registry evidence. Baseline remains original c0e100c. Each row links specific evidence, not whole manual/native parity.",
+  "evidence": [
+    {
+      "id": "ARES-BOARDING",
+      "page": "new/passengers.txt",
+      "keys": [
+        "TechnoType:Passengers.Allowed",
+        "TechnoType:Passengers.Disallowed",
+        "UnitType:Passengers.BySize"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/trait/TransportTrait.ts",
+        "redalert2/src/test/compatibility/AresPassengers.test.ts",
+        "redalert2/src/test/compatibility/AresPassengerLivePath.test.ts"
+      ],
+      "evidence": "Ordinary boarding rules/hold capacity are exercised by real Order/Task/Trait (stub world); an erroneous carryall restriction was removed and qualified in 3 added cases. 24 tests, 90 assertions, 0 failures in recovered focused batch.",
+      "remaining": "Unusual simultaneous boarding, native and named-mod comparison. Aircraft carrying single ground/naval vehicles is now a separate bounded ARES-CARRYALL contract, not proof of all ordinary passenger behavior."
+    },
+    {
+      "id": "ARES-CARRYALL",
+      "page": "new/carryalls.txt",
+      "keys": [
+        "AircraftType:Carryall.SizeLimit",
+        "UnitType:Carryall.Allowed"
+      ],
+      "baseline": "confirmed-unsupported",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/extensions/ares/AresTechnoUnitRules.ts",
+        "redalert2/src/game/gameobject/trait/TransportTrait.ts",
+        "redalert2/src/game/rules/TechnoRules.ts"
+      ],
+      "evidence": "Actual flight, one-vehicle limbo/release preserving cargo identity, naval pickup, blocked destination and destruction controls; stable loaded snapshot.",
+      "remaining": "Bridge/moving/allied cargo, AI, flight checkpoint, native crash and survivor semantics/visuals unverified.",
+      "baseline_evidence": "Fields parsed; runtime incorrectly applied them to generic transport boarding. Removing the unrelated gate does NOT add a carryall lift/unlift mission. Source inspection of game/ finds no such carryall runtime route.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_CARRYALL_GROUND.md",
+        "tests": [
+          "redalert2/src/test/game/AresCarryallScenario.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/AresCarryallTrait.ts",
+          "redalert2/src/game/gameobject/task/AresCarryallTask.ts",
+          "redalert2/src/game/order/AresCarryallOrder.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-AIR-RELOAD",
+      "page": "new/aircraftreload.txt",
+      "keys": [
+        "AircraftType:ReloadRate"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/trait/DockTrait.ts",
+        "redalert2/src/game/gameobject/trait/UnitReloadTrait.ts"
+      ],
+      "evidence": "Baseline had shared cooldown; recovered patch uses per-aircraft timer and one round each interval, separate global/per-type rates; undock resets, distinct IDs/reservations and restored phase, eight new regression scenarios. 31 related tests, 130 assertions, 0 failures at handoff.",
+      "remaining": "Native rate rounding/docking behavior, named mods; older snapshots lacking timers cannot restore a missing reload phase."
+    },
+    {
+      "id": "ARES-GROUND-RELOAD",
+      "page": "new/reload.txt",
+      "keys": [
+        "TechnoType:ReloadAmount",
+        "TechnoType:EmptyReloadAmount"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/extensions/ares/AresTechnoUnitRules.ts",
+        "redalert2/src/game/gameobject/trait/AmmoTrait.ts",
+        "redalert2/src/game/gameobject/trait/UnitReloadTrait.ts"
+      ],
+      "evidence": "Parsed amounts previously only used on narrow manual dock path, positive-clamped there; no normal self-reload ticks. New scoped engine path with positive intervals, signed counts excluding aircraft, manual/medical types; actual player attacks consume ammo, refill, damage target again; four red cases became green and fresh-world restore. Six new green; final 31 test batch with 291 assertions and 0 failures.",
+      "remaining": "Zero-delay behavior, ReloadIncrement/PipWrap, signed manual dock behavior, native timing, multi-round weapon consumption."
+    },
+    {
+      "id": "ARES-GROUND-RELOAD-BUGFIX",
+      "page": "bugfixes/type2/buildingtypesandinfantrytypesdonotreloadammoproperly.txt",
+      "keys": [],
+      "baseline": "confirmed-unsupported",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/trait/AmmoTrait.ts",
+        "redalert2/src/game/gameobject/ObjectFactory.ts",
+        "redalert2/src/game/rules/TechnoRules.ts"
+      ],
+      "evidence": "Baseline lacks automatic ground ammo tick. Same scoped ground patch validates ordinary infantry and building reload in authored GameFactory skirmish, excludes Armory/Hospital and manual-reload.",
+      "remaining": "Native differential, default/no-delay behavior."
+    },
+    {
+      "id": "ARES-WEAPON-AMMO",
+      "page": "new/weapons/ammo.txt",
+      "keys": [
+        "Weapon:Ammo"
+      ],
+      "baseline": "confirmed-unsupported",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/rules/WeaponRules.ts",
+        "redalert2/src/game/Weapon.ts",
+        "redalert2/src/game/gameobject/task/AttackTask.ts"
+      ],
+      "evidence": "The baseline ignored per-weapon cost. Actual authored ground attack orders now wait for affordable shots; zero-cost shots do not restart the reload clock, an explicit burst cannot emit an unaffordable projectile, and measured target damage follows actual emissions.",
+      "remaining": "Native burst chronology, implicit versus explicit Ammo=1, passenger proxy magazines, death/special/aircraft weapons, AI policy and arbitrary active-order restoration."
+    },
+    {
+      "id": "ARES-THEATER-ART",
+      "page": "new/alternatetheaterart.txt",
+      "keys": [
+        "TechnoType:AlternateTheaterArt"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresAlternateTheaterArt.test.ts"
+      ],
+      "evidence": "Production art resolution function verifies original fallback and active theater SHP selection; rerun included in 79-test batch.",
+      "remaining": "Real SHP/VFS archive precedence, rendered ModDB fixtures and cross-theater reload."
+    },
+    {
+      "id": "ARES-INITIAL-PAYLOAD",
+      "page": "new/initialpayload.txt",
+      "keys": [
+        "TechnoType:InitialPayload.Types",
+        "TechnoType:InitialPayload.Nums"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresInitialPayload.test.ts"
+      ],
+      "evidence": "Five existing authored lifecycle tests cover vehicle creation, last count repetition, recursive rejection, building capacity and unsupported infantry host; rerun in 79-test batch.",
+      "remaining": "Map reinforcement, actual AI behavior, reload/recreation and original DLL comparisons."
+    },
+    {
+      "id": "ARES-PREREQS",
+      "page": "new/prerequisites.txt",
+      "keys": [
+        "TechnoType:Prerequisite.RequiredTheaters",
+        "TechnoType:Prerequisite.Negative",
+        "TechnoType:Prerequisite.Lists",
+        "TechnoType:Prerequisite.List#",
+        "TechnoType:Prerequisite.StolenTechs",
+        "BuildingType:FactoryOwners.HasAllPlans",
+        "BuildingType:FactoryOwners.Permanent",
+        "TechnoType:FactoryOwners",
+        "TechnoType:FactoryOwners.Forbidden",
+        "General:PrerequisiteXAlternate"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresPrerequisites.test.ts",
+        "redalert2/src/extensions/ares/AresPrerequisites.ts",
+        "redalert2/src/game/player/production/Production.ts"
+      ],
+      "evidence": "Authored evaluation of alternate lists, negative gates, theater, stolen tech, generic alternates, factory ownership & persistent plans; rerun in 79-test batch. Prior independent real browser prerequisite-override evidence does not certify every prerequisite.",
+      "remaining": "Full differential tests across campaign/skirmish, original Ares extension frameworks, all build orders and factory contexts."
+    },
+    {
+      "id": "ARES-GATTLING",
+      "page": "new/gattlingcycle.txt",
+      "keys": [
+        "TechnoType:Gattling.Cycle"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresGattlingCycle.test.ts",
+        "redalert2/src/game/gameobject/trait/GattlingTrait.ts"
+      ],
+      "evidence": "Trait tests verify wrap, preserved overshoot, default clamp; included in 79-test run.",
+      "remaining": "Actual burst damage rhythm, rank transitions and original engine exact frame timing."
+    },
+    {
+      "id": "ARES-DAMAGE-AIR",
+      "page": "new/warheads/damageair.txt",
+      "keys": [
+        "Warhead:DamageAirThreshold"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresDamageAirThreshold.test.ts",
+        "redalert2/src/game/Warhead.ts"
+      ],
+      "evidence": "Warhead.canDamage threshold gates aircraft above/below threshold in 79-test run.",
+      "remaining": "Bridge threshold flag, full projectile detonation and native comparison."
+    },
+    {
+      "id": "ARES-RADAR",
+      "page": "new/radarjammers.txt",
+      "keys": [
+        "TechnoType:RadarJamRadius"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresRadarJammer.test.ts"
+      ],
+      "evidence": "Tests cover circular range and hostile-only jam with real radar/shroud runtime; in 79-test run.",
+      "remaining": "Named mods; stock native every radar/shroud/UI edge and timing."
+    },
+    {
+      "id": "ARES-ACADEMY",
+      "page": "new/buildings/academy.txt",
+      "keys": [
+        "BuildingType:Academy.InfantryVeterancy",
+        "BuildingType:Academy.AircraftVeterancy",
+        "BuildingType:Academy.VehicleVeterancy",
+        "BuildingType:Academy.BuildingVeterancy",
+        "BuildingType:Academy.Types",
+        "BuildingType:Academy.Ignore"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresAcademy.test.ts",
+        "redalert2/src/game/gameobject/trait/AresBuildingTrait.ts"
+      ],
+      "evidence": "Resolver tests for owner bonus, max vs sum and allowed/ignored/non-trainable types. 79-test run; not every class tag individually qualified.",
+      "remaining": "Real production for each class and capture/transfer/fresh restore."
+    },
+    {
+      "id": "ARES-SOLID-BUILDINGS",
+      "page": "new/buildings/solidbuildings.txt",
+      "keys": [
+        "Projectile:SubjectToBuildings",
+        "BuildingType:SolidHeight"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresSolidBuildings.test.ts"
+      ],
+      "evidence": "Shared projectile collision tests cover height, occupied cells, intermediate and diagonal crossings; default behavior remains. 79-test run.",
+      "remaining": "Other scoped settings and exact stock collision differential."
+    },
+    {
+      "id": "ARES-PRISM",
+      "page": "new/buildings/prismforwarding.txt",
+      "keys": [
+        "BuildingType:PrismForwarding",
+        "BuildingType:PrismForwarding.Targets",
+        "BuildingType:PrismForwarding.MaxFeeds",
+        "BuildingType:PrismForwarding.MaxChainLength",
+        "BuildingType:PrismForwarding.MaxNetworkSize",
+        "BuildingType:PrismForwarding.SupportModifier",
+        "BuildingType:PrismForwarding.DamageAdd",
+        "BuildingType:PrismForwarding.ToAllies",
+        "BuildingType:PrismForwarding.BreakSupport",
+        "BuildingType:PrismForwarding.ChargeDelay",
+        "BuildingType:PrismForwarding.Intensity",
+        "BuildingType:Overpowerable",
+        "BuildingType:PrismForwarding.SupportWeapon",
+        "BuildingType:PrismForwarding.EliteSupportWeapon"
+      ],
+      "baseline": "verified-partial",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/test/compatibility/AresPrismForwarding.test.ts"
+      ],
+      "evidence": "Deterministic graph, limits/range, authored delay, actual damage helper and state codecs; 79-test run.",
+      "remaining": "Real map firing with mod SHP and effects; native timing, broader weapon profiles."
+    },
+    {
+      "id": "ARES-GROUND-FALLBACK",
+      "page": "new/noammoweapon.txt",
+      "keys": [
+        "TechnoType:NoAmmoWeapon",
+        "TechnoType:NoAmmoAmount"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/task/AttackTask.ts",
+        "redalert2/src/game/gameobject/trait/AttackTrait.ts"
+      ],
+      "evidence": "An authored ground attacker switches to the designated weapon at its threshold, then returns to the normal weapon after refilling while the player order and target remain. An explicit deployment weapon retains priority. See AresWeaponAmmoRuntime.test.ts.",
+      "remaining": "Native timing, unit classes, cross-extension combinations, and arbitrary active orders. The separate HybridAttackCheckpoint qualifies a specific in-range shield/ammo/fallback continuation.",
+      "additional_candidate_evidence": [
+        "docs/ACTIVE_ATTACK_CHECKPOINTS.md",
+        "redalert2/src/test/game/HybridAttackCheckpoint.test.ts"
+      ]
+    },
+    {
+      "id": "ARES-COUNTRY-START",
+      "page": "new/sidescountries/startinmultiplayer.txt",
+      "keys": [
+        "Country:StartInMultiplayer.Types",
+        "Country:StartInMultiplayer.WithConst",
+        "General:StartInMultiplayerUnitCost"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Spawn authored country roster and yard; real sale reaches defeat; shared budget and empty roster controls.",
+      "remaining": "Native random selection, AI plans, all maps and native comparison.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_COUNTRY_START.md",
+        "tests": [
+          "redalert2/src/test/game/AresCountryStartSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/StartingUnitsGenerator.ts",
+          "redalert2/src/game/Country.ts",
+          "redalert2/src/extensions/ares/AresSideExtensions.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-BUILDCONST",
+      "page": "bugfixes/type2/buildconst.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Yard selection using AI BuildConst, legacy fallback.",
+      "remaining": "All-country eligibility and native behavior.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_COUNTRY_START.md",
+        "tests": [
+          "redalert2/src/test/game/AresCountryStartSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/rules/AiRules.ts",
+          "redalert2/src/game/StartingUnitsGenerator.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-DOCK-SALES",
+      "page": "new/sellunit.txt",
+      "keys": [
+        "BuildingType:UnitSell",
+        "TechnoType:Unsellable",
+        "General:UnitsUnsellable"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Ordinary off-center dock and Sell cursor/command; exact refund, retained building and released slot; negative controls.",
+      "remaining": "Original rendered cursor and complete native/installed-game sales.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_DOCK_SALES.md",
+        "tests": [
+          "redalert2/src/test/game/AresDockSaleSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/action/SellObjectAction.ts",
+          "redalert2/src/game/gameobject/trait/DockTrait.ts",
+          "redalert2/src/gui/screen/game/worldInteraction/SellMode.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-DOCK-SALES-BUGFIX",
+      "page": "bugfixes/type1/unitselldock.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Actual occupied dock eligibility independent of off-center structure footprint.",
+      "remaining": "All dock/factory/cargo paths and original native comparison.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_DOCK_SALES.md",
+        "tests": [
+          "redalert2/src/test/game/AresDockSaleSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/DockTrait.ts",
+          "redalert2/src/game/gameobject/trait/DockableTrait.ts",
+          "redalert2/src/game/action/SellObjectAction.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-KEEPALIVE",
+      "page": "new/keepalive.txt",
+      "keys": [
+        "TechnoType:KeepAlive"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Player attack destroys surviving base and marked foot unit, genuine short-game outcome and triggers 87/88 with separate BaseUnit exception.",
+      "remaining": "Native timing, full campaign and extension combinations.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_KEEPALIVE_SHORT_GAME.md",
+        "tests": [
+          "redalert2/src/test/game/AresKeepAliveSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/Game.ts",
+          "redalert2/src/game/rules/TechnoRules.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-PASSIVE-GUARD",
+      "page": "new/canpassiveaquire.txt",
+      "keys": [
+        "TechnoType:CanPassiveAquire.Guard",
+        "TechnoType:CanPassiveAquire.Cloak"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Ordinary idle human foot units respect restrictions; area guard, explicit attack, building and default controls.",
+      "remaining": "Native exact target acquisition/timing and whole-game tests.",
+      "candidate_evidence": {
+        "revision": "556a53b19b0479477674120c48703ed6d39d8a7c",
+        "document": "docs/ARES_PASSIVE_GUARD.md",
+        "tests": [
+          "redalert2/src/test/game/AresPassiveGuardSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/AttackTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-BUILD-TIME",
+      "page": "new/buildtime.txt",
+      "keys": [
+        "TechnoType:BuildTime.Speed",
+        "TechnoType:BuildTime.Cost",
+        "TechnoType:BuildTime.LowPowerPenalty",
+        "TechnoType:BuildTime.MinLowPower",
+        "TechnoType:BuildTime.MaxLowPower",
+        "TechnoType:BuildTime.MultipleFactory"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Paid production timing; authored cost separate from actual price, power/factory-count composition and progress retained after power resumes.",
+      "remaining": "Native time quantization and all AI/stock power behavior.",
+      "candidate_evidence": {
+        "revision": "c716faff99ec4e9417048f4eee1364cb0d0a2a03",
+        "document": "docs/ARES_BUILD_TIME_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresBuildTimeSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/trait/ProductionTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-FACTORY-PLANT",
+      "page": "new/factoryplant.txt",
+      "keys": [
+        "TechnoType:FactoryPlant.Multiplier"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Quote and delivery cost; ownership/sale changes future price, queued ticket retains actual price/refund.",
+      "remaining": "Native repricing, power/EMP, country multipliers, cloning/refund variants.",
+      "candidate_evidence": {
+        "revision": "96731253fae7e51c37cfc69a2e8083a0ea931a2d",
+        "document": "docs/ARES_FACTORY_PLANT_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresFactoryPlantSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresFactoryPlant.ts",
+          "redalert2/src/game/player/production/ProductionQueue.ts",
+          "redalert2/src/game/trait/SellTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-BUILT-AT",
+      "page": "new/buildings/factoriesandcloning.txt",
+      "keys": [
+        "InfantryOrVehicle:BuiltAt",
+        "BuildingType:Factory.ExplicitOnly"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Actual paid infantry/vehicle exits permitted idle named facility, disallow mismatched plans, pause and refund controls.",
+      "remaining": "Only routing keys in this row: other cloning tags not upgraded; blocked exits, AI, aircraft/building and native factory selection unresolved.",
+      "candidate_evidence": {
+        "revision": "a9dbdff32292802198dc65a02b76f5f35d1d1128",
+        "document": "docs/ARES_BUILT_AT_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresBuiltAtSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/trait/ProductionTrait.ts",
+          "redalert2/src/game/player/production/Production.ts",
+          "redalert2/src/game/gameobject/trait/FactoryTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-PRODUCE-CASH",
+      "page": "new/buildings/producecash.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Signed first/capture payouts, periodic timers without startup, power and passive house controls, exact restored payment phase.",
+      "remaining": "No claim on DisplayCreditsDelay, native text or building upgrades; upgrade behavior is documented separately under ARES-UPGRADE-CASH.",
+      "candidate_evidence": {
+        "revision": "9e8d6e1fdb2507be08ec0d4befb2249c9b89d44a",
+        "document": "docs/ARES_PRODUCE_CASH_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresProduceCashSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/OilDerrickTrait.ts",
+          "redalert2/src/game/gameobject/Building.ts"
+        ]
+      },
+      "additional_candidate_evidence": [
+        "docs/ARES_BUILDING_UPGRADES_RUNTIME.md",
+        "redalert2/src/test/game/AresBuildingUpgradeSkirmish.test.ts"
+      ]
+    },
+    {
+      "id": "ARES-PRODUCE-CASH-BUGFIX",
+      "page": "bugfixes/type2/producecash.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Periodic-only income works on ordinary captured base building.",
+      "remaining": "Attached building upgrades are documented separately under ARES-UPGRADE-CASH.",
+      "candidate_evidence": {
+        "revision": "9e8d6e1fdb2507be08ec0d4befb2249c9b89d44a",
+        "document": "docs/ARES_PRODUCE_CASH_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresProduceCashSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/OilDerrickTrait.ts"
+        ]
+      },
+      "additional_candidate_evidence": [
+        "docs/ARES_BUILDING_UPGRADES_RUNTIME.md",
+        "redalert2/src/test/game/AresBuildingUpgradeSkirmish.test.ts"
+      ]
+    },
+    {
+      "id": "ARES-SABOTEUR",
+      "page": "new/saboteur.txt",
+      "keys": [
+        "InfantryType:Saboteur",
+        "BuildingType:ImmuneToSaboteurs"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Actual infiltration consumes source and arms owner-attributed timed demolition, immunity/delayed-contact/collision guards and timer restore.",
+      "remaining": "Original cursor, cloak, bridge charges, zero-delay native edge and complete native save route.",
+      "candidate_evidence": {
+        "revision": "a75c1b0a10a012f609af5d81a6ed39da5c1249d1",
+        "document": "docs/ARES_SABOTEUR_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresSaboteurSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/AresSaboteurTrait.ts",
+          "redalert2/src/game/gameobject/task/InfiltrateBuildingTask.ts",
+          "redalert2/src/game/order/OccupyOrder.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-UPGRADE-PREREQUISITES",
+      "page": "bugfixes/type2/buildingtypeupgradesarenotviableprerequisites.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Normal paid installation in one of 1–3 supported host slots, positive/negative/generic prerequisite checks and positive BuildLimit, actual unit delivery, capture/sale and independent cold slot trace.",
+      "remaining": "AuxBuilding/special upgrade superweapons and arbitrary upgrade weapon providers, multi-slot modes, host morph/undeploy, original mounted art and native behavior remain unqualified.",
+      "candidate_evidence": {
+        "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+        "document": "docs/ARES_BUILDING_UPGRADES_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresBuildingUpgradeSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/AresBuildingUpgradeTrait.ts",
+          "redalert2/src/game/action/PlaceBuildingAction.ts",
+          "redalert2/src/game/ConstructionWorker.ts",
+          "redalert2/src/game/player/production/Production.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-UPGRADE-CASH",
+      "page": "new/buildings/producecash.txt",
+      "keys": [],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Base and installed upgrade startup on true owner capture; separate 10/17-tick income, coincident actual 15-credit event, upgrade power/drain, sale and strict cold slot/price/timer restoration.",
+      "remaining": "Native upgrade art, damaged/EMP power rounding, text/timing presentation, native upgrade refund and levels consuming multiple slots. Do not classify DisplayCreditsDelay.",
+      "candidate_evidence": {
+        "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+        "document": "docs/ARES_BUILDING_UPGRADES_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresBuildingUpgradeSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/AresBuildingUpgradeTrait.ts",
+          "redalert2/src/game/gameobject/trait/OilDerrickTrait.ts",
+          "redalert2/src/game/player/trait/PowerTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-UPGRADE-FACTORY-PLANS",
+      "page": "new/prerequisites.txt",
+      "keys": [
+        "BuildingType:FactoryOwners.Permanent",
+        "TechnoType:FactoryOwners",
+        "TechnoType:FactoryOwners.Forbidden"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Paid eligible permanent attachment grants host initial country plans; normal engineer capture and source sale retain plans; HaveAllPlans alias and explicit veto, ordinary factory requirement, live-only and forbidden-country controls, actual paid delivery and strict cold state.",
+      "remaining": "Not a live HasAllPlans upgrade grant. Native AI country exemptions, unknown original owner on old snapshots, native save/timing/graphics and full mod parity unqualified.",
+      "candidate_evidence": {
+        "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+        "document": "docs/ARES_UPGRADE_FACTORY_PLANS_RUNTIME.md",
+        "tests": [
+          "redalert2/src/test/game/AresUpgradeFactoryPlansSkirmish.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresFactoryPlans.ts",
+          "redalert2/src/game/action/PlaceBuildingAction.ts",
+          "redalert2/src/game/gameobject/task/CaptureBuildingTask.ts",
+          "redalert2/src/game/player/production/Production.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-SELF-HEAL",
+      "page": "new/selfheal.txt",
+      "keys": [
+        "TechnoType:SelfHealing.Rate",
+        "TechnoType:SelfHealing.Max",
+        "TechnoType:SelfHealing.RookieMax",
+        "TechnoType:SelfHealing.VeteranMax",
+        "TechnoType:SelfHealing.EliteMax",
+        "TechnoType:SelfHealing.Amount",
+        "TechnoType:SelfHealing.RookieAmount",
+        "TechnoType:SelfHealing.VeteranAmount",
+        "TechnoType:SelfHealing.EliteAmount",
+        "TechnoType:SelfHealing.CombatDelay"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Nine authored GameFactory scenarios failed on exact private Batch32, then passed with deterministic HP cadence, actual rank caps/amounts, stock General.RepairRate fallback, combat delay, no-healing controls, and strict per-tick cold state/hash continuation. Related 33/33 passed. Four authored MO Rate occurrences are historical static usage, not owned playthrough.",
+      "remaining": "Building-granted healing, shield interactions, native timing/rank equivalence, full named-mod gameplay and multiplayer remain unqualified.",
+      "candidate_evidence": {
+        "revision": "fe1cdf766b9eb79c2be57ff0e012a39765b6c672",
+        "document": "docs/ARES_SELF_HEAL_CADENCE.md",
+        "tests": [
+          "redalert2/src/test/game/AresSelfHealingCadence.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresTechnoUnitRules.ts",
+          "redalert2/src/game/gameobject/trait/SelfHealingTrait.ts",
+          "redalert2/src/game/gameobject/ObjectFactory.ts",
+          "redalert2/src/game/gameobject/trait/VeteranTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-ATTACHED-REGENERATION",
+      "page": "new/attacheffect.txt",
+      "keys": [
+        "Section:AttachEffect.Animation",
+        "Section:AttachEffect.Duration"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [],
+      "evidence": "Exact private Batch33: 3/5 authored baseline controls passed, two healing/lifetime scenarios failed. Signed fractional attached animation healing uses normal Warhead/HealthTrait path, same current codec and exact cold checkpoint game-hash continuation; all five and 41 related tests passed. Existing positive delay unaffected.",
+      "remaining": "Standalone negative animation admission, warhead house filters, all other AttachEffect keys, native equivalence and owned mod gameplay outside this slice.",
+      "candidate_evidence": {
+        "revision": "8c033491020e89f3f59973a7ebea6d8c680811c2",
+        "document": "docs/ARES_ATTACHED_REGENERATION.md",
+        "tests": [
+          "redalert2/src/test/game/AresAttachedRegeneration.test.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresAnimationDamage.ts",
+          "redalert2/src/game/gameobject/trait/AresAttachEffectTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-CAMPAIGN-SCORE-BACKGROUND",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:CampaignScore.Background"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+      ],
+      "evidence": "Exact B56 authored side background metadata parsed by game factory and actual terminal ScoreScreen rendered using independently authored synthetic SHP/palette. Three baseline failures: ordinary stock/non-solo show campaign image, and missing ordinary image selects mission. Seven B57 Chromium cases prove context selection and real navigation. B58 adds two actual incomplete mission image/palette baseline throws; complete default fallback or score table without sprite now preserves Victory and NextMission, all ten offline cases and 25 focused tests / 102 assertions pass. B60 real authored terminal campaigns resolve complete documented default artwork by authored side order (first, second, fourth side order 3), explicit palette-only default image and explicit image-only documented palette. Five baseline visual reds out of 14; all 14 offline Chromium and 46 focused/203 assertions pass. Missing explicit/default assets use complete ordinary pair or no sprite, prior implicit palette fallback only when authored image omitted palette and documented pair unavailable. Actual result navigation preserved.",
+      "remaining": "Context, explicit/background/palette pair availability, authored first/second/other side static documented defaults and palette-only selection qualified; sparse/malformed side ordering or decoder input, transition/animation, other score keys, native graphics, music/themes and actual installed original content remain unqualified.",
+      "candidate_evidence": {
+        "revision": "5d927efdb917905484a953dc12220d35d59c70de",
+        "prior_context_revision": "8de0dff456f9490eceb5ef106de735f63af478f2",
+        "document": "docs/CAMPAIGN_TRIGGER_WORKPLAN.md",
+        "tests": [
+          "redalert2/src/test/gui/CampaignScoreBackgroundIsolation.test.ts",
+          "redalert2/scripts/qualify-ares-campaign-score-background.ts",
+          "redalert2/src/test/compatibility/AresSides.test.ts",
+          "redalert2/scripts/qualify-ares-default-campaign-score.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts",
+          "redalert2/src/extensions/ares/AresSides.ts"
+        ],
+        "default_art_revision": "93199061a436995337c595959ce602433bbe319e"
+      }
+    },
+    {
+      "id": "ARES-GROUNDED-TECHNICIAN-PILOT",
+      "page": "new/survivors.txt",
+      "keys": [
+        "TechnoType:Crew.TechnicianChance"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/game/gameobject/trait/CrewedTrait.ts",
+        "redalert2/src/extensions/ares/AresSurvivors.ts"
+      ],
+      "evidence": "Ordinary actual grounded vehicle destruction with explicit positive Technician chance and authored owning-side technician emits correct technician instead of ordinary crew, including genuine permanent capture followed by ordinary lethal attack. Three actual baseline failures and eight controls; eleven corrected authored scenarios and offline Chromium matches. 400 unaffected per-tick world/PRNG hashes byte-equal baseline; 150 corrected PRNG hashes unchanged, intended survivor identity changes world hash.",
+      "remaining": "Existing eligible ordinary grounded nonnaval/nonaircraft vehicle pilot route with valid current-side technician and no conflicting Survivor.Side override. Native exact randomness ordering/percent formats, other survivor or engineer keys, aircraft/crash, bridge/naval/transport edge cases and installed mod parity not qualified.",
+      "candidate_evidence": {
+        "revision": "baea59df27cf369dbce004d12668dd04e91b0e77",
+        "document": "docs/ARES_TECHNICIAN_PILOT.md",
+        "tests": [
+          "redalert2/src/test/game/AresTechnicianPilot.test.ts",
+          "redalert2/scripts/qualify-ares-technician-pilot.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/game/gameobject/trait/CrewedTrait.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-CAMPAIGN-SCORE-PALETTE",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:CampaignScore.Palette"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/extensions/ares/AresSideExtensions.ts",
+        "redalert2/src/extensions/ares/AresSides.ts",
+        "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+      ],
+      "evidence": "Actual B58 independently authored Ares score image with explicit different mission palette parsed through production side metadata and lazy VFS, wrong ordinary palette yielded 384 yellow pixels. Candidate separate complete mission pair yields 384 blue / zero yellow; valid mission without ordinary palette, missing explicit mission palette ordinary/fallback/none, missing image and actual stock/LAN controls. Eighteen offline Chromium cases and 27 focused / 119 assertions, real score table and next mission/ordinary return unchanged. Absent-key legacy behavior preserved. B60 real authored terminal campaigns resolve complete documented default artwork by authored side order (first, second, fourth side order 3), explicit palette-only default image and explicit image-only documented palette. Five baseline visual reds out of 14; all 14 offline Chromium and 46 focused/203 assertions pass. Missing explicit/default assets use complete ordinary pair or no sprite, prior implicit palette fallback only when authored image omitted palette and documented pair unavailable. Actual result navigation preserved.",
+      "remaining": "Context, explicit/background/palette pair availability, authored first/second/other side static documented defaults and palette-only selection qualified; sparse/malformed side ordering or decoder input, transition/animation, other score keys, native graphics, music/themes and actual installed original content remain unqualified.",
+      "candidate_evidence": {
+        "revision": "0b0de92da8aab3822061c6bd70210d27688898fe",
+        "document": "docs/CAMPAIGN_TRIGGER_WORKPLAN.md",
+        "tests": [
+          "redalert2/src/test/compatibility/AresSideExtensions.test.ts",
+          "redalert2/src/test/gui/CampaignScoreBackgroundIsolation.test.ts",
+          "redalert2/scripts/qualify-ares-campaign-score-background.ts",
+          "redalert2/src/test/compatibility/AresSides.test.ts",
+          "redalert2/scripts/qualify-ares-default-campaign-score.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/extensions/ares/AresSideExtensions.ts",
+          "redalert2/src/extensions/ares/AresSides.ts",
+          "redalert2/src/gui/screen/mainMenu/score/ScoreScreen.ts"
+        ],
+        "default_art_revision": "93199061a436995337c595959ce602433bbe319e"
+      }
+    },
+    {
+      "id": "ARES-GRAPHICAL-TEXT-OUTCOMES",
+      "page": "new/sidescountries/scorescreens.txt",
+      "keys": [
+        "Side:GraphicalText.Image",
+        "Side:GraphicalText.Palette"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/gui/screen/game/GameScreen.ts",
+        "redalert2/src/gui/screen/game/component/GameResultPopup.ts"
+      ],
+      "evidence": "Actual authored campaign and ordinary offline/two-human non-solo terminal wins and losses select correct four campaign versus match popup frames, distinct generated custom/default palettes, actual production lazy VFS, SHP decoder, JSX renderer and WebGL. Baseline offline ordinary used campaign frames, valid short one/three-frame custom sprite clamped into incorrect outcome; corrected classification and complete custom four-plus frame guard preserve actual popup removal and ScoreScreen navigation. Eight baseline reds/eight controls; 16 offline Chromium and 34 focused/169 assertions.",
+      "remaining": "Only actual declared static four-or-more-frame custom pair, valid short custom with complete fallback and separate effective custom/default palette; observer-specific, absent/incomplete default, malformed decoder payload, native remapping, installed art/music/network unqualified.",
+      "candidate_evidence": {
+        "revision": "fe189fac447c7a217a00ee92f4af67a84f98e94e",
+        "document": "docs/AresGraphicalTextResultBanners.md",
+        "tests": [
+          "redalert2/src/test/gui/GameResultPopup.test.ts",
+          "redalert2/scripts/qualify-ares-result-banner.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/gui/screen/game/GameScreen.ts",
+          "redalert2/src/gui/screen/game/component/GameResultPopup.ts"
+        ]
+      }
+    },
+    {
+      "id": "ARES-EMP-SPARKLES",
+      "page": "restored/emp.txt",
+      "keys": [
+        "TechnoType:EMP.Sparkles"
+      ],
+      "baseline": "unclassified",
+      "candidate": "verified-partial",
+      "baseline_files": [
+        "redalert2/src/engine/renderable/entity/plugin/AresEmpSparklePlugin.ts",
+        "redalert2/src/extensions/ares/AresEMP.ts",
+        "redalert2/src/engine/renderable/entity/RenderableFactory.ts"
+      ],
+      "evidence": "Actual ordinary Ares authored per-Techno and General fallback EMP sparkle lifecycle used missing optional isActive predicate; real deactivated targets had no animation while the counter ran. Corrected presentation predicate to actual isDeactivated, exact explicit case-insensitive none masks authored type/global without fallback. Actual paid queued EMP counter nonzero while BuildUp remains silent until Ready/deactivated167; real expiry311 ends and finishes314; short queued EMP expires before Ready with no event/animation. Actual legacy, canonical, temporal ChronoSparkle/WarpAway separation, stock/hardened/plain damage/no art/none controls. 13 actual offline Chromium vs9 baseline,94 focused and338 Bun assertions plus shared strict checks; 942 complete ticks per each of four baseline/candidate attached/detached variants (3768 observations) byte-equal. Presentation only.",
+      "remaining": "Ordinary per-Techno/global authored synthetic animation and applied deactivation lifecycle; Warhead-specific override separate unqualified, native POWEROFF route, installed art/audio, real GPU readback, native and broader exceptional state parity unqualified. General fallback observed but not a separate enumerated scoped row.",
+      "candidate_evidence": {
+        "revision": "ee902a1f374469940db858e3196ea4faf6010df8",
+        "document": "docs/AresEmpTemporalSparklePresentation.md",
+        "tests": [
+          "redalert2/src/test/game/AresEmpTemporalPresentation.test.ts",
+          "redalert2/src/test/compatibility/AresEmpSparkle.test.ts",
+          "redalert2/scripts/qualify-ares-emp-temporal-presentation.ts"
+        ],
+        "runtime_paths": [
+          "redalert2/src/engine/renderable/entity/plugin/AresEmpSparklePlugin.ts",
+          "redalert2/src/extensions/ares/AresEMP.ts"
+        ]
+      }
+    }
+  ],
+  "run_evidence": {
+    "tool": "Bun 1.3.10",
+    "run_scope": "source-only detached c0e100c working tree with the three recovered/new patches applied",
+    "file_pattern": "redalert2/src/test/compatibility/Ares<suffix>.test.ts",
+    "suffixes": [
+      "AlternateTheaterArt",
+      "Passengers",
+      "InitialPayload",
+      "GattlingCycle",
+      "DamageAirThreshold",
+      "RadarJammer",
+      "Prerequisites",
+      "Academy",
+      "SolidBuildings",
+      "PrismForwarding"
+    ],
+    "pass": 79,
+    "fail": 0,
+    "assertions": 243,
+    "note": "Separate author-generated patch regressions described above. Counts may overlap; do not sum as coverage."
+  },
+  "candidate_commit": "ee902a1f374469940db858e3196ea4faf6010df8"
+}

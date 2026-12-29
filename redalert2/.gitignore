@@ -62,7 +62,12 @@ docs/
 
 public/cdn/
 .artifacts/
-scripts/
+# The regression/diagnostic flow scripts under scripts/ are tracked tooling:
+# they are the focused browser flows the README and the release docs refer to.
+# Only their build output and scratch files are ignored.
+scripts/**/*.tmp
+scripts/**/*.log
+scripts/_temp_builtIn/
 
 # Optional REPL history
 .node_repl_history
@@ -137,4 +142,8 @@ __test_strip.mjs
 __stripped_output.js
 _temp_builtIn/
 
-#शंकर 
+# Playwright integration and soak artifacts
+e2e-results/
+e2e-report/
+
+#शंकर

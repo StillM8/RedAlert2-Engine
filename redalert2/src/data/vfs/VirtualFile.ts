@@ -42,6 +42,12 @@ export class VirtualFile {
         this.stream.seek(0);
         return this.stream.readString(this.stream.byteLength, encoding);
     }
+    /** Independent read cursor over exactly this member; never trim or copy the enclosing MIX. */
+    freshReader(): VirtualFile {
+        const stream = DataStream.fromArchiveView(this.stream.archiveView(0, this.getSize()));
+        stream.endianness = this.stream.endianness;
+        return new VirtualFile(stream, this.filename);
+    }
     getBytes(): Uint8Array {
         return new Uint8Array(this.stream.buffer, this.stream.byteOffset, this.stream.byteLength);
     }

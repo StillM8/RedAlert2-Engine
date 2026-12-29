@@ -63,5 +63,39 @@ export enum EventType {
     TriggerEva = 61,
     TriggerAnim = 62,
     TriggerText = 63,
-    TimerExpire = 64
+    TimerExpire = 64,
+    AresBountyAward = 65,
+    AresSuperWeaponEffect = 66,
+    AresIvanBombAttach = 67,
+    AresFirestormWallStateChange = 68,
+    AresSuperWeaponMessage = 69,
+    PrismSupportBeam = 70,
+    ObjectDiscovered = 71,
+    HouseDiscovered = 72,
+    ObjectSelected = 73,
+    AresReverseEngineering = 74,
+    AresEmpStateChange = 75,
+    AresDriverKilled = 76,
+    AresSuperWeaponDeactivate = 77,
+    AresAbduction = 78,
+    AresSpotlightDiscovery = 79,
+    TriggerCameraTo = 80,
+    TriggerTalkBubble = 81,
+    TriggerParticleAnim = 82,
+    TriggerFlashCameo = 83,
+    AresProduceCash = 84,
+    /**
+     * The Ares AI preferred targeting cell changed.
+     *
+     * The payload carries the house, the kind of preference and the cell.
+     */
+    AresPreferredTargetingCell = 85,
+    /**
+     * Antares `Message.SilosNeeded`: the house has tiberium in storage but no
+     * Silo to convert it, so the message is shown.
+     */
+    AresSilosNeeded = 86,
+    PhobosShieldBroken = 87,
+    PhobosImpactCreditDisplay = 88,
+    NpatchMindCleared = 89
 }

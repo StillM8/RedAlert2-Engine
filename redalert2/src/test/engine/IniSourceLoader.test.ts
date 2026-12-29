@@ -106,6 +106,40 @@ describe("Ares effective INI source loading", () => {
         expect(effective.graph.diagnostics[0].resolution?.found).toBe(false);
     });
 
+    test("invalidates cached root and include data when archives are mounted or removed", () => {
+        const vfs = createVfs({
+            "rulesmo.ini": `[#include]\n1=unit.ini\n2=missing.ini\n[Root]\nValue=base\n`,
+            "unit.ini": `[Unit]\nStrength=100\n`,
+        });
+        const loader = new IniSourceLoader(vfs);
+        const original = loader.loadEffectiveIni("rulesmo.ini")!;
+        expect(loader.loadEffectiveIni("rulesmo.ini")).toBe(original);
+        expect(original.graph.diagnostics[0].code).toBe("ARES_INCLUDE_MISSING");
+
+        const patch = new MemArchive();
+        for (const [name, contents] of Object.entries({
+            "unit.ini": `[Unit]\nStrength=200\n`,
+            "missing.ini": `[Extra]\nPresent=yes\n`,
+        })) patch.addFile(VirtualFile.fromBytes(new TextEncoder().encode(contents), name));
+        vfs.addArchive(patch, "patch.mix", { layer: ResourceLayer.ModPatch });
+        const included = loader.loadEffectiveIni("rulesmo.ini")!;
+        expect(included.ini.getSection("Unit")?.getNumber("Strength")).toBe(200);
+        expect(included.graph.diagnostics).toHaveLength(0);
+        expect(included.explain("Unit", "Strength")?.winner?.resolution?.winner?.archive).toBe("patch.mix");
+        expect(original.ini.getSection("Unit")?.getNumber("Strength")).toBe(100);
+
+        const root = new MemArchive();
+        root.addFile(VirtualFile.fromBytes(new TextEncoder().encode(`[Root]\nValue=patched\n`), "rulesmo.ini"));
+        vfs.addArchive(root, "root.mix", { layer: ResourceLayer.LooseOverride });
+        expect(loader.loadEffectiveIni("rulesmo.ini")!.ini.getSection("Root")?.getString("Value")).toBe("patched");
+        vfs.removeArchive("root.mix");
+        expect(loader.loadEffectiveIni("rulesmo.ini")!.ini.getSection("Unit")?.getNumber("Strength")).toBe(200);
+        vfs.removeArchive("patch.mix");
+        const restored = loader.loadEffectiveIni("rulesmo.ini")!;
+        expect(restored.ini.getSection("Unit")?.getNumber("Strength")).toBe(100);
+        expect(restored.graph.diagnostics[0].code).toBe("ARES_INCLUDE_MISSING");
+    });
+
     test("detects recursive includes and loads each file only once", () => {
         const vfs = createVfs({
             "a.ini": `[#include]\n1=b.ini\n2=b.ini\n[Root]\nA=yes\n`,

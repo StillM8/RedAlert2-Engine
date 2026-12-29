@@ -1,3 +1,8 @@
+import { MapDigest } from "./MapDigest";
+import { resolvePhobosInclude, resolvePhobosInheritance } from "@/extensions/phobos/IniOptions";
+import { resolvePhobosEdition, type PhobosEdition } from "@/extensions/phobos/MissionVariables";
+import { resolveNpatchEdition, type NpatchEdition } from "@/extensions/npatch/Edition";
+import { ThemeAudioFiles } from "./sound/ThemeAudioFiles";
 import { IniFile } from '../data/IniFile';
 import { ShpFile } from '../data/ShpFile';
 import { VxlFile } from '../data/VxlFile';
@@ -7,6 +12,7 @@ import { Theater } from './Theater';
 import { TheaterType } from './TheaterType';
 import { version as appVersion } from '../version';
 import { VirtualFileSystem } from '../data/vfs/VirtualFileSystem';
+import { ResourceLayer } from '../data/vfs/ResourceLayer';
 import { RealFileSystem } from '../data/vfs/RealFileSystem';
 import { LazyResourceCollection } from './LazyResourceCollection';
 import { WavFile } from '../data/WavFile';
@@ -16,7 +22,7 @@ import { mixDatabase, sideBarCdFiles, sideBarFiles } from './mixDatabase';
 import { GameResSource } from './gameRes/GameResSource';
 import { Crc32 } from '../data/Crc32';
 import { GameModes } from '../game/ini/GameModes';
-import { IniSourceLoader } from './IniSourceLoader';
+import { IniSourceLoader, PhobosIncludeError } from './IniSourceLoader';
 import * as stringUtils from '../util/string';
 import { MapList } from './MapList';
 import { VirtualFile } from '../data/vfs/VirtualFile';
@@ -25,6 +31,8 @@ import { MixinRulesType } from '../game/ini/MixinRulesType';
 import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
 import { gamePathKey } from './GamePath';
+import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
+import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
 type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
     type: TheaterType;
@@ -223,11 +231,18 @@ export class Engine {
     private static mapListLoadScheduled = false;
     private static loadedMapListFiles = new Set<string>();
     private static matchContentPromise?: Promise<void>;
+    private static matchContentEpoch = 0;
+    private static preparedVfsGeneration?: number;
+    private static invalidateMatchContent(): void {
+        this.matchContentEpoch++;
+        this.matchContentPromise = undefined;
+        this.preparedVfsGeneration = undefined;
+    }
     static getVersion(): string {
         return appVersion.split(".").slice(0, 2).join(".");
     }
     static getModHash(): number {
-        if (!this.modHash) {
+        if (this.modHash === undefined) {
             throw new Error("Rules must be loaded first");
         }
         return this.modHash;
@@ -235,8 +250,55 @@ export class Engine {
     static getActiveMod(): string | undefined {
         return this.activeMod;
     }
-    static setActiveMod(modName: string | undefined): void {
+    /**
+     * Deterministic identity of the effective simulation content.
+     *
+     * Combines the effective-INI content hash (rules/art/ai + includes +
+     * theater + mp-modes overrides + engine version), the active profile, the
+     * selected mod name, and the extension runtime so that:
+     *
+     * This is a best-effort compatibility fingerprint, not proof that every
+     * simulation input is covered (and CRC32 can collide). It can change when
+     * deferred archives are mounted. Callers must not treat a pre-mount value
+     * as a finalized multiplayer or replay identity; see CONTENT_LOADING_WORKPLAN.
+     */
+    static getContentIdentity(): string {
+        const modHash = this.getModHash().toString(16);
+        return composeContentIdentity(modHash, this.activeProfile.id, this.activeMod, this.activeProfile.extensionRuntime);
+    }
+    private static phobosInclude=false;
+    static getPhobosInclude():boolean {
+        return this.getPhobosEdition()!=="none" && this.phobosInclude;
+    }
+    private static phobosInheritance=false;
+    static getPhobosInheritance():boolean {
+        return this.getPhobosEdition()!=="none" && this.phobosInheritance;
+    }
+    private static phobosEdition: PhobosEdition = "none";
+    static getPhobosEdition(): PhobosEdition {
+        return this.getActiveEngine() === EngineType.YurisRevenge ? this.phobosEdition : "none";
+    }
+    private static npatchEdition: NpatchEdition = "none";
+    static getNpatchEdition(): NpatchEdition {
+        return this.getActiveEngine() === EngineType.YurisRevenge ? this.npatchEdition : "none";
+    }
+    static setActiveMod(modName: string | undefined, extensions: readonly string[] = []): void {
+        const edition = modName ? resolveNpatchEdition(extensions) : "none";
+        const phobosEdition = modName ? resolvePhobosEdition(extensions) : "none";
+        const inheritance=!!modName && resolvePhobosInheritance(extensions);
+        const include=!!modName && resolvePhobosInclude(extensions);
+        if(this.phobosInheritance!==inheritance || this.phobosInclude!==include) {
+            this.invalidateMatchContent();
+            this.modHash=undefined;
+            this.phobosInheritance=inheritance;
+            this.phobosInclude=include;
+        }
+        if (this.phobosEdition !== phobosEdition) this.modHash = undefined;
+        if (this.activeMod !== modName || this.phobosEdition !== phobosEdition || this.npatchEdition !== edition) this.invalidateMatchContent();
         this.activeMod = modName;
+        if (this.npatchEdition !== edition) this.modHash = undefined;
+        this.npatchEdition = edition;
+        this.phobosEdition = phobosEdition;
     }
     static initGameResSource(source: GameResSource): void {
         this.gameResSource = source;
@@ -265,8 +327,8 @@ export class Engine {
     static async initVfs(rfsInstance: RealFileSystem | undefined, logger: VfsLogger, profile: GameProfileDescriptor = GAME_PROFILES.ra2): Promise<VirtualFileSystem> {
         this.activeProfile = profile;
         this.vfs = new VirtualFileSystem(rfsInstance, logger);
-        this.matchContentPromise = undefined;
-        this.iniSourceLoader = new IniSourceLoader(this.vfs);
+        this.invalidateMatchContent();
+        this.iniSourceLoader = new IniSourceLoader(this.vfs,()=>this.getPhobosInheritance(),()=>this.getPhobosInclude());
         this.iniFiles.setVfs(this.vfs);
         this.palettes.setVfs(this.vfs);
         this.images.setVfs(this.vfs);
@@ -274,27 +336,12 @@ export class Engine {
         this.voxelAnims.setVfs(this.vfs);
         this.tileData.setVfs(this.vfs);
         this.sounds.setVfs(this.vfs);
-        const musicDirPath = Engine.rfsSettings.musicDir;
-        if (Engine.rfs && (await Engine.rfs.containsEntry(musicDirPath))) {
-            const musicDir = await Engine.rfs.getDirectory(musicDirPath);
-            console.log('[Engine] Setting themes directory for music files');
-            try {
-                const handle = musicDir.getNativeHandle();
-                if (handle) {
-                    Engine.themes.setDir(handle);
-                    console.log('[Engine] Themes directory set successfully');
-                }
-                else {
-                    console.warn('[Engine] Failed to get native handle for music directory');
-                }
-            }
-            catch (error) {
-                console.error('[Engine] Failed to set themes directory:', error);
-            }
-        }
-        else {
-            console.warn('[Engine] Music directory not found in RFS');
-        }
+        // The converted retail library belongs to this installation, not the
+        // previous mount. Loose/mod sounds are resolved through the active VFS.
+        this.themes.clearAll();
+        this.themes.setDir(undefined);
+        const musicDir = await rfsInstance?.findDirectory(this.rfsSettings.musicDir);
+        if (musicDir) this.themes.setDir(musicDir.getNativeHandle());
         const tauntsDir = await this.rfs?.findDirectory(this.rfsSettings.tauntsDir);
         this.taunts.setDir(tauntsDir?.getNativeHandle());
         return this.vfs;
@@ -309,17 +356,52 @@ export class Engine {
         if (!this.vfs) {
             throw new Error("File system not initialized");
         }
+        if (this.matchContentPromise && this.preparedVfsGeneration !== undefined &&
+            this.preparedVfsGeneration !== this.vfs.getContentGeneration()) {
+            this.invalidateMatchContent();
+        }
         if (!this.matchContentPromise) {
+            const vfs = this.vfs;
+            const profile = this.getActiveProfile();
+            const engine = this.getActiveEngine();
+            const mod = this.getActiveMod();
+            const epoch = this.matchContentEpoch;
             const loadPromise = (async () => {
-                await this.vfs!.loadDeferredExtraMixFiles(this.getActiveEngine(), this.getActiveProfile());
+                await vfs.loadDeferredExtraMixFiles(engine, profile);
+                // A profile/VFS change while mounting must not publish rules for
+                // a different content graph or clear its pending preparation.
+                if (this.matchContentEpoch !== epoch || this.vfs !== vfs || this.getActiveProfile() !== profile || this.getActiveEngine() !== engine || this.getActiveMod() !== mod) {
+                    throw new Error("Match content changed during preparation; retry with the active profile");
+                }
                 this.loadRules();
+                this.preparedVfsGeneration = vfs.getContentGeneration();
             })();
-            this.matchContentPromise = loadPromise.catch((error) => {
-                this.matchContentPromise = undefined;
+            const guardedPromise = loadPromise.catch((error) => {
+                if (this.matchContentPromise === guardedPromise) {
+                    this.matchContentPromise = undefined;
+                }
                 throw error;
             });
+            this.matchContentPromise = guardedPromise;
         }
         await this.matchContentPromise;
+    }
+    /** Deferred local map containers may also supply hashable simulation
+     * INIs. Finalize their archive precedence on an explicit LAN or offline
+     * replay/match entry, never during general shell boot. */
+    static async prepareLocalMatchContentIdentity(): Promise<string> {
+        const vfs = this.vfs, engine = this.getActiveEngine(), profile = this.getActiveProfile(), mod = this.getActiveMod();
+        if (!vfs) throw new Error("File system not initialized");
+        const changed = () => this.vfs !== vfs || this.getActiveEngine() !== engine ||
+            this.getActiveProfile() !== profile || this.getActiveMod() !== mod;
+        if (!this.isGameResCdn()) await vfs.loadDeferredMapArchives(engine, profile);
+        if (changed()) throw new Error("Local match content changed during preparation");
+        await this.prepareMatchContent();
+        if (changed()) throw new Error("Local match content changed during preparation");
+        return this.getContentIdentity();
+    }
+    static async prepareCampaignReplayContentIdentity(): Promise<string> {
+        return this.prepareLocalMatchContentIdentity();
     }
     static supportsTheater(theaterType: TheaterType): boolean {
         const currentEngine = this.getActiveEngine();
@@ -404,9 +486,25 @@ export class Engine {
         this.palettes.clear("radary.pal");
     }
     static getTheaterIni(engineType: EngineType, theaterType: TheaterType): IniFile {
-        const iniFileName = this.getTheaterSettings(engineType, theaterType).theaterIni;
-        return this.getIni(iniFileName);
+        const base = this.getTheaterSettings(engineType, theaterType).theaterIni;
+        return this.getIni(this.resolveTheaterIniName(engineType, base));
     }
+    private static resolveTheaterIniName(engineType: EngineType, base: string): string {
+        // Theater settings already contain the engine suffix. Resolve only the
+        // active content profile's optional alias, never append another "md".
+        return this.activeProfile.engine === engineType ? this.getFileNameVariant(base) : base;
+    }
+    /** Prefer lightweight rules for the shell. A declared Phobos dependency may
+     * only be available in deferred archives: retry exactly once on that error,
+     * never replace a malformed/incomplete effective source with raw input. */
+    static async prepareShellRules():Promise<void> {
+        try { this.loadRules(); }
+        catch(error) {
+            if(!this.getPhobosInclude() || !(error instanceof PhobosIncludeError) || error.code!=="PHOBOS_INCLUDE_MISSING") throw error;
+            await this.prepareMatchContent();
+        }
+    }
+
     static loadRules(): void {
         const rulesFileName = this.getFileNameVariant("rules.ini");
         const artFileName = this.getFileNameVariant("art.ini");
@@ -425,21 +523,27 @@ export class Engine {
         // A profile such as Mental Omega supplies an override INI while still
         // depending on the retail YR definitions. Merge in this order so
         // profile content wins without making vanilla RA2/YR pay for it.
-        this.art = artBase.clone();
+        const art = artBase.clone();
         if (artFileName !== baseArtFileName) {
-            this.art.mergeWith(artProfile);
+            art.mergeWith(artProfile);
         }
-        this.art.mergeWith(artCustom);
-        this.rules = rulesBase.clone();
+        art.mergeWith(artCustom);
+        const rules = rulesBase.clone();
         if (rulesFileName !== baseRulesFileName) {
-            this.rules.mergeWith(rulesProfile);
+            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections);
         }
-        this.rules.mergeWith(rulesCustom);
-        this.ai = aiBase.clone();
+        mergeAresBountyRuleLayer(rules, rulesCustom);
+        const ai = aiBase.clone();
         if (aiFileName !== baseAiFileName) {
-            this.ai.mergeWith(aiProfile);
+            ai.mergeWith(aiProfile);
         }
-        this.modHash = this.computeModHash();
+        // Publish a coherent rules snapshot only after every merge and hash
+        // operation succeeds. A failed preparation may be retried.
+        const modHash = this.computeModHash();
+        this.art = art;
+        this.rules = rules;
+        this.ai = ai;
+        this.modHash = modHash;
     }
     static computeModHash(): number {
         if (!this.vfs)
@@ -454,6 +558,15 @@ export class Engine {
             this.getFileNameVariant("ai.ini"),
             ...Array.from(this.mixinRulesFileNames.values()),
         ];
+        // Profiles can layer separate retail INIs under their own overrides.
+        // Hash those inputs as well: differing base rules/art/AI can alter the
+        // merged match even when the profile files themselves are identical.
+        for (const baseName of ["rules.ini", "art.ini", "ai.ini"]) {
+            const engineName = this.getEngineBaseFileName(baseName);
+            if (engineName !== this.getFileNameVariant(baseName)) {
+                filesToHash.push(engineName);
+            }
+        }
         const currentEngine = this.getActiveEngine();
         const theaterSettingsForEngine = this.theaterSettings.get(currentEngine);
         if (!theaterSettingsForEngine) {
@@ -462,7 +575,7 @@ export class Engine {
         for (const setting of theaterSettingsForEngine) {
             // theaterSettings are already engine-specific (YR entries carry the
             // "md" names) — re-applying the variant suffix produces *mdmd.ini.
-            filesToHash.push(setting.theaterIni);
+            filesToHash.push(this.resolveTheaterIniName(currentEngine, setting.theaterIni));
         }
         const mpModes = this.getMpModes();
         for (const mode of mpModes.getAll()) {
@@ -487,6 +600,124 @@ export class Engine {
                 ? stringUtils.binaryStringToUint8Array(effective.ini.toString())
                 : this.vfs.openFile(fileName).getBytes());
         }
+        // This formerly cosmetic UI setting now affects simulation. Hash its effective
+        // meaning for modded releases, without changing unchanged vanilla identities.
+        // DockUnload art and map/rules overrides use the shared refinery path, even without a named mod.
+        // The lobby computes this before it can know what a map overrides; do not admit old occupancy semantics.
+        crc.append(stringUtils.binaryStringToUint8Array("|refinery-occupancy-v1"));
+        // Fixed and global Secret Lab plans are available on unnamed profiles and map overrides.
+        crc.append(stringUtils.binaryStringToUint8Array("|secret-lab-plans-v1"));
+        // A map may specify no operator, or require one before an armed building can fire, without a named mod.
+        crc.append(stringUtils.binaryStringToUint8Array("|operator-none-v1:building-fire-v1"));
+        // Nonstandard land-factory footprints also occur in unnamed map overrides.
+        crc.append(stringUtils.binaryStringToUint8Array("|factory-exit-geometry-v1"));
+        // A live stock Scatter order has a canonical parent task descriptor.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-scatter-v1"));
+        // Mobile spotlight range and facing can change map events on unnamed authored maps.
+        crc.append(stringUtils.binaryStringToUint8Array("|mobile-spotlight-v2"));
+        // The explicit player Scatter stationary Drive turn has a v2 parent descriptor.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-scatter-turn-v1"));
+        // Map-authored tunnel networks affect ownership, limbo state and deterministic ordering.
+        crc.append(stringUtils.binaryStringToUint8Array("|house-tunnel-networks-v1"));
+        // The shared map trigger now completes its disposal and remaining actions.
+        crc.append(stringUtils.binaryStringToUint8Array("|scripted-house-loss-v1"));
+        // Map-authored negative assault values no longer block ordinary garrison entry.
+        crc.append(stringUtils.binaryStringToUint8Array("|garrison-negative-assault-v1"));
+        // Map-local assault and gunner fields can independently change orders and combat.
+        crc.append(stringUtils.binaryStringToUint8Array("|garrison-hostile-assault-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|gunner-empty-rearm-v1"));
+        // Strict settled ordinary garrisons restore their actual entrant-derived primary.
+        crc.append(stringUtils.binaryStringToUint8Array("|settled-garrison-primary-checkpoint-v1"));
+        // Money crates change the wallet even with stock rules and no named mod.
+        crc.append(stringUtils.binaryStringToUint8Array("|money-crate-additive-v1"));
+        // A destroyed transport releases all pending approaches, including non-first riders.
+        crc.append(stringUtils.binaryStringToUint8Array("|transport-destroy-queue-v1"));
+        // Authored trigger references use the same case-folding as the loader.
+        crc.append(stringUtils.binaryStringToUint8Array("|trigger-reference-case-v1"));
+        // Attached animation regeneration uses the signed deterministic damage path.
+        crc.append(stringUtils.binaryStringToUint8Array("|attached-animation-regeneration-v1"));
+        // Positive authored recharge minutes become whole simulation frames.
+        crc.append(stringUtils.binaryStringToUint8Array("|positive-superweapon-recharge-frames-v1"));
+        // Powered charge-drain and live Battery ledger affect game simulation in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|powered-charge-drain-v1"));
+        // Campaign production is independent of persisted skirmish-only superweapon options.
+        crc.append(stringUtils.binaryStringToUint8Array("|campaign-shell-isolation-v1"));
+        // Authored object and cell tags bind by case-insensitive opaque INI identity.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-tag-identity-v1"));
+        // Authored infantry sharing a tile bind to their actual tagged subcell.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-infantry-subcell-tag-v1"));
+        // Solo campaign selections are authoritative recorded input, not local UI hash.
+        crc.append(stringUtils.binaryStringToUint8Array("|campaign-selection-action-v1"));
+        // Strict solo campaign checkpoints preserve exact replay-matched pending owner changes.
+        crc.append(stringUtils.binaryStringToUint8Array("|pending-campaign-owner-proof-v1"));
+        // Exact authored campaign trigger house names precede runtime display aliases.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-campaign-trigger-house-v1"));
+        // Authored campaign map ownership and solo UI identity precede colliding display names.
+        crc.append(stringUtils.binaryStringToUint8Array("|authored-campaign-map-house-v1"));
+        // Strict pending terminal infantry death pairs use separate exact replay proof.
+        crc.append(stringUtils.binaryStringToUint8Array("|pending-campaign-infantry-death-proof-v1"));
+        // Explicit future solo selection checkpoint and assigned airport descent compatibility.
+        crc.append(stringUtils.binaryStringToUint8Array("|pending-solo-campaign-selection-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|assigned-airport-descent-checkpoint-v1"));
+        // Canonical explicit solo local actor for ordinary action admission.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-ordinary-action-identity-v1"));
+        // Organic parasite damage waits for the shared vehicle rocking cycle in all editions.
+        crc.append(stringUtils.binaryStringToUint8Array("|organic-parasite-rocking-cadence-v1"));
+        // Scripted solo outcomes use the canonical authored human and resolved target slot.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-outcome-identity-v1"));
+        // Automatic solo defeat is authored-human simulation state, independent of replay UI actor.
+        crc.append(stringUtils.binaryStringToUint8Array("|solo-campaign-automatic-defeat-v1"));
+        // Named armor targeting permissions independently override multiplier-derived defaults.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-independent-armor-flags-v1"));
+        // Independent armor targeting modes retain requested eligibility through deferred retaliation.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-independent-armor-mode-runtime-v1"));
+        // Building destruction uses the current owner side for authored ordinary crew.
+        crc.append(stringUtils.binaryStringToUint8Array("|building-survivor-side-v1"));
+        // Explicit Ares pilot rules also opt in outside the Ares profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|grounded-technician-pilot-v1"));
+        // Exact action-replay catch-up during explicit first ground boarding.
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-transport-approach-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ground-garrison-approach-v1"));
+        // Generated collectible payout and exact expiry affect all simulation profiles.
+        crc.append(stringUtils.binaryStringToUint8Array("|generated-crate-origin-v2"));
+        // Map-authored fake lifetime and teleporter reservation policy both change shared simulations.
+        crc.append(stringUtils.binaryStringToUint8Array("|map-fake-discovery-v1:chrono-harvester-reservation-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-engineer-repair-approach-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|map-gate-passage-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-neutral-capture-approach-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-pulse-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-infantry-default-exit-v3"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-percent-cap-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-vehicle-default-moving-exit-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|initial-payload-entry-filter-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-infantry-default-postclear-exit-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-bounty-impact-owner-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|paid-vehicle-default-postclear-exit-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-harvester-no-refinery-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|self-healing-combat-checkpoint-v2"));
+        crc.append(stringUtils.binaryStringToUint8Array("|player-ordinary-approach-movement-witness-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-country-ai-powerplants-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-naval-paid-ready-hold-v3"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-unload-wait-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-low-power-degrade-v3"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-repair-clock-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-apply-damage-v2"));
+        // A real ordinary paid Building now has a canonical active task graph.
+        // Its active hash differs from old unclassified closure checkpoints.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-building-buildup-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-building-buildup-normal-ai-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-cell-script-v1"));
+        const engineerPolicy = this.getMultiEngineerPolicy();
+        if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
+        if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v52:" + this.getNpatchEdition()));
+        if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
+        if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
+        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2:deploy-ammo-unlock-v1:spawn-veterancy-floor-v1"));
+        if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none")
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-deploy-ammo-delta-v1"));
+        if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none")
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-secondary-fallback-v1"));
+        if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
@@ -522,6 +753,12 @@ export class Engine {
     static getMpModes(): GameModes {
         return new GameModes(this.getIni(this.customMpModesFileName), (fileName: string) => this.getIni(fileName));
     }
+    static getMultiEngineerPolicy(): MultiEngineerPolicy {
+        if (this.getActiveEngine() !== EngineType.YurisRevenge) return "legacy";
+        const file = this.getFileNameVariant("ui.ini");
+        const settings = this.vfs?.fileExists(file) ? this.getIni(file).getSection("UISettings") : undefined;
+        return readMultiEngineerPolicy(true, this.activeProfile.extensionRuntime, settings);
+    }
     static getUiIni(): IniFile {
         const uiIniFileName = this.getFileNameVariant("ui.ini");
         return this.getIni(uiIniFileName);
@@ -545,7 +782,7 @@ export class Engine {
             console.warn(`INI file "${fileName}" not found, returning empty INI file`);
             return new IniFile();
         }
-        return iniFile;
+        return this.getPhobosInheritance() ? iniFile.clone().setPhobosInheritance(true) : iniFile;
     }
     static getRequiredIni(fileName: string): IniFile {
         if (!this.vfs?.fileExists(fileName)) {
@@ -556,6 +793,40 @@ export class Engine {
             throw new Error(`Required INI file "${fileName}" is not available in the mounted resource layers.${owners}`);
         }
         return this.getIni(fileName);
+    }
+    /** Preserve an unmodified map and never reuse filename-only cached map data.
+     * A multiplayer transfer currently attests only its root bytes, not arbitrary
+     * sibling INIs, so refuse dependency-bearing maps for network launch. */
+    static materializeProfileMap(file:VirtualFile, allowExternalMapDependencies:boolean):VirtualFile {
+        if(!this.hasProfileMapDependencies(file)) return file;
+        if(!allowExternalMapDependencies) throw new PhobosIncludeError("PHOBOS_INCLUDE_NETWORK","multiplayer map dependencies are not verified");
+        if(!this.iniSourceLoader) throw new PhobosIncludeError("PHOBOS_INCLUDE_MISSING","no mounted INI sources");
+        const effective=this.iniSourceLoader.loadProvidedIni(file).ini;
+        // VirtualFile's INI reader uses a byte string, not a UTF-8 text decoder.
+        return VirtualFile.fromBytes(stringUtils.binaryStringToUint8Array(effective.toString()),file.filename);
+    }
+
+    private static hasProfileMapDependencies(file:VirtualFile):boolean {
+        if(!this.getPhobosInclude()) return false;
+        const raw=file.readAsString();
+        if(!/^\s*\[\s*\$Include\s*\](?:\s*(?:[;#]|\/\/).*)?\s*$/im.test(raw)) return false;
+        const refs=new IniFile(raw).getSection("$Include");
+        return !!refs && [...refs.entries.values()].some(v=>Array.isArray(v) || !!v.trim());
+    }
+
+    /** Only a selected map that declares local dependencies needs deferred archives for preview. */
+    static async prepareSelectedProfileMap(file:VirtualFile):Promise<VirtualFile> {
+        if(!this.hasProfileMapDependencies(file)) return file;
+        await this.prepareMatchContent();
+        return this.materializeProfileMap(file,true);
+    }
+
+    static prepareProfileMapInput(file:VirtualFile, singlePlayer:boolean, expected?:{digest?:unknown;rawDigest?:unknown}):{input:VirtualFile;effectiveDigest?:string} {
+        const input=this.materializeProfileMap(file,singlePlayer);
+        const effectiveDigest=input!==file ? MapDigest.compute(input) : undefined;
+        if(expected && expected.digest!==effectiveDigest) throw new Error("Included map content differs from the saved match");
+        if(expected && effectiveDigest!==undefined && expected.rawDigest!==undefined && expected.rawDigest!==MapDigest.compute(file)) throw new Error("Selected map content differs from the saved match");
+        return {input,effectiveDigest};
     }
     static getIniSourceLoader(): IniSourceLoader | undefined {
         return this.iniSourceLoader;
@@ -597,6 +868,45 @@ export class Engine {
         this.loadConfiguredMapLists(mapList);
         return mapList;
     }
+    private static isInstalledStockMapCatalog(): boolean {
+        return (this.gameResSource === GameResSource.Local || this.gameResSource === GameResSource.Archive)
+            && !this.getActiveMod()
+            && (this.activeProfile.id === "ra2" || this.activeProfile.id === "yr")
+            && !this.activeProfile.multiplayerMapListFiles?.length;
+    }
+    /** The bundled RA2 catalog intentionally includes CDN maps and can hide
+     * the installed game's own missions.pkt. On an unmodded imported game,
+     * keep configured metadata for exact overlaps, supplement with the
+     * mounted stock catalog, and only offer locally resolvable catalog maps.
+     * Neither map loading nor gameplay content identity changes. */
+    private static async reconcileInstalledStockMapCatalog(mapList: MapList, gameModes: GameModes): Promise<MapList> {
+        const vfs = this.vfs!;
+        const stock = new MapList(gameModes);
+        for (const filename of this.getConfiguredMapListFiles()) {
+            // The mounted candidates are highest precedence first. Build the
+            // stock supplement lower to higher so stock layers retain their
+            // ordinary precedence among themselves.
+            const sources = vfs.findMountedFileSources(filename).filter(source =>
+                source.descriptor.source === "game" &&
+                source.descriptor.layer <= ResourceLayer.Expansion &&
+                !source.descriptor.campaignOnly).reverse();
+            for (const source of sources) {
+                try {
+                    stock.addFromIni(new IniFile(source.archive.openFile(source.path)));
+                } catch (error) {
+                    console.warn(`[Engine] Couldn't read installed catalog "${filename}" in "${source.descriptor.filename}"`, error);
+                }
+            }
+        }
+        // Existing deferred maps have already been mounted. Do not open
+        // map bodies/download remote maps just to build a picker list. Loose
+        // user maps are discovered/merged by the existing pass below, before
+        // the stock supplement may fill a genuinely missing catalog identity.
+        const unavailable = new Set(await Promise.all([...mapList.getAll(), ...stock.getAll()].filter(map => map.official).map(async map =>
+            await vfs.hasLooseOrMountedFile(map.fileName) ? undefined : gamePathKey(map.fileName))));
+        mapList.retain(map => !map.official || !unavailable.has(gamePathKey(map.fileName)));
+        return stock.retain(map => !unavailable.has(gamePathKey(map.fileName)));
+    }
     private static async populateMapList(): Promise<MapList> {
         if (!this.vfs)
             throw new Error("File system not initialized");
@@ -624,9 +934,11 @@ export class Engine {
         for (const archiveName of this.vfs.listArchives()) {
             const pktFileName = archiveName.toLowerCase().replace(/\.[^.]+$/, "") + ".pkt";
             if (this.vfs.fileExists(pktFileName)) {
-                combinedMapList.addFromIni(new IniFile(this.vfs.openFile(pktFileName)));
+                combinedMapList.addFromIni(this.getPhobosInclude() ? this.getRequiredIni(pktFileName) : new IniFile(this.vfs.openFile(pktFileName)));
             }
         }
+        const installedStockCatalog = this.isInstalledStockMapCatalog()
+            ? await this.reconcileInstalledStockMapCatalog(combinedMapList, gameModes) : undefined;
         const localMapList = new MapList(gameModes);
         let cataloguedMapsSkipped = 0;
         let excludedMapsSkipped = 0;
@@ -651,7 +963,7 @@ export class Engine {
                         }
                         const fileData = await this.rfs.openFile(entryName, true);
                         if (fileData) {
-                            localMapList.addFromIni(new IniFile(fileData));
+                            localMapList.addFromIni(this.getPhobosInclude() && this.iniSourceLoader ? this.iniSourceLoader.loadProvidedIni(VirtualFile.fromBytes(fileData.getBytes(),effectiveEntryName)).ini : new IniFile(fileData));
                         }
                     }
                     else if (this.supportedMapTypes.some((type) => lowerEntryName.endsWith("." + type))) {
@@ -661,7 +973,7 @@ export class Engine {
                         }
                         const fileData = await this.rfs.openFile(entryName, true);
                         if (fileData) {
-                            localMapList.addFromMapFile(VirtualFile.fromBytes(fileData.getBytes(), effectiveEntryName));
+                            localMapList.addFromMapFile(this.materializeProfileMap(VirtualFile.fromBytes(fileData.getBytes(), effectiveEntryName),true));
                             parsedLooseMaps++;
                         }
                     }
@@ -675,6 +987,7 @@ export class Engine {
             `parsed ${parsedLooseMaps} uncatalogued maps, and excluded ${excludedMapsSkipped} non-multiplayer files.`);
         localMapList.sortByName();
         combinedMapList.mergeWith(localMapList);
+        if (installedStockCatalog) combinedMapList.mergeMissingFrom(installedStockCatalog);
         this.mapList = combinedMapList;
         return combinedMapList;
     }
@@ -706,8 +1019,8 @@ export class Engine {
     static getSounds(): LazyResourceCollection<WavFile> {
         return this.sounds;
     }
-    static getThemes(): LazyAsyncResourceCollection<Mp3File> {
-        return this.themes;
+    static getThemes(): ThemeAudioFiles {
+        return new ThemeAudioFiles(this.vfs, this.themes);
     }
     static getTaunts(): LazyAsyncResourceCollection<WavFile> {
         return this.taunts;
@@ -717,6 +1030,7 @@ export class Engine {
         if (engineType !== EngineType.RedAlert2 && engineType !== EngineType.YurisRevenge) {
             throw new Error(`Unsupported engine type ${EngineType[engineType]}`);
         }
+        if (this.activeEngine !== engineType) this.invalidateMatchContent();
         this.activeEngine = engineType;
         console.log(`[Engine] Active engine: ${EngineType[engineType]}`);
     }
@@ -799,8 +1113,10 @@ export class Engine {
         return this.mapList;
     }
     static destroy(): void {
+        this.invalidateMatchContent();
         this.activeTheater = undefined;
         this.activeMod = undefined;
+        this.npatchEdition = "none";
         this.modHash = undefined;
         this.mapListLoadPromise = undefined;
         this.mapListLoadScheduled = false;
@@ -823,4 +1139,22 @@ export class Engine {
         this.themes.clearAll();
         this.taunts.clearAll();
     }
+}
+
+/**
+ * Compose the deterministic content identity string used to gate
+ * multiplayer matches, replays, and background-resume checkpoints.
+ *
+ * Exported separately from Engine so the format can be verified without
+ * constructing the browser-coupled engine state.
+ */
+export function composeContentIdentity(
+    modHash: string,
+    profileId: string,
+    activeMod: string | undefined,
+    extensionRuntime: string | undefined,
+): string {
+    const modName = activeMod ? `mod:${activeMod}` : "mod:none";
+    const runtime = extensionRuntime ?? "none";
+    return `${modHash}.${profileId}.${modName}.${runtime}`;
 }

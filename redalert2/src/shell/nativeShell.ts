@@ -10,6 +10,8 @@ export {
  canImportModFromShell,
  downloadModFromShell,
  getPlatformContentProvider,
+ getNativeModImportKinds,
+ NativeModImportError,
  importModFromShell,
  installShellDebugLog,
  installShellRepl,
@@ -17,5 +19,6 @@ export {
  isTauriDesktopShell,
  selectNativeMenuVideoSource,
  pickGameDirectoryFromShell,
+ type NativeGameResourceProgress,
  seedGameResFromShell,
 } from './iosSeed';

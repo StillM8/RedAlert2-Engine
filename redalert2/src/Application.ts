@@ -6,10 +6,8 @@ import { IniFile } from './data/IniFile';
 import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
-import { CsfFile, CsfLanguage, csfLocaleMap } from './data/CsfFile';
-import { Strings, type StringLayerId } from './data/Strings';
-import { VirtualFile } from './data/vfs/VirtualFile';
-import { DataStream } from './data/DataStream';
+import { fetchOptionalStartupCsf } from './data/StartupCsf';
+import { Strings } from './data/Strings';
 import { version as appVersion } from './version';
 import { MixFile } from './data/MixFile';
 import { GameRes } from './engine/gameRes/GameRes';
@@ -31,8 +29,9 @@ import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
 import { inGameViewportActive } from './gui/inGameViewport';
 import { getGameProfile } from './engine/GameProfile';
-import { ContentRegistry } from './content/ContentRegistry';
-import { isTauriDesktopShell } from './shell/nativeShell';
+import { ContentRegistry, type ContentSelection } from './content/ContentRegistry';
+import { rejectedPackageText } from './gui/screen/mainMenu/modSel/ModProfileDiagnostics';
+import { isNativeShell, isTauriDesktopShell } from './shell/nativeShell';
 import { syncAndroidLauncherIcon } from './shell/androidLauncherIcon';
 
 const optionalDevModuleImporters: Record<string, () => Promise<any>> = {
@@ -150,6 +149,7 @@ export class Application {
     private gpuTier: any;
     private splashScreenUpdateCallback?: SplashScreenUpdateCallback;
     private gui?: Gui;
+    private refreshShellCss?: () => Promise<void>;
     private preferredViewportSize?: {
         width: number;
         height: number;
@@ -197,6 +197,10 @@ export class Application {
             this.config = new Config();
             this.config.load(iniFileInstance);
             console.log('[Application] config.ini loaded and parsed successfully.');
+            // The configuration is exposed so the content registry can see
+            // where a game installation is served from before it has been
+            // mounted.
+            ((window as any).__ra2debug ??= {}).config = this.config;
             console.log('[Application] Config object dump:', this.config);
             console.log('[Application] Verification: Default Locale from config:', this.config.defaultLocale);
             console.log('[Application] Verification: Viewport Width from config:', this.config.viewport.width);
@@ -218,29 +222,19 @@ export class Application {
             this.currentLocale = 'en-US';
             return;
         }
-        let csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
+        const csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
         const csfFileName = Array.isArray(csfFileValue) ? csfFileValue[0] : csfFileValue;
-        console.log(`[Application] Attempting to load CSF file: ${csfFileName}`);
+        this.strings = new Strings();
+        this.currentLocale = currentConfig.defaultLocale;
         try {
-            const csfResponse = await fetch(`/${csfFileName}`);
-            if (!csfResponse.ok) {
-                throw new Error(`Failed to fetch CSF file ${csfFileName}: ${csfResponse.status} ${csfResponse.statusText}`);
+            const csf = await fetchOptionalStartupCsf(csfFileName);
+            if (csf) {
+                this.strings.fromCsf(csf, 'application-fallback', { file: csfFileName });
+                this.currentLocale = csf.getIsoLocale() || this.currentLocale;
             }
-            const arrayBuffer = await csfResponse.arrayBuffer();
-            const dataStream = new DataStream(arrayBuffer, 0, DataStream.LITTLE_ENDIAN);
-            dataStream.dynamicSize = false;
-            const virtualFile = new VirtualFile(dataStream, csfFileName);
-            const csfFileInstance = new CsfFile(virtualFile);
-            this.strings = new Strings();
-            this.strings.fromCsf(csfFileInstance, 'application-fallback', { file: csfFileName });
-            this.currentLocale = csfFileInstance.getIsoLocale() || currentConfig.defaultLocale;
-            console.log(`[Application] CSF file "${csfFileName}" loaded. Detected/Set Locale: ${this.currentLocale}. Loaded ${Object.keys(this.strings.getKeys()).length} keys from CSF.`);
         }
         catch (error) {
-            console.error(`[Application] Failed to load or parse CSF file "${csfFileName}":`, error);
-            console.warn('[Application] Falling back to empty Strings object for CSF part.');
-            this.strings = new Strings();
-            this.currentLocale = currentConfig.defaultLocale;
+            console.warn(`[Application] Optional startup CSF "${csfFileName}" unavailable; using configured locale.`, error);
         }
         const jsonLocaleFile = `res/locale/${this.currentLocale}.json?v=${this.getVersion()}`;
         console.log(`[Application] Attempting to load JSON locale file: ${jsonLocaleFile}`);
@@ -268,71 +262,7 @@ export class Application {
         console.log('[Application] Sample string GUI:LoadingEx ->', this.strings.get('GUI:LoadingEx'));
         console.log('[Application] First 20 keys in Strings:', this.strings.getKeys().slice(0, 20));
     }
-    /**
-     * On the native shell the retail CSF is inside language.mix/langmd.mix,
-     * so it cannot be fetched as /generalmd.csf before GameRes has initialized
-     * the VFS. Merge that CSF now, before Gui is constructed. JSON translations
-     * remain authoritative for keys that the web UI already provides.
-     */
-    private loadGameStringsFromVfs(): void {
-        const vfs = Engine.vfs;
-        if (!vfs || !this.strings) {
-            return;
-        }
-        const profile = Engine.getActiveProfile();
-        const isYuri = Engine.getActiveEngine() === EngineType.YurisRevenge;
-        const candidates: Array<{ fileName: string; layer: StringLayerId }> = [
-            { fileName: 'ra2.csf', layer: 'retail-base' },
-            { fileName: 'general.csf', layer: 'retail-base' },
-            ...(isYuri ? [
-                { fileName: 'ra2md.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'generalmd.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'stringtable00.csf', layer: 'retail-expansion' as StringLayerId },
-                { fileName: 'stringtable01.csf', layer: 'retail-expansion' as StringLayerId },
-            ] : []),
-            ...(profile.stringFileCandidates ?? []).map((fileName) => ({
-                fileName,
-                layer: 'profile' as StringLayerId,
-            })),
-        ];
-        let loadedCsf = false;
-        for (const { fileName, layer } of candidates) {
-            if (!vfs.fileExists(fileName)) {
-                continue;
-            }
-            try {
-                const csf = new CsfFile(vfs.openFile(fileName));
-                const resolution = vfs.explain(fileName);
-                const before = this.strings.getKeys().length;
-                this.strings.fromCsf(csf, layer, {
-                    file: fileName,
-                    archive: resolution.winner?.archive,
-                });
-                const added = this.strings.getKeys().length - before;
-                console.log(`[Application] Merged ${Object.keys(csf.data).length} ${layer} strings from VFS CSF "${fileName}" (${added} new keys).`);
-                loadedCsf = true;
-            }
-            catch (error) {
-                console.warn(`[Application] Failed to parse VFS CSF "${fileName}":`, error);
-            }
-        }
-        // Keep the most visible native labels readable even when a custom
-        // resource set omits its language archive.
-        for (const [key, value] of Object.entries({
-            'GUI:Options': 'Options',
-            'GUI:Optionss': 'Options',
-            'TXT_READY': 'Ready',
-            'TXT_HOLD': 'Hold',
-            'TXT_PRIMARY': 'Primary',
-        })) {
-            if (!this.strings.has(key)) {
-                this.strings.setLayerValue(key, value, 'application-fallback', { file: 'built-in-fallbacks' });
-            }
-        }
-        if (!loadedCsf) {
-            console.warn('[Application] No readable retail CSF found in the VFS; using built-in label fallbacks.');
-        }
-    }
+
     private checkGlobalLibs(): void {
         console.log('[MVP] Skipping Application.checkGlobalLibs().');
     }
@@ -485,9 +415,17 @@ export class Application {
             if (isTauriDesktopShell()) {
                 return this.computeDesktopViewportSize(availableSize);
             }
+            // The menu's fixed 800×600 shell and DOM controls share one
+            // logical surface. A small desktop fullscreen display still
+            // needs the whole surface; scale it down rather than clipping
+            // the right-hand sidebar and bottom controls. In-match sizing
+            // retains its existing independent behavior.
+            const minimum = inGameViewportActive.value
+                ? { width: 2, height: 2 }
+                : Application.MIN_DESKTOP_VIEWPORT;
             return {
-                width: this.normalizeViewportDimension(availableSize.width, 2),
-                height: this.normalizeViewportDimension(availableSize.height, 2),
+                width: this.normalizeViewportDimension(availableSize.width, minimum.width),
+                height: this.normalizeViewportDimension(availableSize.height, minimum.height),
             };
         }
         if (mobileLayout) {
@@ -534,6 +472,15 @@ export class Application {
         this.rootEl.dataset.compactLayout = String(viewport.height <= 640 || viewport.width <= 800);
     }
     private isNativeFullScreen(): boolean {
+        // Native shells (Android WebView and iOS WKWebView) always run in a
+        // fullscreen Activity/ViewController with system bars hidden. Comparing
+        // window.innerWidth to screen.width is fragile on Android: CSS-pixel
+        // rounding or a cutout inset can make innerWidth a few pixels smaller,
+        // which falls through to the non-fullscreen mobile path and produces
+        // letterbox bars. Treat the native shell as fullscreen unconditionally.
+        if (isNativeShell()) {
+            return true;
+        }
         const width = window.innerWidth ?? 0;
         const height = window.innerHeight ?? 0;
         return width >= screen.width && height >= screen.height;
@@ -662,7 +609,7 @@ export class Application {
             location: window.location,
         });
         const profile = contentSelection.profileId;
-        syncAndroidLauncherIcon(contentSelection.baseProfile);
+        syncAndroidLauncherIcon(contentSelection.profileId);
         const modName = contentSelection.kind === 'mod' ? contentSelection.modId : undefined;
         Engine.setActiveEngine(profile === "ra2" ? EngineType.RedAlert2 : EngineType.YurisRevenge);
         let gameResConfig = this.loadGameResConfig(this.localPrefs);
@@ -670,9 +617,9 @@ export class Application {
             // Tauri serves the frontend from a custom WebView origin. Keep
             // bundled application resources root-relative so they cannot be
             // resolved below a route or the shell's current document path.
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile);
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile, contentSelection.packageProfile?.extensions);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
-            this.loadGameStringsFromVfs();
+            this.refreshShellCss = () => gameRes.refreshShellCss();
             try {
                 const vfsAny: any = (Engine as any).vfs;
                 const debugRoot = ((window as any).__ra2debug ??= {});
@@ -721,7 +668,7 @@ export class Application {
                 : undefined;
             ImageContext.vfs = Engine.vfs;
             try {
-                Engine.loadRules();
+                await Engine.prepareShellRules();
             }
             catch (err) {
                 console.error('[Application] Engine.loadRules() failed:', err);
@@ -740,7 +687,10 @@ export class Application {
             }
             this.sentry?.configureScope((scope: any) => {
                 scope.setTag('content', contentSelection.id);
-                scope.setExtra('contentSelection', contentSelection);
+                // Rejected package identity/reason is local recovery information,
+                // not an additional telemetry field.
+                scope.setExtra('contentSelection', { id: contentSelection.id, kind: contentSelection.kind,
+                    profileId: contentSelection.profileId, modId: contentSelection.modId });
                 scope.setTag('mod', modName || '<none>');
                 scope.setExtra('mod', modName || '<none>');
                 let modHash: string | number = 'unknown';
@@ -756,7 +706,7 @@ export class Application {
             await this.handleGameResLoadError(e as Error, this.strings, true);
             return;
         }
-        this.initRouting();
+        this.initRouting(contentSelection.rejectedPackage);
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback(null);
         }
@@ -785,7 +735,7 @@ export class Application {
             rootElement: this.rootEl ?? undefined,
         };
     }
-    private initRouting(): void {
+    private initRouting(rejectedPackage?: ContentSelection["rejectedPackage"]): void {
         let currentHandler: any = null;
         this.routing.addRoute("*", async () => {
             if (currentHandler && currentHandler.destroy) {
@@ -797,9 +747,15 @@ export class Application {
         this.routing.addRoute("/", async () => {
             console.log('[Application] Initializing main page');
             this.applyRootLayout(this.viewport.value);
-            this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
+            this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen, this.refreshShellCss);
             await this.gui.init();
             currentHandler = this;
+            if (rejectedPackage) {
+                const notice = rejectedPackageText(this.strings, rejectedPackage);
+                rejectedPackage = undefined; // Show once, not on every return to Home.
+                void this.gui.getMessageBoxApi().alert(notice, this.strings.get("GUI:OK"))
+                    .catch(error => console.warn("Could not display mod profile notice", error));
+            }
         });
         this.routing.addRoute("/vxltest", async () => {
             if (!Engine.vfs) {

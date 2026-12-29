@@ -11,6 +11,7 @@ export class PowerTrait {
             !this.isCapturablePower(entity, entity.owner)) {
             entity.owner.powerTrait?.updateFrom(entity, "add", timestamp);
         }
+        this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyUnspawn.onUnspawn](entity: any, timestamp: number): void {
         if (entity.isTechno() &&
@@ -19,6 +20,7 @@ export class PowerTrait {
             !this.isCapturablePower(entity, entity.owner)) {
             entity.owner.powerTrait?.updateFrom(entity, "remove", timestamp);
         }
+        this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyHealthChange.onChange](entity: any, timestamp: number): void {
         if (entity.isTechno() &&
@@ -37,6 +39,8 @@ export class PowerTrait {
                 entity.owner.powerTrait?.updateFrom(entity, "add", timestamp);
             }
         }
+        this.refreshEnhancerHouse(entity, oldOwner, timestamp);
+        this.refreshEnhancerHouse(entity, entity.owner, timestamp);
     }
     [NotifyWarpChange.onChange](entity: any, timestamp: number, isWarping: boolean): void {
         if (entity.rules.power && !this.isCapturablePower(entity, entity.owner)) {
@@ -47,6 +51,14 @@ export class PowerTrait {
         for (const combatant of game.getCombatants()) {
             combatant.powerTrait.refreshEmpState(game);
             combatant.powerTrait.updateBlackout(game);
+        }
+    }
+    /** The enhancer itself can have zero Power, so the normal ledger delta
+     * can be absent. Publish corrected house totals before other observers
+     * receive the building spawn, unspawn or owner-change notification. */
+    private refreshEnhancerHouse(entity: any, owner: any, game: any): void {
+        if (entity.rules?.phobosPowerPlantEnhancer && game?.rules?.phobosEdition === "0.4.0.2") {
+            owner?.powerTrait?.refreshEmpState(game);
         }
     }
     private isCapturablePower(entity: any, owner: any): boolean {

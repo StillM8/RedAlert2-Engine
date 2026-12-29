@@ -1,3 +1,4 @@
+import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { LobbyForm } from '@/gui/screen/mainMenu/lobby/component/LobbyForm';
 import { LobbyType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { MainMenuScreenType } from '../../ScreenType';
@@ -30,6 +31,7 @@ interface GameModes {
 interface MapListEntry {
     fileName: string;
     maxSlots: number;
+    official?: boolean;
     getFullMapTitle(strings: any): string;
 }
 
@@ -149,6 +151,9 @@ export class SkirmishScreen extends MainMenuScreen {
             await controller.initialize();
         }
         catch (error) {
+            // The reason belongs in the log: the message the player sees is a
+            // generic string, and the cause is what has to be fixed.
+            console.error('[SkirmishScreen] The game could not be created:', error);
             this.handleError(
                 error,
                 (error as any)?.name === 'DownloadError'
@@ -308,6 +313,12 @@ export class SkirmishScreen extends MainMenuScreen {
         debugRoot.skirmishLobby = {
             gameOpts: snapshot?.gameOpts,
             slotsInfo: snapshot?.slotsInfo,
+            maps: this.mapList.getAll().map((map) => ({
+                mapName: map.fileName,
+                mapTitle: map.getFullMapTitle(this.strings),
+                maxSlots: map.maxSlots,
+                official: Boolean(map.official),
+            })),
             formModel: formProps
                 ? {
                     playerSlots: JSON.parse(JSON.stringify(formProps.playerSlots ?? [])),
@@ -321,6 +332,10 @@ export class SkirmishScreen extends MainMenuScreen {
                     unitCount: formProps.unitCount,
                 }
                 : undefined,
+            configureAiCount: isE2eQualificationEnabled() ? (count: number) => {
+                this.requirePregameController().configureDebugAiCount(count);
+                this.syncDebugState();
+            } : undefined,
             startGame: () => this.handleStartGame(),
         };
     }

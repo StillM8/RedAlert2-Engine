@@ -4,22 +4,53 @@ import { HtmlReactElement } from '../HtmlReactElement';
 import { Dialog, type DialogProps } from './Dialog';
 import { GameResForm, type GameResFormProps } from './GameResForm';
 import { FileSystemUtil } from '../../engine/gameRes/FileSystemUtil';
+import { persistContentSelection } from '../../content/ContentRegistry';
 import { canPickGameDirectoryFromShell, getPlatformContentProvider, pickGameDirectoryFromShell } from '../../shell/nativeShell';
+import type { NativeGameResourceProgress } from '../../shell/nativeShell';
 import type { ContentImportSource } from '../../content/PlatformContentProvider';
-import type { Viewport } from '../Viewport';
 import type { Strings } from '../../data/Strings';
 interface FsAccessLibraryShim {
     polyfillDataTransferItem: () => Promise<void>;
     showDirectoryPicker: (options?: any) => Promise<FileSystemDirectoryHandle>;
 }
+
+function nativeGameImportProgressText(strings: Strings, progress: NativeGameResourceProgress): string {
+    if (progress.phase === 'scanning') {
+        return strings.get('ts:gameres_import_scanning');
+    }
+    const copiedMiB = progress.copiedBytes / 1048576;
+    if (progress.totalBytes > 0) {
+        return strings.get(
+            'ts:gameres_import_progress',
+            copiedMiB,
+            progress.totalBytes / 1048576,
+            progress.copiedFiles,
+            progress.totalFiles,
+        );
+    }
+    return strings.get('ts:gameres_import_progress_unknown', copiedMiB, progress.copiedFiles);
+}
+
+function createNativeGameImportOverlay(parent: HTMLElement): { setText: (text: string) => void; remove: () => void } {
+    const element = document.createElement('div');
+    element.setAttribute('role', 'status');
+    element.setAttribute('aria-live', 'polite');
+    element.style.cssText =
+        'position:fixed;inset:0;background:rgba(0,0,0,.88);color:#fff;display:flex;' +
+        'align-items:center;justify-content:center;z-index:99999;padding:24px;' +
+        'font:16px sans-serif;text-align:center;';
+    parent.appendChild(element);
+    return {
+        setText: (text) => { element.textContent = text; },
+        remove: () => element.remove(),
+    };
+}
 export type GameResSourceSelection = FileSystemDirectoryHandle | FileSystemFileHandle | ContentImportSource | URL | undefined;
 export class GameResBoxApi {
-    private viewport: Viewport;
     private strings: Strings;
     private rootEl: HTMLElement;
     private fsAccessLib: FsAccessLibraryShim;
-    constructor(viewport: Viewport, strings: Strings, rootEl: HTMLElement, fsAccessLib: FsAccessLibraryShim) {
-        this.viewport = viewport;
+    constructor(strings: Strings, rootEl: HTMLElement, fsAccessLib: FsAccessLibraryShim) {
         this.strings = strings;
         this.rootEl = rootEl;
         this.fsAccessLib = fsAccessLib;
@@ -28,6 +59,13 @@ export class GameResBoxApi {
         console.log('[GameResBoxApi] promptForGameRes called with:', { defaultArchiveUrl, closable });
         await this.fsAccessLib.polyfillDataTransferItem();
         return new Promise<GameResSourceSelection>((resolve) => {
+            // This is a file chooser, not a game surface. A native modal stays in
+            // unscaled viewport coordinates even when its game-root ancestor
+            // is resized, rotated, or transformed for emulated resolution.
+            const modal = document.createElement('dialog');
+            modal.className = 'game-res-viewport';
+            modal.setAttribute('aria-label', this.strings.get('ts:gameres_locate_title'));
+            modal.addEventListener('cancel', (event) => event.preventDefault());
             let dialogElement: HtmlReactElement<DialogProps> | undefined;
             const handleResolve = (selection: GameResSourceSelection) => {
                 console.log('[GameResBoxApi] Resolving with selection:', selection);
@@ -58,8 +96,12 @@ export class GameResBoxApi {
                     onBrowseFolder: async () => {
                         console.log('[GameResBoxApi] onBrowseFolder called');
                         if (canPickGameDirectoryFromShell()) {
+                            let importOverlay: ReturnType<typeof createNativeGameImportOverlay> | undefined;
                             try {
-                                const imported = await pickGameDirectoryFromShell();
+                                const imported = await pickGameDirectoryFromShell((progress) => {
+                                    importOverlay ??= createNativeGameImportOverlay(modal);
+                                    importOverlay.setText(nativeGameImportProgressText(this.strings, progress));
+                                });
                                 if (imported) {
                                     // The native importer has committed the
                                     // files and the shell will expose them to
@@ -69,12 +111,19 @@ export class GameResBoxApi {
                                     // successful import as a CDN selection and
                                     // issue a spurious archive request before
                                     // the reload takes over.
+                                    // Clear the previous route so that the new
+                                    // installation's RA2/YR/MO profile can be
+                                    // detected from its imported files.
+                                    persistContentSelection(undefined);
                                     window.location.reload();
                                 }
                             }
                             catch (e) {
                                 console.error("Error importing native game folder:", e);
                                 alert((e as Error).message || "Could not import the selected game folder.");
+                            }
+                            finally {
+                                importOverlay?.remove();
                             }
                             return;
                         }
@@ -94,7 +143,7 @@ export class GameResBoxApi {
                         }
                         try {
                             const handle = await this.fsAccessLib.showDirectoryPicker({ _preferPolyfill: true });
-                            handleResolve(handle);
+                            if (handle) handleResolve(handle);
                         }
                         catch (e) {
                             console.error("Error browsing folder:", e);
@@ -104,7 +153,9 @@ export class GameResBoxApi {
                         console.log('[GameResBoxApi] onBrowseArchive called');
                         try {
                             const handle = await FileSystemUtil.showArchivePicker(this.fsAccessLib as any);
-                            handleResolve(handle as FileSystemFileHandle);
+                            // An OS picker cancellation is not the explicit
+                            // Close/optional-CDN action. Keep the draft intact.
+                            if (handle) handleResolve(handle);
                         }
                         catch (e) {
                             console.error("Error browsing archive:", e);
@@ -119,7 +170,7 @@ export class GameResBoxApi {
                         handleResolve(undefined);
                     },
                 } as GameResFormProps),
-                viewport: this.viewport.value,
+                viewport: { x: 0, y: 0, width: '100%', height: '100%' },
                 zIndex: 101,
             };
             console.log('[GameResBoxApi] Creating dialog element with props:', dialogProps);
@@ -127,23 +178,22 @@ export class GameResBoxApi {
             const cleanup = () => {
                 console.log('[GameResBoxApi] Cleanup called');
                 if (dialogElement) {
-                    const element = dialogElement.getElement();
-                    if (element && this.rootEl.contains(element)) {
-                        this.rootEl.removeChild(element);
-                    }
                     dialogElement.unrender();
                     dialogElement = undefined;
                 }
+                if (modal.open) modal.close();
+                modal.remove();
             };
             if (dialogElement) {
                 console.log('[GameResBoxApi] Rendering dialog element');
-                const viewportValue = this.viewport.value;
-                dialogElement.setSize(viewportValue.width, viewportValue.height);
+                dialogElement.setSize('100%', '100%');
                 dialogElement.render();
                 const elementToAppend = dialogElement.getElement();
                 if (elementToAppend) {
                     console.log('[GameResBoxApi] Appending dialog element to root:', elementToAppend);
-                    this.rootEl.appendChild(elementToAppend);
+                    modal.appendChild(elementToAppend);
+                    this.rootEl.appendChild(modal);
+                    modal.showModal();
                 }
                 else {
                     console.error("GameResBoxApi: Dialog element not created for appending.");

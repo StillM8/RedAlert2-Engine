@@ -1,3 +1,7 @@
+import {allowsNpatchControllerBoarding} from "@/extensions/npatch/ControllerBoarding";
+import {PLAYER_BOARDING_TASK,supportsPlayerGroundBoarding,supportedPlayerBoardingInside,validatePlayerBoardingParent} from "./PlayerGroundTransportCheckpoint";
+import {registerTaskStateFactory,captureTaskCell,type TaskStateContext} from "./TaskStateRegistry";
+import {TaskStatus} from "./system/TaskStatus";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { MoveOutsideTask } from "@/game/gameobject/task/move/MoveOutsideTask";
 import { MoveInsideTask } from "@/game/gameobject/task/move/MoveInsideTask";
@@ -27,11 +31,47 @@ export class EnterTransportTask extends Task {
     private initialTargetTile: any;
     private state: EnterTransportState;
     private queueingNode?: QueueingNode;
-    constructor(game: any, target: any) {
+    private checkpointActor?:any;
+    private wasFirstAtEntry=false;
+    constructor(game: any, target: any,private readonly playerOrder=false) {
         super();
         this.game = game;
         this.target = target;
         this.preventOpportunityFire = false;
+    }
+    static forPlayerOrder(game:any,target:any):EnterTransportTask{
+        return new EnterTransportTask(game,target,true);
+    }
+    /** An explicit isolated first rider already queued at a stationary
+     * conventional ground vehicle, before the actual MoveInsideTask finishes. */
+    capturePlayerGroundBoardingCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.checkpointActor,host=this.target;
+        if(!this.playerOrder||!this.wasFirstAtEntry||this.status!==TaskStatus.Running||this.state!==EnterTransportState.MoveToTransport||
+            !this.movePerformed||this.queueingNode!==undefined||this.initialTargetTile!==host.tile||
+            !actor?.unitOrderTrait?.isIsolatedTask?.(this)||!supportsPlayerGroundBoarding(this.game,actor,host)||
+            this.children.length!==1||this.children[0].constructor!==MoveInsideTask)return undefined;
+        const base=super.getDeterministicState(),child=(this.children[0] as MoveInsideTask).capturePlayerGroundBoardingInside(actor,host);
+        if(!supportedPlayerBoardingInside(child,actor,host))return undefined;
+        return {...base,type:PLAYER_BOARDING_TASK,version:1,actor:actor.id,host:host.id,
+            initialTargetTile:captureTaskCell(this.initialTargetTile),children:[child]};
+    }
+    getDeterministicState():Record<string,unknown>{
+        return this.capturePlayerGroundBoardingCheckpoint()??super.getDeterministicState();
+    }
+    static fromPlayerGroundBoarding(payload:any,context:TaskStateContext):EnterTransportTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor)
+            throw Error("Invalid player ground boarding actor or host");
+        validatePlayerBoardingParent(payload,context,actor,host);
+        const task=EnterTransportTask.forPlayerOrder(context.game,host);
+        task.checkpointActor=actor;
+        task.wasFirstAtEntry=true;
+        task.initialTargetTile=host.tile;
+        task.state=EnterTransportState.MoveToTransport;
+        task.movePerformed=true;
+        // No onStart, duplicate queue push, retarget, or random draw. The
+        // registry restores the independent actual MoveInsideTask child.
+        return task;
     }
     isAllowed(unit: any): boolean {
         return (!this.target.isDestroyed &&
@@ -43,9 +83,11 @@ export class EnterTransportTask extends Task {
             this.target.moveTrait.moveState === MoveState.Idle &&
             !this.target.warpedOutTrait.isActive() &&
             !unit.mindControllableTrait?.isActive() &&
-            !unit.mindControllerTrait?.isActive());
+            (!unit.mindControllerTrait?.isActive() ||
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, unit, this.target)));
     }
     onStart(unit: any): void {
+        if(this.playerOrder)this.checkpointActor=unit;
         if (!this.target.transportTrait) {
             throw new Error(`Unit ${this.target.name} is not a valid transport`);
         }
@@ -54,6 +96,7 @@ export class EnterTransportTask extends Task {
             this.state = EnterTransportState.MoveToQueueingTile;
         }
         else {
+            this.wasFirstAtEntry = this.playerOrder;
             this.state = EnterTransportState.MoveToTransport;
         }
     }
@@ -63,7 +106,10 @@ export class EnterTransportTask extends Task {
         }
     }
     onTick(unit: any): boolean {
-        if ((this.isCancelling() && this.state !== EnterTransportState.EnterTransport) ||
+        // A destroyed carrier cannot service its queue, even when it never
+        // moved. In particular, a non-first rider must not wait forever.
+        if (this.target.isDestroyed ||
+            (this.isCancelling() && this.state !== EnterTransportState.EnterTransport) ||
             this.state === EnterTransportState.ClearTransport ||
             unit.moveTrait.isDisabled()) {
             return true;
@@ -140,7 +186,7 @@ export class EnterTransportTask extends Task {
                 this.state = EnterTransportState.ClearTransport;
                 return false;
             }
-            this.game.limboObject(unit, {
+            const board = () => this.game.limboObject(unit, {
                 selected: false,
                 controlGroup: this.game
                     .getUnitSelection()
@@ -148,6 +194,12 @@ export class EnterTransportTask extends Task {
                     .getControlGroupNumber(),
                 inTransport: true
             });
+            // #169 retains the actual acquired link while this infantry is
+            // held. Suppress only the unspawn caused by this validated entry.
+            if (unit.mindControllerTrait?.isActive() &&
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, unit, this.target)) {
+                unit.mindControllerTrait.withPreservedNpatchBoarding(board);
+            } else board();
             this.game.events.dispatch(new EnterTransportEvent(this.target));
             this.game.events.dispatch(new EnterObjectEvent(this.target, unit));
             this.target.transportTrait.units.push(unit);
@@ -162,3 +214,5 @@ export class EnterTransportTask extends Task {
         };
     }
 }
+
+registerTaskStateFactory(PLAYER_BOARDING_TASK,EnterTransportTask.fromPlayerGroundBoarding);

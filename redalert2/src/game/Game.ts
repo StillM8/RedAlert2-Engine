@@ -1,6 +1,11 @@
+import { indexTagsById } from "@/data/map/tag/TagIdIndex";
+import type {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
 import { ConstructionWorker } from "./ConstructionWorker";
-import { GameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
+import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
+import type { CampaignSession } from "./gameopts/GameOpts";
+import { isOfflineSoloCampaignReplayOpts } from "./gameopts/CampaignReplayOpts";
 import { ObjectType } from "../engine/type/ObjectType";
+import { TiberiumType } from "@/engine/type/TiberiumType";
 import { EventDispatcher } from "../util/event";
 import { OreSpread } from "./map/OreSpread";
 import { Infantry } from "./gameobject/Infantry";
@@ -23,9 +28,15 @@ import { NotifySpawn } from "./trait/interface/NotifySpawn";
 import { NotifyUnspawn } from "./trait/interface/NotifyUnspawn";
 import { NotifyOwnerChange } from "./trait/interface/NotifyOwnerChange";
 import { ObjectOwnerChangeEvent } from "./event/ObjectOwnerChangeEvent";
+import { ObjectDiscoveredEvent } from "./event/ObjectDiscoveredEvent";
+import { ObjectSelectedEvent } from "./event/ObjectSelectedEvent";
 import { ObjectUnspawnEvent } from "./event/ObjectUnspawnEvent";
 import { NotifyTargetDestroy } from "./trait/interface/NotifyTargetDestroy";
-import { createAresKillAttribution, resolveAresVeterancyRecipients } from "@/extensions/ares/AresVeterancy";
+import { createKillAttribution, resolveKillRecipients } from "./KillExperience";
+import {
+    resolveAresAcademyBonus,
+} from "@/game/gameobject/trait/AresBuildingTrait";
+import type { AresAcademyRules } from "@/extensions/ares/AresBuildingExtensions";
 import { VeteranLevel } from "./gameobject/unit/VeteranLevel";
 import { ObjectSpawnEvent } from "./event/ObjectSpawnEvent";
 import { OverlayTibType } from "../engine/type/OverlayTibType";
@@ -33,6 +44,8 @@ import { OreOverlayTypes } from "./map/OreOverlayTypes";
 import { Weapon } from "./Weapon";
 import { GameSpeed } from "./GameSpeed";
 import { DeathType } from "./gameobject/common/DeathType";
+import { CollisionType } from "./gameobject/unit/CollisionType";
+import { ZoneType } from "./gameobject/unit/ZoneType";
 import { BridgeHeadType } from "./map/Bridges";
 import { SuperWeapon } from "./SuperWeapon";
 import { AllianceChangeEvent, AllianceEventType } from "./event/AllianceChangeEvent";
@@ -41,19 +54,66 @@ import { OBS_COUNTRY_ID } from "./gameopts/constants";
 import { getZoneType } from "./gameobject/unit/ZoneType";
 import { Prng } from "./Prng";
 import { TriggerManager } from "./trigger/TriggerManager";
+import { authoredCampaignHouseMatches, multiplayerStartHouseIndex, resolveMultiplayerStartHouse } from "./trigger/HouseReference";
+import { TeamRuntime } from "./trigger/TeamRuntime";
+import { AresSecretLabService } from "@/extensions/ares/AresSecretLabRuntime";
+import { BuildingCaptureEvent } from "@/game/event/BuildingCaptureEvent";
 import { CountdownTimer } from "./CountdownTimer";
 import { WeaponType } from "./WeaponType";
 import { Warhead } from "./Warhead";
+import { AresParticleDamageRuntime, AresParticleRuntime, type AresRuntimeParticle } from "@/extensions/ares/AresParticleRuntime";
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
-import { awardAresBounty } from "@/extensions/ares/AresBounty";
+import { AresBountyAwardEvent } from "./event/AresBountyAwardEvent";
+import { AresSilosNeededEvent } from "./event/AresSilosNeededEvent";
+import { applyAresBountyAward, resolveAresBountyAward } from "@/extensions/ares/AresBounty";
+import { EventType } from "./event/EventType";
+import { Coords } from "./Coords";
+import { parseAresAnimationDamage } from "@/extensions/ares/AresAnimationDamage";
+import {
+    AresAnimationDamageRuntime,
+    type AresAnimationDamageDelivery,
+} from "@/extensions/ares/AresAnimationDamageRuntime";
+import { AresLaserFenceRuntime } from "@/extensions/ares/AresLaserFences";
+import { AresMakeInfantryService } from "@/extensions/ares/AresMakeInfantry";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
     Ended = 2
 }
+export type CampaignOutcomeKind = "win" | "lose" | "force-end";
+export interface CampaignGameResult {
+    outcome: CampaignOutcomeKind;
+    victory: boolean;
+    scripted: boolean;
+    house?: any;
+    houseName?: string;
+    nextScenario?: string;
+    altNextScenario?: string;
+    endOfGame: boolean;
+    skipScore: boolean;
+}
+type PendingCampaignOutcome = {
+    kind: CampaignOutcomeKind;
+    house?: any;
+};
+/**
+ * How often the Antares `Message.SilosNeeded` message may repeat, in ticks.
+ *
+ * Antares plays the message "every now and then"; the retail damage delay is
+ * a minute, so the message repeats roughly that often.
+ */
+const ARES_SILOS_NEEDED_INTERVAL_TICKS = 60 * 60;
+
 export class Game {
     public updatableObjects = new Set<any>();
+    /**
+     * Reused snapshot for update traversal.  Updating an object may spawn or
+     * remove other objects, so iterating the Set directly would change the
+     * established one-tick mutation semantics.  Reusing the backing array
+     * preserves the snapshot while avoiding one O(N) allocation per turn.
+     */
+    private readonly updatableObjectsSnapshot: any[] = [];
     public constructionWorkers = new Map<any, ConstructionWorker>();
     public currentTick = 0;
     public currentTime = 0;
@@ -61,6 +121,23 @@ export class Game {
     public _onEnd = new EventDispatcher<Game, void>();
     public afterTickCallbacks: Array<() => void> = [];
     public events = new GameEventBus();
+    /**
+     * The tick at which each house was last told about its missing Silo.
+     * Antares plays the message "every now and then", so it is throttled
+     * instead of repeating on every tick.
+     */
+    private readonly aresSilosNeededNotifiedAt = new Map<any, number>();
+    public readonly aresMakeInfantryService: AresMakeInfantryService;
+    private readonly aresAnimationDamageRuntime = new AresAnimationDamageRuntime({
+        getPlayerIndex: (player: any) => {
+            const players = this.playerList?.getAll?.() ?? [];
+            const index = players.indexOf(player);
+            return index === -1 ? undefined : index;
+        },
+    });
+    public readonly aresLaserFenceRuntime: AresLaserFenceRuntime;
+    public readonly aresParticleRuntime: AresParticleRuntime;
+    public readonly aresParticleDamageRuntime: AresParticleDamageRuntime;
     public traits = new Traits();
     public debugText = new BoxedVar("");
     public world: any;
@@ -82,13 +159,130 @@ export class Game {
     public objectFactory: any;
     public botManager: any;
     public triggers = new TriggerManager();
+    public readonly teamRuntime = new TeamRuntime(this);
+    /** Ares SecretLab payout runtime; rolls from the shared PRNG. */
+    public aresSecretLabService = new AresSecretLabService(this);
     public localPlayer: any;
+    private campaignSelectionSink?: (unitId: number) => void;
     public mapShroudTrait: any;
     public crateGeneratorTrait: any;
     public status: GameStatus;
     public lastGameEndCheck: number | undefined;
+    public campaignMode: boolean = false;
+    /** Explicit solo simulation boundary; authored campaign maps can also
+     * be launched through multiplayer and must retain their old contract. */
+    public soloCampaignSelection = false;
+    public phobosCampaignRedeploy?: PhobosCampaignRedeployState;
+    public campaignSession?: CampaignSession;
+    public campaignOutcome?: CampaignGameResult;
+    public campaignResult?: CampaignGameResult;
+    public pendingCampaignOutcome?: PendingCampaignOutcome;
+    public triggerOutcome: any;
+    public nextScenario: string = "";
+    public altNextScenario: string = "";
+    public endOfGame: boolean = false;
+    public skipScore: boolean = false;
+    public oneTimeOnly: boolean = false;
+    public ignoreGlobalAITriggers: boolean = false;
+    public fixedAlliance: boolean = false;
+    private triggersInitialized: boolean = false;
     public sellTrait: any;
     public stalemateDetectTrait: any;
+    spawnAresDamageParticle(typeId: string, position?: readonly [number, number, number], source?: any): number {
+        const type = this.rules?.aresParticleTypeRules?.get?.(String(typeId).toLocaleLowerCase("en-US"));
+        if (!type) throw new Error(`Unknown Ares particle type: ${typeId}`);
+        const id = this.aresParticleRuntime.spawn(type, { position });
+        this.aresParticleDamageRuntime.attach(id, { source, sourcePlayer: source?.owner, warheadName: type.warhead });
+        return id;
+    }
+
+    /**
+     * Convert a house's stored tiberium into credits.
+     *
+     * Antares `Refinery.UseStorage=yes` sends harvested tiberium to storage
+     * instead of straight to the bank, where a Silo converts it over time.
+     * The conversion rate follows the general rules' silo settings.
+     */
+    private updatePlayerTiberiumStorage(player: any): void {
+        if (!player?.tiberiumStorage || player.tiberiumStorage <= 0) {
+            return;
+        }
+        const silos = [...(player.buildings ?? [])].filter((building: any) =>
+            building?.rules?.silos === true &&
+            !building.isDestroyed &&
+            (building.poweredTrait === undefined || !building.poweredTrait.isDisabled?.()));
+        if (silos.length === 0) {
+            // Antares `Message.SilosNeeded`: a house with tiberium in storage
+            // but no Silo to convert it is told about the missing Silo.
+            this.notifyAresSilosNeeded(player);
+            return;
+        }
+        const general = this.rules.general;
+        const rate = Number(general.siloConversionRate ?? 0);
+        if (!Number.isFinite(rate) || rate <= 0) {
+            return;
+        }
+        // One silo converts a fixed amount per tick; more silos convert
+        // faster, exactly like the retail rules.
+        const converted = Math.min(
+            player.tiberiumStorage,
+            rate * silos.length * (this.speed?.value > 0 ? this.speed.value : 1),
+        );
+        if (converted <= 0) {
+            return;
+        }
+        player.tiberiumStorage -= converted;
+        const value = converted * this.rules.getTiberium(TiberiumType.Ore).value;
+        player.credits += Math.trunc(value);
+    }
+
+    /**
+     * Antares `Message.SilosNeeded`.
+     *
+     * The message is only shown once per house per interval, because
+     * Antares plays it "every now and then" rather than on every tick.
+     */
+    private notifyAresSilosNeeded(player: any): void {
+        const message = this.rules.general?.messageSilosNeeded;
+        if (!message || !player) return;
+        const now = this.currentTick;
+        const last = this.aresSilosNeededNotifiedAt.get(player);
+        if (last !== undefined && now - last < ARES_SILOS_NEEDED_INTERVAL_TICKS) {
+            return;
+        }
+        this.aresSilosNeededNotifiedAt.set(player, now);
+        this.events.dispatch(new AresSilosNeededEvent(player, message));
+    }
+
+    private updateAresParticleDamage(): void {
+        this.aresParticleDamageRuntime.tick({
+            damageContext: this,
+            currentFrame: this.currentTick,
+            targetsForParticle: (particle: AresRuntimeParticle, cloud: any) => {
+                const sourcePosition = particle.position;
+                if (!sourcePosition) return [];
+                const [x, y, z] = sourcePosition;
+                return (this.world?.getAllObjects?.() ?? []).flatMap((target: any) => {
+                    if (!target?.isSpawned || target.isDestroyed || !target.position?.worldPosition) return [];
+                    const point = target.position.worldPosition;
+                    const distance = Math.hypot(point.x - x, point.y - y, point.z - z) / Coords.LEPTONS_PER_TILE;
+                    let warhead: Warhead | undefined;
+                    if (particle.state.particleType.warhead) {
+                        try { warhead = new Warhead(this.rules.getWarhead(particle.state.particleType.warhead)); }
+                        catch { warhead = undefined; }
+                    }
+                    const canDamage = !!warhead && warhead.canDamage(target, target.tile, target.zone ?? ZoneType.Ground) && warhead.canAffectTarget(target, cloud?.sourcePlayer, this as any);
+                    return [{ target, distance, canDamage }];
+                });
+            },
+            resolveWarhead: (name: string | undefined) => {
+                if (!name) return undefined;
+                try { return new Warhead(this.rules.getWarhead(name)); }
+                catch { return undefined; }
+            },
+        });
+    }
+
     get onEnd() {
         return this._onEnd.asEvent();
     }
@@ -111,16 +305,181 @@ export class Game {
         this.nextObjectId = nextObjectId;
         this.objectFactory = objectFactory;
         this.botManager = botManager;
+        this.campaignMode = isCampaignGameOpts(gameOpts);
+        this.campaignSession = getCampaignSession(gameOpts);
+        this.aresParticleRuntime = new AresParticleRuntime(this.rules?.aresParticleTypeRules ?? new Map());
+        this.aresParticleDamageRuntime = new AresParticleDamageRuntime(this.aresParticleRuntime);
+        this.aresLaserFenceRuntime = new AresLaserFenceRuntime();
+        this.aresLaserFenceRuntime.attach(this);
+        this.aresMakeInfantryService = new AresMakeInfantryService(this);
+        this.events.subscribe(EventType.BuildingCapture, (event: any) => {
+            this.handleAresSecretLabCapture(event?.target);
+        });
+        this.events.subscribe(EventType.ObjectDestroy, (event: any) => {
+            const occupant=event?.target;
+            if(occupant?.limboData?.tunnelType!==undefined){
+                occupant.owner?.aresTunnelNetworksTrait?.forgetDestroyedOccupant(occupant);
+            }
+        });
+        this.unitSelection?.setEventSink?.((unit) => {
+            if (this.campaignMode && this.soloCampaignSelection && this.campaignSelectionSink) {
+                if (this.canDispatchObjectSelected(unit)) this.campaignSelectionSink(unit.id);
+            }
+            else this.dispatchObjectSelected(unit);
+        });
+        this.events.subscribe(EventType.TriggerAnim, (event: any) => {
+            this.aresMakeInfantryService.handleTriggerAnimation(event);
+            this.registerAresAnimationDamage(event);
+        });
+        this.events.subscribe(EventType.WarheadDetonate, (event: any) => {
+            this.registerAresAnimationDamage({
+                name: event.explodeAnim,
+                tile: event.centerTile,
+                position: event.position,
+                elevation: event.elevation,
+                zone: event.zone,
+                sourcePlayer: event.sourcePlayer,
+                sourceObject: event.sourceObject,
+            });
+        });
     }
     addPlayer(player: any) {
         this.playerList.addPlayer(player);
         this.constructionWorkers.set(player, this.createConstructionWorker(player));
+    }
+    configureCampaign(mapFile: any, session?: CampaignSession, campaignMode: boolean = this.campaignMode): void {
+        this.campaignMode = Boolean(campaignMode || mapFile?.isCampaign || isCampaignGameOpts(this.gameOpts));
+        this.campaignSession = {
+            ...(this.campaignSession ?? {}),
+            ...(session ?? {}),
+        };
+        const mapNextScenario = String(mapFile?.nextScenario ?? "").trim();
+        const mapAltNextScenario = String(mapFile?.altNextScenario ?? "").trim();
+        this.nextScenario = mapNextScenario || String(this.campaignSession?.nextScenario ?? "");
+        this.altNextScenario = mapAltNextScenario || String(this.campaignSession?.altNextScenario ?? "");
+        this.endOfGame = Boolean(mapFile?.endOfGame || this.campaignSession?.endOfGame);
+        this.skipScore = Boolean(mapFile?.skipScore || this.campaignSession?.skipScore);
+        this.oneTimeOnly = Boolean(mapFile?.oneTimeOnly || this.campaignSession?.oneTimeOnly);
+        this.ignoreGlobalAITriggers = Boolean(mapFile?.ignoreGlobalAITriggers || this.campaignSession?.ignoreGlobalAITriggers);
+        this.fixedAlliance = Boolean(mapFile?.specialFlags?.fixedAlliance || this.campaignSession?.fixedAlliance);
+        this.alliances?.setFixedAlliance(this.fixedAlliance);
+    }
+    /**
+     * Preserve the old engine-only global payout only when explicitly opted
+     * into. A documented Secret Lab uses its building's production plan trait,
+     * never a free cash/unit grant.
+     */
+    handleAresSecretLabCapture(building: any): void {
+        const rules = this.rules?.general?.secretLabRules;
+        if (!this.rules?.general?.legacySecretLabPayouts || !rules || !building || building.isDestroyed || building.aresSecretLabPlanTrait) {
+            return;
+        }
+        if (building.rules?.secretLab !== true) {
+            return;
+        }
+        if (!rules.generateOnCapture) {
+            return;
+        }
+        if (!this.aresSecretLabService.isEligible(rules, building, building.owner)) {
+            return;
+        }
+        this.aresSecretLabService.grant(rules, building, building.owner);
+    }
+    getPlayerByHouseName(name: string): any {
+        const exact = authoredCampaignHouseMatches(this, name);
+        if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+        const normalized = this.normalizeOwnerIdentity(name);
+        return this.playerList.getAll().find((player: any) =>
+            this.normalizeOwnerIdentity(player.houseName) === normalized ||
+            this.normalizeOwnerIdentity(player.mapHouse?.name) === normalized ||
+            this.normalizeOwnerIdentity(player.mapHouse?.sectionName) === normalized ||
+            this.normalizeOwnerIdentity(player.name) === normalized);
+    }
+    resolveMapOwner(owner: any): any {
+        if (owner && typeof owner === "object") {
+            return owner.playerListIndex !== undefined || owner.isCombatant || owner.isNeutral || owner.isObserver
+                ? owner
+                : undefined;
+        }
+        const raw = String(owner ?? "").trim();
+        const normalized = this.normalizeOwnerIdentity(raw);
+        if (!normalized) {
+            return this.getCivilianPlayer();
+        }
+        // Starting-position aliases are reserved in multiplayer. A player
+        // nickname (or country) cannot override the map-authored waypoint.
+        if (!this.campaignMode && multiplayerStartHouseIndex(raw) !== undefined) {
+            return resolveMultiplayerStartHouse(this, raw);
+        }
+        // Campaign map identifiers are reserved even when a player's runtime
+        // nickname collides. Do not fall through if the authorship is ambiguous.
+        const exact = authoredCampaignHouseMatches(this, raw);
+        if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+        // Explicit passive map houses are map identity, not a lobby nickname.
+        const passiveHouse = this.playerList.getAll().find((player: any) => player.isNeutral && player.mapHouse &&
+            this.normalizeOwnerIdentity(player.houseName) === normalized);
+        if (passiveHouse) return passiveHouse;
+        const byHouse = this.getPlayerByHouseName(raw);
+        if (byHouse) {
+            return byHouse;
+        }
+        for (const player of this.playerList.getAll()) {
+            const country = player.country;
+            if (country && (this.normalizeOwnerIdentity(country.id) === normalized ||
+                this.normalizeOwnerIdentity(country.name) === normalized)) {
+                return player;
+            }
+            if (this.normalizeOwnerIdentity(player.houseIndex) === normalized ||
+                (player.mapHouse && (this.normalizeOwnerIdentity(player.mapHouse.country) === normalized ||
+                    this.normalizeOwnerIdentity(player.mapHouse.index) === normalized))) {
+                return player;
+            }
+            const rules = country as any;
+            if ((rules && (this.normalizeOwnerIdentity(rules.networkIndex) === normalized ||
+                this.normalizeOwnerIdentity(rules.listIndex) === normalized))) {
+                return player;
+            }
+        }
+        const neutralAliases = new Set(["neutral", "special", "civilian", "none", "@@neutral@@", "<none>", "-1", "-2"]);
+        if (neutralAliases.has(normalized)) {
+            return this.getCivilianPlayer();
+        }
+        return undefined;
+    }
+    setObjectTechLevel(typeIdentifier: unknown, techLevel: unknown): void {
+        const setter = this.rules?.setObjectTechLevelOverride;
+        if (typeof setter !== "function") {
+            throw new Error("Object tech level overrides are unavailable");
+        }
+        setter.call(this.rules, typeIdentifier, techLevel);
+    }
+
+    enableProductionForHouse(house: any): boolean {
+        const player = this.resolveMapOwner(house);
+        if (!player?.production?.setProductionEnabled) {
+            return false;
+        }
+        player.production.setProductionEnabled(true);
+        return true;
     }
     getPlayer(index: number) {
         return this.playerList.getPlayerAt(index);
     }
     getPlayerByName(name: string) {
         return this.playerList.getPlayerByName(name);
+    }
+    /** Only the explicit solo campaign UI can disambiguate the requested
+     * nickname using the uniquely authored human house. The generic player
+     * list and every other session retain strict display-name lookup. */
+    resolveLocalPlayerForSession(name: string): any {
+        if (this.campaignMode && this.soloCampaignSelection &&
+            this.playerList.getAll().some(player => player.mapHouse && !player.isNeutral)) {
+            const human = this.getSoloCampaignHuman();
+            if (!human || human.name !== name)
+                throw new Error("Solo campaign local human does not match the requested player name");
+            return human;
+        }
+        return this.getPlayerByName(name);
     }
     getAiPlayerName(aiPlayer: any) {
         let index: number;
@@ -158,18 +517,66 @@ export class Game {
         }
         return worker;
     }
+    private canDispatchObjectSelected(unit: any, player = this.localPlayer): boolean {
+        return Boolean(player &&
+            unit.owner === player &&
+            unit.isDestroyed !== true &&
+            unit.isDisposed !== true &&
+            unit.isSpawned !== false &&
+            !unit.limboData &&
+            unit.rules?.selectable !== false);
+    }
+    dispatchObjectSelected(unit: any): void {
+        if (this.canDispatchObjectSelected(unit)) {
+            this.events.dispatch(new ObjectSelectedEvent(unit, this.localPlayer));
+        }
+    }
+    /** The authored human house chosen by GameFactory is simulation
+     * identity, independent of a viewer's absent UI player. */
+    getSoloCampaignHuman(): any {
+        if (!this.campaignMode || !this.soloCampaignSelection) return undefined;
+        const humans = this.playerList.getAll().filter(player =>
+            player.mapHouse && !player.isAi && !player.isNeutral && !player.isObserver);
+        return humans.length === 1 ? humans[0] : undefined;
+    }
+    canDispatchCampaignSelection(unit: any, actor:any): boolean {
+        return Boolean(actor && actor === this.getSoloCampaignHuman() &&
+            this.canDispatchObjectSelected(unit, actor));
+    }
+    dispatchCampaignSelection(unit: any, actor: any): void {
+        if (this.canDispatchCampaignSelection(unit,actor)) {
+            this.events.dispatch(new ObjectSelectedEvent(unit, actor));
+        }
+    }
+    setCampaignSelectionSink(sink: ((unitId: number) => void) | undefined): void {
+        this.campaignSelectionSink = sink;
+    }
     getUnitSelection() {
         return this.unitSelection;
     }
     init(localPlayer: any) {
         this.localPlayer = localPlayer;
         this.createMapObjects();
-        this.createPlayerInitialUnits();
+        if (!this.campaignMode) {
+            this.createPlayerInitialUnits();
+        }
+        // Preplaced labs choose only after the full initial house and factory
+        // graph exists (the authored map's declaration ordering cannot hide
+        // an otherwise buildable option).
+        this.world.getAllObjects().forEach((object:any)=>object.aresSecretLabPlanTrait?.assign(this));
         this.map.terrain.computeAllPassabilityGraphs();
         this.mapShroudTrait.init(this);
         this.crateGeneratorTrait.init(this);
-        this.playerList.getAll().forEach((player: any) => (player.credits = this.gameOpts.credits));
-        if (this.rules.mpDialogSettings.alliesAllowed) {
+        this.playerList.getAll().forEach((player: any) => {
+            if (!player.startLocationPoint) {
+                player.startLocationPoint = this.map.getStartingLocation?.(player.startLocation);
+            }
+            if (!this.campaignMode || player.mapHouse?.credits === undefined) {
+                player.credits = this.gameOpts.credits;
+            }
+        });
+        if (this.gameOpts.cncNetInitialAlliances === undefined &&
+            this.rules.mpDialogSettings.alliesAllowed && !this.campaignMode) {
             this.createInitialTeams();
         }
     }
@@ -179,6 +586,14 @@ export class Game {
         this.currentTime = 0;
         this.botManager.init(this);
         this.triggers.init(this);
+        this.triggersInitialized = true;
+        for (const [id, value] of Object.entries(this.campaignSession?.globalVariables ?? {})) {
+            if (this.triggers.phobosVariables) this.triggers.phobosVariables.write(true,id,Number(value));
+            else this.triggers.toggleGlobalVariable(id, Boolean(value));
+        }
+        if (this.campaignSession?.alternateNextScenario !== undefined) {
+            this.triggers.toggleGlobalVariable("1", Boolean(this.campaignSession.alternateNextScenario));
+        }
     }
     createInitialTeams() {
         for (let teamId = 0; teamId < this.gameOpts.maxSlots; teamId++) {
@@ -204,6 +619,7 @@ export class Game {
         this.createInitialMapOverlays(mapObjects.overlays, noHarvesters);
         this.createInitialMapSmudges(mapObjects.smudges);
         this.createInitialMapTechnos(mapObjects.technos);
+        this.aresLaserFenceRuntime.reconcile(this);
     }
     createInitialMapTerrains(terrains: any[], noHarvesters: boolean) {
         for (const terrain of terrains) {
@@ -334,11 +750,7 @@ export class Game {
         }
     }
     createInitialMapTechnos(technos: any[]) {
-        const playersByCountry = new Map(this.playerList
-            .getAll()
-            .filter((player: any) => !!player.country)
-            .map((player: any) => [player.country.name, player]));
-        const tags = this.map.getTags();
+        const findTag = indexTagsById(this.map.getTags());
         for (const techno of technos) {
             const name = techno.name;
             if (!this.validateMapObjectRulesAndArt(name, techno.type)) {
@@ -349,17 +761,14 @@ export class Game {
                 console.warn(`Invalid map object location (${techno.rx},${techno.ry})`, techno);
                 continue;
             }
-            const owner = playersByCountry.get(techno.owner);
+            const owner = this.resolveMapOwner(techno.owner);
             if (!owner) {
                 console.warn(`Invalid owner "${techno.owner}" for map object`, techno);
                 continue;
             }
-            if (!(owner as any).isNeutral) {
-                continue;
-            }
             const obj = this.createObject(techno.type, name);
             if (techno.tag) {
-                obj.tag = tags.find((tag: any) => tag.id === techno.tag);
+                obj.tag = findTag(techno.tag);
             }
             obj.healthTrait.health = (techno.health / 256) * 100;
             let shouldDestroy = false;
@@ -422,30 +831,86 @@ export class Game {
         return true;
     }
     createPlayerInitialUnits() {
+        if (this.campaignMode) {
+            return;
+        }
         const countries = this.playerList.getCombatants().map((player: any) => player.country);
-        const availableUnits = [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()].filter((unit: any) => unit.allowedToStartInMultiplayer &&
+        const allStartableUnits = [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()].filter((unit: any) => unit.allowedToStartInMultiplayer &&
             !unit.naval &&
             unit.techLevel !== -1 &&
             unit.techLevel <= this.rules.mpDialogSettings.techLevel &&
             !this.rules.general.baseUnit.includes(unit.name) &&
             countries.some((country: any) => unit.isAvailableTo(country) && unit.hasOwner(country)));
-        for (const player of this.playerList.getCombatants()) {
-            const startLoc = this.map.startingLocations[player.startLocation];
-            const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
-            const mcvName = this.rules.general.baseUnit.find((unitName: string) => {
-                const unit = this.rules.getObject(unitName, ObjectType.Vehicle);
-                return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
-            });
-            if (!mcvName) {
-                throw new Error("No suitable MCV found for player country " + player.country?.name);
+        // One cost budget across participating houses, a separate roster
+        // for each house. Empty explicit rosters must not use stock defaults.
+        const explicitRosters = new Map<any, any[]>();
+        let averageCost = this.rules.general.startInMultiplayerUnitCost;
+        if (countries.some((country:any) => country.aresStartInMultiplayer?.types !== undefined)) {
+            const declared = new Map<string, any>();
+            for (const rule of [...this.rules.infantryRules.values(), ...this.rules.vehicleRules.values()]) {
+                declared.set(rule.name.toUpperCase(), rule);
             }
-            const mcvRules = this.rules.getObject(mcvName, ObjectType.Vehicle);
-            const mcv = this.createUnitForPlayer(mcvRules, player);
-            this.spawnObject(mcv, startTile);
-            const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()], availableUnits, player.country);
+            const budgetTypes = new Set<any>();
+            for (const country of countries) {
+                const names = country.aresStartInMultiplayer?.types;
+                if (names !== undefined) {
+                    const roster = names.map((name:string) => declared.get(name.trim().toUpperCase())).filter(Boolean);
+                    explicitRosters.set(country, roster);
+                    for (const unit of roster) budgetTypes.add(unit);
+                } else {
+                    for (const unit of allStartableUnits) {
+                        if (unit.isAvailableTo(country) && unit.hasOwner(country)) budgetTypes.add(unit);
+                    }
+                }
+            }
+            const baseTypes = new Set<string>(this.rules.general.baseUnit.map((s:string) => s.toUpperCase()));
+            const priced = [...budgetTypes].filter(unit => !baseTypes.has(unit.name.toUpperCase()));
+            averageCost ??= Math.round(priced.reduce((a, unit) => a + unit.cost, 0) / (priced.length || 1));
+        }
+        for (const player of this.playerList.getCombatants()) {
+            const startLoc = this.map.getStartingLocation?.(player.startLocation) ?? player.startLocationPoint;
+            if (!startLoc) {
+                throw new Error(`No starting location found for player ${player.name}`);
+            }
+            const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
+            // Antares `StartInMultiplayer.WithConst`: the country starts with
+            // the first buildable `[AI] BuildConst` type instead of a
+            // base unit.
+            let baseName: string;
+            if (player.country.aresStartInMultiplayer?.withConst) {
+                const candidates = this.rules.ai.buildConst ?? this.rules.general.buildConst;
+                const yardName = candidates.find((name:string) => {
+                    const rule = this.rules.getObject(name, ObjectType.Building);
+                    return rule.isAvailableTo(player.country) && rule.hasOwner(player.country)
+                        && (this.gameOpts.superWeapons || !rule.superWeapon ||
+                            this.rules.ai.buildTech.includes(rule.name) ||
+                            !this.rules.getSuperWeapon(rule.superWeapon)?.disableableFromShell);
+                });
+                if (!yardName) throw new Error("No eligible BuildConst for " + player.country.name);
+                baseName = yardName;
+                const foundation = this.art.getObject(baseName, ObjectType.Building).foundation;
+                const tile = foundation.width > 2 || foundation.height > 2
+                    ? this.map.tiles.getByMapCoords(startTile.rx - 1, startTile.ry - 1) : startTile;
+                const worker = this.getConstructionWorker(player);
+                if (!tile || !worker.canPlaceAt(baseName, tile, {normalizedTile:true,ignoreAdjacent:true})) {
+                    throw new Error("Cannot place starting BuildConst " + baseName + " for " + player.country.name);
+                }
+                worker.placeAt(baseName,tile,true);
+            } else {
+                const mcvName = this.rules.baseUnitCandidates.find((name:string) => {
+                    const unit = this.rules.getObject(name, ObjectType.Vehicle);
+                    return unit.isAvailableTo(player.country) && unit.hasOwner(player.country);
+                });
+                if (!mcvName) throw new Error("No suitable MCV found for player country " + player.country?.name);
+                baseName = mcvName;
+                const mcv = this.createUnitForPlayer(this.rules.getObject(mcvName, ObjectType.Vehicle), player);
+                this.spawnObject(mcv, startTile);
+            }
+            const startingUnits = StartingUnitsGenerator.generate(this.gameOpts.unitCount, [...this.rules.vehicleRules.keys()],
+                allStartableUnits, player.country, { roster: explicitRosters.get(player.country), averageCost });
             if (this.gameModeType === GameModeType.Unholy) {
-                startingUnits.push(...this.rules.general.baseUnit
-                    .filter((unitName: string) => unitName !== mcvName)
+                startingUnits.push(...this.rules.baseUnitCandidates
+                    .filter((unitName: string) => unitName !== baseName)
                     .map((unitName: string) => ({
                     name: unitName,
                     type: ObjectType.Vehicle,
@@ -517,13 +982,33 @@ export class Game {
     applyInitialVeteran(unit: any, player: any) {
         if (unit.veteranTrait) {
             if (this.rules.general.veteran.initialVeteran) {
-                unit.veteranTrait.setVeteranLevel(VeteranLevel.Elite);
+                unit.veteranTrait.ensureStartingVeterancy(VeteranLevel.Elite);
             }
             else if (player.country.hasVeteranUnit(unit.type, unit.name)) {
-                unit.veteranTrait.setVeteranLevel(VeteranLevel.Veteran);
+                unit.veteranTrait.ensureStartingVeterancy(VeteranLevel.Veteran);
             }
         }
     }
+    startAresMakeInfantryFromInfDeathAnim(victim: any, animationName: string, killer?: any): any {
+        return this.aresMakeInfantryService.startInfDeathAnimation(
+            victim,
+            animationName,
+            killer?.obj ?? killer,
+            killer?.player,
+            killer?.obj,
+        );
+    }
+
+    startAresMakeInfantryFromDeathAnims(victim: any, animationName: string, killer?: any): any {
+        return this.aresMakeInfantryService.startDeathAnims(
+            victim,
+            animationName,
+            killer?.obj ?? killer,
+            killer?.player,
+            killer?.obj,
+        );
+    }
+
     createObject(type: ObjectType, name: string) {
         return this.objectFactory.create(type, name, this.rules, this.art);
     }
@@ -534,7 +1019,68 @@ export class Game {
         const unit = this.createObject(unitRules.type, unitRules.name);
         this.changeObjectOwner(unit, player);
         unit.purchaseValue = this.sellTrait.computePurchaseValue(unit.rules, player);
+        this.applyAresAcademyVeterancy(unit, player);
         return unit;
+    }
+    /**
+     * Antares academy: when a house owns an academy, every unit it creates
+     * starts at the veteran rank the academy grants for that unit's class.
+     *
+     * Antares applies the best bonus over all owned academies (never their
+     * sum), honours the academy's `Academy.Types` whitelist and
+     * `Academy.Ignore` blacklist, and never promotes a type that is not
+     * trainable.
+     */
+    applyAresAcademyVeterancy(object: any, player: any): void {
+        const rules = object?.rules;
+        if (!rules || rules.trainable === false) {
+            return;
+        }
+        const academies = this.collectAresAcademies(player);
+        if (!academies.length) {
+            return;
+        }
+        // The aircraft class wins for a VehicleType that sets both flags.
+        const vehicle = rules.type === ObjectType.Vehicle;
+        const considerAs = object.isAircraft?.() || (vehicle && rules.consideredAircraft)
+            ? "aircraft"
+            : object.isInfantry?.() || (vehicle && rules.organic)
+                ? "infantry"
+                : object.isBuilding?.()
+                    ? "building"
+                    : "vehicle";
+        const resolution = resolveAresAcademyBonus(
+            academies,
+            rules.name,
+            considerAs,
+            rules.trainable !== false,
+        );
+        if (resolution.bonus <= 0) {
+            return;
+        }
+        const veteranCap = this.rules?.general?.veteran?.getVeteranCap?.() ?? 2;
+        object.veteranTrait?.ensureStartingVeterancy(Math.min(resolution.bonus, veteranCap));
+    }
+    /**
+     * The academies a house currently owns.
+     *
+     * Antares keeps this list on the house and updates it when a building is
+     * placed, removed or changes ownership. Deriving it from the house's
+     * building set keeps the same result without a second source of truth.
+     */
+    private collectAresAcademies(player: any): { name: string; rules: AresAcademyRules }[] {
+        const buildings = player?.buildings;
+        if (!buildings) {
+            return [];
+        }
+        const academies: { name: string; rules: AresAcademyRules }[] = [];
+        for (const building of buildings as Iterable<any>) {
+            const academy = building?.rules?.aresAcademy;
+            if (academy?.isAcademy) {
+                academies.push({ name: building.name, rules: academy });
+            }
+        }
+        return academies;
     }
     createProjectile(projectileName: string, fromObject: any, weapon: any, target: any, isShrapnel: boolean) {
         const projectile = this.createObject(ObjectType.Projectile, projectileName);
@@ -566,9 +1112,215 @@ export class Game {
         projectile.target = target;
         return projectile;
     }
+    /**
+     * Whether the bounty string over this victim would be under shroud.
+     *
+     * Antares refuses to show the amount when the victim is hidden from the
+     * player, so a kill the player cannot see does not leak its value.
+     */
+    private isAresBountyLocationShrouded(obj: any): boolean {
+        const localPlayer = this.localPlayer;
+        if (!localPlayer) {
+            return false;
+        }
+        try {
+            const shroud = this.mapShroudTrait?.getPlayerShroud?.(localPlayer);
+            if (!shroud?.isShrouded) {
+                return false;
+            }
+            return shroud.isShrouded(obj.tile, obj.tileElevation ?? 0) === true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    /** Register a renderer-facing animation event with the deterministic runtime. */
+    private registerAresAnimationDamage(event: any): void {        const name = event?.name;
+        const tile = event?.tile ?? event?.centerTile;
+        if (!name || !tile) return;
+
+        let animationArt: any;
+        try {
+            animationArt = this.art?.getAnimation?.(name);
+        }
+        catch {
+            return;
+        }
+        const definition = parseAresAnimationDamage(name, animationArt?.art);
+        if (!definition || definition.damage <= 0) return;
+
+        const elevation = Number.isFinite(event.elevation)
+            ? event.elevation
+            : tile.z ?? 0;
+        const position = event.position ?? Coords.tile3dToWorld(
+            tile.rx + 0.5,
+            tile.ry + 0.5,
+            tile.z + elevation,
+        );
+        const zone = event.zone ?? this.map?.getTileZone?.(tile) ?? ZoneType.Ground;
+        this.aresAnimationDamageRuntime.spawn({
+            definition,
+            tile,
+            position,
+            elevation,
+            zone,
+            sourcePlayer: event.sourcePlayer,
+            sourceObject: event.sourceObject,
+        });
+    }
+
+    private updateAresAnimationDamage(): void {
+        this.aresAnimationDamageRuntime.update({
+            applyAresAnimationDamageArea: (request) => this.applyAresAnimationDamageArea(request),
+        });
+    }
+
+    /**
+     * Deliver one standalone Ares [Animation] damage step through the normal
+     * Warhead detonation path. The runtime owns animation lifetime and frame
+     * timing; this method owns the shared area filtering and combat effects.
+     */
+    applyAresAnimationDamageArea(request: AresAnimationDamageDelivery): void {
+        if (!request.tile || !request.damage) return;
+
+        const delivery = this.resolveAresAnimationDamageDelivery(
+            request.definition,
+            undefined,
+            request.sourcePlayer,
+        );
+        if (!delivery) return;
+
+        delivery.warhead.detonate(
+            this as any,
+            request.damage,
+            request.tile,
+            request.elevation ?? 0,
+            request.position ?? Coords.tile3dToWorld(
+                request.tile.rx + 0.5,
+                request.tile.ry + 0.5,
+                request.tile.z + (request.elevation ?? 0),
+            ),
+            request.zone ?? ZoneType.Ground,
+            CollisionType.None,
+            this.createTarget(undefined, request.tile),
+            delivery.weaponInfo,
+            false,
+            undefined,
+            undefined,
+            false,
+            undefined,
+            true,
+        );
+    }
+
+    /**
+     * Deliver one attached Ares [Animation] damage step. AttachEffect keeps
+     * the target-specific lifetime and accumulator, while the actual hit is
+     * still resolved by the same Warhead/Weapon implementation as standalone
+     * animation damage.
+     */
+    applyAresAnimationDamage(request: {
+        target: any;
+        animation: {
+            name: string;
+            warhead?: string;
+            weapon?: string;
+        };
+        damage: number;
+        sourcePlayer?: any;
+    }): void {
+        const target = request.target;
+        if (!target || target.isDestroyed || target.isDisposed || target.isCrashing ||
+            !target.isSpawned || !target.position?.worldPosition) {
+            return;
+        }
+
+        const centerTile = target.isBuilding?.() ? target.centerTile : target.tile;
+        if (!centerTile) return;
+        const delivery = this.resolveAresAnimationDamageDelivery(
+            request.animation,
+            target,
+            request.sourcePlayer ?? target.owner,
+        );
+        if (!delivery) return;
+
+        delivery.warhead.detonate(
+            this as any,
+            request.damage,
+            centerTile,
+            target.tileElevation ?? 0,
+            target.position.worldPosition,
+            target.zone ?? ZoneType.Ground,
+            CollisionType.None,
+            this.createTarget(target, centerTile),
+            delivery.weaponInfo,
+            false,
+            undefined,
+        );
+    }
+
+    private resolveAresAnimationDamageDelivery(
+        animation: {
+            name: string;
+            warhead?: string;
+            weapon?: string;
+        },
+        target?: any,
+        sourcePlayer?: any,
+    ): { warhead: Warhead; weaponInfo: any } | undefined {
+        try {
+            let warheadName = animation.warhead;
+            const npatchArtWarhead = this.rules.npatchEdition === "extended-169" && !animation.weapon;
+            let weaponInfo: any = {
+                player: sourcePlayer,
+                obj: undefined,
+                weapon: undefined,
+                // Preserve source house for effect targeting; do not award a
+                // scored kill when the later animation (not the shot) is lethal.
+                ...(npatchArtWarhead ? {npatchUnscoredAnimation: true} : {}),
+            };
+
+            if (animation.weapon) {
+                const weaponRules = this.rules.getWeapon(animation.weapon);
+                warheadName = weaponRules.warhead;
+                if (warheadName === Warhead.SPECIAL_WARHEAD_NAME) {
+                    if (!target) return undefined;
+                    warheadName = Weapon.findSpecialWarheadName(weaponRules, target, this.rules);
+                }
+                const projectileRules = this.rules.getProjectile(weaponRules.projectile);
+                const animationWeapon = {
+                    gameObject: undefined,
+                    projectileRules,
+                    rules: weaponRules,
+                    type: WeaponType.Primary,
+                };
+                // Ares 2.0 documents that Weapon= animation damage has no
+                // player owner. Keep that distinction from direct Warhead=.
+                weaponInfo = { player: undefined, obj: undefined, weapon: animationWeapon };
+            }
+            else if (!warheadName) {
+                warheadName = npatchArtWarhead
+                    ? this.rules.combatDamage.flameDamage2
+                    : animation.name.toLocaleLowerCase("en-US") === "inviso"
+                    ? this.rules.combatDamage.c4Warhead
+                    : this.rules.combatDamage.flameDamage2 ?? this.rules.combatDamage.c4Warhead;
+            }
+
+            if (!warheadName) return undefined;
+            return {
+                warhead: new Warhead(this.rules.getWarhead(warheadName)),
+                weaponInfo,
+            };
+        }
+        catch (error) {
+            console.warn(`Ares animation damage for "${animation.name}" was skipped:`, error);
+            return undefined;
+        }
+    }
     createSuperWeapon(name: string, owner: any, isReady: boolean = false) {
         const rules = this.rules.getSuperWeapon(name);
-        return new SuperWeapon(name, rules, owner, isReady);
+        return new SuperWeapon(name, rules, owner, isReady, this.events);
     }
     createTarget(obj: any, tile: any, bridgeMode: TargetBridgeMode = TargetBridgeMode.Auto) {
         return new Target(obj, tile, this.map.tileOccupation, bridgeMode);
@@ -602,6 +1354,51 @@ export class Game {
     limboObject(obj: any, limboData: any) {
         obj.limboData = limboData;
         this.doUnspawnObject(obj);
+    }
+    restoreSpawnedObject(obj: any, tile: any): void {
+        if (obj.isSpawned) {
+            return;
+        }
+        obj.position.tile = tile;
+        if (obj.isBuilding()) {
+            const center = obj.art.foundationCenter;
+            const centerX = tile.rx + center.x;
+            const centerY = tile.ry + center.y;
+            obj.centerTile = this.map.tiles.getByMapCoords(centerX, centerY) ?? this.map.tiles.getPlaceholderTile(centerX, centerY);
+        }
+        this.world.spawnObject(obj);
+        if (obj.cachedTraits.tick.length || obj.isProjectile() || obj.isDebris() || obj.isTechno()) {
+            this.updatableObjects.add(obj);
+        }
+        if (obj.isTechno()) {
+            this.map.technosByTile.add(obj);
+        }
+        if (!obj.isProjectile() && !obj.isDebris()) {
+            this.map.tileOccupation.occupyTileRange(tile, obj);
+        }
+        if (obj.art.canHideThings) {
+            this.map.tileOcclusion.addOccluder(obj);
+        }
+        obj.isSpawned = true;
+    }
+    restoreUnspawnedObject(obj: any): void {
+        if (!obj.isSpawned) {
+            return;
+        }
+        const tile = obj.tile;
+        if (!obj.isProjectile() && !obj.isDebris()) {
+            this.map.tileOccupation.unoccupyTileRange(tile, obj);
+        }
+        if (obj.art.canHideThings) {
+            this.map.tileOcclusion.removeOccluder(obj);
+        }
+        if (obj.isTechno()) {
+            this.unitSelection.cleanupUnit(obj);
+            this.map.technosByTile.remove(obj);
+        }
+        this.world.removeObject(obj);
+        this.updatableObjects.delete(obj);
+        obj.isSpawned = false;
     }
     unlimboObject(obj: any, tile: any, skipSelection: boolean = false) {
         const limboData = obj.limboData;
@@ -643,6 +1440,7 @@ export class Game {
         this.traits.filter(NotifySpawn).forEach((trait: NotifySpawn) => {
             trait[NotifySpawn.onSpawn](obj, this);
         });
+        if(this.status===GameStatus.Started) obj.aresSecretLabPlanTrait?.assign(this);
         this.events.dispatch(new ObjectSpawnEvent(obj));
     }
     private doUnspawnObject(obj: any) {
@@ -666,22 +1464,62 @@ export class Game {
         this.events.dispatch(new ObjectUnspawnEvent(obj));
     }
     destroyObject(obj: any, killer?: any, silent: boolean = false, skipEvents: boolean = false) {
-        if (obj.isDestroyed) {
-            throw new Error(`Object with ID "${obj.id}" is already destroyed`);
+        if (!obj.aresInfDeathAnimationHandled && !obj.aresMakeInfantryServiceHandling && this.aresMakeInfantryService) {
+            const pending = this.aresMakeInfantryService.startFromObjectDeath(obj, killer);
+            if (pending && (obj.isDestroyed || obj.isDisposed)) {
+                return;
+            }
+        }
+        // Multiple effects can legitimately converge on the same target
+        // before the next object-update pass.  Destruction is a terminal
+        // operation, so a stale second request must be idempotent instead of
+        // crashing the simulation or awarding the kill twice.
+        if (obj.isDestroyed || obj.isDisposed) {
+            return;
         }
         if (obj.isTechno()) {
             const originalOwner = obj.mindControllableTrait?.getOriginalOwner() ?? obj.owner;
-            if (killer && (obj.isBuilding() || originalOwner.isCombatant())) {
-                killer.player.addUnitsKilled(obj.type, 1);
-                if (killer.player !== originalOwner && !this.alliances.areAllied(killer.player, originalOwner)) {
-                    killer.player.score += obj.rules.points;
+            const killerPlayer = killer?.npatchUnscoredAnimation ? undefined : killer?.player;
+            if (killerPlayer && (obj.isBuilding() || originalOwner?.isCombatant?.())) {
+                killerPlayer.addUnitsKilled?.(obj.type, 1);
+                if (originalOwner && killerPlayer !== originalOwner && !this.alliances.areAllied(killerPlayer, originalOwner)) {
+                    killerPlayer.score += obj.rules.points;
                 }
             }
-            if (!originalOwner.isNeutral) {
+            if (originalOwner && !originalOwner.isNeutral) {
                 originalOwner.addUnitsLost(obj.type, 1);
             }
         }
-        awardAresBounty(this, killer, obj);
+        const bountyAward = resolveAresBountyAward(this, killer, obj);
+        if (bountyAward) {
+            const bountyTransaction = applyAresBountyAward(bountyAward);
+            // Antares records the authored signed bounty for presentation,
+            // while the credit ledger applies the clamped transaction delta.
+            // Keep those two values distinct when a negative bounty exceeds
+            // the killer's available credits.
+            if (bountyTransaction.display && bountyTransaction.amount !== 0) {
+                const recipient = bountyTransaction.displayRecipient;
+                const position = recipient?.position?.worldPosition?.clone?.() ??
+                    recipient?.position?.worldPosition ??
+                    obj.position?.worldPosition?.clone?.() ??
+                    obj.position?.worldPosition;
+                const isBuilding = obj.isBuilding?.() === true;
+                const buildingHeight = isBuilding
+                    ? (obj.rules?.height ?? 0)
+                    : 0;
+                this.events.dispatch(new AresBountyAwardEvent(
+                    bountyTransaction.player,
+                    bountyTransaction.source,
+                    bountyTransaction.target,
+                    bountyTransaction.amount,
+                    position,
+                    recipient,
+                    buildingHeight,
+                    isBuilding,
+                    this.isAresBountyLocationShrouded(obj),
+                ));
+            }
+        }
         obj.isDestroyed = true;
         if (obj.healthTrait) {
             obj.healthTrait.health = 0;
@@ -690,17 +1528,20 @@ export class Game {
         this.traits.filter(NotifyDestroy).forEach((trait: NotifyDestroy) => {
             trait[NotifyDestroy.onDestroy](obj, this, killer);
         });
-        const killAttribution = createAresKillAttribution(killer);
-        const recipients = resolveAresVeterancyRecipients(killAttribution, this);
+        const killAttribution = createKillAttribution(killer);
+        const recipients = resolveKillRecipients(killAttribution, this);
         const dispatched = new Set<any>();
         for (const recipient of recipients) {
             if (dispatched.has(recipient.object)) continue;
             dispatched.add(recipient.object);
             recipient.object?.traits?.filter(NotifyTargetDestroy).forEach((trait: NotifyTargetDestroy) => {
-                trait[NotifyTargetDestroy.onDestroy](killer.obj, obj, killer.weapon, this, killAttribution);
+                trait[NotifyTargetDestroy.onDestroy](killer?.obj, obj, killer?.weapon, this, killAttribution);
             });
         }
         this.events.dispatch(new ObjectDestroyEvent(obj, killer, skipEvents));
+        if (killer?.player && killer.player.isAi !== true && killer.player.isObserver !== true) {
+            this.events.dispatch(new ObjectDiscoveredEvent(obj, killer.player));
+        }
         if (obj.isBuilding() && obj.rules.leaveRubble && obj.deathType !== DeathType.Temporal) {
             obj.owner.removeOwnedObject(obj);
             this.unitSelection.cleanupUnit(obj);
@@ -732,6 +1573,14 @@ export class Game {
     }
     changeObjectOwner(obj: any, newOwner: any) {
         const oldOwner = obj.owner;
+        // Native tunnels do not specify arbitrary scripted ownership transfer
+        // of a held passenger or the last occupied entrance. Refuse that
+        // unsupported transition rather than corrupting the old house roster.
+        if(oldOwner&&oldOwner!==newOwner&&(oldOwner.aresTunnelNetworksTrait?.isRegisteredOccupant(obj)||
+            obj.tunnelTrait?.wouldOrphanOnOwnerChange?.())){
+            console.warn("Cannot change ownership of occupied Ares tunnel or held occupant; eject first.");
+            return;
+        }
         if (oldOwner) {
             oldOwner.removeOwnedObject(obj);
         }
@@ -771,13 +1620,26 @@ export class Game {
                 this.lastGameEndCheck = this.currentTime;
             }
         }
-        for (const obj of [...this.updatableObjects]) {
-            if (obj.isSpawned) {
-                obj.update(this);
+        this.updatableObjectsSnapshot.length = 0;
+        for (const obj of this.updatableObjects) {
+            this.updatableObjectsSnapshot.push(obj);
+        }
+        try {
+            for (let index = 0; index < this.updatableObjectsSnapshot.length; index++) {
+                const obj = this.updatableObjectsSnapshot[index];
+                if (obj.isSpawned) {
+                    obj.update(this);
+                }
             }
         }
+        finally {
+            this.updatableObjectsSnapshot.length = 0;
+        }
+        this.aresMakeInfantryService.update();
+        this.updateAresAnimationDamage();
         this.playerList.getCombatants().forEach((player: any) => {
             player.cheerCooldownTicks = Math.max(0, player.cheerCooldownTicks - 1);
+            this.updatePlayerTiberiumStorage(player);
         });
         this.traits.filter(NotifyTick).forEach((trait: NotifyTick) => {
             trait[NotifyTick.onTick](this);
@@ -801,30 +1663,245 @@ export class Game {
             callback();
         }
         this.afterTickCallbacks.length = 0;
+        this.teamRuntime?.update(this);
         this.triggers.update(this);
+        this.completePendingCampaignOutcome();
         this.countdownTimer.update(this);
+        this.updateAresParticleDamage();
         this.currentTick++;
         this.currentTime += 1000 / GameSpeed.BASE_TICKS_PER_SECOND;
     }
     afterTick(callback: () => void) {
         this.afterTickCallbacks.push(callback);
     }
+    isCampaignGlobalVariableEnabled(index: string | number): boolean {
+        const id = String(index);
+        if (this.triggersInitialized && typeof this.triggers?.getGlobalVariable === "function") {
+            return this.triggers.getGlobalVariable(id);
+        }
+        const variables = this.campaignSession?.globalVariables;
+        if (id === "1" && this.campaignSession?.alternateNextScenario !== undefined) {
+            return Boolean(this.campaignSession.alternateNextScenario);
+        }
+        return Boolean(variables?.[id] ?? variables?.[Number(id)]);
+    }
+    hasScriptedCampaignOutcome(): boolean {
+        if (!this.campaignMode) {
+            return false;
+        }
+        const triggers = this.map?.getTriggers?.() ?? [];
+        return triggers.some((trigger: any) => trigger.actions?.some((action: any) => {
+            const type = typeof action.type === "string" ? action.type.toLocaleLowerCase("en-US") : action.type;
+            return type === 1 || type === 2 || type === 69 ||
+                type === "win" || type === "lose" || type === "forceend" || type === "force-end";
+        }));
+    }
     checkGameEndConditions() {
+        if (this.campaignMode && this.pendingCampaignOutcome) {
+            this.completePendingCampaignOutcome();
+            if (this.pendingCampaignOutcome || this.campaignOutcome) {
+                return;
+            }
+        }
+        if (this.campaignOutcome || (this.campaignMode && this.hasScriptedCampaignOutcome())) {
+            return;
+        }
         this.updateDefeatedPlayers(this.playerList.getCombatants());
+        // Explicit solo campaign defeat is a simulation outcome of the
+        // authored human, even when there is no local UI player in playback.
+        // This branch is reached only without a scripted terminal outcome.
+        // Preserve the existing observer/sandbox/no-hostile policies below.
+        const soloHuman = this.getSoloCampaignHuman();
+        if (soloHuman?.defeated && !soloHuman.isObserver) {
+            this.end();
+            return;
+        }
         const shouldEnd = (this.localPlayer?.defeated && !this.localPlayer.isObserver) ||
             (!this.alliances.getHostilePlayers().length &&
                 this.gameOpts.humanPlayers.length + this.gameOpts.aiPlayers.filter((p: any) => !!p).length > 1);
         if (shouldEnd) {
+            const noHostilePlayers = !this.alliances.getHostilePlayers().length;
+            if (this.campaignMode && !this.localPlayer?.defeated && noHostilePlayers &&
+                this.triggers.hasAllowWinHold?.(this.localPlayer, this)) {
+                this.win();
+            }
+            else {
+                this.end();
+            }
+        }
+    }
+    private getSelectedNextScenario(): string {
+        return this.isCampaignGlobalVariableEnabled("1") && this.altNextScenario
+            ? this.altNextScenario
+            : this.nextScenario;
+    }
+    setCampaignOutcome(kind: CampaignOutcomeKind, house?: any): CampaignGameResult | undefined {
+        if (this.campaignResult) {
+            return this.campaignResult;
+        }
+        // The canonical authored human is the simulation's outcome
+        // perspective in an explicit solo campaign, including an observer
+        // replay with no local UI player.
+        const local = this.getSoloCampaignHuman() ?? this.localPlayer;
+        const target = house === undefined ? local : this.resolveMapOwner(house);
+        const localIsTarget = !target || target === local;
+        const localHasAlliedTarget = Boolean(target && local && this.alliances.areAllied(local, target));
+        let victory: boolean;
+        if (kind === "force-end") {
+            victory = !local?.defeated;
+        }
+        else if (localIsTarget || localHasAlliedTarget) {
+            victory = kind === "win";
+        }
+        else {
+            victory = kind === "lose";
+        }
+        let victoryHouse: any;
+        if (kind === "win" && (localIsTarget || localHasAlliedTarget)) {
+            victoryHouse = target;
+        }
+        else if (kind === "lose" && !localIsTarget && !localHasAlliedTarget) {
+            victoryHouse = local;
+        }
+        if (this.campaignMode && victoryHouse && this.triggers.hasAllowWinHold?.(victoryHouse, this)) {
+            this.pendingCampaignOutcome = { kind, house: target };
+            return undefined;
+        }
+        const result: CampaignGameResult = {
+            outcome: kind,
+            victory,
+            scripted: true,
+            house: target,
+            houseName: target?.houseName ?? target?.name,
+            nextScenario: this.getSelectedNextScenario(),
+            altNextScenario: this.altNextScenario,
+            endOfGame: this.endOfGame,
+            skipScore: this.skipScore,
+        };
+        this.pendingCampaignOutcome = undefined;
+        this.triggerOutcome = undefined;
+        this.campaignOutcome = result;
+        this.campaignResult = result;
+        return result;
+    }
+    completePendingCampaignOutcome(): void {
+        if (!this.campaignMode || !this.pendingCampaignOutcome || this.campaignResult ||
+            this.status === GameStatus.Ended) {
+            return;
+        }
+        const pending = this.pendingCampaignOutcome;
+        if (this.setCampaignOutcome(pending.kind, pending.house)) {
             this.end();
         }
     }
-    end() {
+    win(house?: any): void {
+        if (!this.campaignMode) {
+            this.end();
+            return;
+        }
+        if (this.setCampaignOutcome("win", house)) {
+            this.end();
+        }
+    }
+    lose(house?: any): void {
+        if (!this.campaignMode) {
+            this.end();
+            return;
+        }
+        if (this.setCampaignOutcome("lose", house)) {
+            this.end();
+        }
+    }
+    forceEnd(house?: any): void {
+        if (!this.campaignMode) {
+            this.end();
+            return;
+        }
+        if (this.setCampaignOutcome("force-end", house)) {
+            this.end();
+        }
+    }
+    getCampaignResult(): CampaignGameResult | undefined {
+        return this.campaignResult;
+    }
+    getCampaignState(): any {
+        const local = this.getSoloCampaignHuman();
+        const stockObjectiveGlobals = this.status === GameStatus.Ended && this.campaignResult?.victory === true &&
+            !!local && this.localPlayer === local && isOfflineSoloCampaignReplayOpts(this.gameOpts)
+            ? this.triggers.getStockCampaignObjectiveGlobals()
+            : undefined;
+        return {
+            ...(stockObjectiveGlobals !== undefined ? { stockObjectiveGlobals } : {}),
+            session: this.campaignSession,
+            nextScenario: this.nextScenario,
+            altNextScenario: this.altNextScenario,
+            endOfGame: this.endOfGame,
+            skipScore: this.skipScore,
+            oneTimeOnly: this.oneTimeOnly,
+            ignoreGlobalAITriggers: this.ignoreGlobalAITriggers,
+            fixedAlliance: this.fixedAlliance,
+            result: this.campaignResult,
+        };
+    }
+    end(result?: CampaignOutcomeKind | { outcome?: CampaignOutcomeKind; house?: any }) {
+        if (this.campaignMode && !this.campaignResult) {
+            const authoredOutcome = this.triggerOutcome;
+            if (authoredOutcome && !result) {
+                const kind: CampaignOutcomeKind = authoredOutcome.outcome === "won" ? "win" : "lose";
+                // WinLoseExecutor already resolved the authored house. Its
+                // canonical slot must not be reinterpreted as the runtime
+                // display name (which can name another authored house).
+                let target = authoredOutcome.player ?? authoredOutcome.playerIndex;
+                if (this.getSoloCampaignHuman() && authoredOutcome.playerIndex !== undefined) {
+                    const slot = authoredOutcome.playerIndex;
+                    const resolved = Number.isSafeInteger(slot) && slot >= 0 ? this.playerList.getAll()[slot] : undefined;
+                    if (!resolved || resolved.playerListIndex !== slot)
+                        throw Error("Invalid canonical solo campaign outcome player slot");
+                    target = resolved;
+                }
+                if (!this.setCampaignOutcome(kind, target)) {
+                    return;
+                }
+            }
+            else if (!result && this.pendingCampaignOutcome) {
+                const pending = this.pendingCampaignOutcome;
+                if (!this.setCampaignOutcome(pending.kind, pending.house)) {
+                    return;
+                }
+            }
+            if (result) {
+                const kind = typeof result === "string" ? result : result.outcome;
+                if (kind && !this.setCampaignOutcome(kind, typeof result === "string" ? undefined : result.house)) {
+                    return;
+                }
+            }
+            else if (this.status !== GameStatus.Ended && !this.campaignResult) {
+                const scripted = this.hasScriptedCampaignOutcome();
+                // Automatic campaign end has the same authored-human
+                // perspective as its defeat check, not the viewer's UI.
+                const human = !scripted ? this.getSoloCampaignHuman() ?? this.localPlayer : this.localPlayer;
+                this.campaignResult = {
+                    outcome: "force-end",
+                    victory: !human?.defeated,
+                    scripted,
+                    nextScenario: this.getSelectedNextScenario(),
+                    altNextScenario: this.altNextScenario,
+                    endOfGame: this.endOfGame,
+                    skipScore: this.skipScore,
+                };
+                this.campaignOutcome = this.campaignResult;
+            }
+        }
         if (this.status !== GameStatus.Ended) {
             this.status = GameStatus.Ended;
             this._onEnd.dispatch(this, undefined);
         }
     }
     updateDefeatedPlayers(players: any[]) {
+        if (this.campaignOutcome || (this.campaignMode && this.pendingCampaignOutcome) ||
+            (this.campaignMode && this.hasScriptedCampaignOutcome())) {
+            return;
+        }
         const isStalemate = this.stalemateDetectTrait?.isStale() && this.stalemateDetectTrait.getCountdownTicks() === 0;
         const shortGame = this.gameOpts.shortGame;
         players.forEach((player: any) => {
@@ -835,8 +1912,12 @@ export class Game {
             else {
                 let hasAssets: boolean;
                 if (shortGame) {
-                    const hasSignificantBuilding = [...player.getOwnedObjectsByType(ObjectType.Building, true)].some((obj: any) => !obj.rules.insignificant);
-                    hasAssets = hasSignificantBuilding || player.getOwnedObjects(true).some((obj: any) => this.rules.general.baseUnit.includes(obj.name));
+                    // Ares KeepAlive and the separate, unconditional BaseUnit
+                    // exception. The latter does *not* count for events 87/88.
+                    hasAssets = player.getOwnedObjects(true).some((obj: any) =>
+                        !obj.isDestroyed && !obj.isDisposed &&
+                        (obj.rules.keepAlive ||
+                            (obj.type === ObjectType.Vehicle && this.rules.general.baseUnit.includes(obj.name))));
                 }
                 else {
                     hasAssets = player.getOwnedObjects(true).some((obj: any) => !obj.rules.insignificant && !obj.limboData?.inTransport);
@@ -862,19 +1943,44 @@ export class Game {
             }
         });
     }
+    /** Ares Returnable, and #169 B56's narrower default for a defeat:
+     * only proven passive-origin structures are eligible for return. */
+    private returnAresStructure(obj: any, departingOwner: any): boolean {
+        if (this.campaignMode || !obj.isBuilding() ||
+            !(obj.rules.returnable || (this.rules.npatchEdition === "extended-169" &&
+                obj.rules.npatchReturnOnDefeat && departingOwner.defeated))) return false;
+        const initial = obj.initialReturnOwnerIndex;
+        const original = Number.isSafeInteger(initial) && initial >= 0
+            ? this.playerList.getAll()[initial] : undefined;
+        // An unresolved old save or defeated/invalid original house is not
+        // evidence to assign the structure to a different civilian house.
+        if (!original || original.playerListIndex !== initial || original === departingOwner ||
+            original.country?.isMultiplayerPassive !== true || original.defeated || original.resigned) return false;
+
+        // Killing existing occupants can itself restore temporary ownership.
+        // Respect that normal lifecycle and never change ownership twice.
+        for (const occupant of obj.garrisonTrait?.getOccupantsInEntryOrder() ?? []) {
+            if (!occupant.isDestroyed) this.destroyObject(occupant, undefined, true);
+        }
+        if (obj.isDestroyed) return true;
+        if (obj.owner !== departingOwner) return true;
+        this.changeObjectOwner(obj, original);
+        obj.garrisonTrait?.setTrueOwner?.(original);
+        obj.unitOrderTrait?.clearOrders?.();
+        obj.unitOrderTrait?.cancelAllTasks?.();
+        obj.resetGuardModeToIdle?.();
+        return obj.owner !== departingOwner;
+    }
     removeAllPlayerAssets(player: any) {
         player.getOwnedObjects().forEach((obj: any) => {
-            if (!obj.isDestroyed) {
-                if (obj.isBuilding() && obj.rules.returnable && obj.rules.needsEngineer && !obj.garrisonTrait) {
-                    this.changeObjectOwner(obj, this.getCivilianPlayer());
-                }
-                else if (!(obj.isBuilding() && obj.wallTrait)) {
+            if (!obj.isDestroyed && obj.owner === player) {
+                if (!this.returnAresStructure(obj, player) && !(obj.isBuilding() && obj.wallTrait)) {
                     this.destroyObject(obj, undefined, true);
                 }
             }
         });
         player.getOwnedObjects(true).forEach((obj: any) => {
-            if (!obj.isDestroyed) {
+            if (!obj.isDestroyed && obj.owner === player) {
                 if (obj.limboData?.inTransport || (obj.isBuilding() && obj.wallTrait)) {
                     this.changeObjectOwner(obj, this.getCivilianPlayer());
                 }
@@ -913,13 +2019,40 @@ export class Game {
     generateRandom(): number {
         return this.prng.generateRandom();
     }
+    normalizeOwnerIdentity(value: any): string {
+        return String(value ?? "").trim().toLocaleLowerCase("en-US");
+    }
     getHash(): number {
+        const prngHash = this.prng.getHash();
+        const objects = this.world.getAllObjects().slice().sort((a: any, b: any) => a.id - b.id);
         return fnv32a([
-            ...new Uint8Array(new Float64Array([this.prng.getLastRandom()]).buffer),
+            prngHash & 0xff,
+            (prngHash >>> 8) & 0xff,
+            (prngHash >>> 16) & 0xff,
+            (prngHash >>> 24) & 0xff,
+            this.currentTick,
             this.nextObjectId.value,
-            ...this.world.getAllObjects().map((obj: any) => obj.getHash()),
+            this.countdownTimer.getHash(),
+            ...objects.map((obj: any) => obj.getHash()),
             ...this.playerList.getAll().map((player: any) => player.getHash()),
             this.alliances.getHash(),
+            this.alliances.isFixedAlliance?.() === true ? 1 : 0,
+            // Campaign clicks are now recorded simulation actions; local
+            // selection/group UI may differ during catch-up and playback.
+            // Keep multiplayer's existing selection hash unchanged.
+            this.campaignMode && this.soloCampaignSelection ? 0 : this.unitSelection?.getHash?.() ?? 0,
+            // Standalone Ares animation damage keeps its own frame clock and
+            // pending-damage accumulators outside the object graph.
+            this.aresAnimationDamageRuntime.getHash(),
+            this.aresParticleRuntime.getHash(),
+            this.aresParticleDamageRuntime.getHash(),
+            this.aresLaserFenceRuntime.getHash(),
+            this.aresMakeInfantryService.getHash(),
+            this.aresSecretLabService?.getHash?.() ?? 0,
+            this.triggers?.getHash?.() ?? 0,
+            ...(this.phobosCampaignRedeploy ? [this.phobosCampaignRedeploy.getHash()] : []),
+            this.teamRuntime?.getHash?.() ?? 0,
+            this.rules?.getObjectTechLevelOverrideHash?.() ?? 0,
             ...this.traits.getAll().map((trait: any) => trait.getHash?.() ?? 0),
         ]);
     }
@@ -931,6 +2064,9 @@ export class Game {
             objects: this.world.getAllObjects().map((obj: any) => obj.debugGetState()),
             players: this.playerList.getAll().map((player: any) => player.debugGetState()),
             alliances: this.alliances.debugGetState(),
+            laserFences: this.aresLaserFenceRuntime.captureState(),
+            objectTechLevels: this.rules?.captureObjectTechLevelOverrideState?.(),
+            ...(this.phobosCampaignRedeploy ? {phobosCampaignRedeploy:this.phobosCampaignRedeploy.snapshot()} : {}),
             traits: this.traits.getAll().reduce((acc: any, trait: any) => {
                 const state = trait.debugGetState?.();
                 if (state !== undefined) {
@@ -945,6 +2081,9 @@ export class Game {
         this.playerList.getAll().forEach((player: any) => player.dispose());
         this.constructionWorkers.forEach((worker: any) => worker.dispose());
         this.botManager.dispose();
+        this.aresMakeInfantryService.dispose();
+        this.aresSecretLabService?.dispose?.();
+        this.aresLaserFenceRuntime.dispose();
         this.triggers.dispose();
         this.map.dispose();
         this.traits.dispose();

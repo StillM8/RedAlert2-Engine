@@ -1,5 +1,11 @@
 import { SideType } from "@/game/SideType";
 import { AresSideRegistry, type CountryId, type SideId, type SideDescriptor } from "@/extensions/ares/AresSides";
+import {
+    parseAresCountryFileRules,
+    parseAresStartInMultiplayerRules,
+    type AresCountryFileRules,
+    type AresStartInMultiplayerRules,
+} from "@/extensions/ares/AresSideExtensions";
 const tooltipMap = new Map<string, string>([
     ["Americans", "STT:PlayerSideAmerica"],
     ["Alliance", "STT:PlayerSideKorea"],
@@ -31,6 +37,8 @@ export class CountryRules {
     public loadScreen?: string;
     public loadScreenPalette?: string;
     public loadingTheme?: string;
+    /** Country-level Ares parachute default, falling back to the side. */
+    public parachuteAnim?: string;
     public listIndex = 100;
     /** Authored [Countries] order, used as the deterministic fallback order. */
     public order = 0;
@@ -41,11 +49,22 @@ export class CountryRules {
     public canBeDriven = false;
     /** Ares country-level gate for whether destroying this country's objects awards bounty. */
     public givesBounty = true;
+    /** Default degradation policy for the country’s ordinary combatant houses. */
+    public aresDegrades = true;
+    /** Explicit Ares country powerplant list. Resolve only against the
+     * registered BuildingTypes in the built-in AI planner. */
+    public aresAiPowerPlants: readonly string[] = Object.freeze([]);
     public multiplay: boolean;
     private multiplayPassive: boolean;
     private veteranAircraft: string[];
     private veteranInfantry: string[];
     private veteranUnits: string[];
+    /** Ares `VeteranBuildings`: the buildings this country starts veteran. */
+    private veteranBuildings: string[];
+    /** Antares `File.Observer*` / `File.Taunt`: the country's own files. */
+    public aresFiles?: AresCountryFileRules;
+    /** Antares `StartInMultiplayer.*`: this country's starting units. */
+    public aresStartInMultiplayer?: AresStartInMultiplayerRules;
     constructor(id: string) {
         this.id = id;
     }
@@ -79,12 +98,14 @@ export class CountryRules {
         this.loadScreen = ini.getString("File.LoadScreen") || ini.getString("LoadingScreen") || ini.getString("LoadScreen") || undefined;
         this.loadScreenPalette = ini.getString("File.LoadScreenPAL") || ini.getString("LoadingScreenPalette") || ini.getString("LoadScreenPalette") || undefined;
         this.loadingTheme = ini.getString("LoadingTheme") || undefined;
+        this.parachuteAnim = ini.getString("Parachute.Anim") || sideDescriptor.parachuteAnim || undefined;
         this.multiplay = ini.getBool("Multiplay");
         this.listIndex = ini.getNumber("ListIndex", 100);
         this.order = metadata?.order ?? this.order;
         this.networkIndex = metadata?.networkIndex ?? this.networkIndex;
         this.randomSelectionWeight = ini.getNumber("RandomSelectionWeight", 1);
         this.multiplayPassive = ini.getBool("MultiplayPassive");
+        this.aresDegrades = ini.getBool("Degrades", !this.multiplayPassive);
         // Ares defaults this to the country's passive-neutral status. An
         // explicit override is needed by Mental Omega's Neutral/Special
         // country definitions.
@@ -92,9 +113,15 @@ export class CountryRules {
             ? ini.getBool("CanBeDriven")
             : this.multiplayPassive;
         this.givesBounty = ini.has("GivesBounty") ? ini.getBool("GivesBounty") : true;
+        this.aresAiPowerPlants = Object.freeze([...new Set<string>((ini.getArray("AI.PowerPlants") ?? [])
+            .map((name: string) => name.trim().toLocaleUpperCase("en-US"))
+            .filter((name: string) => name && name !== "NONE" && name !== "<NONE>"))]);
         this.veteranAircraft = ini.getArray("VeteranAircraft");
         this.veteranInfantry = ini.getArray("VeteranInfantry");
         this.veteranUnits = ini.getArray("VeteranUnits");
+        this.veteranBuildings = ini.getArray("VeteranBuildings");
+        this.aresFiles = parseAresCountryFileRules(ini as any);
+        this.aresStartInMultiplayer = parseAresStartInMultiplayerRules(ini as any);
         return this;
     }
     get isMultiplayerPassive(): boolean {

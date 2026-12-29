@@ -1,5 +1,6 @@
 import { TileCollection, TileDirection, Tile } from "@/game/map/TileCollection";
 import { SpeedType } from "@/game/type/SpeedType";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Graph, GraphNode } from "@/util/Graph";
 import { PathFinder } from "@/game/map/pathFinder/PathFinder";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
@@ -10,8 +11,10 @@ import { OccupationBits } from "@/game/rules/TerrainRules";
 import { MapBounds } from "@/game/map/MapBounds";
 import { Rules } from "@/game/rules/Rules";
 import { getFoundationBlockingCells } from "@/game/art/Foundation";
+import { isLaserFenceActive, isLaserFenceArt } from "@/extensions/ares/AresLaserFences";
 interface GameObject {
     tile: Tile;
+    zone?: ZoneType;
     onBridge?: boolean;
     isTerrain(): boolean;
     isOverlay(): boolean;
@@ -102,6 +105,12 @@ function calculateHeuristic(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeDat
 export class Terrain {
     private passabilityGraphs = new Map<string, Graph<NodeData>>();
     private invalidatedTiles = new Map<string, Set<Tile>>();
+    private gateFriendshipCheck?: (gate: GameObject, mover: GameObject) => boolean;
+    /** Gate obstacles depend on the live owner/alliance relation, not the
+     * shared terrain passability graph (which has no player identity). */
+    setGateFriendshipCheck(check: (gate: GameObject, mover: GameObject) => boolean): void {
+        this.gateFriendshipCheck = check;
+    }
     constructor(private tiles: TileCollection, private theaterType: any, private mapBounds: MapBounds, private tileOccupation: TileOccupation, private rules: Rules) {
         this.tileOccupation.onChange.subscribe(this.handleTileOccupationUpdate);
         this.mapBounds.onLocalResize.subscribe(this.handleMapBoundsResize);
@@ -119,6 +128,7 @@ export class Terrain {
                 isInfantry = false;
             }
             return (object.isOverlay() && (object.isBridge() || object.isTiberium())) ||
+                isLaserFenceArt(object) ||
                 this.isBlockerObject(object, tile, false, speedType, isInfantry) ||
                 this.isBlockerObject(object, tile, true, speedType, isInfantry) ||
                 (object.isBuilding() && object.rules.leaveRubble);
@@ -263,6 +273,18 @@ export class Terrain {
                 this.computePassabilityGraph(speedType, true);
             }
         });
+    }
+    areInSameMovementZone(startTile: Tile, endTile: Tile, speedType: SpeedType, startOnBridge: boolean = false, endOnBridge: boolean = false): boolean {
+        if (startTile === endTile || speedType === undefined || speedType === null) {
+            return true;
+        }
+        if (!this.mapBounds.isWithinBounds(startTile) || !this.mapBounds.isWithinBounds(endTile)) {
+            return true;
+        }
+        const islandMap = this.getIslandIdMap(speedType, startOnBridge);
+        const startIsland = islandMap.get(startTile, startOnBridge);
+        const endIsland = islandMap.get(endTile, endOnBridge);
+        return startIsland !== undefined && startIsland === endIsland;
     }
     private computePassabilityGraph(speedType: SpeedType, onBridge: boolean): Graph<NodeData> {
         const graphKey = this.getGraphKey(speedType, onBridge);
@@ -417,6 +439,19 @@ export class Terrain {
         let landType = bridgeLevel ? tile.onBridgeLandType : tile.landType;
         if (landType === undefined)
             return 0;
+        const laserFences = this.tileOccupation.getObjectsOnTile(tile)
+            .filter(obj => isLaserFenceArt(obj));
+        if (speedType !== SpeedType.Winged && laserFences.some(obj => isLaserFenceActive(obj))) {
+            if (!skipBlockerCheck) return 0;
+        }
+        const hasOtherWall = this.tileOccupation.getObjectsOnTile(tile)
+            .some(obj => obj.rules?.wall && !isLaserFenceArt(obj));
+        if (laserFences.length &&
+            (laserFences.every(obj => !isLaserFenceActive(obj)) ||
+                speedType === SpeedType.Winged) &&
+            !hasOtherWall) {
+            landType = getLandType(tile.terrainType);
+        }
         if (landType === LandType.Wall && speedType === SpeedType.Track) {
             landType = getLandType(tile.terrainType);
         }
@@ -435,16 +470,23 @@ export class Terrain {
         return speedModifier;
     }
     private isBlockerObject(obj: GameObject, tile: Tile, bridgeLevel: boolean, speedType: SpeedType, isInfantry: boolean): boolean {
+        if (obj.isTerrain() && obj.rules.phobosIsPassable &&
+            [SpeedType.Track, SpeedType.Foot].includes(speedType)) return false;
         if (obj.isTerrain() && isInfantry &&
             obj.rules.getOccupationBits(this.theaterType) !== OccupationBits.All) {
             return false;
         }
         if (obj.isBuilding()) {
+            if (isLaserFenceArt(obj)) return speedType !== SpeedType.Winged && isLaserFenceActive(obj);
             if (obj.rules.invisibleInGame)
                 return false;
             if (obj.isDestroyed && obj.rules.leaveRubble)
                 return false;
             if (obj.rules.gate)
+                return false;
+            // Antares `IsPassable`: the building does not block movement at
+            // all. Walls and decorative buildings use it to stay walkable.
+            if ((obj.rules as any).aresBuilding?.isPassable)
                 return false;
             const foundation = obj.art.foundation;
             let impassableColumns = obj.rules.numberImpassableRows;
@@ -474,6 +516,20 @@ export class Terrain {
         }
         return true;
     }
+    private unitBlocksPathNode(obj: GameObject, pathNode: PathNode): boolean {
+        const sameLocation = obj.tile === pathNode.tile && obj.onBridge === !!pathNode.onBridge;
+        const inReservedPath = obj.moveTrait.reservedPathNodes.find((node: PathNode) => node.tile === pathNode.tile && !!node.onBridge === !!pathNode.onBridge);
+        return sameLocation || !!inReservedPath;
+    }
+    /** Pre-allocation obstacle query for the ordinary surface Float vehicle
+     * (Water zone, no infantry subcell, ground-gate friendship, or crushing).
+     * This mirrors findObstacles for precisely that mover, with no live
+     * object to omit and no object ID, owner registration or path mutation. */
+    hasOrdinaryNavalSpawnObstacle(pathNode: PathNode): boolean {
+        return this.tileOccupation.getGroundObjectsOnTile(pathNode.tile).some(obj =>
+            this.isBlockerObject(obj, pathNode.tile, !!pathNode.onBridge, SpeedType.Float, false) ||
+            (obj.isUnit() ? this.unitBlocksPathNode(obj, pathNode) : obj.isBuilding() && obj.rules.gate));
+    }
     findObstacles(pathNode: PathNode, unit: GameObject): Obstacle[] {
         const speedType = unit.rules.speedType;
         const isInfantry = unit.isInfantry();
@@ -481,15 +537,18 @@ export class Terrain {
         for (const obj of this.tileOccupation.getGroundObjectsOnTile(pathNode.tile)) {
             if (obj === unit)
                 continue;
+            if (obj.isTerrain() && obj.rules.phobosIsPassable &&
+                [SpeedType.Track, SpeedType.Foot].includes(speedType)) continue;
+            if (obj.isBuilding() && obj.rules.gate &&
+                (unit.isVehicle() || unit.isInfantry()) && unit.zone === ZoneType.Ground &&
+                this.gateFriendshipCheck?.(obj, unit)) continue;
             const isStaticBlocker = this.isBlockerObject(obj, pathNode.tile, !!pathNode.onBridge, speedType, isInfantry);
             let shouldInclude = false;
             if (isStaticBlocker) {
                 shouldInclude = true;
             }
             else if (obj.isUnit()) {
-                const sameLocation = (obj.tile === pathNode.tile && obj.onBridge === !!pathNode.onBridge);
-                const inReservedPath = obj.moveTrait.reservedPathNodes.find((node: PathNode) => node.tile === pathNode.tile && !!node.onBridge === !!pathNode.onBridge);
-                if (sameLocation || inReservedPath) {
+                if (this.unitBlocksPathNode(obj, pathNode)) {
                     shouldInclude = true;
                 }
             }

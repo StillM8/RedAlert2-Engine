@@ -1,6 +1,8 @@
+import { isPhobosPassableTerrainMove } from "@/extensions/phobos/TerrainAccess";
 import { Order } from "@/game/order/Order";
 import { OrderType } from "@/game/order/OrderType";
 import { PointerType } from "@/engine/type/PointerType";
+import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { UndeployIntoTask } from "@/game/gameobject/task/morph/UndeployIntoTask";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { OrderFeedbackType } from "@/game/order/OrderFeedbackType";
@@ -12,9 +14,11 @@ import { BuildStatus } from "@/game/gameobject/Building";
 import { WaitForBuildUpTask } from "@/game/gameobject/task/WaitForBuildUpTask";
 import { MoveToBlockTask } from "@/game/gameobject/task/move/MoveToBlockTask";
 import { LandType } from "@/game/type/LandType";
+import { FactoryType } from "@/game/rules/TechnoRules";
 import { AttackMoveTask } from "@/game/gameobject/task/move/AttackMoveTask";
 import { AttackMoveTargetTask } from "@/game/gameobject/task/move/AttackMoveTargetTask";
 import { MoveTargetTask } from "@/game/gameobject/task/move/MoveTargetTask";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 export class MoveOrder extends Order {
     private game: any;
     private map: any;
@@ -29,10 +33,62 @@ export class MoveOrder extends Order {
         this.unitSelection = unitSelection;
         this.forceMove = forceMove;
     }
+    captureState(): Record<string, unknown> {
+        return { forceMove: this.forceMove };
+    }
+    restoreState(state: unknown): void {
+        if (!state || typeof state !== "object" || typeof (state as any).forceMove !== "boolean") {
+            throw new Error("Invalid move order state");
+        }
+        this.forceMove = (state as any).forceMove;
+    }
+    /** Extended #169, bug fix 17: reject a player's attempt to place a
+     * shipyard rally on land, not move it to a nearby coastal tile.
+     * Internal factory initialization and AI orders are not player clicks. */
+    private rejectsNavalRally(): boolean {
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            this.sourceObject.isBuilding() && this.sourceObject.owner?.isAi === false &&
+            this.sourceObject.factoryTrait?.type === FactoryType.NavalUnitType &&
+            !!this.sourceObject.rallyTrait?.getRallyPoint() &&
+            this.target.tile.landType !== LandType.Water;
+    }
+    /** Phobos 0.4.0.2 TechnoClass_CanPlayerMove_NoManualMove.
+     * Reject the human's direct ordinary ground move, not locomotion itself.
+     * Attack pursuit, script/AI movement, and factory exit/rally tasks are
+     * not this manual move command. Aircraft/naval/undeploying buildings
+     * and nonordinary locomotor combinations are not qualified here. */
+    rejectsPhobosManualMove(): boolean {
+        const source = this.sourceObject;
+        return this.game.rules?.phobosEdition === "0.4.0.2" &&
+            source.rules?.phobosNoManualMove === true &&
+            source.owner?.isAi === false &&
+            (source.isInfantry() || source.isVehicle()) &&
+            source.zone === ZoneType.Ground && !source.rules?.consideredAircraft &&
+            !source.rules?.naval &&
+            source.rules?.movementZone !== MovementZone.Fly &&
+            source.rules?.movementZone !== MovementZone.Subterranean;
+    }
+    /** A sale's uncancellable pack task is not an undeploy mission. Do not
+     * queue a repack behind it. A real ongoing repack can still redirect its
+     * existing movement task (ordinary right-click destination changes). */
+    rejectsNpatchSaleRepack(): boolean {
+        const source = this.sourceObject;
+        return this.game.rules?.npatchEdition === "extended-169" &&
+            source.isBuilding() && !!source.rules.undeploysInto &&
+            source.buildStatus === BuildStatus.BuildDown &&
+            !source.unitOrderTrait.getTasks().some(task => task instanceof UndeployIntoTask && !task.isCancelling());
+    }
     getPointerType(isMini: boolean): PointerType {
-        let canMove = this.isAllowed();
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally() || this.rejectsNpatchSaleRepack()) {
+            return isMini ? PointerType.NoActionMini :
+                resolveAresCursorPointerTypeOr(this.sourceObject.rules?.aresAntaresType?.cursor?.noMove, PointerType.NoMove);
+        }
+        const allowed = this.isAllowed();
+        const passableTerrain = isPhobosPassableTerrainMove(this.sourceObject, this.target.obj);
+        let canMove = allowed;
         if (!canMove ||
             this.forceMove ||
+            passableTerrain ||
             this.sourceObject.isBuilding() ||
             this.game.mapShroudTrait
                 .getPlayerShroud(this.sourceObject.owner)
@@ -57,25 +113,34 @@ export class MoveOrder extends Order {
                         !this.game.areFriendly(this.target.obj, this.sourceObject));
             }
         }
+        // The selected terrain cursor still cannot bypass an ordinary
+        // order eligibility veto (e.g. disabled movement or shroud).
+        if (passableTerrain && !allowed) canMove = false;
         if (isMini) {
             return canMove ? PointerType.MoveMini : PointerType.NoActionMini;
         }
         else {
-            return canMove ? PointerType.Move : PointerType.NoMove;
+            // Ares' Cursor.Move / Cursor.NoMove let a type show its own
+            // cursor for the move action. Without them the vanilla move
+            // cursors are used.
+            const cursor = this.sourceObject.rules?.aresAntaresType?.cursor;
+            const moveType = resolveAresCursorPointerTypeOr(cursor?.move, PointerType.Move);
+            const noMoveType = resolveAresCursorPointerTypeOr(cursor?.noMove, PointerType.NoMove);
+            return canMove ? moveType : noMoveType;
         }
     }
     isValid(): boolean {
         if (this.sourceObject.isBuilding() &&
             (!this.sourceObject.rules.undeploysInto ||
                 (this.sourceObject.rules.constructionYard &&
-                    !this.game.gameOpts.mcvRepacks)) &&
+                    !(this.game.phobosCampaignRedeploy?.enabled??this.game.gameOpts.mcvRepacks))) &&
             !this.sourceObject.rallyTrait?.getRallyPoint()) {
             return false;
         }
         if (this.forceMove) {
             return true;
         }
-        if (!this.target.obj) {
+        if (!this.target.obj || isPhobosPassableTerrainMove(this.sourceObject, this.target.obj)) {
             return true;
         }
         if ((this.target.obj.isOverlay() || this.target.obj.isBuilding()) &&
@@ -98,6 +163,7 @@ export class MoveOrder extends Order {
         return false;
     }
     isAllowed(): boolean {
+        if (this.rejectsPhobosManualMove() || this.rejectsNavalRally() || this.rejectsNpatchSaleRepack()) return false;
         if (this.sourceObject.isUnit() &&
             this.sourceObject.moveTrait.isDisabled()) {
             return false;

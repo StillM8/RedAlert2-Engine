@@ -1,3 +1,6 @@
+import {OrderType} from "@/game/order/OrderType";
+import {eligibleOrdinaryPaidDepotOrder,captureOrdinaryPaidDepotDock} from "./OrdinaryPaidDepotRepairCheckpoint";
+import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
@@ -23,16 +26,35 @@ export class MoveToDockTask extends Task {
     public useChildTargetLines: boolean = true;
     public preventOpportunityFire: boolean = false;
     private dockingStatus: DockingStatus = DockingStatus.Idle;
+    private ordinaryPaidDepotActor?:any;
+    private ordinaryPaidDepotRouteValid=true;
+    static forExplicitPlayerDock(game:any,target:any,actor:any):MoveToDockTask{
+        const task=new MoveToDockTask(game,target);
+        if(eligibleOrdinaryPaidDepotOrder(game,actor,target))task.ordinaryPaidDepotActor=actor;
+        return task;
+    }
+    isUnsupportedOrdinaryPaidDepotDockApproach():boolean{
+        return this.constructor===MoveToDockTask&&!!this.ordinaryPaidDepotActor?.isSpawned;
+    }
     constructor(game: any, target: any) {
         super();
         this.game = game;
         this.target = target;
     }
     onStart(unit: any): void {
+        if(this.ordinaryPaidDepotActor){
+            // UnitOrderTrait synchronously starts a newly processed task
+            // before shifting that exact (nonqueued) front order away.
+            const order=unit.unitOrderTrait.captureState() as any,tasks=unit.unitOrderTrait.getTasks(),front=order.orders?.[0];
+            if(tasks.length!==1||tasks[0]!==this||order.orders?.length!==1||front?.orderType!==OrderType.Dock||front?.queued!==false||
+                front?.target?.objectId!==this.target.id||order.waypointPath!==null||order.currentWaypointIndex!==null||
+                !eligibleOrdinaryPaidDepotOrder(this.game,unit,this.target))this.ordinaryPaidDepotRouteValid=false;
+        }
         if (!this.target.dockTrait) {
             throw new Error(`Target object "${this.target.name}" is not a valid dock`);
         }
         if (this.target.dockTrait.hasReservedDockForUnit(unit)) {
+            this.ordinaryPaidDepotRouteValid=false;
             this.dockingStatus = DockingStatus.MoveToDock;
         }
         else {
@@ -45,6 +67,7 @@ export class MoveToDockTask extends Task {
                 this.cancel();
             }
             else {
+                this.ordinaryPaidDepotRouteValid=false;
                 this.dockingStatus = DockingStatus.MoveToQueueingTile;
             }
         }
@@ -59,8 +82,7 @@ export class MoveToDockTask extends Task {
     onTick(unit: any): boolean {
         if (this.isCancelling())
             return true;
-        if (!this.isValidTarget(this.target, unit))
-            return true;
+        if (!this.isValidTarget(this.target, unit)) {this.ordinaryPaidDepotRouteValid=false;return true;}
         if (this.dockingStatus === DockingStatus.MoveToQueueingTile) {
             const queueingTile = this.findReachableQueueingTile(unit);
             if (!queueingTile)
@@ -103,6 +125,7 @@ export class MoveToDockTask extends Task {
                     closeEnoughTiles: 0,
                     strictCloseEnough: true,
                 }), new CallbackTask(() => {
+                    if(unit.moveTrait.lastMoveResult!==MoveResult.Success)this.ordinaryPaidDepotRouteValid=false;
                     if (unit.moveTrait.lastMoveResult === MoveResult.Fail) {
                         this.cancel();
                     }
@@ -117,6 +140,10 @@ export class MoveToDockTask extends Task {
         const reservedDock = this.target.dockTrait.getReservedDockForUnit(unit);
         this.target.dockTrait.unreserveDockForUnit(unit);
         this.target.dockTrait.dockUnitAt(unit, reservedDock);
+        if(this.ordinaryPaidDepotActor===unit&&this.ordinaryPaidDepotRouteValid){
+            const receipt=captureOrdinaryPaidDepotDock(this.game,unit,this.target,reservedDock);
+            if(receipt)unit.traits.get(DockableTrait).recordOrdinaryPaidDepotDock(receipt);
+        }
         if (unit.isAircraft() && unit.airportBoundTrait && this.target.helipadTrait) {
             unit.airportBoundTrait.preferredAirport = this.target;
         }

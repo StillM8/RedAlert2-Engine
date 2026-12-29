@@ -49,6 +49,17 @@ UnknownGameplayFlag=yes
         expect(report.unclassifiedUsage.find((item) => item.key === "Ares.CustomArmor")?.occurrences).toBe(1);
     });
 
+    test("engineer rules and UI settings require their documented sections; custom cursor art stays unverified", () => {
+        const report = scanMentalOmegaIniSources([
+            { name: "rulesmd.ini", contents: "[General]\nEngineerCaptureLevel=60%\nEngineerDamage=25%\nEngineerAlwaysCaptureTech=yes\n[Other]\nEngineerDamage=0" },
+            { name: "uimd.ini", contents: "[UISettings]\nAllowMultiEngineer=no\n[MouseCursors]\nEngineerDamage=1,2,3" },
+        ]);
+        const usage = (name: string) => report.featureUsage.find(row => row.featureId === name);
+        expect(usage("ares.docs.restored-multiengineer")?.occurrences).toBe(3);
+        expect(usage("ares.docs.restored-multiengineercheckbox")?.occurrences).toBe(1);
+        expect(usage("ares.docs.restored-multiengineer")?.support?.implemented).toBe(false);
+    });
+
     test("maps documented extension families to separate capabilities", () => {
         const report = scanMentalOmegaIniSources([
             {
@@ -100,6 +111,35 @@ Proximity=yes
         expect(usage?.support?.runtimeImplemented).toBe(true);
     });
 
+    test("classifies per-projectile ballistic scatter without misclassifying vanilla gates", () => {
+        const report = scanMentalOmegaIniSources([
+            {
+                name: "rulesmo.ini",
+                contents: `
+[MOProjectile]
+BallisticScatter.Min=0.25
+BallisticScatter.Max=1.5
+Arcing=yes
+Inaccurate=yes
+Inviso=yes
+FlakScatter=yes
+
+[CombatDamage]
+BallisticScatter=3
+`,
+            },
+        ]);
+
+        const usage = report.featureUsage.find((item) => item.featureId === "ares.projectile-extensions");
+        expect(usage?.occurrences).toBe(2);
+        expect(usage?.definitionCount).toBe(1);
+        expect(usage?.support?.parserImplemented).toBe(true);
+        expect(usage?.support?.runtimeImplemented).toBe(true);
+        expect(report.references.find((item) => item.key === "BallisticScatter")?.classification).toBe("vanilla");
+        expect(report.references.find((item) => item.key === "Arcing")?.classification).toBe("vanilla");
+        expect(report.unclassifiedKeys).toBe(0);
+    });
+
     test("classifies documented Chronoshift eligibility fields as Ares requirements", () => {
         const report = scanMentalOmegaIniSources([
             {
@@ -111,12 +151,21 @@ Chronoshift.Crushable=no
 
 [ChronoBuilding]
 Chronoshift.IsVehicle=yes
+
+[General]
+ChronoInfantryCrush=no
+
+[SuperWeaponTypes]
+0=ChronoLift
+
+[ChronoLift]
+Chronosphere.BlowUnplaceable=no
 `,
             },
         ]);
 
         const usage = report.featureUsage.find((item) => item.featureId === "ares.chronoshift");
-        expect(usage?.occurrences).toBe(3);
+        expect(usage?.occurrences).toBe(5);
         expect(usage?.support?.implemented).toBe(false);
         expect(report.unclassifiedKeys).toBe(0);
     });
@@ -231,6 +280,24 @@ ImmuneToAbduction=no
         expect(report.unclassifiedKeys).toBe(0);
     });
 
+    test("classifies authored wave damage and laser thickness keys", () => {
+        const report = scanMentalOmegaIniSources([{
+            name: "rulesmo.ini",
+            contents: `
+[WeaponTypes]
+0=MOBeam
+
+[MOBeam]
+AmbientDamage=25
+LaserThickness=7
+`,
+        }]);
+        const usage = report.featureUsage.find((item) => item.featureId === "ares.weapon-visuals");
+        expect(usage?.occurrences).toBe(2);
+        expect(usage?.definitionCount).toBe(1);
+        expect(report.unclassifiedKeys).toBe(0);
+    });
+
     test("keeps common YR object and projectile fields vanilla without inferring Ares", () => {
         const report = scanMentalOmegaIniSources([
             {
@@ -270,6 +337,46 @@ Conventional=yes
         expect(report.unclassifiedKeys).toBe(0);
     });
 
+    test("classifies alternate art, cameo palettes, parachutes, and hard-coded infantry properties", () => {
+        const report = scanMentalOmegaIniSources([
+            {
+                name: "rulesmo.ini",
+                contents: `
+[InfantryTypes]
+0=MOUnit
+
+[MOUnit]
+AlternateTheaterArt=yes
+Parachute.Anim=MOPARACH
+FallRate.NoParachuteMax=-50
+IsCow=yes
+IsDesolator=no
+
+[UnitArt]
+CameoPalette=mounit.pal
+
+[SuperWeaponTypes]
+0=MOShell
+
+[MOShell]
+SidebarPalette=shell.pal
+
+[General]
+ParachuteMaxFallRate=-2
+NoParachuteMaxFallRate=-20
+Medians=71
+`,
+            },
+        ]);
+
+        expect(report.featureUsage.find((item) => item.featureId === "ares.alternate-theater-art")?.occurrences).toBe(1);
+        expect(report.featureUsage.find((item) => item.featureId === "ares.custom-cameo-palettes")?.occurrences).toBe(2);
+        expect(report.featureUsage.find((item) => item.featureId === "ares.customizable-parachute-animations")?.occurrences).toBe(4);
+        expect(report.featureUsage.find((item) => item.featureId === "ares.hardcoded-unit-properties")?.occurrences).toBe(2);
+        expect(report.references.find((item) => item.section === "General" && item.key === "Medians")?.classification).toBe("vanilla");
+        expect(report.unclassifiedKeys).toBe(0);
+    });
+
     test("classifies documented Ares superweapon extensions", () => {
         const report = scanMentalOmegaIniSources([
             {
@@ -283,13 +390,18 @@ Type=GenericWarhead
 SW.Damage=500
 SW.Warhead=MOBlast
 SW.AffectsTarget=land,units
+SW.Animation=MOBlastAnim
+SW.AnimationHeight=4
+SW.AnimationVisibility=owner
+SW.Sound=MOBlastImpact
+SW.ActivationSound=MOBlastLaunch
 Deliver.Types=MOUnit
 `,
             },
         ]);
 
         const usage = report.featureUsage.find((item) => item.featureId === "ares.custom-superweapons");
-        expect(usage?.occurrences).toBe(4);
+        expect(usage?.occurrences).toBe(9);
         expect(usage?.definitionCount).toBe(1);
         expect(usage?.support?.implemented).toBe(false);
         expect(report.featureUsage.find((item) => item.featureId === "ares.target-filters")?.occurrences).toBe(1);
@@ -512,6 +624,42 @@ ListIndex=11
         expect(countries.list().map((country) => country.id)).toEqual(["EpsilonCountry", "FoehnCountry"]);
     });
 
+    test("classifies generic Ares side presentation keys", () => {
+        const report = scanMentalOmegaIniSources([
+            {
+                name: "rules.ini",
+                contents: `
+[Sides]
+0=Foehn
+
+[Foehn]
+Sidebar.MixFileIndex=4
+Sidebar.YuriFileNames=yes
+ToolTipColor=12,34,56
+EVA.Tag=Foehn
+LoadingTheme=FOEHNLOAD
+MultiplayerScore.Background=foehnscore.shp
+MultiplayerScore.Palette=foehnscore.pal
+MultiplayerScore.Bars=foehnbar~~.pcx
+MultiplayerScore.WinTheme=FOEHNWIN
+MultiplayerScore.LoseTheme=FOEHNLOSE
+GraphicalText.Image=foehnresult.shp
+GraphicalText.Palette=foehnresult.pal
+
+[Countries]
+0=FoehnCountry
+
+[FoehnCountry]
+Side=Foehn
+LoadingTheme=FOEHNCOUNTRY
+`,
+            },
+        ]);
+
+        expect(report.featureUsage.find((item) => item.featureId === "ares.side-ui")?.occurrences).toBe(13);
+        expect(report.unclassifiedKeys).toBe(0);
+    });
+
     test("marks dynamic side and country runtime coverage in the feature registry", () => {
         const registry = createDefaultAresFeatureRegistry();
         expect(registry.get("ares.custom-sides")).toMatchObject({
@@ -520,6 +668,11 @@ ListIndex=11
             runtimeImplemented: true,
         });
         expect(registry.get("ares.custom-countries")).toMatchObject({
+            implemented: true,
+            parserImplemented: true,
+            runtimeImplemented: true,
+        });
+        expect(registry.get("ares.side-ui")).toMatchObject({
             implemented: true,
             parserImplemented: true,
             runtimeImplemented: true,

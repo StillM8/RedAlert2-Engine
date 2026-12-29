@@ -1,3 +1,4 @@
+import { usesVoxelPresentation } from "@/game/art/ObjectArt";
 import { TextureAtlas } from '../../gfx/TextureAtlas';
 import { IndexedBitmap } from '../../../data/Bitmap';
 import { SpriteUtils } from '../../gfx/SpriteUtils';
@@ -17,6 +18,9 @@ import { HealthLevel } from '../../../game/gameobject/unit/HealthLevel';
 import { DebugLabel } from './unit/DebugLabel';
 import { ShpBuilder } from '../builder/ShpBuilder';
 import { selectAresInsignia } from '../../../extensions/ares/AresInsignia';
+import { resolveAresRevealedProductionRules } from '../../../extensions/ares/AresSpyBehavior';
+import { resolveAresFakeStatusLabel } from '../../../extensions/ares/AresFakeBuildingPresentation';
+import { Engine } from '../../Engine';
 import * as THREE from 'three';
 const HEALTH_BAR_OFFSET = -1;
 const CONTROL_GROUP_SIZE = { width: 8, height: 11 };
@@ -70,6 +74,7 @@ interface GameObject {
     isAircraft(): boolean;
     isInfantry(): boolean;
     isDestroyed: boolean;
+    isDisposed?: boolean;
     isCrashing: boolean;
     isSpawned: boolean;
     name: string;
@@ -105,6 +110,7 @@ interface GameObject {
         size: number;
         pip: PipColor;
         aresInsignia?: any;
+        aresBuilding?: { fake?: boolean };
         insigniaShowEnemy?: boolean;
     };
     healthTrait: {
@@ -126,6 +132,8 @@ interface GameObject {
     autoRepairTrait?: {
         isDisabled(): boolean;
     };
+    cloakableTrait?: {isCloaked(): boolean;};
+    warpedOutTrait?: {isActive(): boolean;};
     harvesterTrait?: {
         gems: number;
         ore: number;
@@ -154,7 +162,7 @@ export class PipOverlay {
     private static unitHealthMaterials = new Map<boolean, THREE.Material>();
     private static controlGroupTextures = new Map<number, THREE.Texture>();
     private static controlGroupMaterials = new Map<THREE.Texture, THREE.Material>();
-    private static primaryFactoryTextures = new Map<number, THREE.Texture>();
+    private static primaryFactoryTextures = new Map<string, THREE.Texture>();
     private static primaryFactoryMaterials = new Map<THREE.Texture, THREE.Material>();
     private static material?: THREE.Material;
     private static pipBrdFile: any;
@@ -184,7 +192,7 @@ export class PipOverlay {
     private animFactory: AnimFactory;
     private useSpriteBatching: boolean;
     private useMeshInstancing: boolean;
-    private lastPrimaryFactory = false;
+    private lastBuildingStatusText?: string;
     private lastHealth?: number;
     private lastOwner?: any;
     private lastOwnerColorHex?: number;
@@ -204,6 +212,9 @@ export class PipOverlay {
     private pipsSprite?: THREE.Mesh;
     private controlGroupSprite?: THREE.Mesh;
     private primaryFactorySprite?: THREE.Mesh;
+    private productionCameoBuilder?: ShpBuilder;
+    private productionCameoSprite?: THREE.Mesh;
+    private lastProductionCameoKey?: string;
     private veteranIndicator?: THREE.Mesh;
     private veteranIndicatorBuilder?: ShpBuilder;
     private veteranIndicatorWidth?: number;
@@ -239,7 +250,7 @@ export class PipOverlay {
         value: boolean;
     }, debugTextEnabled: {
         value: boolean;
-    }, animFactory: AnimFactory, useSpriteBatching: boolean, useMeshInstancing: boolean) {
+    }, animFactory: AnimFactory, useSpriteBatching: boolean, useMeshInstancing: boolean, private readonly enemyWrench: boolean = true) {
         this.paradropRules = paradropRules;
         this.audioVisualRules = audioVisualRules;
         this.gameObject = gameObject;
@@ -300,7 +311,7 @@ export class PipOverlay {
                 // Both anim names come from [AudioVisual] and may be absent in
                 // YR rules (the original binary hardcodes them) — never pass an
                 // empty name to the anim factory.
-                if (this.gameObject.art.isVoxel &&
+                if (usesVoxelPresentation(this.gameObject.art) &&
                     (this.gameObject.rules.consideredAircraft || this.gameObject.isAircraft()) &&
                     !this.gameObject.rules.missileSpawn &&
                     this.audioVisualRules.flyerHelper) {
@@ -682,8 +693,8 @@ export class PipOverlay {
         mesh.renderOrder = 999996;
         return mesh;
     }
-    private createPrimaryFactoryTexture(color: any): THREE.Texture {
-        const canvas = OverlayUtils.createTextBox(this.strings.get('TXT_PRIMARY')!, {
+    private createPrimaryFactoryTexture(color: any, text: string): THREE.Texture {
+        const canvas = OverlayUtils.createTextBox(text, {
             color: color.asHexString(),
             borderColor: color.asHexString(),
             backgroundColor: '#000',
@@ -701,40 +712,39 @@ export class PipOverlay {
         texture.needsUpdate = true;
         return texture;
     }
-    private createPrimaryFactorySprite(): THREE.Mesh | undefined {
-        if (!this.objectIsOpaqueToViewer()) {
-            const color = this.gameObject.owner.color;
-            if (!PipOverlay.primaryFactoryTextures.has(color.asHex())) {
-                const texture = this.createPrimaryFactoryTexture(color);
-                PipOverlay.primaryFactoryTextures.set(color.asHex(), texture);
-            }
-            const texture = PipOverlay.primaryFactoryTextures.get(color.asHex())!;
-            const geometry = SpriteUtils.createSpriteGeometry({
-                texture,
-                camera: this.camera,
-                align: { x: 1, y: -1 },
-                offset: {
-                    x: -Math.floor((texture.image as any).width / 2),
-                    y: -Math.floor((texture.image as any).height / 2),
-                },
-                scale: Coords.ISO_WORLD_SCALE,
-            });
-            let material = PipOverlay.primaryFactoryMaterials.get(texture);
-            if (!material) {
-                material = new THREE.MeshBasicMaterial({
-                    map: texture,
-                    alphaTest: 0.5,
-                    transparent: true,
-                    depthTest: false,
-                });
-                PipOverlay.primaryFactoryMaterials.set(texture, material);
-            }
-            const mesh = this.useSpriteBatching
-                ? new BatchedMesh(geometry, material, BatchMode.Merging)
-                : new THREE.Mesh(geometry, material);
-            mesh.renderOrder = 999999;
-            return mesh;
+    private createPrimaryFactorySprite(text: string): THREE.Mesh {
+        const color = this.gameObject.owner.color;
+        const key = JSON.stringify([color.asHex(), text]);
+        if (!PipOverlay.primaryFactoryTextures.has(key)) {
+            const texture = this.createPrimaryFactoryTexture(color, text);
+            PipOverlay.primaryFactoryTextures.set(key, texture);
         }
+        const texture = PipOverlay.primaryFactoryTextures.get(key)!;
+        const geometry = SpriteUtils.createSpriteGeometry({
+            texture,
+            camera: this.camera,
+            align: { x: 1, y: -1 },
+            offset: {
+                x: -Math.floor((texture.image as any).width / 2),
+                y: -Math.floor((texture.image as any).height / 2),
+            },
+            scale: Coords.ISO_WORLD_SCALE,
+        });
+        let material = PipOverlay.primaryFactoryMaterials.get(texture);
+        if (!material) {
+            material = new THREE.MeshBasicMaterial({
+                map: texture,
+                alphaTest: 0.5,
+                transparent: true,
+                depthTest: false,
+            });
+            PipOverlay.primaryFactoryMaterials.set(texture, material);
+        }
+        const mesh = this.useSpriteBatching
+            ? new BatchedMesh(geometry, material, BatchMode.Merging)
+            : new THREE.Mesh(geometry, material);
+        mesh.renderOrder = 999999;
+        return mesh;
     }
     private createVeteranIndicator(gameObject: GameObject): THREE.Mesh | undefined {
         const veteranLevel = gameObject.veteranLevel ?? 0;
@@ -747,8 +757,8 @@ export class PipOverlay {
             const customFile = this.imageFinder.tryFind(customSelection.fileName, false);
             if (customFile?.numImages > 0) {
                 this.veteranIndicatorBuilder = new ShpBuilder(customFile, this.palette, this.camera, Coords.ISO_WORLD_SCALE);
-                this.veteranIndicatorBuilder.setFrame(customSelection.frame);
                 const frame = Math.max(0, Math.min(customSelection.frame, customFile.numImages - 1));
+                this.veteranIndicatorBuilder.setFrame(frame);
                 this.veteranIndicatorWidth = customFile.getImage(frame).width;
                 const mesh = this.veteranIndicatorBuilder.build();
                 mesh.matrixAutoUpdate = false;
@@ -758,7 +768,7 @@ export class PipOverlay {
             }
         }
         if (veteranLevel > 0) {
-            const image = PipOverlay.pipsFile.getImage(13 + veteranLevel - 1);
+            const image = PipOverlay.pipsFile.getImage(14 + veteranLevel - 1);
             this.veteranIndicatorWidth = image.width;
             const geometry = PipOverlay.geometries.get(image)!;
             const mesh = this.useSpriteBatching
@@ -807,6 +817,9 @@ export class PipOverlay {
             this.invalidatedElements[0] = true;
         }
         const selectionLevel = this.selectionModel.getSelectionLevel();
+        if (gameObject.isBuilding()) {
+            this.updateProductionCameoSprite(selectionLevel);
+        }
         if (this.invalidatedElements[0] &&
             (selectionLevel >= SELECTION_LEVEL_MAP[0] || selectionLevel >= SELECTION_LEVEL_MAP[3])) {
             this.invalidatedElements[0] = undefined;
@@ -830,16 +843,20 @@ export class PipOverlay {
             this.invalidatedElements[3] = undefined;
             this.updateControlGroupSprite(controlGroup);
         }
+        const fakeStatus = resolveAresFakeStatusLabel(gameObject, this.viewer?.value, this.alliances);
         const isPrimaryFactory = gameObject.isBuilding() &&
-            !!gameObject.rules.factory &&
+            !gameObject.rules.aresBuilding?.fake &&
+            !!gameObject.rules.factory && !this.objectIsOpaqueToViewer() &&
             gameObject.owner.production?.getPrimaryFactory(gameObject.rules.factory) === gameObject;
-        if (this.lastPrimaryFactory !== isPrimaryFactory || this.lastOwner !== gameObject.owner) {
-            this.lastPrimaryFactory = isPrimaryFactory;
+        const statusKey = fakeStatus ?? (isPrimaryFactory ? "TXT_PRIMARY" : undefined);
+        const statusText = statusKey ? this.strings.get(statusKey) : undefined;
+        if (this.lastBuildingStatusText !== statusText || this.lastOwner !== gameObject.owner) {
+            this.lastBuildingStatusText = statusText;
             this.invalidatedElements[4] = true;
         }
         if (this.invalidatedElements[4] && selectionLevel >= SELECTION_LEVEL_MAP[4]) {
             this.invalidatedElements[4] = undefined;
-            this.updatePrimaryFactorySprite(isPrimaryFactory);
+            this.updatePrimaryFactorySprite(statusText);
         }
         const rallyPoint = (gameObject.isBuilding() && gameObject.rallyTrait?.getRallyPoint()) || undefined;
         if (this.lastRallyPoint !== rallyPoint || this.lastOwner !== gameObject.owner) {
@@ -851,7 +868,9 @@ export class PipOverlay {
             this.updateRallyPointLine(rallyPoint, this.rallyLine);
         }
         if (gameObject.isBuilding()) {
-            const repairState = !gameObject.autoRepairTrait?.isDisabled();
+            const repairState = gameObject.autoRepairTrait?.isDisabled() === false &&
+                !gameObject.warpedOutTrait?.isActive() &&
+                (!this.objectIsOpaqueToViewer() || (this.enemyWrench && !gameObject.cloakableTrait?.isCloaked()));
             if (this.lastRepairState !== repairState) {
                 this.lastRepairState = repairState;
                 this.updateRepairWrenchSprite(repairState);
@@ -964,6 +983,8 @@ export class PipOverlay {
     private updateRepairWrenchSprite(enabled: boolean): void {
         if (this.repairWrench) {
             this.rootObj!.remove(this.repairWrench.get3DObject());
+            this.repairWrench.dispose();
+            this.repairWrench = undefined;
         }
         if (enabled) {
             this.repairWrench = this.createRepairWrench();
@@ -1000,16 +1021,65 @@ export class PipOverlay {
             rallyLine.visible = true;
         }
     }
-    private updatePrimaryFactorySprite(enabled: boolean): void {
+    private updateProductionCameoSprite(selectionLevel: SelectionLevel): void {
+        const productionRules = resolveAresRevealedProductionRules(this.gameObject, this.viewer?.value);
+        const key = productionRules
+            ? `${productionRules.type}:${String(productionRules.name).toLocaleLowerCase("en-US")}`
+            : "";
+        if (key === this.lastProductionCameoKey) {
+            if (this.productionCameoSprite) {
+                this.productionCameoSprite.visible = selectionLevel >= SelectionLevel.Selected;
+            }
+            return;
+        }
+        this.lastProductionCameoKey = key;
+        if (this.productionCameoSprite) {
+            this.rootObj?.remove(this.productionCameoSprite);
+            this.productionCameoSprite = undefined;
+        }
+        this.productionCameoBuilder?.dispose();
+        this.productionCameoBuilder = undefined;
+        if (!productionRules) return;
+        let cameo = typeof productionRules.cameo === "string" ? productionRules.cameo : undefined;
+        if (!cameo) {
+            try {
+                const artName = productionRules.imageName ?? productionRules.name;
+                cameo = Engine.getArt().getSection(artName)?.getString("Cameo") ?? "xxicon";
+            }
+            catch {
+                cameo = "xxicon";
+            }
+        }
+        const image = this.imageFinder.tryFind?.(cameo, false) ?? this.imageFinder.tryFind?.("xxicon", false);
+        if (!image || image.numImages < 1) return;
+        let palette = this.palette;
+        try {
+            palette = Engine.getPalettes().get("cameo.pal") ?? palette;
+        }
+        catch {
+            palette = this.palette;
+        }
+        this.productionCameoBuilder = new ShpBuilder(image, palette, this.camera, Coords.ISO_WORLD_SCALE);
+        const sprite = this.productionCameoBuilder.build();
+        sprite.matrixAutoUpdate = false;
+        sprite.renderOrder = 999999;
+        sprite.position.y = Coords.tileHeightToWorld((this.gameObject.art.height || 2) + 0.5);
+        sprite.updateMatrix();
+        sprite.visible = selectionLevel >= SelectionLevel.Selected;
+        this.productionCameoSprite = sprite;
+        this.rootObj?.add(sprite);
+    }
+
+    private updatePrimaryFactorySprite(text: string | undefined): void {
         if (this.primaryFactorySprite) {
             this.rootObj!.remove(this.primaryFactorySprite);
+            this.primaryFactorySprite.geometry.dispose();
+            this.primaryFactorySprite = undefined;
         }
-        if (enabled) {
-            const sprite = this.createPrimaryFactorySprite();
-            if (sprite) {
-                this.primaryFactorySprite = sprite;
-                this.rootObj!.add(sprite);
-            }
+        if (text !== undefined) {
+            const sprite = this.createPrimaryFactorySprite(text);
+            this.primaryFactorySprite = sprite;
+            this.rootObj!.add(sprite);
         }
     }
     private updateControlGroupSprite(groupNumber: number | undefined): void {
@@ -1136,6 +1206,7 @@ export class PipOverlay {
         this.repairWrench?.dispose();
         this.flyHelper?.dispose();
         this.behindAnim?.dispose();
+        this.productionCameoBuilder?.dispose();
         this.debugLabel?.dispose();
         this.animFactory = undefined as any;
     }

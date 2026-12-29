@@ -48,6 +48,7 @@ export class ReplayLoadingScreenApi implements LoadingScreenApi {
     private disposables = new CompositeDisposable();
     private players?: Player[];
     private mapName?: string;
+    private missionBriefing?: string;
     private loadingScreen?: any;
     private lastRenderTime?: number;
     private handleLoadInfoUpdate = (loadPercent: number) => {
@@ -65,9 +66,10 @@ export class ReplayLoadingScreenApi implements LoadingScreenApi {
         }
     };
     constructor(private rules: Rules, private strings: Strings, private uiScene: UiScene, private jsxRenderer: JsxRenderer, private gameResConfig: GameResConfig) { }
-    async start(players: Player[], mapName: string): Promise<void> {
+    async start(players: Player[], mapName: string, _localPlayerName?: string, missionBriefing?: string): Promise<void> {
         this.players = players;
         this.mapName = mapName;
+        this.missionBriefing = missionBriefing;
         this.handleLoadInfoUpdate(0);
     }
     onLoadProgress(percent: number): void {
@@ -110,6 +112,7 @@ export class ReplayLoadingScreenApi implements LoadingScreenApi {
             viewport: this.uiScene.menuViewport,
             playerName: undefined,
             mapName: this.mapName!,
+            missionBriefing: this.missionBriefing,
             playerInfos: this.createExtendedLoadingInfos(loadPercent),
             gameResConfig: this.gameResConfig,
         }));

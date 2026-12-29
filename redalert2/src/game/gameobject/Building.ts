@@ -1,5 +1,12 @@
+import { resolveAresTunnelType } from "@/extensions/ares/AresTunnelTypes";
+import { usesSecretLabProduction } from "@/extensions/ares/AresSecretLabProduction";
+import { AresSecretLabPlanTrait } from "@/game/gameobject/trait/AresSecretLabPlanTrait";
+import { AresSabotageChargeTrait, isAresBuildingSabotagable } from "@/game/gameobject/trait/AresSaboteurTrait";
+import { AresBuildingUpgradeTrait, buildingUpgradeCapacity } from "@/game/gameobject/trait/AresBuildingUpgradeTrait";
+import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { GarrisonTrait } from "@/game/gameobject/trait/GarrisonTrait";
+import { TransportTrait } from "@/game/gameobject/trait/TransportTrait";
 import { TurretTrait } from "@/game/gameobject/trait/TurretTrait";
 import { TechnoRules, FactoryType } from "@/game/rules/TechnoRules";
 import { PoweredTrait } from "@/game/gameobject/trait/PoweredTrait";
@@ -31,19 +38,38 @@ import { DelayedKillTrait } from "@/game/gameobject/trait/DelayedKillTrait";
 import { BuildStatusChangeEvent } from "@/game/event/BuildStatusChangeEvent";
 import { NotifyBuildStatus } from "@/game/gameobject/trait/interface/NotifyBuildStatus";
 import { AresFirestormWallTrait } from "@/game/gameobject/trait/AresFirestormWallTrait";
-export enum BuildStatus {
-    BuildUp = 0,
-    Ready = 1,
-    BuildDown = 2
-}
+import { AresAdvancedRubbleTrait } from "@/game/gameobject/trait/AresAdvancedRubbleTrait";
+import {
+    getAresPassengerRules,
+    isAresInitialPayloadBuildingHost,
+} from "@/extensions/ares/AresPassengers";
+import { AresInitialPayloadTrait } from "@/game/gameobject/trait/AresInitialPayloadTrait";
+import { AresLaserFenceTrait } from "@/game/gameobject/trait/AresLaserFenceTrait";
+import { AresSpyEffectTrait } from "@/extensions/ares/AresSpyBehavior";
+import { PrismSupportTrait } from "@/game/gameobject/trait/PrismSupportTrait";
+import { canPrismAttack, canPrismForward } from "@/extensions/ares/AresPrismForwarding";
+import { resolveAresBuildingBuildupTime } from "@/extensions/ares/AresBuildingExtensions";
+import { AresGateTrait } from "@/game/gameobject/trait/AresGateTrait";
+import { AresTunnelTrait } from "@/game/gameobject/trait/AresTunnelTrait";
+import { AresSelfHealGrantTrait } from "@/game/gameobject/trait/AresSelfHealGrantTrait";
+import { BuildStatus } from "./BuildStatus";
+export { BuildStatus } from "./BuildStatus";
 export class Building extends Techno {
-    /** Ares FactoryOwners uses the factory's initial country after capture. */
-    public readonly initialFactoryOwnerId?: string;
+    /** First owning country for Ares FactoryOwners and engineer tech classification.
+     * Player.addOwnedObject assigns it once; null is an explicitly unknown original house.
+     */
+    public readonly initialFactoryOwnerId?: string | null;
+    /** Exact original PlayerList house for Returnable buildings. */
+    public readonly initialReturnOwnerIndex?: number | null;
     public showWeaponRange: boolean = false;
     public direction: number = 0;
     private _buildStatus: BuildStatus;
     public lastBuildStatus: BuildStatus;
     public garrisonTrait?: GarrisonTrait;
+    /** Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal` grant. */
+    public aresSelfHealGrantTrait?: AresSelfHealGrantTrait;
+    /** Shared passenger state for InfantryAbsorb/UnitAbsorb building hosts. */
+    public transportTrait?: TransportTrait;
     public c4ChargeTrait?: C4ChargeTrait;
     public delayedKillTrait?: DelayedKillTrait;
     public cabHutTrait?: CabHutTrait;
@@ -54,7 +80,12 @@ export class Building extends Techno {
     public factoryTrait?: FactoryTrait;
     public superWeaponTrait?: SuperWeaponTrait;
     /** All ordered logical superweapon providers configured on this building. */
+    public aresUpgradeTrait?: AresBuildingUpgradeTrait;
+    public aresSecretLabPlanTrait?: AresSecretLabPlanTrait;
+    public oilDerrickTrait?: OilDerrickTrait;
     public superWeaponTraits: SuperWeaponTrait[] = [];
+    public aresSpyEffectTrait?: AresSpyEffectTrait;
+    public prismSupportTrait?: PrismSupportTrait;
     public dockTrait?: DockTrait;
     public helipadTrait?: HelipadTrait;
     public unitRepairTrait?: UnitRepairTrait;
@@ -66,15 +97,64 @@ export class Building extends Techno {
     public firestormWallTrait?: AresFirestormWallTrait;
     public psychicDetectorTrait?: PsychicDetectorTrait;
     public tankBunkerTrait?: TankBunkerTrait;
-    static factory(owner: any, rules: TechnoRules, gameRules: any, art: any, world: any, coords: any): Building {
-        const building = new this(owner, rules, art);
+    public aresAdvancedRubbleTrait?: AresAdvancedRubbleTrait;
+    public laserFenceTrait?: AresLaserFenceTrait;
+    /** Antares tunnel network membership for a tunnel building. */
+    public tunnelTrait?: AresTunnelTrait;
+    static factory(name: string, rules: TechnoRules, gameRules: any, art: any, world: any, coords: any): Building {
+        const building = new this(name, rules, art);
+        const planConfig=rules.secretLabProduction;
+        if(rules.secretLab && usesSecretLabProduction(planConfig,gameRules.general)) {
+            building.aresSecretLabPlanTrait=new AresSecretLabPlanTrait(building,gameRules);
+            building.traits.add(building.aresSecretLabPlanTrait);
+        }
         if (rules.canBeOccupied) {
-            building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants);
+            building.garrisonTrait = new GarrisonTrait(building, gameRules.audioVisual.conditionRed, rules.maxNumberOccupants, {
+                // #169 B34: TechLevel=-1 is the civilian urban-building
+                // behavior; all other authored levels use the permanent
+                // Battle Bunker rule (unrelated to Bunker=yes tank docking).
+                npatchPersistentBattleBunker: gameRules.npatchEdition === "extended-169" && Number.isFinite(rules.techLevel) && rules.techLevel !== -1,
+            });
             building.traits.add(building.garrisonTrait);
+        }
+        // Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: a building that
+        // grants self-heal heals the units garrisoned in it.
+        if (rules.aresSelfHealGrant) {
+            building.aresSelfHealGrantTrait = new AresSelfHealGrantTrait(building);
+            building.traits.add(building.aresSelfHealGrantTrait);
+        }
+        const passengerRules = getAresPassengerRules(rules);
+        // Ares Operator can use ordinary YR absorb flags as a building passenger
+        // host even when the building is not an urban garrison.
+        if (!building.garrisonTrait &&
+            passengerRules &&
+            (passengerRules.infantryAbsorb || passengerRules.unitAbsorb) &&
+            Number((rules as any).passengers ?? 0) > 0) {
+            building.transportTrait = new TransportTrait(building as any);
+            building.traits.add(building.transportTrait);
+        }
+        // InitialPayload is intentionally narrower than generic absorption:
+        // BuildingTypes require CanBeOccupied=yes or InfantryAbsorb=yes.
+        if (passengerRules?.initialPayloadTypes.length &&
+            isAresInitialPayloadBuildingHost(passengerRules, !!building.garrisonTrait) &&
+            (building.garrisonTrait || building.transportTrait)) {
+            building.traits.add(new AresInitialPayloadTrait());
+        }
+        const urbanCombat = (rules as any).aresUrbanCombat;
+        if (urbanCombat?.rubbleDestroyed || urbanCombat?.rubbleIntact) {
+            building.aresAdvancedRubbleTrait = new AresAdvancedRubbleTrait();
+            building.traits.add(building.aresAdvancedRubbleTrait);
         }
         if (rules.canC4 && !rules.wall) {
             building.c4ChargeTrait = new C4ChargeTrait();
             building.traits.add(building.c4ChargeTrait);
+        }
+        // Preallocate the separate charge state only in rulesets with an
+        // infiltrating saboteur. Cold replay/restore can bind it just like
+        // other factory-built traits; ordinary C4 capability stays untouched.
+        if (isAresBuildingSabotagable(rules) && Array.from(gameRules?.infantryRules?.values?.() ?? [])
+            .some((type: any) => type.saboteur && type.infiltrate && !type.agent)) {
+            building.traits.add(new AresSabotageChargeTrait());
         }
         if (rules.eligibleForDelayKill) {
             building.delayedKillTrait = new DelayedKillTrait();
@@ -100,8 +180,12 @@ export class Building extends Techno {
             building.poweredTrait = new PoweredTrait(building);
             building.traits.add(building.poweredTrait);
         }
+        if (canPrismAttack(rules.prismForwarding) || canPrismForward(rules.prismForwarding)) {
+            building.prismSupportTrait = new PrismSupportTrait(building, gameRules);
+            building.traits.add(building.prismSupportTrait);
+        }
         if (rules.factory || rules.cloning) {
-            building.factoryTrait = new FactoryTrait(rules.cloning ? FactoryType.InfantryType : rules.factory, rules.cloning);
+            building.factoryTrait = new FactoryTrait(rules.factory || FactoryType.InfantryType, !rules.factory && rules.cloning);
             building.traits.add(building.factoryTrait);
         }
         const superWeaponNames = getAresSuperWeaponProviderNames(rules);
@@ -110,8 +194,12 @@ export class Building extends Techno {
             building.superWeaponTrait = building.superWeaponTraits[0];
             building.superWeaponTraits.forEach(trait => building.traits.add(trait));
         }
+        if (rules.spyEffect?.custom && rules.spyEffect.revealProduction) {
+            building.aresSpyEffectTrait = new AresSpyEffectTrait();
+            building.traits.add(building.aresSpyEffectTrait);
+        }
         if (rules.numberOfDocks) {
-            building.dockTrait = new DockTrait(building as any, world, rules.numberOfDocks, art.dockingOffsets);
+            building.dockTrait = new DockTrait(building as any, world, rules.numberOfDocks, art.dockingOffsets, gameRules.npatchEdition === "extended-169");
             building.traits.add(building.dockTrait);
             if (rules.helipad) {
                 building.helipadTrait = new HelipadTrait();
@@ -144,19 +232,45 @@ export class Building extends Techno {
             building.tankBunkerTrait = new TankBunkerTrait(building);
             building.traits.add(building.tankBunkerTrait);
         }
-        if (rules.produceCashStartup) {
-            building.traits.add(new OilDerrickTrait());
+        const slots = buildingUpgradeCapacity(rules);
+        if (slots) {
+            building.aresUpgradeTrait = new AresBuildingUpgradeTrait(building, slots);
+            building.traits.add(building.aresUpgradeTrait);
+        }
+        if (slots || rules.produceCashStartup || (rules.produceCashAmount && rules.produceCashDelay > 0)) {
+            building.oilDerrickTrait = new OilDerrickTrait();
+            building.traits.add(building.oilDerrickTrait);
         }
         if (rules.wall) {
             building.wallTrait = new WallTrait();
             building.traits.add(building.wallTrait);
         }
+        // Antares gate sounds: a gate building opens and closes while a
+        // friendly unit walks through it.
+        if (rules.gate) {
+            building.traits.add(new AresGateTrait(building as any, gameRules.audioVisual));
+        }
+        // Antares `Tunnel`: the building is an entrance to a tunnel network.
+        const tunnelType=resolveAresTunnelType(rules,gameRules);
+        if (tunnelType) {
+            building.tunnelTrait = new AresTunnelTrait(building as any,tunnelType);
+            building.traits.add(building.tunnelTrait);
+        }
         if (rules.firestormWall) {
             building.firestormWallTrait = new AresFirestormWallTrait();
             building.traits.add(building.firestormWallTrait);
         }
+        if (rules.laserFencePost || rules.laserFence) {
+            building.laserFenceTrait = new AresLaserFenceTrait(building);
+            building.traits.add(building.laserFenceTrait);
+        }
         if (rules.gapGenerator) {
-            building.gapGeneratorTrait = new GapGeneratorTrait(rules.gapRadiusInCells);
+            // Antares' GapRadiusInCells and SuperGapRadiusInCells override
+            // the radius for this type; without them the retail key applies,
+            // which is the behaviour vanilla ships.
+            const gapRadius = rules.aresAntaresType?.gapRadiusInCells ?? rules.gapRadiusInCells;
+            const superGapRadius = rules.aresAntaresType?.superGapRadiusInCells;
+            building.gapGeneratorTrait = new GapGeneratorTrait(gapRadius, superGapRadius);
             building.traits.add(building.gapGeneratorTrait);
         }
         if (rules.psychicDetectionRadius) {
@@ -165,11 +279,21 @@ export class Building extends Techno {
         }
         return building;
     }
-    constructor(owner: any, rules: TechnoRules, art: any) {
-        super(ObjectType.Building as any, owner, rules, art);
-        this.initialFactoryOwnerId = owner?.country?.id ?? owner?.country?.name;
+    constructor(name: string, rules: TechnoRules, art: any) {
+        super(ObjectType.Building as any, name, rules, art);
         this._buildStatus = BuildStatus.BuildUp;
         this.lastBuildStatus = this.buildStatus;
+    }
+    getHash(): number {
+        const base = super.getHash();
+        const initial = this.initialFactoryOwnerId ?? null;
+        const current = this.owner?.country?.id || this.owner?.country?.name || null;
+        // Stock, never-transferred buildings keep their existing state fingerprint.
+        const countryHash = initial === current ? base : fnv32aStrings([base, "building-initial-country", initial ?? ""]);
+        const originalHouse = this.initialReturnOwnerIndex;
+        return (this.rules.returnable || this.rules.npatchReturnOnDefeat) && originalHouse !== this.owner?.playerListIndex
+            ? fnv32aStrings([countryHash, "building-return-owner", originalHouse ?? -1])
+            : countryHash;
     }
     isBuilding(): boolean {
         return true;
@@ -187,10 +311,20 @@ export class Building extends Techno {
     update(context: any): void {
         if (this.buildStatus === BuildStatus.BuildUp &&
             !this.unitOrderTrait.hasTasks()) {
-            this.unitOrderTrait.addTask(new WaitForBuildUpTask(context.rules.general.buildupTime, context));
+            // Antares `BuildupTime` overrides the global build-up duration for
+            // this building.
+            const buildupTime = resolveAresBuildingBuildupTime(
+                this.rules as any,
+                context.rules.general.buildupTime,
+            );
+            this.unitOrderTrait.addTask(new WaitForBuildUpTask(buildupTime, context));
         }
+        // Building weapon availability is recomputed each tick. Incorporate
+        // the actual passenger requirement here rather than letting a later
+        // transition-only trait toggle fight the building power/buildup gate.
         this.attackTrait?.setDisabled(this.buildStatus !== BuildStatus.Ready ||
-            (!!this.poweredTrait && !this.poweredTrait.isPoweredOn()));
+            (!!this.poweredTrait && !this.poweredTrait.isPoweredOn()) ||
+            this.operatorTrait?.isOperated?.(this) === false);
         super.update(context);
     }
     setBuildStatus(status: BuildStatus, context: any): void {

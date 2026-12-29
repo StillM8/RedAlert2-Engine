@@ -26,13 +26,13 @@ export class WorldInteractionFactory {
         const raycastHelper = new RaycastHelper(this.worldScene);
         const worldViewportHelper = new WorldViewportHelper(this.worldScene);
         const entityIntersectHelper = new EntityIntersectHelper(map, this.renderableManager, mapTileIntersectHelper, raycastHelper, this.worldScene, worldViewportHelper);
-        const unitSelectionHandler = new UnitSelectionHandler(this.worldScene, this.uiScene, this.localPlayer, this.unitSelection, entityIntersectHelper, this.game.rules.general.veteran.veteranCap);
+        const unitSelectionHandler = new UnitSelectionHandler(this.worldScene, this.uiScene, this.localPlayer, this.unitSelection, entityIntersectHelper, this.game.rules.general.veteran.veteranCap, this.game.rules.npatchEdition, this.game);
         const defaultActionHandler = DefaultActionHandler.factory(this.renderableManager, this.unitSelection, unitSelectionHandler, this.localPlayer, map, this.game, this.game.rules.audioVisual);
         const shroud = this.localPlayer ? this.game.mapShroudTrait.getPlayerShroud(this.localPlayer) : undefined;
         const keyboardHandler = new KeyboardHandler(this.keyBinds, this.devMode);
         const mapHoverHandler = new MapHoverHandler(entityIntersectHelper, mapTileIntersectHelper, map, shroud, renderer);
         const mapScrollHandler = new MapScrollHandler(renderer.getCanvas(), worldScene.cameraPan, pointer, this.generalOptions.scrollRate, worldScene);
-        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText);
+        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText, this.localPlayer, this.game.alliances);
         const arrowScrollHandler = new ArrowScrollHandler(mapScrollHandler);
         const customScrollHandler = new CustomScrollHandler(mapScrollHandler);
         const minimapHandler = new MinimapHandler(this.minimap, map, shroud, worldScene, new MapPanningHelper(map));

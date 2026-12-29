@@ -23,7 +23,9 @@ import { SelectNextUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/c
 import { SetCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SetCameraLocationCmd';
 import { GoToCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/GoToCameraLocationCmd';
 import { SpecialActionMode } from '@/gui/screen/game/worldInteraction/SpecialActionMode';
+import { resolveAresSuperWeaponEva } from '@/extensions/ares/AresSuperWeaponPresentation';
 import { SuperWeaponStatus } from '@/game/SuperWeapon';
+import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 import { CenterViewCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterViewCmd';
 import { FollowUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/FollowUnitCmd';
 import { PendingPlacementHandler } from '@/gui/screen/game/worldInteraction/PendingPlacementHandler';
@@ -34,6 +36,7 @@ import { CenterBaseCmd } from '@/gui/screen/game/worldInteraction/keyboard/comma
 import { SelectByTypeCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectTypeByCmd';
 import { PlacementMode } from '@/gui/screen/game/worldInteraction/PlacementMode';
 import { ObjectType } from '@/engine/type/ObjectType';
+import { isAresSuperWeaponTargetType } from '@/extensions/ares/AresSuperWeapons';
 export class CombatantUi {
     private readonly disposables = new CompositeDisposable();
     private hudDisposables = new CompositeDisposable();
@@ -151,12 +154,20 @@ export class CombatantUi {
         world.onObjectSpawned.subscribe(updateAvailableObjects);
         world.onObjectRemoved.subscribe(updateAvailableObjects);
         this.disposables.add(() => world.onObjectSpawned.unsubscribe(updateAvailableObjects), () => world.onObjectRemoved.unsubscribe(updateAvailableObjects));
+        this.disposables.add(this.game.events.subscribe(EventType.ObjectSpawn,(event:any)=>{
+            // The Secret Lab chooses its native plan after onObjectSpawned's
+            // initial UI callback; refresh once the actual provider is assigned.
+            if(event.gameObject?.aresSecretLabPlanTrait)updateAvailableObjects(event.gameObject);
+        }));
         this.disposables.add(this.game.events.subscribe(EventType.BuildingInfiltration, (event: any) => {
             if (event.source.owner === this.player) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
             }
         }), this.game.events.subscribe(EventType.ObjectOwnerChange, (event: any) => {
-            if (event.target.isBuilding?.() &&
+            // Current ownership is also a production prerequisite: a
+            // captured/released unit can consume or free a build-limit slot
+            // even though no building, spawn, or queue event occurred.
+            if ((event.target.isTechno?.() || event.target.isBuilding?.()) &&
                 (event.prevOwner === this.player || event.target.owner === this.player)) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
                 this.soundHandler.handleAvailableObjectsUpdate?.(this.player.production.getAvailableObjects());
@@ -175,9 +186,10 @@ export class CombatantUi {
                 this.sidebarModel.updateSuperWeapons();
             if (this.specialMode &&
                 this.worldInteraction?.getMode() === this.specialMode &&
-                !this.player.superWeaponsTrait
-                    ?.getAll()
-                    .find((superWeapon: any) => superWeapon.rules.index === this.specialMode?.superWeaponType)) {
+                (this.specialMode.isPendingDestinationInvalid() ||
+                    !this.player.superWeaponsTrait
+                        ?.getAll()
+                        .find((superWeapon: any) => superWeapon.rules.index === this.specialMode?.superWeaponType))) {
                 this.worldInteraction?.setMode(undefined);
                 this.specialMode.dispose();
                 this.specialMode = undefined;
@@ -347,7 +359,13 @@ export class CombatantUi {
                         }
                     }
                     else {
-                        const ctrlPressed = this.worldInteraction.getLastKeyModifiers()?.ctrlKey ?? false;
+                        // Mouse events carry the modifier state at the moment
+                        // of the click. Keyboard focus may have changed since
+                        // the last tracked keyboard event. Touch controls keep
+                        // the existing virtual-keyboard modifier path.
+                        const ctrlPressed = event.isTouch
+                            ? (event.ctrlKey || this.worldInteraction.getLastKeyModifiers()?.ctrlKey || false)
+                            : (event.ctrlKey ?? this.worldInteraction.getLastKeyModifiers()?.ctrlKey ?? false);
                         this.pushAction(ActionType.UpdateQueue, (action: any) => {
                             action.queueType = queue.type;
                             action.updateType = ctrlPressed ? UpdateType.AddNext : UpdateType.Add;
@@ -392,13 +410,35 @@ export class CombatantUi {
             return;
         }
         this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
-        if (this.player.superWeaponsTrait?.getAll().find((superWeapon: any) => superWeapon.rules === event.target.rules)?.status !==
-            SuperWeaponStatus.Ready) {
+        const superWeapon = this.player.superWeaponsTrait?.getAll().find((candidate: any) =>
+            candidate.rules === event.target.rules ||
+            (event.target.rules?.index !== undefined && candidate.rules?.index === event.target.rules.index) ||
+            candidate.name === event.target.rules?.name);
+        if (!superWeapon) return;
+        if (superWeapon.status === SuperWeaponStatus.Draining) {
+            const unstoppable = superWeapon.rules?.ares?.swUnstoppable;
+            if (unstoppable === true || unstoppable === "yes" || unstoppable === "true" || unstoppable === "1") return;
+            this.pushAction(ActionType.DeactivateSuperWeapon, (action: any) => {
+                action.superWeaponType = superWeapon.rules.index;
+            });
             return;
         }
-        if (event.target.rules.type !== undefined) {
-            this.activateSpecialMode(event.target.rules);
+        if (superWeapon.status !== SuperWeaponStatus.Ready || !isAresSuperWeaponTargetType(event.target.rules)) {
+            // Ares tells an impatient player why the superweapon did not
+            // fire. The line is authored per weapon, so a content that does
+            // not name one stays silent.
+            if (superWeapon.status === SuperWeaponStatus.Charging) {
+                const impatient = resolveAresSuperWeaponEva(
+                    event.target.rules?.ares ?? event.target.rules,
+                    "impatient",
+                );
+                if (impatient) {
+                    this.eva.play(impatient);
+                }
+            }
+            return;
         }
+        this.activateSuperWeaponFromSidebar(event.target.rules);
     }
     private pushOrder(orderType: OrderType, target: any, feedbackType: OrderFeedbackType = OrderFeedbackType.None, feedbackUnit: any = undefined): void {
         const unitSelection = this.game.getUnitSelection();
@@ -425,7 +465,7 @@ export class CombatantUi {
             action.orderType = orderType;
             action.target = target;
         });
-        this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType);
+        this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType, target);
     }
     private queueOrders(paths: any[]): void {
         if (!paths.length) {
@@ -453,9 +493,88 @@ export class CombatantUi {
         configure?.(action);
         this.actionQueue.push(action);
     }
+    private activateSuperWeaponFromSidebar(superWeaponRules: any): void {
+        const ares = superWeaponRules?.ares;
+        const extension = String(ares?.extensionType ?? "").toLocaleLowerCase("en-US");
+        const mode = String(ares?.swAITargeting ?? ares?.swAITargetingType ?? "")
+            .replace(/[._\s-]+/g, "").toLocaleLowerCase("en-US");
+        const fullMapSonar = extension === "sonarpulse" &&
+            ((Array.isArray(ares.swRange) && ares.swRange.some((value: number) => value < 0)) ||
+                Number(ares.swRange) < 0);
+        if (extension === "firestorm" || ares?.empulseTargetSelf === true || fullMapSonar || mode === "notarget") {
+            const tile = this.getSuperWeaponSidebarTile();
+            if (!tile) return;
+            this.pushAction(ActionType.ActivateSuperWeapon, (action: any) => {
+                action.superWeaponType = superWeaponRules.index;
+                action.tile = { x: tile.rx, y: tile.ry };
+            });
+            return;
+        }
+        this.activateSpecialMode(superWeaponRules);
+    }
+
+    private getSuperWeaponSidebarTile(): { rx: number; ry: number } | undefined {
+        const start = this.player?.startLocation;
+        const location = start && typeof start === "object" &&
+            (start.x !== undefined || start.y !== undefined || start.rx !== undefined || start.ry !== undefined)
+            ? start
+            : this.game.map?.getStartingLocation?.(start) ?? this.player?.startLocationPoint ??
+                (typeof start === "number" ? this.game.map?.startingLocations?.[start] : undefined);
+        const x = location?.x ?? location?.rx;
+        const y = location?.y ?? location?.ry;
+        if (location && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) {
+            return { rx: Number(x), ry: Number(y) };
+        }
+        return this.game.map?.tiles?.getAll?.().find((tile: any) =>
+            Number.isFinite(tile?.rx) && Number.isFinite(tile?.ry));
+    }
+
+    /**
+     * Whether a superweapon may be fired at the hovered cell.
+     *
+     * Ares refuses to fire into shroud unless the weapon says it may. The
+     * answer only picks the cursor; the simulation makes the real decision.
+     */
+    private canFireSuperWeaponAt(tile: any, superWeaponRules: any): boolean {
+        const ares = superWeaponRules?.ares;
+        if (ares?.swFireIntoShroud === true || ares?.swFireIntoShroud === "yes") {
+            return true;
+        }
+        try {
+            const shroud = this.game.mapShroudTrait?.getPlayerShroud?.(this.player);
+            if (!shroud?.isShrouded || !tile) {
+                return true;
+            }
+            return shroud.isShrouded(tile, tile.z ?? 0) !== true;
+        }
+        catch {
+            return true;
+        }
+    }
+
     private activateSpecialMode(superWeaponRules: any): void {
         this.specialMode?.dispose();
-        const specialMode = SpecialActionMode.factory(this.game.rules.superWeaponRules, superWeaponRules, this.superWeaponFxHandler, this.pointer, this.eva);
+        // #169 only: the destination click is valid only for the same live
+        // Chronosphere grant and uninterrupted readiness since its source click.
+        // Other editions and other special modes keep their existing behavior.
+        const guard = this.game.rules.npatchEdition === "extended-169" &&
+            superWeaponRules.type === SuperWeaponType.ChronoSphere ? () => {
+                const lookup = () => this.player.superWeaponsTrait?.get?.(superWeaponRules.name);
+                const weapon = lookup();
+                const generation = weapon?.targetingReadinessGeneration;
+                return () => !!weapon && lookup() === weapon &&
+                    weapon.status === SuperWeaponStatus.Ready &&
+                    weapon.targetingReadinessGeneration === generation;
+            } : undefined;
+        const specialMode = SpecialActionMode.factory(
+            this.game.rules.superWeaponRules,
+            superWeaponRules,
+            this.superWeaponFxHandler,
+            this.pointer,
+            this.eva,
+            (tile: any) => this.canFireSuperWeaponAt(tile, superWeaponRules),
+            guard,
+        );
         this.specialMode = specialMode;
         specialMode.onExecute.subscribe(({ tile, tile2 }) => {
             this.pushAction(ActionType.ActivateSuperWeapon, (action: any) => {
@@ -649,8 +768,10 @@ export class CombatantUi {
             selectNextUnitCmd.execute();
         });
         this.disposables.add(selectNextUnitCmd);
-        const startLocation = this.game.map.startingLocations[this.player.startLocation];
-        const startTile = this.game.map.tiles.getByMapCoords(startLocation.x, startLocation.y);
+        // Campaign HomeCell is a waypoint ID (often 98 or 99), not a skirmish spawn slot.
+        const startLocation = this.game.map.getStartingLocation?.(this.player.startLocation) ??
+            this.player.startLocationPoint ?? this.game.map.startingLocations?.[this.player.startLocation];
+        const startTile = startLocation && this.game.map.tiles.getByMapCoords(startLocation.x, startLocation.y);
         const defaultCameraLocation = startTile
             ? mapPanningHelper.computeCameraPanFromTile(startTile.rx, startTile.ry)
             : this.worldScene.cameraPan.getPan();

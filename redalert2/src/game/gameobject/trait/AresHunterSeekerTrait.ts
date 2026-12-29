@@ -3,6 +3,7 @@ import { CollisionType } from "@/game/gameobject/unit/CollisionType";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { selectAresHunterSeekerTarget } from "@/extensions/ares/AresHunterSeeker";
+import { registerObjectTraitFactory } from "@/game/state/ObjectTraitFactoryRegistry";
 import { fnv32aStrings } from "@/util/math";
 
 export interface AresHunterSeekerLaunchContext {
@@ -21,11 +22,11 @@ function targetTile(target: any): any | undefined {
     return target?.isBuilding?.() ? target.centerTile : target?.tile;
 }
 
-function tileDistance(first: any, second: any): number {
+function tileDistanceInLeptons(first: any, second: any): number {
     if (!first || !second) return Number.POSITIVE_INFINITY;
     const dx = (first.rx ?? 0) - (second.rx ?? 0);
     const dy = (first.ry ?? 0) - (second.ry ?? 0);
-    return Math.sqrt(dx * dx + dy * dy);
+    return Math.sqrt(dx * dx + dy * dy) * Coords.LEPTONS_PER_TILE;
 }
 
 /**
@@ -34,7 +35,18 @@ function tileDistance(first: any, second: any): number {
  * then owns target reacquisition, deterministic pursuit, and weapon/warhead
  * detonation.  No object ID or Windows hook is involved.
  */
+export const ARES_HUNTER_SEEKER_TRAIT_ATTACH_KEY = "ares.hunter-seeker";
+
+export interface AresHunterSeekerTraitState extends AresHunterSeekerLaunchContext {
+    version: 1;
+    targetId: number | null;
+    lastTargetTile: { rx: number; ry: number } | null;
+}
+
 export class AresHunterSeekerTrait implements NotifyTick {
+    /** Lets a world checkpoint rebuild this runtime-attached trait. */
+    static readonly runtimeAttachKey = ARES_HUNTER_SEEKER_TRAIT_ATTACH_KEY;
+
     private target?: any;
     private lastTargetTile?: any;
 
@@ -66,7 +78,8 @@ export class AresHunterSeekerTrait implements NotifyTick {
 
         const targetCell = targetTile(target);
         const proximity = this.resolveDetonateProximity(aircraft);
-        if (targetCell && tileDistance(aircraft.tile, targetCell) <= proximity) {
+        if (targetCell) this.updateFlightProfile(aircraft, targetCell, game);
+        if (targetCell && tileDistanceInLeptons(aircraft.tile, targetCell) <= proximity) {
             this.detonate(aircraft, target, game);
             return;
         }
@@ -103,10 +116,48 @@ export class AresHunterSeekerTrait implements NotifyTick {
         const configured = Number.isFinite(unitValue) && unitValue > 0
             ? unitValue
             : this.context.detonateProximity;
-        // A zero Ares default means no explicit range was supplied.  Keeping
-        // a one-cell safety floor prevents a seeker with incomplete content
-        // from orbiting a target forever while preserving authored values.
+        // Ares stores these values in leptons, not map cells. A zero default
+        // means no explicit range was supplied; a one-lepton floor still lets
+        // a seeker finish on the exact target cell with incomplete content.
         return Math.max(1, Number.isFinite(configured) ? configured : 1);
+    }
+
+    private resolvePositiveSetting(aircraft: any, key: string, fallback: number): number {
+        const value = aircraft.rules?.[key];
+        if (Number.isFinite(value) && value > 0) return value;
+        return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+    }
+
+    private updateFlightProfile(aircraft: any, targetCell: any, game: any): void {
+        const distance = tileDistanceInLeptons(aircraft.tile, targetCell);
+        const descendProximity = this.resolvePositiveSetting(
+            aircraft,
+            "hunterSeekerDescendProximity",
+            this.context.descendProximity,
+        );
+        const currentY = aircraft.position?.worldPosition?.y;
+        const launchBridge = game.map?.tileOccupation?.getBridgeOnTile?.(aircraft.tile);
+        const launchGroundY = Coords.tileHeightToWorld(
+            (aircraft.tile?.z ?? 0) + (launchBridge?.tileElevation ?? 0),
+        );
+        const flightLevel = aircraft.rules?.flightLevel ?? game.rules?.general?.flightLevel ?? 0;
+        const cruiseY = launchGroundY + flightLevel;
+        const phase = descendProximity > 0 && distance <= descendProximity
+            ? "descend"
+            : Number.isFinite(currentY) && currentY <= launchGroundY + 1
+                ? "emerge"
+                : Number.isFinite(currentY) && currentY < cruiseY
+                    ? "ascent"
+                    : "cruise";
+
+        aircraft.aresHunterSeekerFlight = {
+            phase,
+            targetTile: { rx: targetCell.rx, ry: targetCell.ry, z: targetCell.z ?? 0 },
+            descendProximity,
+            emergeSpeed: this.resolvePositiveSetting(aircraft, "hunterSeekerEmergeSpeed", this.context.emergeSpeed),
+            ascentSpeed: this.resolvePositiveSetting(aircraft, "hunterSeekerAscentSpeed", this.context.ascentSpeed),
+            descentSpeed: this.resolvePositiveSetting(aircraft, "hunterSeekerDescentSpeed", this.context.descentSpeed),
+        };
     }
 
     private cancelPursuit(aircraft: any): void {
@@ -161,6 +212,54 @@ export class AresHunterSeekerTrait implements NotifyTick {
         ]);
     }
 
+    /** The authored launch context is immutable config, so it is restorable verbatim. */
+    captureContext(): AresHunterSeekerLaunchContext {
+        return { ...this.context };
+    }
+
+    captureState(): AresHunterSeekerTraitState {
+        return {
+            version: 1,
+            ...this.context,
+            targetId: this.target?.id ?? null,
+            lastTargetTile: this.lastTargetTile
+                ? { rx: this.lastTargetTile.rx, ry: this.lastTargetTile.ry }
+                : null,
+        };
+    }
+
+    restoreState(
+        state: unknown,
+        context: { resolveObjectById?: (id: number) => any; resolveTile?: (rx: number, ry: number) => any; strict?: boolean } = {},
+    ): void {
+        const candidate = state as AresHunterSeekerTraitState;
+        if (!state || typeof state !== "object" || (state as any).version !== 1 ||
+            typeof (state as any).randomOnly !== "boolean" ||
+            !Number.isFinite((state as any).detonateProximity) ||
+            !Number.isFinite((state as any).descendProximity) ||
+            !Number.isFinite((state as any).ascentSpeed) ||
+            !Number.isFinite((state as any).descentSpeed) ||
+            !Number.isFinite((state as any).emergeSpeed) ||
+            !("targetId" in (state as any)) ||
+            !("lastTargetTile" in (state as any))) {
+            throw new Error("Invalid Ares Hunter Seeker state");
+        }
+        if (candidate.lastTargetTile !== null &&
+            (!Number.isSafeInteger(candidate.lastTargetTile?.rx) || !Number.isSafeInteger(candidate.lastTargetTile?.ry))) {
+            throw new Error("Invalid Ares Hunter Seeker last target tile");
+        }
+        this.target = candidate.targetId === null
+            ? undefined
+            : context.resolveObjectById?.(candidate.targetId);
+        if (candidate.targetId !== null && !this.target && context.strict) {
+            throw new Error("Cannot restore Ares Hunter Seeker target: unresolved");
+        }
+        this.lastTargetTile = candidate.lastTargetTile === null
+            ? undefined
+            : context.resolveTile?.(candidate.lastTargetTile.rx, candidate.lastTargetTile.ry) ??
+              { rx: candidate.lastTargetTile.rx, ry: candidate.lastTargetTile.ry };
+    }
+
     debugGetState(): Record<string, unknown> {
         return {
             targetId: this.target?.id,
@@ -172,3 +271,8 @@ export class AresHunterSeekerTrait implements NotifyTick {
         };
     }
 }
+
+registerObjectTraitFactory(
+    ARES_HUNTER_SEEKER_TRAIT_ATTACH_KEY,
+    (context) => new AresHunterSeekerTrait(context),
+);

@@ -1,0 +1,13 @@
+# Ares Fake buildings: discovery and selected status
+
+This is a bounded, generic authored-map qualification against the pinned Ares 3.0 manual, not a claim of native UI or complete mod compatibility.
+
+Sources: [Fake buildings](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/buildings/fakes.txt), [EnemyUIName](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/enemyuiname.txt). The former documents a selected-building Fake status using the mod's supplied TXT_FAKE text for the owner, allies, and enemies with Reveal Production disclosure. The latter defines the alternative enemy name and the real name visible to the owner, allies, observers, and infiltrators.
+
+On the frozen B32 baseline (7960ba4, tree 13bda441), a real authored enemy discovery at tick 85 erroneously marked a Fake=yes object disposed while leaving it spawned, house-owned and in the map; a matched ordinary building remained valid. The original synthetic test called the decoy-disposal implementation directly and therefore validated the wrong contract. Actual ordinary spy infiltration at tick 158 set the existing per-house reveal record but the tooltip continued showing the cover name.
+
+The correction removes the erroneous discovery-time disposal trait. Fake is a presentation flag, not a spawn/destruction event or a change to authored rules. The selected-building status sprite uses the supplied localized TXT_FAKE text for the documented viewers; it replaces the ordinary primary-factory status for Fake buildings. EnemyUIName resolves to the existing real renderer name for houses with that building's Reveal Production disclosure. It does not infer spy disclosure merely from seeing the building or from another player's reveal. The observer real-name arm is preserved; the manual does not specify the selected fake badge for observers, so that native arm is not claimed.
+
+Three authored games use the actual world, map shroud, queued unit movement and spy entry. Both ordinary and Fake survive discovery tick 85 and infiltration tick 158 at 300 HP with unchanged authored primary factory identity; the enemy cover name is replaced only when the actual configured reveal is granted. Owner/ally naming and status, observer real name and alliance change/recovery are checked. No change to player wallet or simulation hash occurs when viewing the status alone.
+
+Qualification does not imply native status layout, exact placement, unowned original art, every spy effect or all fake mods. The old active discovery behavior could affect simulation regardless of profile, so integrating this candidate requires a shared simulation comparison marker.

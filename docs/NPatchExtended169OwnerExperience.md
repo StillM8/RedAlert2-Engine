@@ -1,0 +1,15 @@
+# NPatch Extended #169 B55: owner-specific combat promotion prices
+
+[The maintainer's December 2010 manual, section 3, item 55](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) describes a price-ownership mix-up in kill experience, with an Industrial Plant as the motivating example. A unit killed by the other house must not lend its owner's discount to the killer. This implementation qualifies the factory-plant case in the explicit `extended-169` profile; other profiles retain their existing behavior.
+
+At a scored kill, the engine prices the defeated type against its own current owner's ready, living plants. Each eligible XP recipient is independently priced against *its* owner. The existing implemented plant categories, organic vehicle exclusion, and applied discount rounding are reused from the production price calculation. The base used for XP continues to be the existing effective price (including an Antares FakeOf substitute if resolved), rather than an earlier ticket or refund. No new INI price field is inferred from the manual.
+
+The saved XP scale and format do not change. For the discounted recipient, a kill earns a fraction of a rank using its actual owner-priced threshold (price times the veteran ratio, plus the engine's existing one). That fraction is credited in ordinary nominal XP units. The ratio is evaluated when the kill happens: selling the plant does not revalue a previous kill's fractional progress. When there is no recipient discount, awards remain ordinary XP without an unnecessary floating-point rescaling. Exact one-rank awards divide to one before converting back to nominal XP.
+
+## Evidence
+
+The authored skirmish gives two enemy infantry targets to a player-controlled vehicle, using actual queued attack orders, lethal hits, destruction events and promotions. Neither XP nor damage is seeded. Two categories and two houses distinguish the numerator from the threshold. With base prices 75 and 100 and bonuses 0.8/0.5, the first kill pays 60 against an enemy-only plant but leaves the shooter at rookie; an attacker-only plant instead produces a veteran on that same kill. Matching tests cover both plants, neither plant and the non-NPatch control. The engine's floating boundary is separately covered at nominal/discounted thresholds 15/11. Another case sells the killer's actual plant between the kills. Its checkpoint is rebound in an independently built engine with the same settled roster after deliberately displacing rank and XP; exact world and extension snapshots, hashes at every continuation tick, and the second award must match.
+
+Run `bun test src/test/game/NpatchOwnerExperience.test.ts` and `bun scripts/qualify-npatch-owner-experience.ts` from redalert2. The browser runner blocks external requests, sockets and service workers. It exercises the simulation's real order path, not the shipped full-save UI or a pixel-driven client.
+
+This is not a native executable comparison, a proof for all country pricing tags or other mods, or broad Ares/NPatch interaction qualification. No owned RA2/YR/Mental Omega content or network game was used.

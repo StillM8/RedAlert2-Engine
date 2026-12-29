@@ -1,3 +1,9 @@
+import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
+import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
+import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
+import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
+import { applyCampaignLaunchToParams, getSavedCampaignNavigation } from "@/campaign/CampaignLaunch";
+import type { CampaignLaunch } from "@/campaign/CampaignTypes";
 import { powerFrameCap } from '@/engine/PowerState';
 import { RootScreen } from '@/gui/screen/RootScreen';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
@@ -49,6 +55,10 @@ import { base64StringToUint8Array, binaryStringToUint8Array } from '@/util/strin
 import { MapDigest } from '@/engine/MapDigest';
 import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
+import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
+import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
+    isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -63,6 +73,10 @@ import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
 import { inGameViewportActive } from '@/gui/inGameViewport';
 import { isNativeShell } from '@/shell/nativeShell';
+import {
+    applyAresUiColors,
+    parseAresUiColorRulesFromSection,
+} from '@/gui/AresUiColors';
 
 /** Compact on-screen crash detail for the native shell (no devtools on device). */
 function formatShellCrashDetail(error: any): string {
@@ -81,6 +95,7 @@ export class GameScreen extends RootScreen {
     private preventUnload = true;
     protected controller?: any;
     private game?: any;
+    private campaignLaunch?: CampaignLaunch;
     private replay?: any;
     private replayRecorderInstance?: ReplayRecorder;
     private gameTurnMgr?: any;
@@ -103,6 +118,8 @@ export class GameScreen extends RootScreen {
     private isTournament = false;
     private playerName = '';
     private returnTo?: any;
+    private campaignSession?: any;
+    private campaignState?: any;
     private debugMapFile?: any;
     private pausedAtSpeed?: number;
     private backgroundResumeSpeed?: number;
@@ -111,6 +128,7 @@ export class GameScreen extends RootScreen {
     private backgroundStorageQueue: Promise<void> = Promise.resolve();
     private resumingBackground = false;
     private gameEndHandled = false;
+    private sidePresentation?: SidePresentation;
     constructor(private workerHostApi: any, private gservCon: any, private wgameresService: any, private wolService: any, private mapTransferService: any, private engineVersion: string, private engineModHash: string, private errorHandler: any, private gameMenuSubScreens: any, private loadingScreenApiFactory: any, private gameOptsParser: any, private gameOptsSerializer: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private lockstepLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private mapDir: any, private mapList: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: any, private speedCheat: any, private sentry: any, private battleControlApi: any) {
         super();
         this.onGservClose = (error: any) => {
@@ -132,10 +150,16 @@ export class GameScreen extends RootScreen {
     setController(controller: any): void {
         this.controller = controller;
     }
+    getCampaignLaunch(): CampaignLaunch | undefined {
+        return this.campaignLaunch;
+    }
     private usesServerConnection(): boolean {
         return !this.isSinglePlayer && !this.isLanGame;
     }
     async onEnter(params: any): Promise<void> {
+        params = applyCampaignLaunchToParams(params);
+        this.campaignLaunch = params?.campaignLaunch;
+        this.campaignSession = getCampaignSession(this.campaignLaunch) ?? getCampaignSession(params?.gameOpts);
         this.gameEndHandled = false;
         inGameViewportActive.value = true;
         this.pointer.lock();
@@ -151,8 +175,10 @@ export class GameScreen extends RootScreen {
         const timestamp = lanLaunch?.timestamp ?? params.timestamp;
         this.returnTo = params.returnTo ?? lanLaunch?.returnRoute;
         this.isTournament = params.tournament;
-        const playerName = this.playerName = lanLaunch?.localPlayerName ?? params.playerName;
-        const isSinglePlayer = this.isSinglePlayer = params.create && params.singlePlayer;
+        let playerName = this.playerName = lanLaunch?.localPlayerName ?? params.playerName ?? this.campaignSession?.playerName;
+        const isCampaignLaunch = Boolean(this.campaignLaunch);
+        const isCampaignOptions = isCampaignGameOpts(params.gameOpts);
+        const isSinglePlayer = this.isSinglePlayer = Boolean((params.create && params.singlePlayer) || isCampaignLaunch || isCampaignOptions);
         const isLanGame = this.isLanGame = Boolean(lanLaunch);
         this.resumingBackground = Boolean(isSinglePlayer && params.backgroundResume);
         this.backgroundResumeReplayId = this.resumingBackground && typeof params.backgroundResumeReplayId === 'string'
@@ -188,6 +214,14 @@ export class GameScreen extends RootScreen {
             const { returnTo, ...connectionParams } = params;
             this.localPrefs.setItem(StorageKey.LastConnection, JSON.stringify(connectionParams));
         }
+        if (this.campaignLaunch) {
+            gameOpts = {
+                ...gameOpts,
+                isCampaign: true,
+                campaign: this.campaignLaunch,
+                campaignSession: this.campaignSession,
+            };
+        }
         if (this.config.devMode) {
             this.runtimeVars.cheatsEnabled.value = this.isSinglePlayer;
         }
@@ -195,15 +229,87 @@ export class GameScreen extends RootScreen {
             this.runtimeVars.cheatsEnabled.value = false;
         }
         let mapFile: any;
+        let campaignReplayIdentity: string | undefined;
+        let skirmishReplayIdentity: string | undefined;
+        let lanPreparedIdentity: string | undefined;
         try {
+            if (isLanGame) {
+                // The launch advertises the finalized room content, never the
+                // constructor's lightweight menu snapshot.
+                lanPreparedIdentity = await Engine.prepareLocalMatchContentIdentity();
+                if (!lanLaunch.contentIdentity || lanLaunch.contentIdentity !== lanPreparedIdentity)
+                    throw new Error("LAN content differs from the prepared room");
+            }
             const mapFileData = await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
+            if (isLanGame && (!gameOpts.mapDigest || MapDigest.compute(mapFileData) !== gameOpts.mapDigest ||
+                mapFileData.getSize() !== gameOpts.mapSizeBytes)) {
+                throw new Error("LAN map content differs from the verified room selection");
+            }
             if (!gameOpts.mapOfficial) {
                 this.debugMapFile = mapFileData;
                 this.disposables.add(() => this.debugMapFile = undefined);
             }
-            mapFile = new MapFile(mapFileData);
+            if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
+            const {input, effectiveDigest}=Engine.prepareProfileMapInput(mapFileData,isSinglePlayer && !isLanGame && !gameOpts.cncNetSession,
+                params.resumeReplay ? {digest:params.resumeReplay.gameOpts?.phobosEffectiveMapDigest,rawDigest:params.resumeReplay.gameOpts?.mapDigest} : undefined);
+            if(effectiveDigest!==undefined) gameOpts={...gameOpts,phobosEffectiveMapDigest:effectiveDigest,mapDigest:gameOpts.mapDigest || MapDigest.compute(mapFileData)};
+            mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
+            if (isSinglePlayer && !isLanGame && !gameOpts.cncNetSession && (isCampaignLaunch || isCampaignOptions || mapFile.isCampaign)) {
+                // Campaign launch options do not know the selected archive member's
+                // bytes. Bind new recordings to the actual raw map at admission
+                // (also when no Phobos include materialization was needed).
+                const actualDigest = MapDigest.compute(mapFileData);
+                const savedDigest = params.resumeReplay?.gameOpts?.mapDigest;
+                for (const digest of [gameOpts.mapDigest, savedDigest]) {
+                    if (digest !== undefined && digest !== "" && digest !== actualDigest)
+                        throw new Error("Selected campaign map content differs from the recorded match");
+                }
+                // A legacy save with no raw identity did not attest these bytes.
+                // Preserve its old solo-load behavior without claiming provenance
+                // retroactively; ReplayScreen still rejects an unspecified CRC.
+                gameOpts = { ...gameOpts, mapDigest: params.resumeReplay && !savedDigest
+                    ? savedDigest : actualDigest };
+            }
+            if (!playerName && mapFile.player) {
+                playerName = mapFile.player;
+                this.playerName = playerName;
+            }
             await Engine.prepareMatchContent();
-            const mapSupportError = MapSupport.check(mapFile, this.strings);
+            if (isLanGame && Engine.getContentIdentity() !== lanPreparedIdentity)
+                throw new Error("LAN content changed while loading the selected map");
+            if (isSinglePlayer && !isLanGame && isOfflineSoloCampaignReplayOpts(gameOpts)) {
+                campaignReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (params.resumeReplay && (params.resumeReplay.engineVersion !== this.engineVersion ||
+                    params.resumeReplay.modHash !== campaignReplayIdentity))
+                    throw new Error("Campaign replay content identity differs from the prepared match");
+            }
+            // The same shell can have different hashable INIs after its
+            // deferred map/gameplay archives mount. Bind only newly admitted
+            // offline skirmishes (and explicitly marked resumes) to that
+            // complete graph; never infer an old record's session from the
+            // fact that it happens to list one human.
+            const offlineSkirmish = isSinglePlayer && !isLanGame && !isCampaignLaunch && !isCampaignOptions &&
+                !mapFile.isCampaign && canRecordOfflineSkirmishReplayOpts(gameOpts);
+            const saved = params.resumeReplay;
+            const marked = hasSkirmishReplayContentMarker(saved?.gameOpts);
+            if ((hasSkirmishReplayContentMarker(gameOpts) && (!offlineSkirmish || (saved && !marked))) ||
+                (marked && (!offlineSkirmish || !isPreparedOfflineSkirmishReplayOpts(saved.gameOpts)))) {
+                throw new Error("Invalid offline skirmish replay content marker");
+            }
+            if (offlineSkirmish && (!saved || marked)) {
+                const rawDigest = MapDigest.compute(mapFileData);
+                if ((gameOpts.mapDigest && gameOpts.mapDigest !== rawDigest) ||
+                    (saved && saved.gameOpts.mapDigest !== rawDigest)) {
+                    throw new Error("Selected skirmish map differs from the recorded match");
+                }
+                skirmishReplayIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (!skirmishReplayIdentity || (saved && (saved.engineVersion !== this.engineVersion ||
+                    saved.modHash !== skirmishReplayIdentity))) {
+                    throw new Error("Skirmish replay content identity differs from the prepared match");
+                }
+                gameOpts = {...gameOpts, mapDigest: rawDigest, offlineSkirmishContentIdentity: SKIRMISH_PREPARED_CONTENT_IDENTITY};
+            }
+            const mapSupportError = MapSupport.check(mapFile, this.strings, gameOpts);
             if (mapSupportError) {
                 this.handleError(mapSupportError, mapSupportError);
                 return;
@@ -229,6 +335,26 @@ export class GameScreen extends RootScreen {
         let gameLoadResult: any;
         try {
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
+            if (isLanGame) {
+                try {
+                    // GameLoader can itself mount resource archives. Refresh
+                    // their generation before admitting the constructed game.
+                    await Engine.prepareMatchContent();
+                    if (Engine.getContentIdentity() !== lanPreparedIdentity)
+                        throw new Error("LAN content changed while constructing the match");
+                }
+                catch (error) {
+                    gameLoadResult.game.dispose();
+                    throw error;
+                }
+            }
+            const preparedReplayIdentity = campaignReplayIdentity ?? skirmishReplayIdentity;
+            if (preparedReplayIdentity !== undefined && Engine.getContentIdentity() !== preparedReplayIdentity) {
+                gameLoadResult.game.dispose();
+                throw new Error(campaignReplayIdentity !== undefined
+                    ? "Campaign content identity changed while constructing the match"
+                    : "Skirmish content identity changed while constructing the match");
+            }
         }
         catch (error) {
             console.error('[GameScreen] Failed to load game', {
@@ -246,12 +372,30 @@ export class GameScreen extends RootScreen {
         if (cancellationToken.isCancelled()) {
             return;
         }
-        const { game, theater, hudSide, sidePresentation, useYuriArt: loadedUseYuriArt, cameoFilenames } = gameLoadResult;
+        const { game, theater, hudSide, sidePresentation, useYuriArt: loadedUseYuriArt, cameoFilenames, campaign, campaignState } = gameLoadResult;
+        // Load Game and automatic recovery route with the recorded options,
+        // not a fresh top-level launch. Keep the admitted launch for the
+        // score screen's Next Mission/Retry, without rebuilding the match.
+        if (!this.campaignLaunch && campaignReplayIdentity !== undefined && game.campaignMode === true &&
+            params.resumeReplay && params.resumeReplay.gameOpts === params.gameOpts) {
+            this.campaignLaunch = getSavedCampaignNavigation(params.resumeReplay.gameOpts);
+        }
+        this.sidePresentation = sidePresentation;
+        // Game.getCampaignState also exposes default values in an ordinary
+        // match. Those are not campaign context for replay or score routing.
+        this.campaignState = game.campaignMode === true
+            ? campaignState ?? campaign ?? game.getCampaignState?.() : undefined;
+        // Ares makes the loading theme data-defined per side. The generic
+        // Loading track was already started before the rules were available;
+        // switch it here once the selected side is known.
+        if (sidePresentation?.loadingTheme) {
+            await this.music?.play(sidePresentation.loadingTheme as MusicType);
+        }
         this.game = game;
         this.disposables.add(game, () => this.game = undefined, () => Engine.unloadTheater(theater.type));
         let localPlayer: any;
         try {
-            localPlayer = game.getPlayerByName(playerName);
+            localPlayer = game.resolveLocalPlayerForSession(playerName);
         }
         catch (error) {
             console.error('[GameScreen] Failed to resolve local player after load', {
@@ -281,10 +425,18 @@ export class GameScreen extends RootScreen {
         const replay = this.replay = new Replay();
         replay.gameId = gameId;
         replay.gameTimestamp = Math.floor(timestamp / 1000);
-        replay.gameOpts = gameOpts;
+        // Replays have no separate network/skirmish field. Preserve the effective
+        // choice even for a network match with a single human; do not copy session details.
+        replay.gameOpts = gameOpts.multiEngineer === game.gameOpts.multiEngineer ? gameOpts
+            : { ...gameOpts, multiEngineer: game.gameOpts.multiEngineer };
         replay.engineVersion = this.engineVersion;
-        replay.modHash = this.engineModHash;
+        replay.modHash = campaignReplayIdentity ?? skirmishReplayIdentity ?? lanPreparedIdentity ?? this.engineModHash;
         replay.timestamp = Date.now();
+        if (this.campaignState) {
+            (replay as any).campaignState = this.campaignState;
+            (replay as any).nextScenario = this.campaignState.nextScenario;
+            (replay as any).altNextScenario = this.campaignState.altNextScenario;
+        }
         const playerNames = (gameOpts.humanPlayers ?? []).map((p: any) => p.name).join(' vs ');
         const mapTitle = gameOpts.mapTitle ?? gameOpts.mapName ?? 'Unknown';
         replay.name = Replay.sanitizeFileName(`${playerNames} - ${mapTitle}`);
@@ -299,7 +451,25 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => this.replayRecorderInstance = undefined);
         if (this.isSinglePlayer) {
             this.gameTurnMgr = new SoloPlayTurnManager(game, localPlayer, actionQueue, this.actionLogger, replayRecorder, resumeReplay
-                ? { records: resumeReplay.actionRecords, untilTick: resumeReplay.finishedTick, actionFactory }
+                ? {
+                    records: resumeReplay.actionRecords,
+                    hashCheckpoints: resumeReplay.hashCheckpoints,
+                    untilTick: resumeReplay.finishedTick,
+                    actionFactory,
+                    extensionState: resumeReplay.extensionState,
+                    worldState: resumeReplay.worldState,
+                    restoreExtensionState: state => restoreExtensionState(game, state, {
+                        strict: true,
+                        pendingSelectionPolicy: "solo-resume",
+                        superWeaponWorld: game,
+                    }),
+                    restoreWorldState: state => restoreWorldState(game, state, {
+                        strict: true,
+                        createObject: (type, name) => game.createObject(type, name),
+                        spawnObject: (object, tile) => game.restoreSpawnedObject(object, tile),
+                        unspawnObject: object => game.restoreUnspawnedObject(object),
+                    }),
+                }
                 : undefined);
         }
         else if (this.isLanGame) {
@@ -347,6 +517,11 @@ export class GameScreen extends RootScreen {
         };
         if (isSinglePlayer) {
             startGameHandler();
+            if (params.saveMissionStart === true && !params.resumeReplay && campaignReplayIdentity !== undefined &&
+                !cancellationToken.isCancelled()) {
+                await this.saveCampaignMissionStart(game);
+                if (cancellationToken.isCancelled()) return;
+            }
             DevToolsApi.registerCommand('reset', async () => {
                 await this.onLeave();
                 await this.onEnter(params);
@@ -447,6 +622,7 @@ export class GameScreen extends RootScreen {
         }
         const keysToClear = [
             'gameScreen',
+            'matchContent',
             'worldView',
             'worldScene',
             'mapRenderable',
@@ -459,6 +635,7 @@ export class GameScreen extends RootScreen {
             'actionFactory',
             'actionsApi',
             'unitSelection',
+            'advanceTicks',
             'helpers',
         ];
         for (const key of keysToClear) {
@@ -617,6 +794,8 @@ export class GameScreen extends RootScreen {
             this.messageBoxApi.show(this.strings.get('GUI:MapTransfer'));
             if (params.create) {
                 mapFileData = await this.mapFileLoader.load(mapName, cancellationToken);
+                // Peer setup identifies the raw map, not its untransferred local include files.
+                Engine.materializeProfileMap(mapFileData,false);
                 if (this.mapTransferService.getUrl()) {
                     await this.mapTransferService.putMap(mapFileData.getBytes(), params.gameId, cancellationToken);
                 }
@@ -659,6 +838,13 @@ export class GameScreen extends RootScreen {
         this.sidebarModel = sidebarModel;
         this.disposables.add(() => this.sidebarModel = undefined);
         const uiIni = Engine.getUiIni();
+        // Antares `[UISettings]` colours: the interface colours are published
+        // as CSS custom properties. Vanilla content authors none of them, so
+        // the interface keeps the colours it has today.
+        applyAresUiColors(
+            parseAresUiColorRulesFromSection(uiIni.getSection("UISettings")),
+            typeof document !== "undefined" ? document : undefined,
+        );
         const commandBarButtonList = new CommandBarButtonList();
         if (!localPlayer.isObserver) {
             commandBarButtonList.fromIni(uiIni.getOrCreateSection(this.isSinglePlayer ? 'AdvancedCommandBar' : 'MultiplayerAdvancedCommandBar'));
@@ -675,7 +861,7 @@ export class GameScreen extends RootScreen {
             presentationId: sidePresentation?.id,
             hudLayout: sidePresentation?.hudLayout,
         });
-        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags, useYuriArt, sidePresentation);
+        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags, useYuriArt, sidePresentation, game.alliances);
         this.disposables.add(() => this.hudFactory = undefined);
         const hud = this.hudFactory.create();
         this.hud = hud;
@@ -747,6 +933,9 @@ export class GameScreen extends RootScreen {
         const renderableManager = uiInitResult.worldViewInitResult?.renderableManager;
         const worldInteraction = this.playerUi?.worldInteraction;
         debugRoot.gameScreen = this;
+        // Match-local evidence: hot-reloaded dev imports can create a different Engine singleton.
+        debugRoot.matchContent = { profile: Engine.getActiveProfile().id, engine: Engine.getActiveEngine(),
+            mod: Engine.getActiveMod() ?? null };
         debugRoot.renderer = this.renderer;
         debugRoot.uiScene = this.uiScene;
         debugRoot.worldScene = worldScene;
@@ -759,6 +948,32 @@ export class GameScreen extends RootScreen {
         debugRoot.actionFactory = actionFactory;
         debugRoot.actionsApi = actionsApi;
         debugRoot.unitSelection = game.getUnitSelection();
+        // Deterministic browser qualification needs to run many authoritative
+        // turns without waiting for wall-clock animation frames. This stays on
+        // the existing debug bridge, uses the real turn manager (so queued
+        // actions and replay recording keep their normal semantics), and is
+        // cleared with the rest of the game bridge on leave.
+        debugRoot.advanceTicks = isE2eQualificationEnabled() && this.gameTurnMgr instanceof SoloPlayTurnManager ? (count: number = 1) => {
+            if (!(this.gameTurnMgr instanceof SoloPlayTurnManager) || this.gameTurnMgr.isResuming()) {
+                throw new Error("advanceTicks requires a live offline solo match");
+            }
+            if (!Number.isSafeInteger(count) || count < 1 || count > 1_000_000) {
+                throw new Error(`advanceTicks count must be a positive safe integer <= 1000000, got ${count}`);
+            }
+            let advanced = 0;
+            while (advanced < count && game.status === GameStatus.Started) {
+                if (!this.gameTurnMgr?.doGameTurn(performance.now())) {
+                    break;
+                }
+                advanced++;
+            }
+            return {
+                requested: count,
+                advanced,
+                currentTick: game.currentTick,
+                status: game.status,
+            };
+        } : undefined;
         if (this.lanMatchSession) {
             const updateLanMatchDebugState = (snapshot: any) => {
                 debugRoot.lanMatch = snapshot;
@@ -871,12 +1086,12 @@ export class GameScreen extends RootScreen {
                 y: Math.max(worldScene.viewport.y, Math.min(worldScene.viewport.y + worldScene.viewport.height - 1, viewportPoint.y)),
             };
             const canvas = this.renderer.getCanvas?.() ?? document.querySelector('canvas');
-            const rect = canvas?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+            const clientPoint = canvasLogicalToClient(canvas, resolvedViewportPoint.x, resolvedViewportPoint.y);
             return {
                 viewportX: resolvedViewportPoint.x,
                 viewportY: resolvedViewportPoint.y,
-                x: rect.left + resolvedViewportPoint.x,
-                y: rect.top + resolvedViewportPoint.y,
+                x: clientPoint.x,
+                y: clientPoint.y,
             };
         };
         const getOwnedUnitClickPoint = (unit: any) => {
@@ -989,7 +1204,7 @@ export class GameScreen extends RootScreen {
                 y: Math.max(viewport.y, Math.min(viewport.y + viewport.height - 1, viewportPoint.y)),
             };
             const canvas = this.renderer.getCanvas?.() ?? document.querySelector('canvas');
-            const rect = canvas?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+            const clientPoint = canvasLogicalToClient(canvas, resolvedViewportPoint.x, resolvedViewportPoint.y);
             return {
                 technoName,
                 tabId: targetTabId,
@@ -997,8 +1212,8 @@ export class GameScreen extends RootScreen {
                 slotIndex,
                 viewportX: resolvedViewportPoint.x,
                 viewportY: resolvedViewportPoint.y,
-                x: rect.left + resolvedViewportPoint.x,
-                y: rect.top + resolvedViewportPoint.y,
+                x: clientPoint.x,
+                y: clientPoint.y,
             };
         };
         const getSidebarTechnoDebugStateByName = (technoName: string) => {
@@ -1260,16 +1475,48 @@ export class GameScreen extends RootScreen {
         if (!source || !this.isSinglePlayer || !this.replayManager) {
             return undefined;
         }
+        const pendingSelections = this.gameTurnMgr instanceof SoloPlayTurnManager
+            ? this.gameTurnMgr.capturePendingSoloCampaignSelections()
+            : undefined;
         const checkpoint = new Replay();
         checkpoint.gameId = source.gameId;
         checkpoint.gameTimestamp = source.gameTimestamp;
-        checkpoint.gameOpts = source.gameOpts;
-        checkpoint.engineVersion = source.engineVersion;
+         checkpoint.gameOpts = source.gameOpts;
+         if (source.campaignState) {
+             (checkpoint as any).campaignState = source.campaignState;
+             (checkpoint as any).nextScenario = source.nextScenario;
+             (checkpoint as any).altNextScenario = source.altNextScenario;
+         }
+         checkpoint.engineVersion = source.engineVersion;
         checkpoint.modHash = source.modHash;
         checkpoint.timestamp = Date.now();
         checkpoint.actionRecords = (source.actionRecords ?? []).map((record: any) => ({ ...record }));
         checkpoint.eventRecords = (source.eventRecords ?? []).map((event: any) => ({ ...event }));
         checkpoint.hashCheckpoints = (source.hashCheckpoints ?? []).map((checkpoint: any) => ({ ...checkpoint }));
+        // Persist the extension-owned state alongside the action log so
+        // a snapshot host can restore without replaying from tick 0. A capture
+        // failure must never lose the checkpoint itself.
+        try {
+            checkpoint.extensionState = captureExtensionState(game);
+        }
+        catch (error) {
+            console.warn('[GameScreen.createReplayCheckpoint] extension state capture failed', error);
+        }
+        try {
+            checkpoint.worldState = captureWorldState(game);
+        }
+        catch (error) {
+            console.warn('[GameScreen.createReplayCheckpoint] world state capture failed', error);
+        }
+        if (pendingSelections) {
+            if (checkpoint.actionRecords.some(record=>record.tick>=game.currentTick))
+                throw Error("Cannot save pending campaign selections with conflicting replay history");
+            if (!checkpoint.extensionState || !checkpoint.worldState) {
+                throw Error("Cannot save pending campaign selections without both strict snapshots");
+            }
+            checkpoint.extensionState = {...checkpoint.extensionState as object,
+                pendingSoloCampaignSelections:pendingSelections};
+        }
         checkpoint.finish(game.currentTick);
         checkpoint.name = Replay.sanitizeFileName(name);
         return checkpoint;
@@ -1280,11 +1527,9 @@ export class GameScreen extends RootScreen {
         }
         const mapTitle = this.replay?.gameOpts?.mapTitle ?? this.replay?.gameOpts?.mapName ?? 'Skirmish';
         const minutes = Math.floor(game.currentTick / (15 * 60));
-        const checkpoint = this.createReplayCheckpoint(game, `[AUTO] ${mapTitle} - ${minutes}min`);
-        if (!checkpoint) {
-            return;
-        }
         try {
+            const checkpoint = this.createReplayCheckpoint(game, `[AUTO] ${mapTitle} - ${minutes}min`);
+            if (!checkpoint) return;
             await this.enqueueBackgroundStorage(async () => {
                 const previousId = this.readBackgroundResumeReplayId();
                 const replayId = await this.replayManager.saveReplay(checkpoint, true);
@@ -1297,7 +1542,7 @@ export class GameScreen extends RootScreen {
                 const markerStored = this.localPrefs.setItem(StorageKey.BackgroundResume, JSON.stringify({
                     replayId,
                     engineVersion: this.engineVersion,
-                    modHash: this.engineModHash,
+                    modHash: checkpoint.modHash,
                     profileId: Engine.getActiveProfile().id,
                     modId: Engine.getActiveMod() ?? null,
                 }));
@@ -1432,6 +1677,7 @@ export class GameScreen extends RootScreen {
                     game,
                     localPlayer,
                     singlePlayer: this.isSinglePlayer,
+                    aborted: this.isSinglePlayer,
                     tournament: this.isTournament,
                     returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
                 })
@@ -1461,6 +1707,37 @@ export class GameScreen extends RootScreen {
             });
         });
     }
+    /** A newly entered next mission is a deterministic zero-turn checkpoint,
+     * not a terminal or mid-match restore. A saved start remains available in
+     * Load Game even if the player never manually saves this new mission. */
+    private async saveCampaignMissionStart(game: any): Promise<void> {
+        const source = this.replay;
+        if (!source || !this.isSinglePlayer || this.isLanGame || !this.replayManager ||
+            game !== this.game || game.campaignMode !== true || game.soloCampaignSelection !== true ||
+            game.status !== GameStatus.Started || game.currentTick !== 0 || this.gameEndHandled ||
+            !(this.gameTurnMgr instanceof SoloPlayTurnManager) || this.gameTurnMgr.isResuming() ||
+            this.gameTurnMgr.getErrorState() || !getSavedCampaignNavigation(source.gameOpts) ||
+            !source.gameOpts.mapDigest || !source.modHash || source.actionRecords.length) return;
+        try {
+            const save = new Replay();
+            save.name = Replay.sanitizeFileName(`[SAVE] ${source.gameOpts.mapTitle || source.gameOpts.mapName} (${source.gameOpts.mapName}) - mission start`);
+            save.gameId = source.gameId;
+            save.gameTimestamp = source.gameTimestamp;
+            save.gameOpts = source.gameOpts;
+            save.engineVersion = source.engineVersion;
+            save.modHash = source.modHash;
+            save.timestamp = Date.now();
+            save.hashCheckpoints = [{ tick: 0, hash: game.getHash() }];
+            save.finish(0);
+            await this.replayManager.saveReplay(save, true);
+            if (this.game === game) this.toastApi?.push?.('Mission start saved');
+        }
+        catch (error) {
+            // Storage failure must not prevent the player entering a mission.
+            console.warn('[GameScreen] Unable to save campaign mission start', error);
+            if (this.game === game) this.toastApi?.push?.('Could not save mission start. Save the game manually.');
+        }
+    }
     private async saveGame(game: any): Promise<void> {
         const mapTitle = this.replay?.gameOpts?.mapTitle ?? this.replay?.gameOpts?.mapName ?? 'Skirmish';
         const minutes = Math.floor(game.currentTick / (15 * 60));
@@ -1486,8 +1763,26 @@ export class GameScreen extends RootScreen {
 
         try {
             const isObserver = Boolean(localPlayer?.isObserver);
-            const isVictory = !localPlayer?.defeated ||
-                game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated);
+            const campaignResult = game?.campaignResult ?? game?.getCampaignResult?.();
+            const isVictory = campaignResult?.victory ?? (!localPlayer?.defeated ||
+                game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated));
+            this.campaignState = game.campaignMode === true ? {
+                ...(this.campaignState ?? {}),
+                ...(game?.getCampaignState?.() ?? {}),
+                result: campaignResult,
+            } : undefined;
+            if (this.campaignState?.stockObjectiveGlobals !== undefined && this.gameTurnMgr instanceof SoloPlayTurnManager) {
+                // The end event may fire before the current authored action
+                // chain/turn finishes. Copy only the committed objective seed
+                // before the controller disposes this game and shows Score.
+                const boundary = this.campaignState;
+                this.gameTurnMgr.afterCurrentTurnCommit(() => {
+                    if (this.game !== game || this.campaignState !== boundary) return;
+                    const globals = game.getCampaignState?.()?.stockObjectiveGlobals;
+                    if (globals !== undefined)
+                        this.campaignState = { ...boundary, stockObjectiveGlobals: globals };
+                });
+            }
 
             console.log('[GameScreen] onGameEnd', {
                 singlePlayer: this.isSinglePlayer,
@@ -1498,10 +1793,16 @@ export class GameScreen extends RootScreen {
             });
 
             if (this.jsxRenderer && this.viewport) {
+                // GraphicalText frames distinguish campaign results from match
+                // results, not local versus network transport. Offline
+                // skirmish is a multiplayer-style match, not a mission.
+                const campaign = game.campaignMode === true;
                 [gameResultPopup] = this.jsxRenderer.render(jsx(GameResultPopup, {
                     type: isVictory && !isObserver
-                        ? GameResultType.MpVictory
-                        : GameResultType.MpDefeat,
+                        ? campaign ? GameResultType.SpVictory : GameResultType.MpVictory
+                        : campaign ? GameResultType.SpDefeat : GameResultType.MpDefeat,
+                    image: this.sidePresentation?.graphicalTextImage,
+                    palette: this.sidePresentation?.graphicalTextPalette,
                     viewport: this.viewport.value
                 }));
             }
@@ -1509,9 +1810,26 @@ export class GameScreen extends RootScreen {
             this.pointer?.setVisible(false);
             this.gameTurnMgr?.setErrorState?.();
             this.gameAnimationLoop?.stop?.();
-            if (this.isLanGame) {
-                this.lanMatchSession?.leaveRoom();
-            }
+            // A global LAN end can be observed while another browser has
+            // sent but not yet consumed the same turn. Keep the transport
+            // alive through both peers' committed terminal frontier, otherwise
+            // the slower peer can rewrite its last turn as a disconnect/drop.
+            // A purely local defeat in a larger continuing match is NOT a
+            // global end: retain normal immediate leave/drop semantics.
+            const terminalMatch = this.isLanGame ? this.lanMatchSession : undefined;
+            const globalLanEnd = Boolean(terminalMatch && !game.alliances.getHostilePlayers().length);
+            const terminalEventTick = game.currentTick;
+            const terminalWait = globalLanEnd
+                ? Promise.resolve().then(() => {
+                    // The end event fires inside Game.update, before its final
+                    // currentTick increment. The ordinary synchronous turn
+                    // must finish before we announce a committed frontier.
+                    if (this.game !== game || this.lanMatchSession !== terminalMatch || game.status !== GameStatus.Ended ||
+                        game.currentTick !== terminalEventTick + 1) return false;
+                    return terminalMatch!.waitForTerminalPeers(game.currentTick, game.getHash());
+                }).catch(() => false)
+                : undefined;
+            if (!globalLanEnd) terminalMatch?.leaveRoom();
 
             if (this.usesServerConnection() && this.gservCon) {
                 this.gservCon.onClose.unsubscribe(this.onGservClose);
@@ -1527,8 +1845,21 @@ export class GameScreen extends RootScreen {
             }
 
             if (replay) {
-                replay.finish(game?.currentTick ?? 0);
-                this.saveReplay(replay);
+                const saveTerminalReplay = () => {
+                    replay.finish(game?.currentTick ?? 0);
+                    if (this.campaignState) {
+                        (replay as any).campaignState = this.campaignState;
+                        (replay as any).nextScenario = this.campaignState.nextScenario;
+                        (replay as any).altNextScenario = this.campaignState.altNextScenario;
+                    }
+                    this.saveReplay(replay);
+                };
+                // An end event can fire before the current solo simulation
+                // turn has committed. Its replay frontier must include that
+                // turn (and its actual recorded inputs).
+                if (this.gameTurnMgr instanceof SoloPlayTurnManager)
+                    this.gameTurnMgr.afterCurrentTurnCommit(saveTerminalReplay);
+                else saveTerminalReplay();
             }
 
             if (this.usesServerConnection() && game) {
@@ -1536,7 +1867,7 @@ export class GameScreen extends RootScreen {
                     disconnect: false,
                     desync: false,
                     quit: false,
-                    finished: !game.alliances.getHostilePlayers().length
+                    finished: Boolean(campaignResult) || !game.alliances.getHostilePlayers().length
                 });
             }
 
@@ -1544,11 +1875,23 @@ export class GameScreen extends RootScreen {
                 this.logGame(game, Boolean(isVictory));
             }
 
-            await sleep(5000);
-
+            // Display the normal result for at least its existing duration,
+            // but do not close a globally-ended LAN session while a peer may
+            // still need its final committed turn. Bound unconfirmed cleanup.
+            const [, terminalConfirmed] = await Promise.all([sleep(5000), terminalWait]);
             if (gameResultPopup) {
                 this.uiScene?.remove(gameResultPopup);
                 gameResultPopup.destroy?.();
+                gameResultPopup = undefined;
+            }
+
+            if (globalLanEnd) {
+                if (this.game !== game || this.lanMatchSession !== terminalMatch) return;
+                if (!terminalConfirmed) {
+                    console.warn('[LAN] Other peers did not confirm the committed terminal frontier');
+                    this.toastApi?.push?.('LAN peers did not confirm the final turn.');
+                }
+                terminalMatch!.leaveRoom();
             }
 
             const route = localPlayer
@@ -1557,6 +1900,13 @@ export class GameScreen extends RootScreen {
                     localPlayer,
                     singlePlayer: this.isSinglePlayer,
                     tournament: this.isTournament,
+                    campaign: this.campaignLaunch,
+                    campaignSession: this.campaignSession,
+                    campaignState: this.campaignState,
+                    nextScenario: campaignResult?.nextScenario ?? this.campaignState?.nextScenario,
+                    altNextScenario: campaignResult?.altNextScenario ?? this.campaignState?.altNextScenario,
+                    skipScore: campaignResult?.skipScore ?? this.campaignState?.skipScore,
+                    endOfGame: campaignResult?.endOfGame ?? this.campaignState?.endOfGame,
                     returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
                 })
                 : new MainMenuRoute(MainMenuScreenType.Home, undefined);

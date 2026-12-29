@@ -1,3 +1,5 @@
+import { sameOrigin, sameGeneratedCrateGeometry, type CrateOrigin, type GeneratedCrateRow, type GeneratedCrateState } from "@/game/state/GeneratedCrateCheckpoint";
+import type { WorldObjectState } from "@/game/state/WorldStateSnapshot";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { CratePickupEvent } from "@/game/event/CratePickupEvent";
@@ -20,6 +22,7 @@ import { OverlayTibType } from "@/engine/type/OverlayTibType";
 import { TiberiumTrait } from "@/game/gameobject/trait/TiberiumTrait";
 import { Vector2 } from "@/game/math/Vector2";
 import { Box2 } from "@/game/math/Box2";
+import { fnv32aStrings } from "@/util/math";
 export const UNSUPPORTED_POWERUP_TYPES = [
     PowerupType.IonStorm,
     PowerupType.Gas,
@@ -32,8 +35,10 @@ interface CrateInfo {
     ticksLeft: number;
 }
 export class CrateGeneratorTrait implements NotifyTick {
+    readonly deterministicStateKey = "generated-crates-v2";
     private randomCrateSpawn: boolean;
     private crates: CrateInfo[] = [];
+    private readonly generatedOrigins = new WeakMap<object, CrateOrigin>();
     private availEdgeTiles: any[] = [];
     private allTiles: any[] = [];
     private mapEdgeIsWater: boolean = false;
@@ -92,6 +97,55 @@ export class CrateGeneratorTrait implements NotifyTick {
         this.minCrates = gameState.rules.crateRules.crateMinimum *
             gameState.gameOpts.humanPlayers.filter((player: any) => player.countryId !== OBS_COUNTRY_ID).length;
     }
+    getHash(): number {
+        return fnv32aStrings([
+            "CrateGeneratorTrait",
+            ...this.crates.flatMap(crate => [
+                crate.obj.id, crate.powerup.type, crate.powerup.data === undefined ? "absent" : "present",
+                crate.powerup.data ?? "", crate.ticksLeft,
+            ]),
+        ]);
+    }
+    getGeneratedOrigin(object: object): CrateOrigin | undefined {
+        return this.generatedOrigins.get(object);
+    }
+    captureState(): GeneratedCrateState {
+        return { version: 2, crates: this.crates.map(({obj, ticksLeft}) => ({
+            objectId: obj.id, ...this.generatedOrigins.get(obj)!, ticksLeft,
+        })) };
+    }
+    prepareGeneratedCrates(rows: GeneratedCrateRow[], game: any, records: Map<number, WorldObjectState>, checkpointTick: number,
+        captureReplayObject: (obj: any) => WorldObjectState): () => void {
+        // Replay populates the roster before the snapshot loads. In particular,
+        // deleting BOTH the saved object marker and its row must not turn it
+        // into ordinary map scenery. Preserve generator membership and order.
+        if (rows.length !== this.crates.length) throw Error("Generated crate roster mismatch");
+        const next = rows.map((row, i) => {
+            const { obj, ticksLeft } = this.crates[i];
+            // This exact replay-known object ages once per turn. The saved
+            // timer may be fractional, but may not invent time or round it.
+            if (row.ticksLeft !== ticksLeft + (game.currentTick - checkpointTick))
+                throw Error("Generated crate fractional expiry mismatch");
+            const saved = records.get(row.objectId);
+            const origin = this.generatedOrigins.get(obj);
+            if (!saved || obj.id !== row.objectId || !origin || !sameOrigin(origin, row) ||
+                !obj.isOverlay() || !obj.isSpawned || obj.isDisposed || obj.isDestroyed || obj.isCrashing ||
+                obj !== game.world.getObjectById(row.objectId) || obj.rules.crate !== true ||
+                obj.name !== saved.name || !sameGeneratedCrateGeometry(saved, captureReplayObject(obj)) ||
+                obj.overlayId !== saved.core.overlayId || obj.value !== 0 ||
+                game.rules.getOverlayId(obj.name) !== obj.overlayId || game.rules.getOverlay(obj.name) !== obj.rules ||
+                (obj.name !== game.rules.crateRules.crateImg && obj.name !== game.rules.crateRules.waterCrateImg))
+                throw Error("Generated crate replay origin, position or overlay rules mismatch");
+            const rule = game.rules.powerups.powerups.find((p: any) => p.type === row.powerupType);
+            if (!rule || ((rule.data ?? null) !== row.powerupData &&
+                !(row.powerupType === PowerupType.Money && row.powerupData === "5000")))
+                throw Error("Generated crate powerup rules mismatch");
+            // Retain the genuine replay-created rule (including the scripted
+            // Money override); snapshot data must agree but cannot mint it.
+            return { obj, powerup: this.crates[i].powerup, ticksLeft: row.ticksLeft };
+        });
+        return () => { this.crates = next; };
+    }
     [NotifyTick.onTick](gameState: any): void {
         for (const crate of this.crates) {
             crate.ticksLeft--;
@@ -131,6 +185,7 @@ export class CrateGeneratorTrait implements NotifyTick {
             const crateObject = gameState.createObject(ObjectType.Overlay, crateImage);
             crateObject.overlayId = gameState.rules.getOverlayId(crateImage);
             crateObject.value = 0;
+            this.generatedOrigins.set(crateObject, Object.freeze({ powerupType: powerup.type, powerupData: powerup.data ?? null }));
             gameState.spawnObject(crateObject, tile);
             const ticksLeft = 60 * crateRules.crateRegen * GameSpeed.BASE_TICKS_PER_SECOND *
                 (0.5 + 1.5 * gameState.generateRandom());
@@ -282,7 +337,7 @@ export class CrateGeneratorTrait implements NotifyTick {
         let unitRule: any = null;
         const hasConstructionYard = [...player.buildings].some((building: any) => building.rules.constructionYard);
         if (!hasConstructionYard && gameState.rules.crateRules.freeMCV) {
-            const baseUnits = gameState.rules.general.baseUnit;
+            const baseUnits = gameState.rules.baseUnitCandidates;
             const hasBaseUnit = player.getOwnedObjects(true).some((obj: any) => baseUnits.includes(obj.name));
             if (!hasBaseUnit) {
                 const requiredCost = [
@@ -344,7 +399,12 @@ export class CrateGeneratorTrait implements NotifyTick {
         if (!powerup.data) {
             throw new Error("Money powerup missing data field");
         }
-        const amount = Math.floor(Number(powerup.data) * (0.55 + 2 * gameState.generateRandom() * 0.45));
+        // Ares RandomCrateMoney replaces retail's fixed 900-credit
+        // additive range, not the base authored Money powerup. The engine
+        // RNG keeps its existing single draw even for the degenerate 0..0
+        // range, so subsequent engine draws do not shift with this setting.
+        const amount = Math.floor(Number(powerup.data) +
+            gameState.generateRandomInt(0, gameState.rules.crateRules.randomCrateMoney));
         player.credits = Math.max(0, player.credits + amount);
         return true;
     }

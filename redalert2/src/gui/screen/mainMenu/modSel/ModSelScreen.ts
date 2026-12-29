@@ -22,9 +22,12 @@ import { ModStatus } from "@/gui/screen/mainMenu/modSel/ModStatus";
 import { CancellationTokenSource, OperationCanceledError } from "@puzzl/core/lib/async/cancellation";
 import { ModDownloadPrompt } from "@/gui/screen/mainMenu/modSel/ModDownloadPrompt";
 import type { ArchiveSource } from "@/data/ArchiveSource";
-import { canImportModFromShell, downloadModFromShell, importModFromShell, isTauriDesktopShell } from "@/shell/nativeShell";
+import { canImportModFromShell, downloadModFromShell, getNativeModImportKinds, importModFromShell, NativeModImportError } from "@/shell/nativeShell";
 import { ContentRegistry, type ContentLibraryItem } from "@/content/ContentRegistry";
 import { EngineType } from "@/engine/EngineType";
+import { unavailableModScan, type ModCompatibilityScan } from "./ModCompatibilityInventory";
+import { PackageProfileError } from "@/content/PackageProfile";
+import { packageProfileIssueText } from "./ModProfileDiagnostics";
 interface ModManager {
     listLocal(): Promise<any[]>;
     listRemote(): Promise<any[]>;
@@ -34,6 +37,7 @@ interface ModManager {
     loadMod(modId?: string): void;
     loadContent(contentId?: string): void;
     getModDir(): any;
+    scanModCompatibility(modId: string, signal?: AbortSignal): Promise<ModCompatibilityScan>;
 }
 interface RootController {
     goToScreen(screenType: any): void;
@@ -74,6 +78,9 @@ export class ModSelScreen extends MainMenuScreen {
     private availableMods: Mod[] = [];
     private activeMod?: Mod;
     private selectedMod?: Mod;
+    private compatibilityScan?: ModCompatibilityScan;
+    private scanGeneration = 0;
+    private scanAbort?: AbortController;
     private contentRegistry: ContentRegistry;
     private form?: any;
     constructor(rootController: RootController, strings: any, jsxRenderer: any, errorHandler: ErrorHandler, messageBoxApi: MessageBoxApi, modManager: ModManager, activeModId: string, modSdkUrl: string | undefined, modResourceLoader: ModResourceLoader, fsAccessLib: FsAccessLib, sentry: Sentry) {
@@ -93,16 +100,41 @@ export class ModSelScreen extends MainMenuScreen {
         this.title = this.strings.get("GUI:Mods");
         this.disposables = new CompositeDisposable();
         this.handleSelectMod = async (mod: Mod, doubleClick: boolean) => {
-            const isNewSelection = this.selectedMod?.id !== mod.id;
+            // Ignore stale list events, or rebind the selection to the current
+            // row when an asynchronous refresh replaced the same package.
+            const current = this.availableMods.find(entry => entry.id === mod.id);
+            if (!current) return;
+            mod = current;
+            const scanGeneration = ++this.scanGeneration;
+            this.scanAbort?.abort();
+            this.scanAbort = undefined;
+            const isNewSelection = this.selectedMod !== mod;
             this.selectedMod = mod;
+            this.compatibilityScan = undefined;
             if (isNewSelection) {
                 this.updateSidebarButtons();
             }
             this.form?.applyOptions((options: any) => {
                 options.selectedMod = mod;
+                options.compatibilityScan = undefined;
             });
+            if (mod.isInstalled() && !mod.id.startsWith("builtin:")) {
+                // Best-effort advisory scan of the installed mod's loose INIs.
+                // Failures are non-fatal: the scan is a diagnostic, not a gate.
+                this.scanAbort = new AbortController();
+                this.modManager.scanModCompatibility(mod.id, this.scanAbort.signal)
+                    .catch(() => unavailableModScan())
+                    .then((scan) => {
+                        if (this.scanGeneration === scanGeneration && this.selectedMod?.id === mod.id) {
+                            this.compatibilityScan = scan;
+                            this.form?.applyOptions((options: any) => {
+                                options.compatibilityScan = scan;
+                            });
+                        }
+                    });
+            }
             if (doubleClick &&
-                mod !== this.activeMod &&
+                !this.isActiveMod(mod) &&
                 mod.status === ModStatus.Installed &&
                 mod.supported) {
                 await this.loadOrUnloadMod(mod);
@@ -113,10 +145,18 @@ export class ModSelScreen extends MainMenuScreen {
     async onEnter(): Promise<void> {
         this.availableMods = [];
         try {
-            const selection = await this.contentRegistry.resolveSelection({
-                location: window.location,
-            });
-            this.activeModId = selection.kind === "mod" ? (selection.modId ?? "") : selection.id;
+            // Protect the content actually mounted in this running match/menu.
+            // Merely opening Mods must not persist a new route if a directory
+            // has changed since boot. The real switch is loadContent's reload.
+            const mountedMod = Engine.getActiveMod();
+            if (mountedMod) this.activeModId = mountedMod;
+            else if (Engine.vfs) this.activeModId = `builtin:${Engine.getActiveProfile().id}`;
+            else {
+                const selection = await this.contentRegistry.resolveSelection({
+                    location: window.location, persist: false,
+                });
+                this.activeModId = selection.kind === "mod" ? (selection.modId ?? "") : selection.id;
+            }
         }
         catch (error) {
             console.warn("[ModSelScreen] Could not resolve active content selection", error);
@@ -129,7 +169,7 @@ export class ModSelScreen extends MainMenuScreen {
         const mods = await this.loadAvailableMods();
         if (mods) {
             this.availableMods = mods;
-            this.activeMod = this.availableMods.find((mod) => mod.id === this.activeModId);
+            this.rebindActiveMod();
             this.selectedMod = this.activeMod;
             this.form.applyOptions((options: any) => {
                 options.mods = this.availableMods;
@@ -137,6 +177,7 @@ export class ModSelScreen extends MainMenuScreen {
                 options.selectedMod = this.selectedMod;
             });
             this.initSidebar();
+            if (this.selectedMod) void this.handleSelectMod(this.selectedMod, false);
         }
     }
     private async loadAvailableMods(): Promise<Mod[] | undefined> {
@@ -155,17 +196,7 @@ export class ModSelScreen extends MainMenuScreen {
                     .map((item) => [item.modId ?? item.id.slice("mod:".length), item]),
             );
             for (const localMod of localMods) {
-                const item = localContent.get(localMod.id!);
-                if (!item) {
-                    continue;
-                }
-                localMod.baseProfile = item.baseProfile;
-                localMod.runtimeProfile = item.profileId;
-                localMod.extensions = item.extensions;
-                localMod.supported = item.status === "ready";
-                if (!localMod.description) {
-                    localMod.description = `${item.baseProfile.toUpperCase()} base required`;
-                }
+                this.applyLibraryProfile(localMod, localContent.get(localMod.id!));
             }
             const builtins = library
                 .filter((item) => item.kind === "builtin")
@@ -182,12 +213,24 @@ export class ModSelScreen extends MainMenuScreen {
             return undefined;
         }
     }
+    private applyLibraryProfile(meta: ModMeta, item?: ContentLibraryItem): void {
+        // A valid SDK display manifest is not a completed/validated import.
+        // Never enable Load for a stale or partially copied local package.
+        meta.baseProfile = item?.baseProfile;
+        meta.runtimeProfile = item?.profileId;
+        meta.extensions = item?.extensions;
+        meta.metadataIssue = item?.metadataIssue ?? (!item ? "invalid-record" : undefined);
+        meta.supported = item?.status === "ready";
+        if (item?.baseProfile && !meta.description) {
+            meta.description = `${item.baseProfile?.toUpperCase()} base required`;
+        }
+    }
     private createBuiltinMod(item: ContentLibraryItem): Mod {
         const meta = new ModMeta();
         meta.id = item.id;
         meta.name = item.name;
         meta.version = item.status === "ready" ? "installed" : "base files required";
-        meta.description = `${item.baseProfile.toUpperCase()} base${item.extensions.length ? ` + ${item.extensions.join(", ")}` : ""}`;
+        meta.description = `${item.baseProfile?.toUpperCase()} base${item.extensions.length ? ` + ${item.extensions.join(", ")}` : ""}`;
         meta.supported = item.status === "ready";
         meta.baseProfile = item.baseProfile;
         meta.runtimeProfile = item.profileId;
@@ -203,6 +246,7 @@ export class ModSelScreen extends MainMenuScreen {
                 mods: undefined,
                 activeMod: undefined,
                 selectedMod: undefined,
+                compatibilityScan: undefined,
                 onSelectMod: this.handleSelectMod,
             },
         }))[0]);
@@ -211,20 +255,44 @@ export class ModSelScreen extends MainMenuScreen {
         this.updateSidebarButtons();
         this.controller.showSidebarButtons();
     }
+    private isActiveMod(mod?: Mod): boolean {
+        return !!mod && mod.id === this.activeModId;
+    }
+    private rebindActiveMod(): void {
+        this.activeMod = this.availableMods.find(mod => this.isActiveMod(mod));
+    }
+    private isCurrentSelection(mod?: Mod): mod is Mod {
+        return !!mod && mod === this.selectedMod && this.availableMods.includes(mod);
+    }
+    private canUninstallMod(mod?: Mod): mod is Mod {
+        return this.isCurrentSelection(mod) && mod.isInstalled() &&
+            !mod.id.startsWith("builtin:") && !this.isActiveMod(mod) && mod.id !== Engine.getActiveMod();
+    }
+    private canUseModAction(mod?: Mod): mod is Mod {
+        // A running mod may become unsupported on disk after a replacement;
+        // unloading it to its base is still safe and should remain possible.
+        return !!mod && (mod.supported || (mod.isInstalled() &&
+            !mod.id.startsWith("builtin:") && this.isActiveMod(mod)));
+    }
     private updateSidebarButtons(): void {
+        // Capture the actual current row for any queued click/confirmation;
+        // later selections must not change which package an old action targets.
+        const selected = this.selectedMod;
+        const nativeImportKinds = getNativeModImportKinds();
         this.controller?.setSidebarButtons([
             {
-                label: this.selectedMod && this.selectedMod === this.activeMod
+                label: this.selectedMod && this.isActiveMod(this.selectedMod)
                     ? this.selectedMod.id.startsWith("builtin:")
                         ? this.strings.get("GUI:LoadMod")
                         : this.strings.get("GUI:UnloadMod")
                     : this.selectedMod?.isInstalled()
                         ? this.strings.get("GUI:LoadMod")
                         : this.strings.get("GUI:ModActionInstall"),
-                disabled: !this.selectedMod || !this.selectedMod.supported,
+                disabled: !this.canUseModAction(selected),
                 onClick: async () => {
-                    const mod = this.selectedMod!;
-                    if (mod.status === ModStatus.Installed || mod === this.activeMod) {
+                    const mod = selected;
+                    if (!this.isCurrentSelection(mod) || !this.canUseModAction(mod)) return;
+                    if (mod.status === ModStatus.Installed || this.isActiveMod(mod)) {
                         await this.loadOrUnloadMod(mod);
                     }
                     else {
@@ -288,16 +356,16 @@ export class ModSelScreen extends MainMenuScreen {
                     }
                 },
             },
-            {
-                label: isTauriDesktopShell()
-                    ? this.strings.get("GUI:ImportModArchive")
-                    : this.strings.get("GUI:ImportMod"),
-                tooltip: isTauriDesktopShell()
-                    ? this.strings.get("STT:ImportModArchive")
-                    : this.strings.get("STT:ImportMod"),
+            ...(nativeImportKinds.length ? nativeImportKinds.map(kind => ({
+                label: this.strings.get(kind === "archives" ? "GUI:ImportModArchive" : "GUI:ImportModFolder"),
+                tooltip: this.strings.get(kind === "archives" ? "STT:ImportModArchive" : "STT:ImportModFolder"),
+                onClick: async () => { await this.importFromShell(kind); },
+            })) : [{
+                label: this.strings.get("GUI:ImportMod"),
+                tooltip: this.strings.get("STT:ImportMod"),
                 onClick: async () => {
                     if (canImportModFromShell()) {
-                        await this.importFromShell(isTauriDesktopShell() ? "archives" : "auto");
+                        await this.importFromShell("auto");
                         return;
                     }
                     try {
@@ -320,25 +388,18 @@ export class ModSelScreen extends MainMenuScreen {
                         this.handleModImportError(error);
                     }
                 },
-            },
-            ...(isTauriDesktopShell()
-                ? [{
-                    label: this.strings.get("GUI:ImportModFolder"),
-                    tooltip: this.strings.get("STT:ImportModFolder"),
-                    onClick: async () => {
-                        await this.importFromShell("directory");
-                    },
-                }]
-                : []),
+            }]),
             {
                 label: this.strings.get("GUI:UninstallMod"),
                 tooltip: this.strings.get("STT:UninstallMod"),
-                disabled: !(this.selectedMod?.isInstalled() &&
-                    !this.selectedMod.id.startsWith("builtin:") &&
-                    this.activeMod !== this.selectedMod),
+                disabled: !this.canUninstallMod(selected),
                 onClick: async () => {
-                    const mod = this.selectedMod!;
+                    const mod = selected;
+                    if (!this.canUninstallMod(mod)) return;
                     if (await this.messageBoxApi.confirm(this.strings.get("GUI:ConfirmUninstallMod", mod.name), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel"))) {
+                        // UI disabled state is not the destructive-action gate.
+                        // A row may have changed while the confirmation was open.
+                        if (!this.canUninstallMod(mod)) return;
                         this.messageBoxApi.show(this.strings.get("GUI:WorkingPleaseWait"));
                         try {
                             await this.modManager.deleteModFiles(mod.id);
@@ -356,10 +417,17 @@ export class ModSelScreen extends MainMenuScreen {
                         const updatedMods = await this.loadAvailableMods();
                         if (updatedMods) {
                             this.availableMods = updatedMods;
+                            this.rebindActiveMod();
                             this.selectedMod = undefined;
+                            ++this.scanGeneration;
+                            this.scanAbort?.abort();
+                            this.scanAbort = undefined;
+                            this.compatibilityScan = undefined;
                             this.form?.applyOptions((options: any) => {
                                 options.mods = this.availableMods;
+                                options.activeMod = this.activeMod;
                                 options.selectedMod = undefined;
+                                options.compatibilityScan = undefined;
                             });
                             this.updateSidebarButtons();
                         }
@@ -372,7 +440,7 @@ export class ModSelScreen extends MainMenuScreen {
                 onClick: () => {
                     this.controller?.pushScreen(MainMenuScreenType.OptionsStorage, {
                         startIn: Engine.rfsSettings.modDir +
-                            (this.selectedMod?.isInstalled() ? "/" + this.selectedMod.id : ""),
+                            (this.selectedMod?.isInstalled() && !this.selectedMod.id.startsWith("builtin:") ? "/" + this.selectedMod.id : ""),
                     });
                 },
             },
@@ -397,15 +465,17 @@ export class ModSelScreen extends MainMenuScreen {
         ]);
     }
     private async loadOrUnloadMod(mod: Mod): Promise<void> {
-        if (!mod.supported) {
-            return;
-        }
+        // A successful update can replace the old Mod instance while leaving
+        // its package ID unchanged. Recheck the current installation/status.
+        const current = this.availableMods.find(entry => entry.id === mod.id);
+        if (!this.canUseModAction(current) || !current.isInstalled()) return;
+        mod = current;
         await this.controller?.hideSidebarButtons();
         if (mod.id.startsWith("builtin:")) {
             this.modManager.loadContent(mod.id);
             return;
         }
-        if (mod !== this.activeMod) {
+        if (!this.isActiveMod(mod)) {
             this.modManager.loadContent(`mod:${mod.id}`);
             return;
         }
@@ -490,16 +560,9 @@ export class ModSelScreen extends MainMenuScreen {
     private async refreshImportedMod(modMeta: any): Promise<void> {
         const localMeta = new ModMeta();
         Object.assign(localMeta, modMeta);
-        localMeta.supported = true;
         const item = (await this.contentRegistry.listLibrary())
             .find((entry) => entry.kind === "mod" && entry.modId === localMeta.id);
-        if (item) {
-            localMeta.baseProfile = item.baseProfile;
-            localMeta.runtimeProfile = item.profileId;
-            localMeta.extensions = item.extensions;
-            localMeta.supported = item.status === "ready";
-            localMeta.description ??= `${item.baseProfile.toUpperCase()} base required`;
-        }
+        this.applyLibraryProfile(localMeta, item);
         const mod = new Mod(localMeta, undefined);
         const existingIndex = this.availableMods.findIndex((m) => m.id === mod.id);
         if (existingIndex !== -1) {
@@ -508,17 +571,26 @@ export class ModSelScreen extends MainMenuScreen {
         else {
             this.availableMods.unshift(mod);
         }
-        this.selectedMod = mod;
+        this.rebindActiveMod();
         this.form?.applyOptions((options: any) => {
             options.mods = this.availableMods;
-            options.selectedMod = mod;
+            options.activeMod = this.activeMod;
         });
+        await this.handleSelectMod(mod, false);
         this.updateSidebarButtons();
     }
     private handleModImportError(error: any): void {
         const strings = this.strings;
         let message = strings.get("GUI:ImportModError");
-        if (error instanceof BadModArchiveError) {
+        if (error instanceof NativeModImportError) {
+            // Android's local staging reports the rejected ZIP and its reason.
+            // Show that text so a player can replace the offending package.
+            message += "\n\n" + error.message;
+        }
+        else if (error instanceof PackageProfileError) {
+            message += "\n\n" + packageProfileIssueText(strings, error.issue);
+        }
+        else if (error instanceof BadModArchiveError) {
             message += "\n\n" + strings.get("GUI:ImportModBadArchive");
         }
         else if (error instanceof DuplicateModError) {
@@ -553,6 +625,10 @@ export class ModSelScreen extends MainMenuScreen {
         this.onEnter();
     }
     async onLeave(): Promise<void> {
+        ++this.scanGeneration;
+        this.scanAbort?.abort();
+        this.scanAbort = undefined;
+        this.compatibilityScan = undefined;
         this.availableMods.length = 0;
         this.form = undefined;
         this.messageBoxApi.destroy();

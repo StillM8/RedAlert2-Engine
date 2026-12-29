@@ -15,8 +15,13 @@ android {
         applicationId = "io.stillm8.rtsengine"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.1"
+        versionCode = providers.gradleProperty("releaseVersionCode")
+            .map(String::toInt)
+            .orElse(1)
+            .get()
+        versionName = providers.gradleProperty("releaseVersionName")
+            .orElse("0.1.0-beta.14")
+            .get()
 
         manifestPlaceholders["allowCleartext"] = "false"
     }

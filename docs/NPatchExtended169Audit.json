@@ -1,0 +1,2210 @@
+{
+  "schema": 1,
+  "revision": "c0e100cd4f3922b27348174d78614f36c27c3faa",
+  "reviewedDate": "2026-12-25",
+  "scope": "NPatch Extended manual build 169 (YR), separate from other editions",
+  "sources": [
+    {
+      "id": "classic-download",
+      "url": "https://vk.cncguild.net/NPATCH/Downloads.htm",
+      "author": "CnCVK",
+      "verifiedBy": "indexed first-party download list; no executable retrieved",
+      "editions": [
+        "1.00 for YR 1.001 (including TFD)",
+        "SE installer 0020",
+        "AE installer 0011"
+      ]
+    },
+    {
+      "id": "extended-169",
+      "url": "https://ppmforums.com/topic-29537/npatch-extended-finally-released/",
+      "author": "LH_Mouse",
+      "manualUpdated": "2010-12-30",
+      "published": "2011-01-02",
+      "scope": "maintainer first post, sections 2 and 3; outputs summarized into independent tests",
+      "immutableArtifactHash": null,
+      "versionPinMethod": "document labels #169 and date; no hash or executable pinned",
+      "numberingNote": "Original heading 7 occurs twice; F07a and F07b retain its order, F08 deliberately absent."
+    },
+    {
+      "id": "extended-later",
+      "url": "https://ppmforums.com/topic-29537/npatch-extended-finally-released/",
+      "author": "LH_Mouse",
+      "scope": "maintainer follow-ups distinguish #170/#171 and SE/AE #172–174; excluded from #169 evidence"
+    }
+  ],
+  "editionPolicy": [
+    {
+      "edition": "classic-1.00",
+      "status": "not-qualified",
+      "evidence": "classic-download"
+    },
+    {
+      "edition": "classic-se-0020",
+      "status": "not-qualified",
+      "evidence": "classic-download"
+    },
+    {
+      "edition": "classic-ae-0011",
+      "status": "not-qualified",
+      "evidence": "classic-download"
+    },
+    {
+      "edition": "extended-169",
+      "status": "partial-candidates-only",
+      "evidence": "extended-169",
+      "activation": "package explicitly declares Extensions=npatch-extended-169; YR runtime only"
+    },
+    {
+      "edition": "extended-170+",
+      "status": "not-qualified",
+      "evidence": "extended-later"
+    },
+    {
+      "edition": "NPSE 2.0 and other continuations",
+      "status": "not-audited",
+      "evidence": "none"
+    }
+  ],
+  "statuses": {
+    "missing-key-reader": "Exact named spellings absent from baseline production paths searched; not proof no related behavior exists.",
+    "scoped-test-candidate": "Bounded authored engine behavior in the cited integrated source checkpoint; neither original binary parity nor an assertion of stable release.",
+    "shared-route-unqualified": "Existing named Ares/Antares path is a candidate owner; no proof that NPatch edition semantics are equivalent.",
+    "unqualified": "Checklist item not individually proven against that edition."
+  },
+  "entries": [
+    {
+      "id": "F01",
+      "section": 2,
+      "item": "TrueConversion",
+      "acceptance": "Vehicle morph changes the type itself; ordinary simple deployment without this key remains an image/state toggle.",
+      "area": "morph",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "TrueConversion",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169TrueConversion.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-true-conversion.ts",
+        "notes": "NPatchExtended169TrueConversion.md",
+        "limitation": "Animation-free idle ground Drive vehicles, reciprocal and one-way actual player deploy, subsequent weapon damage and bounded state preservation; native identity/state, explicit facing, animation, complex types, Type Select linkage and dedicated checkpoint parity unqualified.",
+        "candidateRevision": "a61649360ce4089a6b8a7caf372b495fc72493bd"
+      }
+    },
+    {
+      "id": "F02",
+      "section": 2,
+      "item": "TrainPassengers",
+      "acceptance": "Board a trainable non-elite infantry, kill with its gun, credit rider alone; elite/untrainable and own-gun cases credit carrier.",
+      "area": "veterancy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Passenger.test.ts",
+        "notes": "NPatchExtended169PassengerXP.md",
+        "sourcePatchSha256": "211768e2588d98b11582ba1ffedaff669520256f79cd9b826269b19d8431ddc0"
+      }
+    },
+    {
+      "id": "F03",
+      "section": 2,
+      "item": "EMPHardened",
+      "acceptance": "Check disabled movement/attack and crash/landing against the documented immunity and class combinations; then recovery.",
+      "area": "EMP",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "EMPHardened",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169LegacyEmp.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-legacy-emp.ts",
+        "notes": "NPatchExtended169LegacyEMP.md",
+        "limitation": "Legacy pulse, duration/armor/falloff, class gates, actual disable and aircraft crash; broader hover/air infantry, audio/visual, animation/particle, native/persistence parity unqualified."
+      }
+    },
+    {
+      "id": "F04",
+      "section": 2,
+      "item": "DisableAIParallelProduction;EnableAIBuildLimitation",
+      "acceptance": "Exercise each switch independently with multiple factories, positive/negative BuildLimit, unavailable defensive prerequisites and no valid AI builds.",
+      "area": "production/AI",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "DisableAIParallelProduction",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "EnableAIBuildLimitation",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiProductionControl.test.ts",
+        "notes": "NPatchExtended169AiProductionControl.md",
+        "scope": "Edition-gated readers, strict opt-in zero-cap AI eligibility, retained serial positive/negative paid caps, no valid prerequisites, mixed Phobos speed and completed-factory controls. The separately qualified private ordinary land/infantry/building/listed airport aircraft route changes selected signed budgets and live paid queue admission; outside that scope retain the incoming strict-zero fallback and serial caps. DisableAIParallelProduction parsed only; native parallel copies/scheduler unimplemented. Combined rerun pending.",
+        "limitation": "Partial only: native default-off multi-factory duplicate jobs, alternate scheduler and over-limit counters not implemented; native comparison unqualified."
+      },
+      "partialEvidence": {
+        "status": "partial ordinary paid land-vehicle EnableAIBuildLimitation only; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidLandVehicle.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-land-limit.ts",
+        "notes": "NPatchExtended169AIPaidLandLimit.md",
+        "scope": "Exact NPatch-only AI ordinary paid Drive land vehicles signed positive/current and negative/history caps, independent flag false/omitted versus true, consistent Add/AddNext quantity and later queue eligibility, zero concrete hard veto and stock/mixed/human/special-route controls including preserved explicit F01 conversion-source cap.",
+        "limitation": "DisableAIParallelProduction still not read; single paid queue model observed only, native free cloning implementation and default clone behavior not qualified. Building and other mobile class policies, native cost/timing, unusual ownership/overlap, native parity and crossplay remain unqualified."
+      },
+      "infantryPartialEvidence": {
+        "status": "partial ordinary paid Walk/Foot/Infantry-zone AI limit budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidInfantry.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-infantry-limit.ts",
+        "notes": "NPatchExtended169AIPaidInfantryLimit.md",
+        "scope": "Same selected independent budget for narrow ordinary paid AI infantry; omitted/false versus true, signed limits, actual paid loss/repeat, encoded batch quantity and completion, concrete zero veto, retained human/stock/mixed/Antares/routed/deploy/occupier/non-scope movement caps.",
+        "limitation": "Existing conservative special-infantry and mixed profile exclusions, no settled garrison compatibility claim, no native AI parallel clone implementation/default behavior, buildings/naval/air/other routes/native parity unqualified."
+      },
+      "buildingPartialEvidence": {
+        "status": "partial ordinary paid AI generator, refinery without FreeUnit, and base-defense budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidBuilding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-building-limit.ts",
+        "notes": "NPatchExtended169AIPaidBuildingLimit.md",
+        "scope": "Exact selected NPatch-only AI ordinary Power positive generator, Resource refinery without FreeUnit, Combat base defense; signed limits, actual paid construction/Ready placement, loss/repeat/history, zero hard veto, existing one-slot tickets, physical/funds/no-factory and independent role behavior; preplaced, human/stock/mixed, F12/Ares/free-unit and special-role controls.",
+        "limitation": "No broad building or native parallel-copy/default cloning claim. Special factories/upgrades/providers/plan/role/FreeUnit overlap, other building categories and mobile routes, native interoperability remain unqualified."
+      },
+      "aircraftPartialEvidence": {
+        "status": "partial ordinary listed airport-bound paid AI AircraftType budget; F04 remains incomplete",
+        "primaryReference": "extended-169 section 2 feature 4",
+        "test": "redalert2/src/test/game/NpatchF04AIPaidAircraft.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-paid-aircraft-limit.ts",
+        "notes": "NPatchExtended169AIPaidAircraftLimit.md",
+        "scope": "Exact NPatch-only AI ordinary listed PadAircraft, AircraftType Fly/Winged/Fly-zone, landable airport-bound and actual matching ordinary named docks. Signed caps, actual paid docked products/loss/replacement/history, serialized queue and unchanged physical max, zero hard veto, stock/human/mixed and special aircraft/funds controls.",
+        "limitation": "No native parallel-copy/default cloning, unlisted/custom/mismatched airport and special aircraft behavior, naval automatic production, wider remaining classes or native interoperability claim."
+      },
+      "combinedNote": "Earlier source-pinned partial evidence and incoming reader/zero controls preserved. Full F04 and native default-off duplicate scheduler unqualified."
+    },
+    {
+      "id": "F05",
+      "section": 2,
+      "item": "MindControllerGainExperienceRatio",
+      "acceptance": "Compare controller and subject XP at 0/30/100/>100%; neither gains when the subject is untrainable.",
+      "area": "veterancy",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "MindControllerGainExperienceRatio",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169MindControlXP.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169MindControlXP.md"
+      }
+    },
+    {
+      "id": "F06",
+      "section": 2,
+      "item": "IsCyclicGattling",
+      "acceptance": "Hold fire through final stage and observe restart at stage one; rank and stop-fire controls.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "IsCyclicGattling",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Gattling.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169CyclicGattling.md",
+        "limitation": "Authored normal/elite vehicle attack/stop; native thresholds, missing-table defaults, promotion mid-cycle, save/replay and other classes unqualified."
+      }
+    },
+    {
+      "id": "F07a",
+      "section": 2,
+      "item": "PrismSupportDelayVeteran;PrismSupportDelayElite",
+      "acceptance": "Check ranked supporters' separate cooldowns, including default 45; no change to basic prism weapon ROF.",
+      "area": "prism",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "PrismSupportDelayVeteran",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "PrismSupportDelayElite",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Prism.test.ts",
+        "notes": "NPatchExtended169PrismSupportDelay.md",
+        "limitation": "Authored real engine action; native timing, visuals, full-match replay/cold restore unqualified."
+      }
+    },
+    {
+      "id": "F07b",
+      "section": 2,
+      "item": "UseROFAsBurstDelays;UseAlternateFLH",
+      "acceptance": "Check barrel spacing and shot origin for bursts extending beyond five alternate positions; compare normal burst.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "UseROFAsBurstDelays",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "UseAlternateFLH",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "scope": "UseROFAsBurstDelays plus bounded UseAlternateFLH ordinary authored burst origins",
+        "test": "redalert2/src/test/game/NpatchExtended169BurstRof.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-burst-rof.ts",
+        "notes": "NPatchExtended169BurstRof.md",
+        "limitation": "Native cadence/origin scaling, proxy/spawner specifics, special artwork and arbitrary replay unqualified. Dedicated combined in-range timed external effect and #169 ROF burst cold checkpoint passes; see BURST_EXTERNAL_EFFECT_CHECKPOINTS.md.",
+        "alternateFlh": {
+          "test": "redalert2/src/test/game/NpatchExtended169AlternateFlh.test.ts",
+          "browser": "redalert2/scripts/qualify-npatch-alternate-flh.ts",
+          "notes": "NPatchExtended169AlternateFlh.md",
+          "scope": "Actual player-fired normal/elite/secondary origins with five-slot wrap, stock/missing/invalid and four-class controls; real production laser mesh and GPU pixels; cold campaign checkpoint reproduces the next actual emissions."
+        },
+        "additionalCheckpoint": {
+          "revision": "a75c1b0a10a012f609af5d81a6ed39da5c1249d1",
+          "notes": "BURST_EXTERNAL_EFFECT_CHECKPOINTS.md",
+          "test": "redalert2/src/test/game/BurstEffectCheckpoint.test.ts"
+        }
+      }
+    },
+    {
+      "id": "F09",
+      "section": 2,
+      "item": "Warhead (Art animation)",
+      "acceptance": "Test global animation default including INVISO on #169, retain the stock exception in the other profile, and qualify named warhead, score and EMP separately.",
+      "area": "animation/combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169AnimationCombat.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-animation-combat.ts",
+        "notes": "NPatchExtended169AnimationCombat.md",
+        "scope": "Ordinary triggered animation damage; exact default and named warhead outcomes, EMP, ordinary vs animation score, source-house area filtering and strict same-order mid-animation continuation.",
+        "limitation": "Camera shake/F10, original native artwork and statistics, mixed-extension interaction and a full persisted save unqualified.",
+        "candidateRevision": "91d9229e71b9beba578d2fd83d2b94ee3d3afbb3"
+      }
+    },
+    {
+      "id": "F10",
+      "section": 2,
+      "item": "ShakeScreen;WeaponShakeXlo;WeaponShakeXhi;WeaponShakeYlo;WeaponShakeYhi;IsLocalShake",
+      "acceptance": "Distinguish local destruction and firing from global or local impact shake; check zero/negative threshold and #169 amplitude.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169CameraShake.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-camera-shake.ts",
+        "notes": "NPatchExtended169CameraShake.md",
+        "scope": "Separate on-screen firing and local/global impact impulses, formula/threshold/visibility for actual building death, actual player Storm and Dominator warheads, animation impact, GPU framebuffer displacement and stationary HUD/unchanged gameplay state.",
+        "limitation": "Authored viewport and renderer. Native random distribution, envelope, bounds and boundary cases/mixed mods remain unqualified; bounded resource policy and reduced-motion control."
+      }
+    },
+    {
+      "id": "F11",
+      "section": 2,
+      "item": "ScatterRadius",
+      "acceptance": "Seeded scatter honors projectile-specific radius only on eligible inaccurate/flak-scatter projectile; zero keeps general radius.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "ScatterRadius",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Scatter.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-scatter.ts",
+        "notes": "NPatchExtended169Scatter.md",
+        "limitation": "Real invisible/arcing impacts and per-projectile isolation; native RNG/trajectory and other route/cold-save parity unqualified."
+      }
+    },
+    {
+      "id": "F12",
+      "section": 2,
+      "item": "AIBasePlanningCount",
+      "acceptance": "Repeated build candidates influence planning; zero acts like one. Do not equate this to a hard cap.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "AIBasePlanningCount",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBasePlanSkirmish.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-base-plan.ts",
+        "notes": "NPatchExtended169BasePlanning.md",
+        "scope": "Registered side-planned non-yard buildings, flat scalar including zero/default, paid construction, capture/vehicle operation and independent power demand exceeding the planning count.",
+        "candidateRevision": "d221d3466f002220d8e8cbd00d34d00aca185678",
+        "limitation": "Native cross-type planning order, saved AI strategy and complete edition/mod compatibility unqualified."
+      }
+    },
+    {
+      "id": "F13",
+      "section": 2,
+      "item": "AISWTargetingSpecialValue;AIIonCannonSpecialOneValue;AIIonCannonSpecialTwoValue;AIIonCannonSpecialThreeValue",
+      "acceptance": "Check target value slots 1–3 for each difficulty; zero and >=4 use normal scoring.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "AISWTargetingSpecialValue",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "AIIonCannonSpecialOneValue",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "AIIonCannonSpecialTwoValue",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "AIIonCannonSpecialThreeValue",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169AiSpecialTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-special-target.ts",
+        "scope": "Declared #169, visible enemy buildings, ordinary offensive AI officer: explicit selectors, three difficulties, weighted object within cluster, fallback and zero checks in actual queued weather activation and observed damage. Native scoring/cadence, Ares-specific targeting, live multiplayer unverified."
+      }
+    },
+    {
+      "id": "F14",
+      "section": 2,
+      "item": "CloakSound;DecloakSound",
+      "acceptance": "Per-type cloak/uncloak audio wins over general; uncloak falls back to cloak sound when omitted.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "sourceRoute": [
+        "game/gameobject/trait/CloakableTrait.ts",
+        "gui/screen/game/SoundHandler.ts"
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169CloakSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-cloak-sound.ts",
+        "scope": "Actual authored vehicle cloaking, ordered fire and recloak, type/global precedence, ambiguous General-vs-AudioVisual scope, non-cloakable and no-decloak-on-fire controls. Real GameScreen SoundHandler and WorldSound through a recording backend; no decoded production audio or native client comparison."
+      }
+    },
+    {
+      "id": "F15",
+      "section": 2,
+      "item": "SuppressesInfantryDeathWeapon",
+      "acceptance": "Defeating an infantry with flagged fictional warhead suppresses its death weapon, without suppressing normal death itself.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "SuppressesInfantryDeathWeapon",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169DeathEffect.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169DeathEffect.md"
+      }
+    },
+    {
+      "id": "F16",
+      "section": 2,
+      "item": "IsFlatExplosion",
+      "acceptance": "Compare ground and elevated impact damage to airborne units, plus flat-only exception.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "IsFlatExplosion",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169ExplosionGeometry.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-explosion-geometry.ts",
+        "notes": "NPatchExtended169ExplosionGeometry.md",
+        "limitation": "Ordinary ground and airborne detonations, 3x vertical distance, flat exclusion, ground/landed and zero-spread controls. Native rounding, elevated bridge, other unit classes and special-effect/mixed threshold/dedicated checkpoint parity unqualified. Additional authored mixed air/ground named armor, shield absorption, flat exclusion and legacy EMP status-only controls do not certify native mixed extension equivalence.",
+        "candidateRevision": "7badc97b1935fd5684d983b6d783093b2e98ffa0"
+      }
+    },
+    {
+      "id": "F17",
+      "section": 2,
+      "item": "UseRippleEffect",
+      "acceptance": "Qualify visual impact ripple when standard weapon fires, excluding animation and particle damage.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "UseRippleEffect",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169ImpactRipple.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-impact-ripple.ts",
+        "notes": "NPatchExtended169ImpactRipple.md",
+        "scope": "Real ordinary projectile impact, non-triggering animation/particle damage controls, GPU displacement of existing world pixels, viewport clipping, bounded lifetime and 90 gameplay hash comparisons.",
+        "limitation": "Authored screen-space distortion, not a frame-exact native visual comparison; independent Ares particle fixture uses public spawn API, not weapon-to-cloud wiring.",
+        "candidateRevision": "1d6786661d7d4a66e3319c24d027825f5beef4db"
+      }
+    },
+    {
+      "id": "F18",
+      "section": 2,
+      "item": "AlternateOnWaterArt",
+      "acceptance": "Use alternate image on actual water surface; exclude hovering above water; check simple-deployer conflict.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "AlternateOnWaterArt",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchWaterArt.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-water-art.ts",
+        "notes": "NPatchExtended169WaterArt.md",
+        "scope": "Exact profile VXL body art resolves referenced UnloadingClass Art.Image; water surface not hovering, landed/bridge/air/land default controls, visible WebGL pixels with authored shapes and unchanged world fingerprints.",
+        "limitation": "Partial only: #171 naming corroboration, not native #169 proof. SHP, turret/rotor, actual shore traversal/shipyard, deploy/harvester conflicts and native resource naming unqualified."
+      }
+    },
+    {
+      "id": "F19",
+      "section": 2,
+      "item": "Explodes (AircraftType)",
+      "acceptance": "Compare midair destruction with/without this flag; confirm immediate explosion versus falling wreck.",
+      "area": "destruction",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169AircraftDeath.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169AircraftDeath.md",
+        "limitation": "Ordinary lethal attack lifecycle, not every separate explicit crash request or native rendering."
+      }
+    },
+    {
+      "id": "F20",
+      "section": 2,
+      "item": "Airburst;AirburstWeapon;Cluster",
+      "acceptance": "Separate parent trajectory from child spawn; qualify child count, 3x3 area, nesting and cycle rejection.",
+      "area": "projectile",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169ImpactAirburst.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-impact-airburst.ts",
+        "notes": "NPatchExtended169ImpactAirburst.md",
+        "scope": "Ordinary Airburst=no parent damage and independent impact children, Cluster 1/4/9/12, actual 3x3 bound, nesting/rejected cycles and original-player kill XP.",
+        "limitation": "Airburst=yes native trajectory held; stock/Ares branch preserved. Native scatter RNG and boundary/elevated/bridge/mixed/save/crossplay parity unqualified. Authored mixed ordinary child named-effect/shield and legacy status-only controls do not certify native parity.",
+        "candidateRevision": "367b540d1e9849010ad076bf07e507a67922db03"
+      }
+    },
+    {
+      "id": "F21",
+      "section": 2,
+      "item": "BombParachute",
+      "acceptance": "Compare infantry with vehicle canopy on ordinary paradrop; retain infantry's original asset.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "BombParachute",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Canopy.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-canopy.ts",
+        "notes": "NPatchExtended169Canopy.md",
+        "scope": "Ordinary vehicle and infantry drops, actual rendered SHP geometry and GPU colors, distinct full-cell landing, profile/invalid/no-asset controls, live same-order extension restore.",
+        "limitation": "Authored renderer fixture, not original-game visual comparison, general cold save, or water/bridge/mixed-mod parity."
+      }
+    },
+    {
+      "id": "F22",
+      "section": 2,
+      "item": "Trainable (spawning vehicle and spawned aircraft)",
+      "acceptance": "A real spawned aircraft kill credits both trainable aircraft and carrier; test lost carrier, elite and untrainable controls.",
+      "area": "veterancy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169SpawnXP.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169SpawnXP.md",
+        "limitation": "Actual linked aircraft sortie and XP; stale-parent resolver only, not a whole carrier-loss/elite-aircraft timeline or native reference."
+      }
+    },
+    {
+      "id": "F23",
+      "section": 2,
+      "item": "BunkerProtectionLevel;BunkerPenetrationLevel",
+      "acceptance": "Check positive penetration beyond protection kills last occupant, stronger negative penetration clears all, and negative protection allows penetration. Confirm against original because manual tag explanations conflict; Bio Reactors remain excluded.",
+      "area": "garrison/combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "BunkerProtectionLevel",
+          "matchingProductionLinesAtBaseline": 0
+        },
+        {
+          "symbol": "BunkerPenetrationLevel",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169BunkerPenetration.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-bunker-penetration.ts",
+        "notes": "NPatchExtended169BunkerPenetration.md",
+        "limitation": "Actual positive/negative body-hit penetration and occupancy, battery/neutral/area controls; original tag comment disagreement, negative-zero edge and native/cold-save qualification remain.",
+        "additionalCheckpoint": {
+          "revision": "eda56f791bf97a397897ac1550576628e5c89877",
+          "notes": "NPatchExtended169BunkerPenetration.md",
+          "test": "redalert2/src/test/game/NpatchExtended169BunkerPenetration.test.ts",
+          "scope": "Combined authored browser verifies normal positive body hit with attributed occupant removal, fully absorbed Shield-only body-preserved path and legacy EMP status-only preserving occupants and avoiding external effects. Documentation tag explanation conflict and original native comparison remain unqualified."
+        }
+      }
+    },
+    {
+      "id": "F24",
+      "section": 2,
+      "item": "DoesntAffectEnemies",
+      "acceptance": "Check whether enemy targets and damage are excluded independently from ally-affect rules.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "keyInspection": [
+        {
+          "symbol": "DoesntAffectEnemies",
+          "matchingProductionLinesAtBaseline": 0
+        }
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169EnemyTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169EnemyTargeting.md"
+      }
+    },
+    {
+      "id": "F25",
+      "section": 2,
+      "item": "TurretROT",
+      "acceptance": "Turret and hull turn independently on vehicle, with -1 following hull rotation; no asserted building behavior.",
+      "area": "movement",
+      "status": "scoped-test-candidate",
+      "sourceRoute": [
+        "extensions/ares/AresTechnoUnitRules.ts:resolveAresTurretRot",
+        "game/gameobject/trait/TurretTrait.ts"
+      ],
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Turret.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mindcontrol.ts",
+        "notes": "NPatchExtended169Turret.md"
+      }
+    },
+    {
+      "id": "B01",
+      "section": 3,
+      "item": "Map generator control layout",
+      "acceptance": "Check original-style generator control placement at supported resolutions.",
+      "area": "UI",
+      "status": "unqualified"
+    },
+    {
+      "id": "B02",
+      "section": 3,
+      "item": "Map-level storm definition",
+      "acceptance": "Load custom map-defined superweapon without engine error; verify configured sound dispatch.",
+      "area": "map/superweapon",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMapStormSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-map-storm-sound.ts",
+        "notes": "NPatchExtended169MapStormSound.md",
+        "scope": "Actual authored map-only LightningStorm loads and launches, map override and inherited per-superweapon LStormSounds calls positioned symbolic strike sink, dual legacy/canonical scoped precedence, multi list members; existing global intro/bolt fallback for stock/absent/wrong-section/canonical-only/disabled. Actual ticks62/66/70 and HP300\u2192285 unchanged, no new rules.ares eligibility. 1400 equal baseline/candidate attached/detached authoritative samples and exact FX/event sequences excluding optional presentation data. No actual music/audio.",
+        "candidateRevision": "b89a3cd7696e3ad8591cfa81ee4b74490fb41f55",
+        "limitation": "Synthetic ordinary map-authored storm strikes and scoped legacy list only; actual original sound/native playback, general canonical-only Ares sound behavior, exceptional effects and native parity unqualified."
+      }
+    },
+    {
+      "id": "B03",
+      "section": 3,
+      "item": "Cloning sound",
+      "acceptance": "Trigger cloning and verify CreateUnitSound on its creation event.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchCloningSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-cloning-sound.ts",
+        "notes": "NPatchExtended169CloningSound.md",
+        "scope": "Actual successful legacy vat cloning emits free delivery with exact typed source provenance and resolves per-source authored CreateUnitSound at the real vat; owner-only, shared and remote payer controls, blocked source silent, omitted/none/no-clone/custom/stock silent. Paid Phobos VoiceCreated behavior retained; 9 offline Chromium, 1305 matching authoritative hashes, real paid/free/credits/spawn traces unchanged. Symbolic effect sink only.",
+        "candidateRevision": "3775e80ff84ad33f353a03e65cda9222f66ce27d",
+        "limitation": "Authored ordinary legacy infantry cloning only; actual original audio, multi-entry key/per-unit CreateSound precedence, native and retail behavior unqualified."
+      }
+    },
+    {
+      "id": "B04",
+      "section": 3,
+      "item": "Blocked mutation spawn",
+      "acceptance": "Repeated blocked mutation does not leak units or allocations; unblocking creates at most one unit.",
+      "area": "superweapon",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBlockedMutation.test.ts",
+        "notes": "NPatchExtended169BlockedMutation.md",
+        "limitation": "Ground Foot non-bridge product preflight; blocked victim consumed, no product allocation or deferred retry; actual player actions, later valid spawn and strict replay hash. No native disposition or bridge/water/air qualification."
+      }
+    },
+    {
+      "id": "B05",
+      "section": 3,
+      "item": "Layered prism support percentage",
+      "acceptance": "Merge two later General layers omitting PrismSupportModifier; assert multiplier unchanged.",
+      "area": "rules",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrismPercentage.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prism-percentage.ts",
+        "notes": "NPatchExtended169PrismPercentage.md",
+        "limitation": "Ordinary same-owner default General.PrismType with actual layered modifier, support event, post-impact HP and zero/exact-edge/stock/Ares controls. Exact native behavior, cross-edition networks and active save parity unqualified."
+      }
+    },
+    {
+      "id": "B06",
+      "section": 3,
+      "item": "MCV sell/repack interlock",
+      "acceptance": "Repeat select/repack during sale and destroy a repacking building; no extra crew or alternate sell/repack path exploit.",
+      "area": "morph/economy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMcvInterlock.test.ts",
+        "notes": "NPatchExtended169McvInterlock.md",
+        "limitation": "Authored player sell / move / destruction and repeat-match hash; genuine repack move-task target only, no native or active-pack strict save."
+      }
+    },
+    {
+      "id": "B07",
+      "section": 3,
+      "item": "Temporal scoring",
+      "acceptance": "Friendly temporal kill gives no XP; enemy temporal destruction yields one award.",
+      "area": "veterancy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTemporalExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-temporal-experience.ts",
+        "notes": "NPatchExtended169TemporalExperience.md",
+        "scope": "Evidence only: actual queued own/startup ally ForceAttack and hostile Attack through normal temporal hold, stop/release/rebind and terminal destruction/unspawn. Friendly erasure no XP/promote/score point (ordinary kill/loss ledger counts retained); actual single hostile 121-cost award level1/xp20 and next level2/xp40, two simultaneous sources only actual erasure source awarded. Stock same, 12 offline Chromium/1618 equal repeat ticks,67 focused. Existing runtime unchanged.",
+        "candidateRevision": "2a788ea15b53b0b56ffcbf4d9c2610f616978c41",
+        "limitation": "Ordinary authored ground vehicles and startup ally relation, not dynamic capture/alliance, mixed active effects/save/native/retail/multiplayer parity."
+      }
+    },
+    {
+      "id": "B08",
+      "section": 3,
+      "item": "Ship under repair",
+      "acceptance": "Repairing ship remains vulnerable to nonstandard eligible damage.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchShipRepairDamage.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ship-repair-damage.ts",
+        "notes": "NPatchExtended169ShipRepairDamage.md",
+        "scope": "Evidence only: actual ordinary nonorganic naval ship explicit paid dock repair, actual direct and separately eligible lateral CellSpread impact centered on wood yard while steel ship in berth. Same-tick real charged pulse at128 HP60\u219270 then directly or indirectly damaged70\u219250, credits996\u2192992; eligible cases repair to100 with 7 charged pulses/972 credits vs no-hit/explicit steel Verses=0 with yard damage 5/980. Stock and ordinary nonrepair dock control. 11 focused/295 and11 offline Chromium/2714 equal repeat ticks; no runtime edit.",
+        "candidateRevision": "09c7daec4929a78687d31f369d7e665e2f6e228a",
+        "limitation": "Ordinary authored direct and eligible lateral area scope; exact historical native nonstandard damage class unavailable, no all-weapon or original native/retail checkpoint parity claims."
+      }
+    },
+    {
+      "id": "B09",
+      "section": 3,
+      "item": "AI hidden target",
+      "acceptance": "AI superweapon target-selection excludes undetected cloaked enemy.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiCloakTarget.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-cloak-target.ts",
+        "notes": "NPatchExtended169AiCloakTarget.md",
+        "scope": "Actual built-in AI offensive LightningStorm/MultiMissile actions reject concealed targets in explored terrain; reveal changes real impact and HP, all-cloaked Ready no launch, stock equality. Evidence only.",
+        "candidateRevision": "593955041ebe899a21c44d010365b18701f5b95a",
+        "limitation": "Authored loose missile effect (not native silo artwork), mixed custom Ares targeting modes, native map comparison and crossplay unqualified."
+      }
+    },
+    {
+      "id": "B10",
+      "section": 3,
+      "item": "Enemy harvester guard",
+      "acceptance": "Guard command cannot make opposing ore collection stall via the exploit.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchForeignHarvesterGuard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-foreign-harvester-guard.ts",
+        "notes": "NPatchExtended169EnemyHarvesterGuard.md",
+        "scope": "Evidence only: genuine visible foreign ore collector inspection selection while actual gather or return, real G via registered UI and recorded targetless Guard wire three turns35/38/41 or58/61/64; canonical player-owned order selection empty, real economy/ore/cargo/dock reservation/deposit exactly equal no-order idle at232/552 credits1000\u21921050\u21921100,700 full ticks per foreign trace. Actual owner positive Guard admitted and changes payout (gather211/531, return487), no Blue credit change. Both #169/stock,24 actual offline Chromium/8400 matching complete projections and hashes; existing runtime unchanged.",
+        "candidateRevision": "0c8e05d0349586fa0c405fe62569ffb2a468aeef",
+        "limitation": "Actual ordinary targetless G and serialized Guard while foreign harvester gathers/returns; distinct GuardArea or extraordinary capture/ownership/save/live native cases unqualified."
+      }
+    },
+    {
+      "id": "B11",
+      "section": 3,
+      "item": "Chronosphere interrupted",
+      "acceptance": "Select source, lose readiness or power, then attempt second click: no launch.",
+      "area": "superweapon",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchChronoHold.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-chrono-hold.ts",
+        "notes": "NPatchExtended169ChronoHold.md",
+        "scope": "Real two-click CombatantUi launch and power/recharge hold, stale-source rejection even across recovered readiness, no-frame and restored cases, normal and fresh-target warp plus ordinary profile controls.",
+        "candidateRevision": "58c8262a55dafbf26c52c1b452c80564ebe1d199",
+        "limitation": "UI/graphics adapter and real authored game only; native UI, strict local aim persistence, multiplayer and whole-mod gameplay unqualified."
+      }
+    },
+    {
+      "id": "B12",
+      "section": 3,
+      "item": "Powered sensor",
+      "acceptance": "Exercise cloaked contact with powered sensor then low power and restored power.",
+      "area": "sensors",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPoweredSensor.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-powered-sensor.ts",
+        "notes": "NPatchExtended169PoweredSensor.md",
+        "scope": "Actual powered sensor entry, low-power re-entry, paid generator sale/replacement and immediate stationary reveal; zero-drain power gate plus stock and explicit unpowered/disabled controls; strict same-order extension rebind.",
+        "candidateRevision": "65b2714b454cf44d91ccd9c80aa1151fe609ac0f",
+        "limitation": "Native, mixed EMP/overcharge on zero-drain edge, full save and stock-client parity not qualified."
+      }
+    },
+    {
+      "id": "B13",
+      "section": 3,
+      "item": "Air unit crash death effect",
+      "acceptance": "Compare jumpjet and other airborne death effects on ground impact.",
+      "area": "destruction",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFallImpact.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-fall-impact.ts",
+        "notes": "NPatchExtended169FallImpact.md",
+        "scope": "Existing runtime, actual aircraft/vehicle/infantry falls, both BalloonHover values, named ground-impact area damage exactly once and killer attribution, stock and nonlethal controls. Evidence only.",
+        "candidateRevision": "371c1bc076977ff9f49d0df2830ce09db2ee6491",
+        "limitation": "Native crash trajectory, out-of-map crashes, mid-crash full save and stock-client crossplay not established."
+      }
+    },
+    {
+      "id": "B14",
+      "section": 3,
+      "item": "Beam origin and metadata",
+      "acceptance": "Check secondary/other weapon beam origin and its actual authored damage/warhead; #170 separately corrects another residual.",
+      "area": "combat/presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBeamMetadata.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-beam-metadata.ts",
+        "notes": "NPatchExtended169BeamMetadata.md",
+        "scope": "Evidence only: real ordinary authored in-game primary/secondary/elite-secondary laser/radbeam/electric bolt with distinct actual selected weapon/projectile/warhead identities in WeaponFire/InflictDamage/WarheadDetonate, distinct simulated HP results, exact selected emitter/visual geometry origins and distinct laser pixel-offset controls. Actual per-style GPU origin/midpoint pixels, stock controls,1200 render/no-render and320 paired #169/stock tick traces equal. Existing runtime correct.",
+        "candidateRevision": "615e7255436b7a71b42a0997b7732d116a98b416",
+        "limitation": "Ordinary authored direct visual origins and existing metadata only; special prism/compound, native style/terminal segment and separate #170 residual unqualified."
+      }
+    },
+    {
+      "id": "B15",
+      "section": 3,
+      "item": "Spawned plane selection",
+      "acceptance": "Try selecting spawned aircraft even when Selectable is true; exclude aircraft under carrier control.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSpawnSelection.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-spawn-selection.ts",
+        "notes": "NPatchExtended169SpawnSelection.md",
+        "scope": "Live carrier-linked aircraft, actual sortie and selection events; click, additive, drag, both type-select passes, groups, combatant and serialized order selection.",
+        "candidateRevision": "9dfd25d81478b71c57cd9d73750b4ed2c6d992b3",
+        "limitation": "Authored geometry and game controls only. Orphaned or crashing aircraft, native UI, strict mid-sortie save and whole-game parity not qualified."
+      }
+    },
+    {
+      "id": "B16",
+      "section": 3,
+      "item": "Alternate delivery factories",
+      "acceptance": "With primary crowded, allow same production-category factory of different type ID to serve as alternate exit.",
+      "area": "production",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchB16AlternateFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-crowded-alternate.ts",
+        "notes": "NPatchExtended169CrowdedAlternateFactory.md",
+        "scope": "Actual paid ticket under crowded factory-exit routing; edition comparisons. Evidence only, v31 unchanged.",
+        "limitation": "No native stock timing, full alternate-factory or broad compatibility claim."
+      },
+      "incomingPriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchAlternateFactory.test.ts",
+        "notes": "NPatchExtended169AlternateFactory.md",
+        "scope": "Evidence-only ordinary paid land vehicle alternate completed matching factory with different type ID when primary busy/blocked, real primary switch, same-ID control, actual debit/one birth/exit; wrong category, naval, ownership and BuiltAt controls.",
+        "limitation": "Verified existing shared engine behavior; no runtime change. Native tie-break across 3+, naval delivery, native save or multiplayer remain unqualified."
+      }
+    },
+    {
+      "id": "B17",
+      "section": 3,
+      "item": "Inland rally exclusion",
+      "acceptance": "Human shipyard retains previous water rally on dry-land normal or forced click, with matching pointer.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169Rally.test.ts",
+        "notes": "NPatchExtended169NavalRally.md",
+        "sourcePatchSha256": "2b3447b6af4216c077a27d32296628e25d585050cc0c117510036dc2814e7464"
+      }
+    },
+    {
+      "id": "B18",
+      "section": 3,
+      "item": "Prism support readiness",
+      "acceptance": "Building under construction or being sold cannot supply support beam.",
+      "area": "prism",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrismReadiness.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prism-readiness.ts",
+        "notes": "NPatchExtended169PrismReadiness.md",
+        "scope": "Evidence only: paid actual provider placement BuildUp, genuine Ready then actual BuildDown/sale, no support while nonready even before attack-disabled recomputation. Actual 40/100/40 HP #169; stock 40/40/40 with existing Ready visual. Same-turn placement and both sale orderings, existing previously assigned Ready beam then sale before master discharge loses bonus, foreign/range/absent controls. Five actual Ready visual events and GPU geometry; 2882 render/no-render exact tick samples, actual 120-credit placement/once-only 60 refund. No runtime edits.",
+        "candidateRevision": "532df6679b05593d09efd143d77995cd8b2a515d",
+        "limitation": "Ordinary implicit authored synthetic one-tile providers and normal paid lifecycle; native timing/styles, mixed/custom multi-hop, active save and original content unqualified."
+      }
+    },
+    {
+      "id": "B19",
+      "section": 3,
+      "item": "Pulled-unit motion/audio",
+      "acceptance": "Magnetron traction does not play voluntary move sound; inspect jumpjet speed and destruction.",
+      "area": "movement/presentation",
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchPulledMoveSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-pulled-move-sound.ts",
+        "notes": "NPatchExtended169PulledMoveSound.md",
+        "scope": "Partial evidence-only: actual ordinary cargo MoveSound loop existing real nonzero movement, genuine MagBeam/Locomotor projectile acquisition14 ends exact target loop despite continuing finite ordinary cell-completion displacement and retained nonzero velocity/non-idle state, actual second lifter refresh19 and expiry54/59; no target voluntary cues while held, genuine new movement cue on release, unrelated and source loops continue. Actual shipping RenderableFactory/Vehicle/MoveSoundFxPlugin/WorldSound symbolic sink only; stock/ordinary hit/no-key/instant controls. Seven actual Chromium/735 exact presentation on/off ticks; no runtime change.",
+        "candidateRevision": "d105402a3aa2a873a9397a9e00f5c7ff4c2d9bbd",
+        "limitation": "Current logical ordinary ground suspension does not establish physical pulling/lift or documented jumpjet speed/crash behavior; latter unresolved, B19 remains unqualified. No actual audio/music/native parity."
+      }
+    },
+    {
+      "id": "B20",
+      "section": 3,
+      "item": "Map startup audio",
+      "acceptance": "Do not emit inactive-unit sound during initial map load.",
+      "area": "presentation",
+      "status": "unqualified"
+    },
+    {
+      "id": "B21",
+      "section": 3,
+      "item": "Captured-by-squid transport",
+      "acceptance": "A boarding order does not release trapped transport or move it ashore.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTrappedTransport.test.ts",
+        "notes": "NPatchExtended169TrappedTransport.md",
+        "scope": "Actual offshore hover carrier held by paralyzing limbo parasite rejects new cursor and serialized boarding, no latent host/rider tasks after normal repair, new genuine shore approach and boarding succeeds; ordinary and stock controls.",
+        "candidateRevision": "a66333f850c7ceeb494e27700e8eb4bcfe447213",
+        "supplementalTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "supplementalNotes": "NPatchExtended169QueuedTrappedTransport.md",
+        "supplementalRevision": "ea7c6fd1a462ba1a90301dee68f6bce7a808015d",
+        "supplementalScope": "Evidence-only actual accepted queue=true delayed embark before hostile parasite captures free carrier, guard stops late callback before shore move; repair+retreat no latent order, fresh physical boarding; stock/nonparalyzing controls, recorded-action independent replay 375 matching future ticks and isolated mutation guard sensitivity.",
+        "limitation": "Arbitrary active hover route, strict active infestation/movement/callback restore, non-hover transport and native art/water physics unqualified. Shared organic rocking cadence corrected in Batch49; valid timer reaches existing strict unclassified-plain-move rejection.",
+        "runningApproachTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "runningApproachNotes": "NPatchExtended169RunningTrappedTransport.md",
+        "runningApproachRevision": "a61525ef30bf3947ddce24557d49e91d85116b2e",
+        "runningApproachScope": "Evidence-only actual prior nonqueued embark, capture during second reserved water waypoint; completes that reserved waypoint, pauses offshore; new rider order rejected, original task identity retained, actual repair resumes prior first passenger route only, fresh second passenger boards. Stock/direct-own-move/nonparalyzing controls; independent recorded-action replay 555 paired future ticks and repair endpoint; strict active move/callback rejected.",
+        "landBoundTest": "redalert2/src/test/game/NpatchQueuedTrappedTransport.test.ts",
+        "landBoundNotes": "NPatchExtended169LandBoundTrappedTransport.md",
+        "correctedCadenceNotes": "OrganicParasiteCadence.md",
+        "correctedCadenceRevision": "dd9fabe321a2268901912cd070496b8a573a703f",
+        "landBoundRevision": "26db6075449c3f9e037c2a325fa1ddf9826a6927",
+        "landBoundScope": "Evidence-only actual prior accepted route target land cell28 on tick148 while host in water27, actual parasite captures tick151 before shore; reserved segment finishes on land tick165 but live parasite stays bound, original move/callback and disabled state remain, two new rider commands do not affect hold/queue, 120 XZ stable ticks, repair resumes only original route, fresh second command boards; stock/direct/nonparalyzing controls. Record-only actual replay370 paired future ticks plus repair endpoint; Batch48 strict state initially rejected NaN organic cooldown; Batch49 shared cadence correction produces exact timer22 and existing strict unclassified-plain-move rejection, with second opaque callback. All three B21 record-only paired routes retained."
+      }
+    },
+    {
+      "id": "B22",
+      "section": 3,
+      "item": "Laser style dispatch",
+      "acceptance": "Different laser flags/colors select their intended visual styles.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchLaserStyle.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-laser-style.ts",
+        "notes": "NPatchExtended169LaserStyle.md",
+        "scope": "Actual direct fictional IsLaser visual, explicit valid single inner RGB, no house priority or outer/spread/compound flags. Baseline actual green/blue material/framebuffer red; candidate green/blue exact pixels, same geometry/lifetime and 880 paired gameplay/PRNG/HP/emitted descriptor tick samples. House, stock, omitted/malformed, outer/compound and nonlaser controls unchanged; 11 offline Chromium cases.",
+        "candidateRevision": "f259a51c2aa04c7d213979f2bfff4988ef534880",
+        "limitation": "Only explicit ordinary single-color direct visual. Native inner/outer layering/spread, other beam/compound styles and original artwork/native parity unqualified."
+      }
+    },
+    {
+      "id": "B23",
+      "section": 3,
+      "item": "Helicopter factory roof",
+      "acceptance": "Leave and return to camera while helicopter exits; roof art remains synced.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFactoryRoof.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-factory-roof.ts",
+        "notes": "NPatchExtended169FactoryRoof.md",
+        "scope": "Evidence only: actual paid 120-credit vehicle-type JumpJet ConsideredAircraft Landable exit through authored height3 roof, real camera culling 3 and88 frames, roof/underroof animation and main/door visibility release tick133; uninterrupted per-tick visual/game hashes matched and genuine WebGL return pixel/call fingerprints equal. Stock and ordinary tracked door controls, seven cases/560 paired samples. No runtime change.",
+        "candidateRevision": "ee6d603e7982adf9bb64d36887657d9920d55aa9",
+        "limitation": "Authored vehicle-type jumpjet and tracked ordinary delivery only, not all AircraftType airport/dock, native art/voxel or original installed rendering."
+      }
+    },
+    {
+      "id": "B24",
+      "section": 3,
+      "item": "Factory delivery selection",
+      "acceptance": "Prevent player selection of still-delivering vehicle inside factory from stranding it.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFactoryDeliverySelection.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-factory-delivery-selection.ts",
+        "notes": "NPatchExtended169DeliverySelection.md",
+        "scope": "Two paid land-factory vehicles, actual in-footprint selection and order interception, immediate selection after clearance before delivery reference resets, real post-exit move and next paid delivery; stock and existing same-type vehicle controls.",
+        "candidateRevision": "6c26ee0a836f03445b33629aa4a7ff8404f85124",
+        "limitation": "Native UI, full mid-delivery save, other delivery types and stock-client parity not established."
+      }
+    },
+    {
+      "id": "B25",
+      "section": 3,
+      "item": "Minimap sabotage",
+      "acceptance": "A radar click cannot issue the infantry building-demolition order.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchRadarDemolition.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-radar-demolition.ts",
+        "notes": "NPatchExtended169RadarDemolition.md",
+        "scope": "Actual visible target radar input and winning shared group order, legacy C4 infantry direct and mixed selection fallback prevention; actual pan fallback, target unchanged, stock and battlefield legacy demolition, conventional gun, blank and explicit move, friendly/neutral occupancy and repair controls byte-identical.",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
+        "limitation": "Explicit #169 human radar input only; Ares special sabotage, non-infantry legacy C4, stale/opaque selection, arbitrary mixed priorities, native radar pixels unqualified."
+      }
+    },
+    {
+      "id": "B26",
+      "section": 3,
+      "item": "Parasite ejected midair",
+      "acceptance": "When air transport carrying parasite is destroyed, parasite falls from current height instead of instantly appearing on ground.",
+      "area": "movement",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAirborneParasite.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-airborne-parasite.ts",
+        "notes": "NPatchExtended169AirborneParasite.md",
+        "scope": "Actual mechanical ground-vehicle parasite self-caused fatal airborne landable airport-independent helicopter crash over flat bridge-free land, true host cell and exact altitude 400 at tick192, finite authored global no-parachute rate, deterministic uncancellable fall to destruction at tick217, separate host crash death tick206 credited parasite; real Move/Stop cannot cancel. Stock, ground and external fatal suppression controls; actual falling order restore rejects atomically, no codec admission.",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
+        "limitation": "Organic/different locomotor, mixed authored Ares rate, airport-bound, bridge/ramp/water, alternate ejection cause, active strict checkpoint and native differential not qualified."
+      }
+    },
+    {
+      "id": "B27",
+      "section": 3,
+      "item": "Repair IFV feedback",
+      "acceptance": "Repair order should use the correct feedback sound without selecting the chronal attack sound.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIfvRepairVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ifv-repair-voice.ts",
+        "notes": "NPatchExtended169IfvRepairVoice.md",
+        "scope": "Actual paid produced engineer boards IFV, ordinary grounded repair order uses authored per-type or native FV global repair voice symbolic identifier, two actual impacts heal mechanical target 50 to 100; no gameplay change across 90 tick hashes, stock/force/unoccupied/non-engineer/organic controls preserved.",
+        "candidateRevision": "b44b30d4e7d2ef2a2fa218a6e77f2fb55b4d79a1",
+        "limitation": "Grounded ordinary selected primary repair only; no original audio loaded or played. Native timing, exceptional aircraft/transport and other editions not established."
+      }
+    },
+    {
+      "id": "B28",
+      "section": 3,
+      "item": "Unwarp attack cursor",
+      "acceptance": "While unwarp incomplete, force-target cursor must not incorrectly permit allied attack.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchUnwarpGuard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unwarp-guard.ts",
+        "notes": "NPatchExtended169UnwarpGuard.md",
+        "scope": "Actual single owned ordinary grounded Chrono vehicle/infantry finite non-invulnerable teleport arrival; Ctrl+Alt over another friendly/allied unit shows Guard without dispatch during unwarp, active direct forced attack remains refused without shots/damage, actual settled GuardArea command unchanged. Stock/enemy/other modifiers/minimap and both click filters controlled; click/no-click hashes match.",
+        "candidateRevision": "a21a1052321988eb3056b96c30ba0d893a662223",
+        "limitation": "Scoped ordinary battlefield pointer and click handling only. No invulnerable temporal erasure, mixed selection, minimap-specific guard, native cursor timing or original art claim."
+      }
+    },
+    {
+      "id": "B29",
+      "section": 3,
+      "item": "Transport crash evacuation",
+      "acceptance": "Ground crash of passenger-carrying helicopter permits surviving passengers to leave; compare airborne death.",
+      "area": "transport",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchB29CrashPassengers.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-crash-passengers.ts",
+        "notes": "NPatchExtended169CrashPassengers.md",
+        "primaryReference": "extended-169 section 3 bug 29",
+        "scope": "Exact #169 landable considered-aircraft JumpJet vehicle default passenger survival on ground and actual falling ground impact; Explodes=yes veto, stock and explicit Ares chance precedence, real owned rider IDs/HP/movement and house score.",
+        "limitation": "Ordinary flat-ground only, no native binary differential, bridge/water/blocked/complex holds/active crash save or crossplay qualification."
+      },
+      "incomingPriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchGroundedTransportSurvival.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-grounded-transport-survival.ts",
+        "notes": "NPatchExtended169GroundedTransportSurvival.md",
+        "scope": "Actual already landed flat ground crashable considered-aircraft Jumpjet helicopter carrying two genuine infantry, ordinary attributable lethal shot, no Explodes/DeathWeapon/Ares override. Both canonical riders evacuate, original owner/world/map restored, one carrier loss, no-space with eight actual blockers kills both; stock, airborne crash-to-land, exploding/noncrashable, explicit Ares0/100 controls.",
+        "candidateRevision": "3b6ca84ff832492bf63f4de2185b1888a85e819d",
+        "limitation": "Explicit #169 already-landed ordinary nonexploding helicopter only; airborne crash-on-land semantics, bridge/varied terrain, other classes/cargo, active checkpoint and native unqualified."
+      },
+      "combinedNote": "Earlier divergent authored behavior retained separately; exact combined source-pinned selection and both independent scenario families must be requalified."
+    },
+    {
+      "id": "B30",
+      "section": 3,
+      "item": "Sabotage after capture",
+      "acceptance": "Ownership changes or garrison entry invalidate hostile assault/sabotage on the formerly enemy building.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSabotageOwnership.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sabotage-ownership.ts",
+        "notes": "NPatchExtended169SabotageOwnership.md",
+        "scope": "Actual ordinary fictional game sabotage/targeted attack-move, actual pre-contact engineer capture or neutral garrison ownership change, friendly building/occupant preserved, hostile and original explicit force including capture race controls, ordinary direct attack/stock and bounded bridge/descriptor controls.",
+        "candidateRevision": "716955752064a0263efc06d33a040dcf1e86681c",
+        "limitation": "Already placed game effects, other sabotage systems, active task restore (explicit refusal unchanged), native/full saves and stock-client crossplay unqualified."
+      },
+      "incomingPriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchSabotageOwnership.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sabotage-ownership.ts",
+        "notes": "NPatchExtended169SabotageOwnership.md",
+        "scope": "Ordinary queued sabotage and targeted attack-move contact checks current owner/alliance; own/allied transfer, neutral garrison, enemy transfer, destroyed target, explicit force, subsequent move and disabled profile controls.",
+        "limitation": "Active entry/return task checkpoint still rejected; no native parity, complete save/load or stock-client multiplayer qualification."
+      }
+    },
+    {
+      "id": "B31",
+      "section": 3,
+      "item": "Organic naval repair admission",
+      "acceptance": "Check squid/dolphin class restrictions on shipyard repair.",
+      "area": "repair",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNavalRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-naval-repair.ts",
+        "notes": "NPatchExtended169OrganicNavalRepair.md",
+        "scope": "Actual implicit/explicit naval organic Water/Float Ship repair by dedicated UnitRepair shipyard refused before berth reservation, no fallback MoveTask/paid healing; actual submerged control and ordinary move after refusal; stock, conventional mechanical naval and ordinary organic land paid repairs, nonrepair naval named dock unchanged.",
+        "candidateRevision": "3b5b6852545620ba50a2ac8d3f705c34837b3097",
+        "limitation": "Explicit #169 dedicated organic naval repair only; arbitrary amphibious/mixed repair/reload/helipad, retail footprint, active docking checkpoint and native behavior remain unqualified."
+      }
+    },
+    {
+      "id": "B32",
+      "section": 3,
+      "item": "Tech repair aircraft",
+      "acceptance": "Allow eligible non-missile-spawn aircraft repair by tech machine shop.",
+      "area": "repair",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTechAircraftHeal.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-tech-aircraft-heal.ts",
+        "notes": "NPatchExtended169TechAircraftRepair.md",
+        "scope": "Actual ordinary passive neutral tech captured by authored engineer at tick50, owner51; sole live Ready explicit UnitsGainSelfHeal=1 with authored native global cadence7/amount7; independent non-missile-spawn aircraft while moving airborne HP100\u2192107\u2192114\u2192121\u2192128 at ticks56/63/70/77 and cap195\u2192200, hostile actual tech destruction83 stops; credits unchanged. Stock, ground, hostile, missile-spawn, no-grant, invalid and multiple provider controls unaffected. Existing direct strict cold world ownership unresolved at57 and119 atomically rejects both baseline/candidate, no state/timer/codec. 10 actual Chromium cases/1164 matching independent repeated ticks, broad neighboring repair regressions. Root #169 v49 marker.",
+        "candidateRevision": "6d82df2da84ff9d9266acea6549aac0afa38129a",
+        "limitation": "Ordinary authored captured sole tech grant and explicit positive native cadence/amount only; multiple provider stacking, broader stock ground grant, docked/complex aircraft and actual native or unsupported checkpoint parity unqualified."
+      }
+    },
+    {
+      "id": "B33",
+      "section": 3,
+      "item": "Spy allied infiltration",
+      "acceptance": "Attempt cooperative spy/engineer friendly-building exploit; spy fails.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFriendlySpy.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-friendly-spy.ts",
+        "notes": "NPatchExtended169FriendlySpy.md",
+        "scope": "Evidence-only actual group-selected spy and engineer friendly own/allied factory repair, raw Occupy refusal, real enemy infiltration and paid veteran infantry, actual engineer capture race with physical spy approach and exit, both exact #169 and unprofiled controls.",
+        "candidateRevision": "85886f1ef58400f9a078b9529650fdbd5f876947",
+        "limitation": "Complex spy effects, active task restore, native animation/path equivalence, full saves and stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B34",
+      "section": 3,
+      "item": "Damaged persistent bunker",
+      "acceptance": "Exit and reenter a damaged bunker whose rules do not eject infantry at red health.",
+      "area": "garrison",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPersistentBunker.test.ts",
+        "notes": "NPatchExtended169PersistentBunker.md",
+        "scope": "Actual owned permanent CanBeOccupied battle bunker receives hostile red-health damage, retains occupant, voluntarily exits/reenters, ordinary capacity and later single attributed host destruction; already-red authored TechLevel and civilian/stock controls.",
+        "candidateRevision": "e9693aa5892ff8bd3da6649783ad0156ac7563f6",
+        "supplementalTest": "redalert2/src/test/game/NpatchRedBunkerCheckpoint.test.ts",
+        "supplementalNotes": "NPatchExtended169RedBunkerCheckpoint.md",
+        "supplementalRevision": "1d812b28ecdeba0d656bdbab02d1ed62e3e14e49",
+        "supplementalScope": "Evidence-only actual red-health occupied bunker settled strict cold checkpoint with dynamic primary cooldown and canonical limbo references, two-house recorded actions, 405 future hash rows, actual reverse re-entry shot and lethal cleanup, six atomic tamper refusals and stock evacuation control.",
+        "limitation": "Finite authored TechLevel != -1 explicit #169 only. Active evacuation/attack task codec, complex raid/assault combinations, native client and retail content unqualified."
+      }
+    },
+    {
+      "id": "B35",
+      "section": 3,
+      "item": "Repair beam target isolation",
+      "acceptance": "Repair a damaged vehicle on damaged structure's bib; structure health stays unchanged.",
+      "area": "repair",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchRepairBib.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-repair-bib.ts",
+        "notes": "NPatchExtended169RepairBib.md",
+        "scope": "Exact #169 actual paid Repair IFV, boarded engineer, ordinary and forced direct zero-spread repair of parked vehicle overlapping damaged factory ramp; building HP unchanged, positive CellSpread and stock controls; 90 strict same-seed continuation rows.",
+        "limitation": "Partial only: no delayed impact, mid-flight mode, shield/mixed effects, other structures, native art/play or crossplay proof."
+      }
+    },
+    {
+      "id": "B36",
+      "section": 3,
+      "item": "Docked fighter repair",
+      "acceptance": "Allow Repair IFV to heal eligible fighter at airfield.",
+      "area": "repair",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDockedFighterRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-docked-fighter-repair.ts",
+        "notes": "NPatchExtended169DockedFighterRepair.md",
+        "scope": "Actual paid IFV and engineer boarding, current negative engineer IFV mode, live reciprocal assigned ground fighter at same-owner helipad; actual alternate pad landing and four repair hits 100→200HP, stock, hostile/allied, nonengineer/generic healer, undocked and airborne reserved controls.",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
+        "limitation": "Explicit #169 only; no active airborne heal, arbitrary IFV mode, damaged pad collateral, arbitrary active docking checkpoint, native parity."
+      }
+    },
+    {
+      "id": "B37",
+      "section": 3,
+      "item": "Organic vehicle repair exclusion",
+      "acceptance": "Repair IFV refuses Organic=yes vehicles; conventional vehicle still repairable.",
+      "area": "repair",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchOrganicRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-organic-repair.ts",
+        "notes": "NPatchExtended169OrganicRepair.md",
+        "scope": "Actual paid renamed IFV and engineer, real chosen legacy/custom/Ares occupied repair slots, separate ordinary/forced organic direct targets versus conventional health, non-Gunner and unprofiled controls, legacy mode disembark/ordinary combat and strict rebind.",
+        "candidateRevision": "885198254ff2bf9fbd36c2939edd7336126548ed",
+        "limitation": "Area or indirect healing, separately tracked empty Ares mode reset, native/full saves and stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B38",
+      "section": 3,
+      "item": "Radiation during death",
+      "acceptance": "Dying irradiated infantry is not killed again by an additional radiation tick.",
+      "area": "destruction",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIrradiatedInfantryDeath.test.ts",
+        "notes": "NPatchExtended169IrradiatedInfantryDeath.md",
+        "scope": "Evidence-only actual irradiation site and periodic damage then ordinary InfDeath 1/2 terminal hostile kill; repeated radiation pulses and living replacement receive damage, no duplicate death/score/loss or old ID, stock and radiation-only lethal controls.",
+        "candidateRevision": "dcdfc2837685155d2a3bcf4e7754737e04394ab8",
+        "limitation": "Existing synchronous ground terminal destruction only; native delayed death animation/live dying-object window and original graphics remain unqualified."
+      }
+    },
+    {
+      "id": "B39",
+      "section": 3,
+      "item": "Temporal vs EMP animation",
+      "acceptance": "Erasure has no power-off animation; EMP case retains it.",
+      "area": "presentation",
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/AresEmpTemporalPresentation.test.ts",
+        "browser": "redalert2/scripts/qualify-ares-emp-temporal-presentation.ts",
+        "notes": "AresEmpTemporalSparklePresentation.md",
+        "scope": "Partial evidence: actual ordinary scripted/simulation temporal erasure has actual distinct authored ChronoSparkle/WarpAway transient meshes without EMP event/sparkle; actual legacy #169 and authored Ares EMP are distinct, actual deactivation now triggers narrow documented Ares sparkle (type/global opt-out respected), actual queued paid BuildingUp counter nonzero without deactivation stays silent until Ready/EMP applied. 13 actual offline Chromium,942 matched authoritative ticks across each of four baseline/candidate attached/detached variants. Presentation only.",
+        "candidateRevision": "ee902a1f374469940db858e3196ea4faf6010df8",
+        "limitation": "Literal native NPatch POWEROFF route absent; exact temporal-vs-native-poweroff remains unqualified. Adjacent authored Ares sparkle proof is not native B39 parity."
+      }
+    },
+    {
+      "id": "B40",
+      "section": 3,
+      "item": "Elite secondary voice fallback",
+      "acceptance": "If elite secondary voice is missing, use the normal secondary voice, without replacing explicit elite audio.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSecondaryOrderVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-secondary-order-voice.ts",
+        "notes": "NPatchExtended169SecondaryOrderVoice.md",
+        "scope": "Actual ordinary local grounded direct body attack from parsed dual weapon type after two earned combat promotions chooses selected secondary normal/explicit elite voice with fallback to generic; actual winning group actor feedback, stock/primary/force/move and no keys controls, 36 identical post-command simulation hashes; silent symbolic identifiers only.",
+        "candidateRevision": "ae3b0866ed86073de1bb5c8e88ecba5784cfbe20",
+        "limitation": "Explicit #169 presentation only, ordinary direct body attack; mixed-mode gunner/gattling/deploy-fire, airborne actors, special orders, native audio banks and timing unqualified."
+      }
+    },
+    {
+      "id": "B41",
+      "section": 3,
+      "item": "Iron Curtain targeting",
+      "acceptance": "Human-controlled units cannot target armored-invulnerable target under Iron Curtain.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchIronCurtainTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-iron-curtain-targeting.ts",
+        "notes": "NPatchExtended169IronCurtainTargeting.md",
+        "scope": "Actual direct ordinary/forced human ground vehicle positive ordinary body attack toward nonorganic ground vehicle with actual Iron Curtain timer rejected without priority or approach fallback; actual expiry and fresh attack, protected settled cold checkpoint, stock, Force Shield, autonomous AI, pre-launched shot and explicit combined Phobos controls.",
+        "candidateRevision": "5d750ee8b1de55506358f188a2fada2d16e63180",
+        "limitation": "Explicit #169 bounded ordinary ground vehicles, no general human classes, special attacks, existing task acquisition, native input or broad active checkpoint admission."
+      }
+    },
+    {
+      "id": "B42",
+      "section": 3,
+      "item": "AI target persistence",
+      "acceptance": "Repeated passenger fire doesn't permanently stall tower charge; simultaneous attackers don't reset every AI shot.",
+      "area": "combat/AI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiTargetPersistence.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-target-persistence.ts",
+        "notes": "NPatchExtended169AiTargetPersistence.md",
+        "scope": "Evidence only: actual two infantry boarded in open-topped carrier fire proxy shots/impacts every3 ticks into actual AI FireUp20 ordinary/implicit-global PrismType tower without support providers, completes five genuine 20\u21920 charge windows under pressure, fires171/200/229 then actual withdrawal/out-of-range and reacquisition alternate fire300/329. Actual mobile BuiltInBotAdapter defender under23 simultaneous paired hits retains original target, actual death122 then alternate shots130 onward; retaliation-only25 paired hits first reply14, original death134, alternate142. Stock same, 16 authored offline Chromium/2072 matched full ticks,19/404 focused. Existing runtime unchanged.",
+        "candidateRevision": "4876053fd390767f6dac437f27b7eb077ce45684",
+        "limitation": "Ordinary authored open-top grouped firing and charge tower, actual ordinary mobile/retaliation semantics; separate rider cadence, broad strategic AI/prism support network and native/owned-content unqualified."
+      }
+    },
+    {
+      "id": "B43",
+      "section": 3,
+      "item": "Mirrored salvo origins",
+      "acceptance": "Opposite sides use symmetrical authored AA missile origins.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMirroredSalvoOrigins.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mirrored-salvo-origins.ts",
+        "notes": "NPatchExtended169MirroredSalvoOrigins.md",
+        "scope": "Evidence only: actual authored naval AA-only source on water and actual AircraftType settled airborne by owner Move; actual selected cardinal turret orientation, two complete even salvos per case, all four/opposite facing, signed authored lateral art equal opposing counts in each, centered/negative offset controls; stock and independent land-only type. Actual spawn/fire/unspawn and selected factory-created synthetic SHP root position/name/mesh match actual origin,88 individually GPU-visible spawned sprite meshes and actual visual retirement.12 Chromium/1434 exact render/no-render full logical/PRNG/world ticks,45/1118 focused. Existing runtime unchanged.",
+        "candidateRevision": "345ee5c924452877c5d728728930c24b583378c0",
+        "limitation": "Ordinary authored virtual complete even salvo synthetic origins only, no native Aegis definition/art, odd/partial/turning cases, real-world physics/design, or installed native parity."
+      }
+    },
+    {
+      "id": "B44",
+      "section": 3,
+      "item": "Secondary suicide death effect",
+      "acceptance": "Non-primary fictional suicide weapon triggers unit death effect under the same condition as primary.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSecondaryDeathEffect.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-secondary-effect.ts",
+        "notes": "NPatchExtended169SecondaryDeathEffect.md",
+        "scope": "Actual selected primary/non-primary named action death effect independent of Explodes, ordinary and enemy-caused controls, one existing armed effect, omitted/unresolved names, strict approach rebind.",
+        "candidateRevision": "82594db74c29b5b1066a30db18bc3ef3866b4a4d",
+        "limitation": "Native omitted-name behavior, other complex special modes, full saved game and stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B45",
+      "section": 3,
+      "item": "MCV/conyard type select",
+      "acceptance": "Check original command's exclusion of other MCV/conyard selections as specified; exact cross-type scope needs native trace.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBaseTypeSelect.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-base-type-select.ts",
+        "notes": "NPatchExtended169BaseTypeSelect.md",
+        "scope": "Actual local Type Select by command bar and T key; owned ordinary same-name/type construction yard and BaseUnit MCV DeploysInto validated yard no longer add unselected siblings across on-screen/on-map; existing multi-seeds remain, mixed ordinary grows by ordinary siblings. Real badges/ObjectSelected, stock, explicit Ares GroupAs and B78 category controls. Pure no-op hashes unchanged, game/PRNG projections unchanged.",
+        "candidateRevision": "25843f8532dc05593e261833fb1671e5de9d6e66",
+        "limitation": "Exact authored ordinary same-ID cases only; other unlisted or cross-type MCV/yard and mixed authored group interactions, native selection and installed content unqualified."
+      }
+    },
+    {
+      "id": "B46",
+      "section": 3,
+      "item": "Dying infantry selection",
+      "acceptance": "Click dying/crashing infantry and verify it cannot remain or become selected.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDyingSelection.test.ts",
+        "notes": "NPatchExtended169DyingSelection.md",
+        "scope": "Actual airborne lethal infantry hit releases selected badge, encoded selection and control group; click/toggle/recall/decode and post-impact stale click rejected while wounded, stock and vehicle controls retain behavior.",
+        "candidateRevision": "da023af7fffb829045e854a2e97a705bfdf11343",
+        "limitation": "Ground death animation, native picking, mid-crash restore, original retail art and stock-client comparison unqualified."
+      },
+      "privatePriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchB46DyingSelection.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-dying-selection.ts",
+        "notes": "NPatchExtended169DyingSelection.md",
+        "scope": "Evidence only: player-facing commandable selection, actual point/box/hover and selection routing through lethal airborne-infantry death vs nonlethal and force-selected controls.",
+        "limitation": "Raw flag in active crashing objects is not a public selectable result. No render-pixel, selected-group checkpoint, native behavior or broader parity claim."
+      },
+      "combinedNote": "Earlier divergent authored behavior retained separately; exact combined source-pinned selection and both independent scenario families must be requalified."
+    },
+    {
+      "id": "B47",
+      "section": 3,
+      "item": "Post-invulnerability retaliation",
+      "acceptance": "AI defense reacquires target after Iron Curtain expires.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiIronCurtainDefense.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-iron-curtain-defense.ts",
+        "notes": "NPatchExtended169AiIronCurtainDefense.md",
+        "scope": "Evidence only: actual BuiltInBotAdapter static AI guard initial target ID5, genuine IC at2 then retreat loses41, alternate ID6 acquired42; original returns, fires129/141 while protected, actual expiry153 while alternate still targeted. Genuine alternate destruction158, clear160, original reacquired161, real damage162 HP660\u2192620 by163, stock/no-protection and durable-alternate/no-forced-switch/continuous/retaliation controls. 11 focused/Chromium,1470 deterministic repeated ticks. No runtime edit.",
+        "candidateRevision": "929f070ddc1b8286a9963ceff3d62f03ae2e6b7d",
+        "limitation": "Ordinary AI static defense genuine post-expiry reacquisition, not expiration-forced retarget, strategic squad AI, arbitrary saves/native/retail parity."
+      }
+    },
+    {
+      "id": "B48",
+      "section": 3,
+      "item": "Shrapnel and descending infantry",
+      "acceptance": "Fictional shrapnel damage excludes still-paradropping infantry.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchShrapnelParadrop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-paradrop-shrapnel.ts",
+        "notes": "NPatchExtended169ShrapnelParadrop.md",
+        "scope": "Reviewed v52 implementation on actual public beta preserves existing signed healing, masked/own/allied zero-body flashes and nonzero terrain boundaries while excluding only bounded ordinary positive-spread child impact to genuine flat-surface live descending infantry. Existing 17 authored original/review/house boundary worlds live/cold, 2 parser tests and profile check; independent supplemental normal and American para routes 24 worlds, actual stock/#169 ordinary child/direct/primary and grounded controls, 4284 offline Chromium repeat ticks and complete preserved trace byte-identical. 44/1291 focused against current v52 plus five recovered test-only files. No superseded guard/marker applied.",
+        "candidateRevision": "ab7596720611430b7102360dae19e2ece37c74cf",
+        "supplementalEvidenceRevision": "4243eb5ab1a505b3c24ce5e06d735a56455bf016",
+        "limitation": "Bounded ordinary actual child area collateral on flat zero-level ground only; no blanket direct zero-spread immunity, signed/flash-only/terrain exclusions broadened, native/retail/complex/active checkpoint parity unqualified."
+      }
+    },
+    {
+      "id": "B49",
+      "section": 3,
+      "item": "Unfinished primary factory",
+      "acceptance": "Set under-construction factory primary; delivery uses only valid exit.",
+      "area": "production",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchUnfinishedFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unfinished-factory.ts",
+        "notes": "NPatchExtended169UnfinishedFactory.md",
+        "scope": "Actual paid placement/buildup, player primary self-click, ordinary land vehicle ticket through completed permitted alternate preserving primary, fully paid Ready hold without alternate, actual completion/one paid birth and exit, BuiltAt/stock and after-ready controls, strict paid ticket rebind.",
+        "candidateRevision": "102ed492b072c35055a1c2548c5efc2619edf636",
+        "limitation": "Exact native alternate selection, other production categories, full active task checkpoint, original animation and stock-client crossplay unqualified."
+      },
+      "incomingPriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchUnfinishedFactory.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-unfinished-factory.ts",
+        "notes": "NPatchExtended169UnfinishedFactory.md",
+        "scope": "Paid land vehicle exit, held ticket, single debit/delivery, primary preservation, completion mid-production, loss/cancellation/refund/recovery, no-factory refusal, BuiltAt/stock negatives and strict extension-state rebind.",
+        "limitation": "No verified native tie-break, full active construction save, other production classes or native multiplayer."
+      }
+    },
+    {
+      "id": "B50",
+      "section": 3,
+      "item": "Aircraft landing restriction",
+      "acceptance": "Force-move fighter to non-landing-capable building without accepting invalid dock.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchFighterDockRestriction.test.ts",
+        "notes": "NPatchExtended169FighterLandingRestriction.md",
+        "scope": "Evidence-only actual airport-bound damaged fighter force movement across plain, repair, naval-flagged docks without invalid ground/dock/reservation while real alternate friendly helipad reservation/dock and ground repair continue; stock and repeated hashes.",
+        "candidateRevision": "c761f369dfca4a9f884f4e5e10792b2ed65866dc",
+        "supplementalTest": "redalert2/src/test/game/NpatchFighterLandingCheckpoint.test.ts",
+        "supplementalNotes": "AirportLandingDescentCheckpoint.md",
+        "supplementalRevision": "58ec39a7c2e9aa1aabe708c77dae5a510af0d43a",
+        "supplementalScope": "Shared narrow actual assigned stationary airport-bound descent cold and displaced restore in stock and #169; exact absolute altitude and canonical preferred pad, 40 matching future ticks through real landing, 19 atomic tamper refusals; active approach remains unclassified.",
+        "limitation": "Only valid stationary assigned flat same-owner pad descent, not arbitrary approach/tasks, aircraft/airfield types, native timing/geometry or retail content."
+      }
+    },
+    {
+      "id": "B51",
+      "section": 3,
+      "item": "Passenger shoreline audio",
+      "acceptance": "Riding amphibious transport does not trigger passenger's own enter/leave-water audio.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPassengerShoreline.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-passenger-shoreline.ts",
+        "notes": "NPatchExtended169PassengerShoreline.md",
+        "scope": "Evidence only: actual open-topped armed amphibious carrier boards rider at15 and held16, 307 carried limbo/unspawn/renderer absent samples, real proxy weapon active; land-water-land carrier movement and independent swimmer own enter/leave cues while rider silent, actual leave322/fresh renderer323, rider independently swims and gives only its own enter327/leave404. Actual production RenderableManager/WorldScene/Infantry.update and WorldSound/SoundHandler symbolic sink; closed/stock controls,442 steps/case. No actual audio or runtime edit.",
+        "candidateRevision": "d485f026b27f33fb88fa3fe00e79b00671cb2300",
+        "limitation": "Authored ordinary open-topped/closed amphibious carrier and rider, synthetic symbolic cues only; actual native/retail sound, nested/airborne/unload-into-water exceptional and full lobby/HUD unqualified."
+      }
+    },
+    {
+      "id": "B52",
+      "section": 3,
+      "item": "Blocked bunker evacuation",
+      "acceptance": "Completely block all exits before ordering garrison to leave; retain occupants.",
+      "area": "garrison",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBlockedGarrison.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-blocked-garrison.ts",
+        "notes": "NPatchExtended169BlockedGarrison.md",
+        "scope": "Evidence-only on existing production behavior: actual player occupation, closed one-cell perimeter, two targeted voluntary evacuation attempts preserving original occupants, ordinary movement opens actual sole exit, release/re-entry of identical infantry, neutral/permanent ownership and strict rebind controls.",
+        "candidateRevision": "17e74871f84ad6b78b48e0d3dc62e812f5bff4ea",
+        "limitation": "Partial mixed-capacity evacuation, automatic health ejection, destruction, irregular larger foundations, native graphics/audio and full saved game/stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B53",
+      "section": 3,
+      "item": "Sensor placement indicator",
+      "acceptance": "Distinct cloak and detection radii: display the sensor range when placing detector.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSensorPlacement.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-sensor-placement.ts",
+        "notes": "NPatchExtended169SensorPlacement.md",
+        "scope": "Actual paid placement and existing detector circles use finite positive SensorsSight distinct from CloakRadiusInCells for authored #169 reference circle; hover overlap/placement real geometry; stock/nonarray/plain unarmed and explicit Antares controls. Actual final authoritative hashes unchanged.",
+        "candidateRevision": "c3639af71579e47ca955811f67eae5f987b0a99b",
+        "limitation": "Presentation only, no original pixels/native or zero/negative unsupported radius; no change when circle not requested or explicit Antares override."
+      }
+    },
+    {
+      "id": "B54",
+      "section": 3,
+      "item": "Interrupted multi-shot attack",
+      "acceptance": "Stop or destroy target during burst; no indefinite fire.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchInterruptedBurst.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-interrupted-burst.ts",
+        "notes": "NPatchExtended169InterruptedBurst.md",
+        "scope": "Evidence only: actual ordinary infantry and vehicle five-shot burst, owner Stop at live residual3 tick46 clears actual target/firing/remaining and settles48; own actual lethal third shot54 residual2 clears56, independent actual finisher lethal49 residual3 clears51.100 actual silent turns, real Move without phantom firing, fresh eligible target full5 and HP1000\u2192950, then Stop and70 silent ticks. Wrong-unit Stop and uninterrupted actual10 shots/two bursts retained, stock identical.28 focused+neighbor/87 Bun asserts+strict shared traces,40 offline Chromium/6102 equal repeat ticks. Existing runtime unchanged.",
+        "candidateRevision": "7d6a7ee0da890833f47ed4ebfa9aeead2126cb89",
+        "limitation": "Ordinary synthetic five-shot infantry/vehicle, actual accepted Stop and ordinary terminal target loss only; compound/queued/active checkpoint/native/retail parity unqualified."
+      }
+    },
+    {
+      "id": "B55",
+      "section": 3,
+      "item": "Owner-specific XP cost ratios",
+      "acceptance": "Use each unit's actual owner's price multiplier for XP gain/threshold.",
+      "area": "veterancy/economy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchOwnerExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-owner-experience.ts",
+        "notes": "NPatchExtended169OwnerExperience.md",
+        "scope": "Actual queued kills with independent current owner plant categories for victim value and recipient threshold, roster sale, exact rank rounding, independently reconstructed settled world rebind and continuation.",
+        "candidateRevision": "d8d83904f2eafc9e204d4cc4c72c5c3f5acd96a4",
+        "limitation": "Per-kill normalized award is scoped authored behavior, not native differential; country modifiers, full save UI, arbitrary extension combinations and stock crossplay unqualified."
+      }
+    },
+    {
+      "id": "B56",
+      "section": 3,
+      "item": "Defeat and captured tech",
+      "acceptance": "Transfer surviving garrisonable/tech structures to civilian rather than razing them on defeat.",
+      "area": "defeat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDefeatStructures.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-defeat-structures.ts",
+        "notes": "NPatchExtended169DefeatStructures.md",
+        "scope": "Actual engineer capture and occupation, lethal multiplayer short-game defeat, default and named passive origins, explicit Ares controls, independently reconstructed occupied graph strict continuation through defeat.",
+        "candidateRevision": "6e3a0d0685448ee2d8c9b871453acd4cbf07e3cb",
+        "limitation": "Default only when ReturnStructures and Returnable omitted; proven original live passive house. No arbitrary ownership restore, native or original content, exact combination priority or other originally owned buildings."
+      }
+    },
+    {
+      "id": "B57",
+      "section": 3,
+      "item": "Last garrisoned infantry",
+      "acceptance": "A house with only its final garrison occupant and ShortGame=no must survive.",
+      "area": "defeat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchLastOccupant.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-last-occupant.ts",
+        "notes": "NPatchExtended169LastOccupant.md",
+        "scope": "Evidence-only actual last significant infantry, temporary neutral occupation absent from battlefield, long-game survival and actual evacuation/re-entry, ordinary final loss and actual defeat, matched long/short-game paid anchor sale and strict rebind.",
+        "candidateRevision": "d05056391a6fdf7662357c4d7afdcf7bde11cf90",
+        "limitation": "Native, other container categories, scripted campaign outcomes, other extension interactions, full saved games and stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B58",
+      "section": 3,
+      "item": "Squid-owner defeat release",
+      "acceptance": "Release grabbed ship when squid owner's assets are eliminated.",
+      "area": "movement",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSquidDefeatRelease.test.ts",
+        "notes": "NPatchExtended169SquidDefeatRelease.md",
+        "scope": "Evidence-only actual three-house short-game defeat after hostile destruction and sole KeepAlive sale, owned limbo parasite destroyed once and naval host clears by same tick end; fresh move reaches water destination, stock and long game controls.",
+        "candidateRevision": "30ee0e52e55b6d9741f1b1558b1636bf163879e5",
+        "limitation": "Existing ordinary dead-parasite route, no production change. Native timing, other independent disable states, active infestation save and retail/client parity unqualified."
+      }
+    },
+    {
+      "id": "B59",
+      "section": 3,
+      "item": "Ranked particle cooldown",
+      "acceptance": "Rank bonus affects weapon reload subject to attached particle lifetime.",
+      "area": "combat",
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchRankedNonParticleCooldown.test.ts",
+        "browserDiagnostic": "redalert2/scripts/probe-npatch-ranked-particle-cooldown.ts",
+        "notes": "NPatchExtended169RankedParticleCooldownGap.md",
+        "scope": "Unqualified diagnostic: actual ordinary rank0/1/2 and real game shot timing; raw authored weapon-level AttachedParticleSystem retained and registered HoldsWhat/Lifetime/MaxEC5 or60, but typed weapon association and genuine particle lifecycle absent, long60 does not constrain rank cadence. Positive ordinary nonattachment tests only; standalone 34 Bun and 34 Chromium games each24 gap observations and4512 ordinary-control projections; not a compatibility pass. Current public beta reconciliation retains no runtime change.",
+        "candidateRevision": "2e52a2cd0c10d9f9d5955b95baabe7d5dd1dc205",
+        "limitation": "Documented actual attached particle lifecycle and rank cooldown gate absent. No permanent acceptance of missing feature in default suite, no native parity or new state/persistence inferred."
+      }
+    },
+    {
+      "id": "B60",
+      "section": 3,
+      "item": "Civilian conyard",
+      "acceptance": "Transfer conyard to neutral faction without invalid state.",
+      "area": "ownership",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNeutralConyard.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-neutral-conyard.ts",
+        "notes": "NPatchExtended169NeutralConyard.md",
+        "scope": "Evidence-only: genuine timed ChangeHouse to Neutral preserves exact yard and passive power, cancels/refunds only last factory queue, spare-yard queue continuation, engineer recapture and paid placement; independent same-roster strict rebind and controls.",
+        "candidateRevision": "3e5ed9317873e81a048e2c4d2dfea8de7ea31571",
+        "limitation": "Existing baseline behavior, no runtime change. Other specialized yards, arbitrary ownership rollback/native saves and actual retail/reference client unqualified."
+      }
+    },
+    {
+      "id": "B61",
+      "section": 3,
+      "item": "Mind-controller transportation",
+      "acceptance": "Controller remains eligible to board while holding a controlled unit.",
+      "area": "transport",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchControllerBoarding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-controller-boarding.ts",
+        "notes": "NPatchExtended169ControllerBoarding.md",
+        "scope": "Actual active ground infantry controller boards live direct conventional ground vehicle, retains acquired link, unload/reboard, victim/controller/host death and survivor controls; strict exact direct carrier proof and reciprocal spawned targets, independent matched-roster rebind and tamper controls.",
+        "nestedCheckpointTest": "redalert2/src/test/game/NpatchNestedControllerCheckpoint.test.ts",
+        "nestedCheckpointNotes": "NPatchExtended169NestedControllerCheckpoint.md",
+        "nestedCheckpointRevision": "c1bee63d33f42569b473bbd6461a1bbab12c6850",
+        "nestedCheckpointScope": "Actual settled canonical same-owner infantry into closed VAN into stationary land-side amphibious hover craft, strict world then exact reciprocal extension proof. Two branches 186 and 16 matched future ticks through movement/unload/controller death or loaded craft death. Nineteen malformed/actual graph refusal controls per branch; moving marker excluded. NPatch v41.",
+        "candidateRevision": "b20d68890a72af561922a811915e4baa5378ca1a",
+        "limitation": "Explicit #169 direct ground vehicle and separately bounded settled nested checkpoint; no arbitrary nested/bridge/air/special carriers, moving/active mid-approach checkpoint, onboard mind-control proxy firing, native visuals or arbitrary save rollback."
+      }
+    },
+    {
+      "id": "B62",
+      "section": 3,
+      "item": "Nested transport link endpoint",
+      "acceptance": "Render mind link from outer vehicle when inner transport loads into landing craft.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNestedControllerLinks.test.ts",
+        "notes": "NPatchExtended169NestedControllerLinks.md",
+        "scope": "Actual held controller with reciprocal spawned target, ground VAN actually nests into amphibious hover landing craft, selected outer live endpoint follows actual movement then returning to inner/on-foot endpoint through unload; nested death and target death clean up.",
+        "nestedCheckpointTest": "redalert2/src/test/game/NpatchNestedControllerCheckpoint.test.ts",
+        "nestedCheckpointNotes": "NPatchExtended169NestedControllerCheckpoint.md",
+        "nestedCheckpointRevision": "c1bee63d33f42569b473bbd6461a1bbab12c6850",
+        "nestedCheckpointScope": "Actual settled canonical same-owner infantry into closed VAN into stationary land-side amphibious hover craft, strict world then exact reciprocal extension proof. Two branches 186 and 16 matched future ticks through movement/unload/controller death or loaded craft death. Nineteen malformed/actual graph refusal controls per branch; moving marker excluded. NPatch v41.",
+        "candidateRevision": "bfc26ee76190f7a8dcee2484ea6651667fedc922",
+        "limitation": "Explicit #169 renderer geometry with separately qualified settled two-edge checkpoint; no native pixels, arbitrary nesting, moving/active checkpoint, other carrier classes, bridge/air routes or B64 separate hidden marker."
+      }
+    },
+    {
+      "id": "B63",
+      "section": 3,
+      "item": "Transport link selection",
+      "acceptance": "Selecting the carrier can display its rider's mind link.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNestedControllerLinks.test.ts",
+        "notes": "NPatchExtended169NestedControllerLinks.md",
+        "scope": "Selected actual direct or one-level nested held infantry controller carrier provides real link effect; unselected/wrong host/enemy viewer, unlinked cargo, stock, controlled subject death and hostile cloaked-subject controls.",
+        "nestedCheckpointTest": "redalert2/src/test/game/NpatchNestedControllerCheckpoint.test.ts",
+        "nestedCheckpointNotes": "NPatchExtended169NestedControllerCheckpoint.md",
+        "nestedCheckpointRevision": "c1bee63d33f42569b473bbd6461a1bbab12c6850",
+        "nestedCheckpointScope": "Actual settled canonical same-owner infantry into closed VAN into stationary land-side amphibious hover craft, strict world then exact reciprocal extension proof. Two branches 186 and 16 matched future ticks through movement/unload/controller death or loaded craft death. Nineteen malformed/actual graph refusal controls per branch; moving marker excluded. NPatch v41.",
+        "candidateRevision": "bfc26ee76190f7a8dcee2484ea6651667fedc922",
+        "limitation": "Explicit #169 renderer geometry with separately qualified settled two-edge checkpoint; no native pixels, arbitrary nesting, moving/active checkpoint, other carrier classes, bridge/air routes or B64 separate hidden marker."
+      }
+    },
+    {
+      "id": "B64",
+      "section": 3,
+      "item": "Hidden mind link marker",
+      "acceptance": "Mind-control ring does not expose cloaked unit.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchHiddenMindMarker.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-hidden-mind-marker.ts",
+        "notes": "NPatchExtended169HiddenMindMarker.md",
+        "scope": "Actual live reciprocal ordinary subject acquisition while exposed, explicit authored temporary marker, genuinely cloaked subject ring suppressed for all viewers while authorized body visibility persists; actual shot decloak, recloak, controller death/release, stock/absent/none/permanent controls; synthetic SHP real browser scene geometry and cloak-only mutation.",
+        "candidateRevision": "a17e721009c0f11cca026283e9b3916c9c151912",
+        "limitation": "Explicit #169 authored temporary marker only, no native default assets/timing/pixels, custom warhead, already-undetected acquisition, permanent marker cloak or special unit classes."
+      }
+    },
+    {
+      "id": "B65",
+      "section": 3,
+      "item": "Half-health damage sound",
+      "acceptance": "Cross exactly to yellow health threshold; trigger damage sound once.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchBuildingDamageSound.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-building-damage-sound.ts",
+        "notes": "NPatchExtended169BuildingDamageSound.md",
+        "scope": "Actual authored building damage from 150 to exactly 75 HP, then 73, actual repair to 77, re-cross 75, red 30, subsequent 26 and lethal 0. Exact previous/current event percentages yield three generic cue calls [75,75,30] instead of six duplicate and overkill calls; direct crossings, walls, mobile units and untouched stock controls. Eight sampled simulation/event states and hashes identical; actual browser silent recording boundary only.",
+        "candidateRevision": "9e2575b90b34964e5c6acca0cb9db45a16e5561c",
+        "limitation": "Presentation only; no game audio loaded or played, native output timing, mixer or asset parity unqualified."
+      }
+    },
+    {
+      "id": "B66",
+      "section": 3,
+      "item": "Garrison firing XP",
+      "acceptance": "Award the kill to actual firing occupant rather than the next queued shooter.",
+      "area": "veterancy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchGarrisonExperience.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-garrison-experience.ts",
+        "notes": "NPatchExtended169GarrisonFiringExperience.md",
+        "scope": "Actual delayed ordinary dynamic garrison primary fired by entrant before evacuation and different entrant re-entry; original surviving trainable shooter receives XP at real impact, unchanged host/house score; dead/untrainable/static/stock/same-weapon controls, fire-time provenance hash, active marker rejection and settled strict XP checkpoint with 133 matching future ticks.",
+        "candidateRevision": "f35e21d3e2ef6e373b2dc9007b38b505d8ae4821",
+        "limitation": "Explicit #169 only, ordinary dynamic primary, no native rotating shooter cadence, special projectile types or active-projectile restore."
+      }
+    },
+    {
+      "id": "B67",
+      "section": 3,
+      "item": "Verses small percentages",
+      "acceptance": "Exercise force-fire, retaliate and autonomous acquire separately at 0/1/2%; no conflation.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/ArmorVersesModes.test.ts",
+        "browser": "redalert2/scripts/qualify-armor-verses-modes.ts",
+        "notes": "ArmorVersesIndependentFlags.md",
+        "independentModeNotes": "ArmorVersesIndependentModes.md",
+        "independentModeRevision": "cd9537dfbb6d9f697a60fa01eb248b0c3ffe1283",
+        "independentModeScope": "Actual dual static-weapon retaliation uses allowed secondary instead of prohibited 1% primary under stock/#169; shared mode correction with zero explicitly allowed passive/retaliate and existing generic obstacle fallback. Prior ordinary single-weapon B67 controls unchanged.",
+        "scope": "Evidence-only 24 actual ordinary standard steel array 0/1/2/3% × force-fire/retaliation/passive acquisition × stock/#169; exact HP and real event/hash samples byte-identical baseline/candidate. Shared Ares named custom armor flag ordering fix separately measured and fingerprinted.",
+        "candidateRevision": "859aad9196140c006d7739fe7bb952dfbde7d7c0",
+        "limitation": "No NPatch runtime change for B67; custom armor/manual permutations separate bounded Ares evidence, bounded dual-static-weapon ordinary 1% primary retaliation strengthened by Batch53 independent mode correction; complex multiweapon acquisition, unknown inherited aliases, arbitrary checkpoints and native not qualified."
+      }
+    },
+    {
+      "id": "B68",
+      "section": 3,
+      "item": "Engineer breaks mind control",
+      "acceptance": "Capture controlled building and remove prior mind link.",
+      "area": "ownership",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEngineerMindBuilding.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-engineer-mind-building.ts",
+        "notes": "NPatchExtended169EngineerMindBuilding.md",
+        "scope": "Actual explicit-susceptible #169 temporary building control opt-in; genuine engineer capture detaches temporary link, previous controller death cannot reverse capture; normal release, damage-only and slot reuse, strict independent linked/detached continuation and stock/immune/permanent controls.",
+        "candidateRevision": "b7f45a56b28cb9d760aaf101f4479748f4c51722",
+        "limitation": "Narrow opt-in valid false immunity, successful ordinary engineer capture only. Other factory/garrison/tunnel combinations, native, arbitrary ownership rollback and full save UI unqualified."
+      }
+    },
+    {
+      "id": "B69",
+      "section": 3,
+      "item": "Swimming infantry posture",
+      "acceptance": "Infantry swimming does not adopt prone animation from incoming hit.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSwimmingSuppression.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-swimming-suppression.ts",
+        "notes": "NPatchExtended169SwimmingSuppression.md",
+        "scope": "Actual #169 preplaced and genuine shoreline-entry infantry in water survive ordered weapon hit without starting ground suppression or prone transition; canonical subsequent movement matches authored PreventScatter control and 35 repeated hashes.",
+        "candidateRevision": "8374eb508dc9bfe6d63eccd7f44b54f8cf9cd540",
+        "limitation": "Scoped newly hit ordinary infantry already in water; land-origin active suppression, exceptional/aerial/transport states, native artwork and animation timing unqualified."
+      }
+    },
+    {
+      "id": "B70",
+      "section": 3,
+      "item": "Mind-release sound privacy",
+      "acceptance": "Only player owning controller or released unit hears relevant notification.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchMindClearedVoice.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-mind-cleared-voice.ts",
+        "notes": "NPatchExtended169MindClearedVoice.md",
+        "scope": "Actual temporary ground-unit mind-control replacement and lethal controller release emit one authored local symbolic notice to each of the two exact controller/restored subject owners; third house, observer, death, permanent capture, stock and disabled key controls remain silent; 20 subsequent game hashes unchanged.",
+        "candidateRevision": "1179d389d32ab133b814ed4d08ed0f050f4faba0",
+        "limitation": "Airborne, transported, controller ownership-change anomalies, failed/blocked ownership changes, native audio and timing unqualified."
+      }
+    },
+    {
+      "id": "B71",
+      "section": 3,
+      "item": "Organic production prices",
+      "acceptance": "Industrial factory discount doesn't extend to Organic=yes vehicle.",
+      "area": "economy",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchOrganicFactoryCost.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-organic-factory-cost.ts",
+        "notes": "NPatchExtended169OrganicCost.md",
+        "scope": "Actual quote/tooltip, two paid vehicle categories, queued tickets/strict queue codec, stacked plants and plant sale while queued, actual purchase basis/dock sales and ordinary/Ares multiplier controls.",
+        "candidateRevision": "d93d35ca86ba83c9c73057293694772cfe48df44",
+        "limitation": "Native, unusual surcharge interpretation, full saves and stock-client crossplay unqualified."
+      }
+    },
+    {
+      "id": "B72",
+      "section": 3,
+      "item": "NavalTargeting=6 water tile",
+      "acceptance": "Reject attacks against empty water cell for this nominal targeting mode.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEmptyWaterTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-empty-water-targeting.ts",
+        "notes": "NPatchExtended169EmptyWaterTargeting.md",
+        "scope": "Evidence only: actual ordinary authored NavalTargeting=6 refuses AttackOrder on empty water and occupied water object/raw cell; Ctrl pointer chooses Move, serialized Attack/ForceAttack recorded but normal nonattack priority fallback MoveTask equals explicit Move wire 65 tick hashes per case, not idle; no shots/HP change. Mode5 water and mode6 land actual eligible attacks and damage. Both #169 and stock,46 offline games and1560 equal hashes. No runtime edit.",
+        "candidateRevision": "450096d588211aceb8625b1e2f60203d0cff3479",
+        "limitation": "Ordinary authored clear/occupied water and land cases, not no command admission or all targeting; bridge/submerged/air/special weapon/native parity unqualified."
+      }
+    },
+    {
+      "id": "B73",
+      "section": 3,
+      "item": "Building looping fire audio",
+      "acceptance": "Terminate firing loop on selling active gattling building.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSellingGattlingLoop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-selling-gattling-loop.ts",
+        "notes": "NPatchExtended169SellingGattlingLoop.md",
+        "scope": "Genuine Blue sale starts BuildDown at tick31 on live firing IsGattling building; baseline own symbolic loop stops next regular poll tick32, candidate at actual sale-start event31 exactly once, unrelated loop continues, foreign sale denied, actual refund100 tick57 with no later shots. Stock/non-gattling and one-shot controls, duplicate event idempotent,252 exact gameplay hashes and 10-shot traces each identical. No audio loaded or played.",
+        "candidateRevision": "18687034f74973955fee3a7f47cd967204501476",
+        "limitation": "Only immediate own active symbolic handle retirement on actual sale BuildDown; native playback/decay, armed morph, arbitrary loop lifecycle and original assets unqualified."
+      }
+    },
+    {
+      "id": "B74",
+      "section": 3,
+      "item": "Interrupt traction",
+      "acceptance": "Stop command during Magnetron traction releases suspended target.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTractionStop.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-traction-stop.ts",
+        "notes": "NPatchExtended169TractionStop.md",
+        "scope": "Accepted actual unqueued human Stop for authored #169 passive-enabled ordinary sole live ground MagBeam/IsLocomotor hold releases exact matching logical victim immediately through existing release, one damage outcome and subsequent normal movement; manual release29\u219230/passive5\u21926 instead of natural69/45. Real local hotkey and serialized wire, actual renderer link disappears on release. Stock/passive-no/Move/wrong actor/idle/local queued/secondary-armed/uninterrupted controls retain earlier lifecycle. 12 Chromium,968 render/no-render and100 key/wire matching ticks, 570 original control and68 pre-Stop baseline/candidate ticks byte equal. v48 profile marker for changed simulation.",
+        "candidateRevision": "b8aba4eb6157652f9367e5b5e9f6c8bafdb96f3c",
+        "limitation": "Ordinary fictional game logical suspension only, excludes in-flight projectiles, multiple holds/unusual endpoints/compound weapons or actual native/physical lifting, active save remains unsupported; no codec admission change."
+      }
+    },
+    {
+      "id": "B75",
+      "section": 3,
+      "item": "Traction link presence",
+      "acceptance": "Check visible beam when target is being levitated.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchTraction.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-traction.ts",
+        "notes": "NPatchExtended169TractionLink.md",
+        "scope": "Existing actual ordinary ground single MagBeam/IsLocomotor logical hold ticks29–68 after transient event28, no live projectile during hold; scoped #169 presentation line follows genuine source/target movement, actual camera departure/return, local independent shroud/cloak endpoints, observer, release and lethal endpoint removal. 6 baseline missing-link reds/5 controls,11 exact browser and776 paired gameplay/PRNG/trait/HP/position/event samples unchanged. Read-only lifter/shroud accessors only.",
+        "candidateRevision": "b34b18a8be873a6f7c1472fc63fa0c441ea3b5f9",
+        "limitation": "Existing logical suspension (sim altitude remains0), synthetic cyan visible link, sole uncomplicated ground source; native physical lifting, beam geometry/style, compound weapons, unusual endpoints and actual original content unqualified."
+      }
+    },
+    {
+      "id": "B76",
+      "section": 3,
+      "item": "Campaign superweapon option isolation",
+      "acceptance": "Disable skirmish superweapons, then start campaign; campaign-owned availability is unaffected.",
+      "area": "campaign",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchB76CampaignIsolation.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-campaign-superweapon.ts",
+        "notes": "NPatchExtended169CampaignSuperweapon.md",
+        "scope": "Evidence only: authored real campaign-launch setup and actual map reveal remain available with saved skirmish preference disabled; skirmish off/on and return-to-off controls.",
+        "limitation": "No NPatch runtime change or new NPatch fingerprint, retail/native binary/crossplay comparison, or broad campaign compatibility claim."
+      },
+      "incomingPriorEvidence": {
+        "test": "redalert2/src/test/game/NpatchCampaignShellIsolation.test.ts",
+        "notes": "NPatchExtended169CampaignShellIsolation.md"
+      }
+    },
+    {
+      "id": "B77",
+      "section": 3,
+      "item": "Submarine/dolphin land trees",
+      "acceptance": "LandTargeting=1 water units can't attack land trees.",
+      "area": "orders",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchLandTreeTargeting.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-land-tree-targeting.ts",
+        "notes": "NPatchExtended169LandTreeTargeting.md",
+        "scope": "Evidence only: actual map-authored Clear/Beach land-tree, submerged/organic ordinary water unit LandTargeting=1 object normal/Ctrl pointer Default/no emitted UI order, raw recorded Attack/ForceAttack refused no task/shot (object order equals idle and explicit Move no action); coordinate Ctrl ordinary MoveTask stays in water and not idle, mode0 trees and same mode1 hostile water actual eligible shots HP500\u2192490, both #169/stock. 152 actual Chromium/5980 matching tick hashes,83 focused. Existing runtime unchanged.",
+        "candidateRevision": "5af0503fe3ed10d7610aa31e0c9d5654f3fec8c5",
+        "limitation": "Authored ordinary flat clear/shore and water cases only; no special geometry/native/original content parity."
+      }
+    },
+    {
+      "id": "B78",
+      "section": 3,
+      "item": "Factory category selection",
+      "acceptance": "Select by type across different war-factory IDs; cloning facility groups with barracks; check non-factory selection separately.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169SelectionGroups.test.ts",
+        "notes": "NPatchExtended169FactoryTypeSelect.md",
+        "limitation": "Factory-group subcases only; all-building and native behavior unqualified."
+      }
+    },
+    {
+      "id": "B79",
+      "section": 3,
+      "item": "Shake after reset",
+      "acceptance": "Start new session during active camera shake; new session starts with no old effect.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchExtended169CameraShake.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-camera-shake-reset.ts",
+        "notes": "NPatchExtended169CameraShake.md",
+        "scope": "Evidence only: exact unchanged runtime actual WorldView initialization, real GameScreen leave/cleanup and new WorldView on same renderer with frozen 0ms reset. Actual launch tick0 or impact tick22 world GPU displacement; old hook removed, new projection/pan/zoom and first framebuffer steady with UI unchanged, independent subsequent pulse, seven stock/no-shake and #169 controls. Related F10 19 GPU/6 focused pass; no runtime change.",
+        "candidateRevision": "0c93bc9a701d5ca190b499294a15d754cfb95768",
+        "limitation": "Synthetic authored scene, not complete lobby-to-match loader/HUD/menu/live transport, native reset timing or other render backends."
+      }
+    },
+    {
+      "id": "B80",
+      "section": 3,
+      "item": "Dominator destruction score",
+      "acceptance": "Score building destroyed by psychic dominator to correct player.",
+      "area": "scoring",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDominatorScore.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-dominator-score.ts",
+        "notes": "NPatchExtended169DominatorScore.md",
+        "scope": "Evidence only: three actual natural-charge providers, actual local or remote caster queued launch27 and delayed actual effect impact72. Enemy points37+91=128 to actual launching owner, 2 building kills and original owner losses, no fabricated source object/weapon or other-player credit. Genuine own/allied mixed kills count but no additional points; masked/nonlethal/excluded and stock controls, no duplicate through40 settled ticks. 11/330 focused,11 Chromium/1243 paired authoritative ticks. Existing runtime unchanged.",
+        "candidateRevision": "822f33261382f630da0e1063c02e9e3c3da8594c",
+        "limitation": "Ordinary authored naturally charged Psychic Dominator building point attribution, no dynamic ownership or arbitrary active save/native/retail/network parity."
+      }
+    },
+    {
+      "id": "B81",
+      "section": 3,
+      "item": "Demolition warning",
+      "acceptance": "Owner receives base-attack notification for infantry C4 damage.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchDemolitionAlert.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-demolition-alert.ts",
+        "notes": "NPatchExtended169DemolitionAlert.md",
+        "scope": "Actual successful hostile ordinary C4 charge on human owned building alert through existing RadarTrait owner delivery at contact69 (HP1000), second contact128 no repeat and detonation204; actual stock/friendly/cancel/protection/dead/suppression/gun controls. Seven baseline/candidate trace hashes identical across1841 ticks, symbolic warning only.",
+        "candidateRevision": "b460c9813b90f26f929bfd8e664086caa3ae7e67",
+        "limitation": "Explicit #169 ordinary hostile human-building presentation event only; exotic/neutral/AI, native warning/audio and active demolition checkpoint unqualified."
+      }
+    },
+    {
+      "id": "B82",
+      "section": 3,
+      "item": "Prepromoted cameo",
+      "acceptance": "Use alternate cameo for unit types already promoted at production.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchPrepromotedCameo.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-prepromoted-cameo.ts",
+        "notes": "NPatchExtended169PrepromotedCameo.md",
+        "scope": "Actual paid listed trainable ordinary land unit and infantry rank1/alternate cameo already correct; unlisted rank0 base. Adjacent #169 listed Trainable=no rank0 falsely alternate fixed only in sidebar. Real spy land factory infiltration rebuilds sidebar and genuine trainable vehicle rank1/alternate, stock/other ranks unchanged; 24 paid deliveries, actual synthetic SHP mesh/frame, no simulation change.",
+        "candidateRevision": "76a5458edec6fd9cedfcabf0fbfa3600d01a9c23",
+        "limitation": "Ordinary nonnaval non-aircraft infantry/vehicle only; contradictory native tags, case mismatch, academy/other rank sources, B83 naval and native visual parity unqualified."
+      }
+    },
+    {
+      "id": "B83",
+      "section": 3,
+      "item": "Naval cameo after spy infiltration",
+      "acceptance": "Land-factory veteran upgrade must not change ordinary naval icons.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNavalCameoAfterSpy.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-naval-cameo-after-spy.ts",
+        "notes": "NPatchExtended169NavalCameoAfterSpy.md",
+        "scope": "Evidence only: actual hostile land-factory spy at tick529 and genuine CombatantUi event subscriptions; post-spy flags land true/naval false, ordinary paid trainable land/naval ranks 0,1,0,1→1,1,0,1, cameo frames0,3,4,7→1,3,4,7; explicit Ares naval+vehicle grant control genuinely changes naval rank/frame, hostile owner unaffected. Four Chromium scenarios/32 actual paid units, independent synthetic SHP mesh. Existing runtime correct.",
+        "candidateRevision": "8e5bff1ad4f576093c261c77259223a4712fabf6",
+        "limitation": "Trainable ordinary land/naval vehicles and exact country lists only; contradictory untrainable naval lists, naval infantry, considered-aircraft, other rank grants and native/retail art unqualified."
+      }
+    },
+    {
+      "id": "B84",
+      "section": 3,
+      "item": "Arcing high bridge targeting",
+      "acceptance": "Arcing projectile not subject to cliffs may hit eligible units on bridge.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchHighBridgeArcing.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-high-bridge-arcing.ts",
+        "notes": "NPatchExtended169ArcingHighBridge.md",
+        "scope": "Evidence only: real authored linked five-piece high bridge raised head/deck spec, actual MapFile onBridge deck vehicle elevation4/road over water, independent floating same cell elevation0. Actual ordinary Arcing=yes SubjectToCliffs=no against actual deck, normal/Ctrl order accepted, actual OnBridge collision/impact54 deck500\u2192490, floating and bridge unchanged. Actual subject-to-cliffs control with raised cliff LOS false/no initial range, ordinary reposition and actual Cliff collision77 no deck damage; cliff-removed and ground eligible controls genuinely hit. Stock and #169,16 focused groups plus shared strict checks,36 Chromium/2400 matching projections. Existing runtime unchanged.",
+        "candidateRevision": "b58dd80b8066469fe0df69ec59d9d17643e5a921",
+        "limitation": "Ordinary authored virtual connected high bridge and synthetic cliff controls only; no general native bridge/physics/owned-content parity."
+      }
+    },
+    {
+      "id": "B85",
+      "section": 3,
+      "item": "Out-of-range traction guard",
+      "acceptance": "AI Magnetron only maintains eligible range for traction link.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiTractionRange.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-traction-range.ts",
+        "notes": "NPatchExtended169AiTractionRange.md",
+        "scope": "Evidence only: actual AI idle target enters/leaves/reenters exact existing authored game range, real emissions52/272 when eligible, natural expiry93/313; true guard-area selected out-of-range target approach with no emission until eligible41/157 then natural logical holds/releases42/82/158/198. Eligible rapid refresh; disabled attempted retreat not actual out-of-range, stock/ordinary/nonmag/no-passive/never-enter controls. All25 actual spawn/unspawn projectiles in game range,9 focused/292 and9 Chromium/2348 paired deterministic ticks. Existing runtime unchanged.",
+        "candidateRevision": "b2dacaa2eb27a52404719b853515d282da770014",
+        "limitation": "Ordinary authored game acquisition/emission/refresh range only; no native long-beam geometry, physical lift, instant release or distinct multiplayer/original content claim."
+      }
+    },
+    {
+      "id": "B86",
+      "section": 3,
+      "item": "Secret lab allocation",
+      "acceptance": "Check uniform boon availability and valid assignment when labs exceed boon count; exact duplicate policy needs oracle.",
+      "area": "economy",
+      "status": "unqualified"
+    },
+    {
+      "id": "B87",
+      "section": 3,
+      "item": "AI friendly repair",
+      "acceptance": "AI operates repair vehicle against damaged allied unit.",
+      "area": "AI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchAiAlliedRepair.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-ai-allied-repair.ts",
+        "notes": "NPatchExtended169AiAlliedRepair.md",
+        "scope": "Evidence only: actual BuiltInBotAdapter AI repairer and true allied other-country wounded ordinary eligible target, genuine hostile shot16 HP100\u219240; autonomous passive task and actual move-in-range19, moves20\u219223; real negative-weapon impacts59/67/75 HP40\u219265\u219290\u2192100, target clears77 and returns/clears154 exact home position. Near idle hold-ground positive; healthy near/far, hostile same-country wounded, missing negative primary, disabled/idle out-of-range, own and stock controls.13/290 focused,13 Chromium/2860 equal pair ticks. Existing runtime unchanged.",
+        "candidateRevision": "1414e57eb5ef7f00963f59559b4796caeaddddd7",
+        "limitation": "Ordinary eligible threat-posed allied ground target and normal AI passive repair path only; actual low-threat ally remains wounded, exact native requirement/oracle unavailable, unqualified; not broad strategic AI/own depot/native/retail claim."
+      }
+    },
+    {
+      "id": "B88",
+      "section": 3,
+      "item": "Pip retention through rule layers",
+      "acceptance": "Overlay infantry changes without replacing Pip/OccupyPip; retain correct cargo and garrison art.",
+      "area": "rules/presentation",
+      "status": "unqualified",
+      "partialEvidence": {
+        "test": "redalert2/src/test/game/NpatchLayeredPips.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-layered-pips.ts",
+        "notes": "NPatchExtended169LayeredPips.md",
+        "scope": "Partial evidence only: actual base\u2192mod\u2192additional\u2192map raw Pip/OccupyPip key retention independently, typed color cargo actual atlas/UV/raster, actual board/unload/garrison/evacuate/reboard and generic occupied/empty frame count. Nine focused and Chromium cases,3375 matched authoritative ticks. Existing runtime unchanged.",
+        "candidateRevision": "7782ca8e01f6834646dd23f5e9323c8064f61d53",
+        "limitation": "Custom OccupyPip symbolic-to-native-frame reader/mapping absent and unqualified; no trusted exact mapping, no speculative implementation. B88 status stays unqualified, no native/retail content."
+      }
+    },
+    {
+      "id": "B89",
+      "section": 3,
+      "item": "Special-target selection cleanup",
+      "acceptance": "Switch from selected superweapon to repair, sell or control group; clear targeting circle.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSpecialTargetCleanup.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-special-target-cleanup.ts",
+        "notes": "NPatchExtended169SpecialTargetCleanup.md",
+        "scope": "Actual Chronosphere source preview, repair/sell HUD or populated numeric recall remove the target mesh and reset mode/pointer in #169 and stock (already correct baseline); adjacent stale resource double disposal after genuine later activation/teardown fixed exactly once, legitimate repair/sell target actions and group movement preserved. Empty group retains preview until explicit cancellation; simulation hashes unchanged except ordinary expected selection/warp.",
+        "candidateRevision": "3beda6b73a00547bda220f8a899b3cf200606fc9",
+        "limitation": "Other reference-circle visuals, arbitrary superweapon modes and native input/rendering unqualified."
+      }
+    },
+    {
+      "id": "B90",
+      "section": 3,
+      "item": "Scroll input focus loss",
+      "acceptance": "Hold movement key when battlefield loses control, release it elsewhere, return; no stuck scroll.",
+      "area": "UI",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/gui/NpatchBattlefieldScrollFocus.test.ts",
+        "notes": "NPatchExtended169BattlefieldScroll.md",
+        "limitation": "Shared browser UI lifecycle (menu control loss, blur/visibility, arrow input); no native differential, campaign or simulation claim."
+      }
+    },
+    {
+      "id": "B91",
+      "section": 3,
+      "item": "Elite submarine launch type",
+      "acceptance": "Spun-up elite missile-spawner retains correctly ranked weapon when launching.",
+      "area": "combat",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchEliteNavalLaunch.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-elite-naval-launch.ts",
+        "notes": "NPatchExtended169EliteNavalLaunch.md",
+        "scope": "Evidence only: ordinary authored naval virtual launcher, preexisting stored children and genuine earned elite rank from actual ordinary kills, actual selected elite virtual payload and regenerated child identity/impact/HP, actual normal veteran launch completes before legitimate promotion and next elite launch. Stocks, authored rank, fallback, no-spawner controls; 19 actual launches12 elite/7 normal, 10 offline Chromium worlds repeated. On fetched newer public beta plus additive evidence patches, 57 adjacent focused tests/1153 assertions passed and actual browser repeated. Existing runtime unchanged.",
+        "candidateRevision": "70ab1ad4778ebeee99942a3e799e7b86e7bcf0a5",
+        "limitation": "Ordinary in-game authored launch selection and legitimate rank transitions between launches; simultaneous pending rank transition, native Boomer art/physics, real-world design/retail checkpoint parity unqualified."
+      }
+    },
+    {
+      "id": "B92",
+      "section": 3,
+      "item": "Target immunity dispatch",
+      "acceptance": "Check primary rejection/secondary eligibility, documented immune states, and excluded AffectsAllies case.",
+      "area": "combat",
+      "status": "unqualified"
+    },
+    {
+      "id": "B93",
+      "section": 3,
+      "item": "Vehicle paradrop placement",
+      "acceptance": "Vehicle descends to centered cell and midair loss leaves no phantom tile reservation.",
+      "area": "movement",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchParadropPlacement.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-paradrop-placement.ts",
+        "notes": "NPatchExtended169ParadropPlacement.md",
+        "scope": "Evidence only: real ParaDrop/AmerParaDrop activation30, vehicle spawn123 at offsets128,128 subCell0, actual ParadropTask active124 and mid126, lands141 exact same center and real blocker. Real enemy virtual AA order lethal128 with positive altitude~176, same-event unspawn clears world/owner/spatial-index/all-map tile occupation; no explicit path nodes existed during stationary drop. Independent vehicle enters/exits former cell then infantry genuinely enters; second survives centered in two-count path, stock unsupported vehicle and stock/#169 ordinary off-center infantry, ground-only controls.42/457 adjacent,12 Chromium/3088 exact repeated hashes. Existing runtime unchanged.",
+        "candidateRevision": "23087a1ccb48c35bf63054876bd2f3d3c892459f",
+        "limitation": "Flat valid authored ordinary landing and midair removal/reuse, no blocked/bridge/different payload effects, active checkpoints or original/native physics qualified."
+      }
+    },
+    {
+      "id": "B94",
+      "section": 3,
+      "item": "Slave liberator attribution",
+      "acceptance": "Storm/dominator destruction of slave miner transfers liberated slaves to actual killer's house.",
+      "area": "ownership",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchSlaveLiberation.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-slave-liberation.ts",
+        "notes": "NPatchExtended169SlaveLiberation.md",
+        "scope": "Evidence-only actual spawned slave workforce, Lightning Storm and Psychic Dominator lethal effects attributed to actual caster including remote player; same worker IDs transition exactly once, nonlethal/ordinary/stock and strict matched-roster rebind controls.",
+        "candidateRevision": "0b53871f7f538d23d2f0fff3feca4a96457fa806",
+        "limitation": "Existing tested caster attribution, no runtime change. No arbitrary private miner roster rollback, live original/native crossplay or full save UI."
+      }
+    },
+    {
+      "id": "B95",
+      "section": 3,
+      "item": "Neutral derrick animation",
+      "acceptance": "Damaging uncaptured oil structure does not start pumping animation.",
+      "area": "presentation",
+      "status": "scoped-test-candidate",
+      "evidence": {
+        "test": "redalert2/src/test/game/NpatchNeutralDerrick.test.ts",
+        "browser": "redalert2/scripts/qualify-npatch-neutral-derrick.ts",
+        "notes": "NPatchExtended169NeutralDerrick.md",
+        "scope": "Genuine #169 neutral capturable engineer-required positive recurring income trait damaged 200→80, primary damaged pump animation holds frame1 while decorative secondary animates; actual engineer capture resumes frames1–5 and payouts +5 at ticks77/87. Stock, preowned, noncash neutral and authored powered-art controls preserved; all 14 game phase hashes and economic/HP/owner states match baseline, individual render samples hash-neutral.",
+        "candidateRevision": "a1bca8ba3b16aeb0304183c65a7f5bcb3071b21e",
+        "limitation": "Only primary ordinary cash pump pause during unpowered neutral ownership; native artwork, delayed/random loops, additional cash variants, arbitrary owner/power transitions and installed parity unqualified."
+      }
+    },
+    {
+      "id": "B96",
+      "section": 3,
+      "item": "Crashing infantry impact isolation",
+      "acceptance": "Incoming attack on crashing rocket infantry cannot incorrectly damage underlying unit.",
+      "area": "combat",
+      "status": "unqualified"
+    },
+    {
+      "id": "B97",
+      "section": 3,
+      "item": "Native back-buffer default",
+      "acceptance": "Native RA2MD.ini default change is a separate renderer issue; classify semantic equivalent rather than blindly copy old native switch.",
+      "area": "platform",
+      "status": "unqualified"
+    },
+    {
+      "id": "B98",
+      "section": 3,
+      "item": "Interceptor target destruction",
+      "acceptance": "AA missile seeking spent cruise projectile cannot retarget its victim on ground.",
+      "area": "combat",
+      "status": "unqualified"
+    },
+    {
+      "id": "B99",
+      "section": 3,
+      "item": "Interceptor landing destruction",
+      "acceptance": "AA missile aimed at plane that dies mid-landing must not damage its intended landing cell.",
+      "area": "combat",
+      "status": "unqualified"
+    }
+  ],
+  "counts": {
+    "missing-key-reader": 0,
+    "scoped-test-candidate": 78,
+    "shared-route-unqualified": 0,
+    "unqualified": 46
+  },
+  "nativeComparison": {
+    "performed": false,
+    "installedExactBinary": false,
+    "releaseReady": false
+  },
+  "candidateRevision": "cbd4f6bfe9ab08a8ab37db2538ce57cdc54fcbdc",
+  "privateCandidateRevision": "1e1128ba100b068aab886f3e7a5aad6067db905d",
+  "reconciliationStatus": "Combined source-only candidate preserves historically scoped evidence from both exact prior trees. New combined validation required; counts not native/full compatibility."
+}

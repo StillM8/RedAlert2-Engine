@@ -6,6 +6,7 @@ import { ResourceLayer } from "@/data/vfs/ResourceLayer";
 import { FileNotFoundError } from "@/data/vfs/FileNotFoundError";
 import { GAME_PROFILES } from "@/engine/GameProfile";
 import { EngineType } from "@/engine/EngineType";
+import { LazyResourceCollection } from "@/engine/LazyResourceCollection";
 import { DataStream } from "@/data/DataStream";
 import { MixEntry } from "@/data/MixEntry";
 import { MixFile } from "@/data/MixFile";
@@ -130,6 +131,21 @@ describe("VirtualFileSystem resource precedence", () => {
         ]);
     });
 
+    test("keeps absolute engine resource origins as opaque provenance", () => {
+        const vfs = createVfs();
+        vfs.addArchive(archiveWith("menulogo.png", "logo"), "engine-resources", {
+            layer: ResourceLayer.ExtensionRuntime,
+            source: "engine",
+            provenance: ["/res/menulogo.png"],
+        });
+
+        expect(vfs.openFile("menulogo.png").readAsString()).toBe("logo");
+        expect(vfs.explain("menulogo.png").winner?.provenance).toEqual([
+            "/res/menulogo.png",
+            "engine-resources",
+        ]);
+    });
+
     test("falls back to a deterministic imported-storage leaf path", async () => {
         const files = new Map([
             ["a/expandmo95.mix", VirtualFile.fromBytes(new TextEncoder().encode("chosen"), "expandmo95.mix")],
@@ -188,6 +204,29 @@ describe("VirtualFileSystem resource precedence", () => {
         expect(vfs.openFile("rules/UNITS.INI").readAsString()).toBe("[Unit]");
         expect(vfs.openFile("SIDEBAR.PAL").getBytes()).toEqual(new Uint8Array([1, 2, 3]));
         expect(vfs.openFile("radar.shp").getBytes()).toEqual(new Uint8Array([4, 5, 6]));
+    });
+
+    test("mounts loose models and animations independently ahead of packed counterparts", async () => {
+        const files = new Map([["Split/Folder/MCV.VXL", "loose body"], ["Tank.HVA", "loose transforms"],
+            ["Vehicle.vxl.bak", "not a resource"], ["run.dll", "not a resource"]]);
+        const fs = {
+            async *getEntriesRecursive() { yield* files.keys(); },
+            async openFile(name: string) { return VirtualFile.fromBytes(new TextEncoder().encode(files.get(name)), name); },
+        };
+        const vfs = new VirtualFileSystem(fs as any, { info() {}, warn() {}, error() {} });
+        const packed = archiveWith("mcv.vxl", "packed body");
+        for (const [key, val] of [["mcv.hva", "packed transforms"], ["tank.hva", "old transforms"]]) {
+            packed.addFile(VirtualFile.fromBytes(new TextEncoder().encode(val), key));
+        }
+        vfs.addArchive(packed, "base.mix", { layer: ResourceLayer.BaseGame });
+        await vfs.loadStandaloneFiles();
+        expect(vfs.openFile("mcv.vxl").readAsString()).toBe("loose body");
+        expect(vfs.openFile("folder/mcv.vxl").readAsString()).toBe("loose body");
+        expect(vfs.openFile("mcv.hva").readAsString()).toBe("packed transforms");
+        expect(vfs.openFile("tank.hva").readAsString()).toBe("loose transforms");
+        expect(vfs.explain("mcv.vxl").shadowed.map(r => r.archive)).toContain("base.mix");
+        expect(vfs.explain("vehicle.vxl.bak").found).toBe(false);
+        expect(vfs.explain("run.dll").found).toBe(false);
     });
 
     test("resolves standalone collisions by mounted layer and coherent duplicate-copy generation", async () => {
@@ -265,6 +304,32 @@ describe("VirtualFileSystem resource precedence", () => {
         expect(file?.readAsString()).toBe("new");
     });
 
+    test("keeps full distinct map identities, rejects a missing directory, and preserves wrapper imports", async () => {
+        const files = new Map([
+            ["MapsMO/Standard/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("standard"), "Arena.map")],
+            ["MapsMO/Special/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("special"), "Arena.map")],
+            ["Release/MapsMO/Wrapped/Arena.map", VirtualFile.fromBytes(new TextEncoder().encode("wrapped"), "Arena.map")],
+        ]);
+        const opened: string[] = [];
+        const rfs = {
+            async *getEntriesRecursive() { yield* files.keys(); },
+            async openFile(filename: string) {
+                opened.push(filename);
+                const file = files.get(filename);
+                if (!file) throw new FileNotFoundError(filename);
+                return file;
+            },
+        } as any;
+        const vfs = new VirtualFileSystem(rfs, {
+            info: () => undefined, warn: () => undefined, error: () => undefined,
+        });
+        expect((await vfs.openFileWithRfs("mapsmo/standard/arena.map"))?.readAsString()).toBe("standard");
+        expect((await vfs.openFileWithRfs("MapsMO\\Special\\Arena.map"))?.readAsString()).toBe("special");
+        expect((await vfs.openFileWithRfs("mapsmo/wrapped/arena.map"))?.readAsString()).toBe("wrapped");
+        expect(await vfs.openFileWithRfs("mapsmo/missing/arena.map")).toBeUndefined();
+        expect(opened).toEqual(["MapsMO/Standard/Arena.map","MapsMO/Special/Arena.map",
+            "Release/MapsMO/Wrapped/Arena.map","mapsmo/missing/arena.map"]);
+    });
     test("reuses the imported-storage index across resource consumers", async () => {
         let scans = 0;
         const files = new Map([
@@ -476,6 +541,7 @@ describe("VirtualFileSystem resource precedence", () => {
 
         expect(isCampaignOnlyMixFilename("movies01.mix")).toBe(true);
         expect(isCampaignOnlyMixFilename("movmd03.mix")).toBe(true);
+        expect(isCampaignOnlyMixFilename("campaign.mix")).toBe(true);
         expect(isCampaignOnlyMixFilename("missionsmo.mix")).toBe(true);
         expect(isCampaignOnlyMixFilename("maps01.mix")).toBe(false);
 
@@ -485,6 +551,248 @@ describe("VirtualFileSystem resource precedence", () => {
         expect(vfs.hasArchive("movies01.mix")).toBe(false);
         expect(vfs.hasArchive("movmd03.mix")).toBe(false);
         expect(vfs.hasArchive("missionsmo.mix")).toBe(false);
+    });
+
+    test("mounts campaign-only archives explicitly with deterministic provenance", async () => {
+        const files = new Map<string, Uint8Array>([
+            ["mods/user/missionsmo.mix", createMixBytes([
+                ["missionmo.ini", new TextEncoder().encode("[MissionMO]")],
+            ])],
+            ["mods/user/campaign.mix", createMixBytes([
+                ["mapselmo.ini", new TextEncoder().encode("[MapSelMO]")],
+                ["INI/BattleClient07.ini", new TextEncoder().encode("[BattleClient]")],
+            ])],
+            ["mods/user/mapsmo01.mix", createMixBytes([
+                ["arena.map", new TextEncoder().encode("skirmish")],
+            ])],
+        ]);
+        const rfs = {
+            async *getEntriesRecursive() {
+                yield* files.keys();
+            },
+            async openFile(filename: string) {
+                const bytes = files.get(filename.toLocaleLowerCase("en-US"));
+                if (!bytes) {
+                    throw new FileNotFoundError(filename);
+                }
+                return VirtualFile.fromBytes(bytes, filename);
+            },
+        } as any;
+        const vfs = new VirtualFileSystem(rfs, {
+            info: () => undefined,
+            warn: () => undefined,
+            error: () => undefined,
+        });
+
+        await vfs.loadExtraMixFiles(EngineType.YurisRevenge, GAME_PROFILES["mental-omega"]);
+
+        expect(vfs.hasArchive("campaign.mix")).toBe(false);
+        expect(vfs.hasArchive("missionsmo.mix")).toBe(false);
+        expect(vfs.hasArchive("mapsmo01.mix")).toBe(true);
+
+        const result = await vfs.loadCampaignArchives(EngineType.YurisRevenge, GAME_PROFILES["mental-omega"]);
+
+        expect(result.loaded.map((entry) => entry.filename)).toEqual(["campaign.mix", "missionsmo.mix"]);
+        expect(vfs.hasArchive("campaign.mix")).toBe(true);
+        expect(vfs.hasArchive("missionsmo.mix")).toBe(true);
+        expect(vfs.explain("mapselmo.ini").winner?.campaignOnly).toBe(true);
+        expect(vfs.listFiles()).toContain("INI/BattleClient07.ini");
+        expect(vfs.explain("mapselmo.ini").winner?.provenance).toEqual([
+            "mods/user/campaign.mix",
+            "campaign.mix",
+        ]);
+        expect(result.loaded.map((entry) => entry.filename)).not.toContain("mapsmo01.mix");
+    });
+
+    test("discovers nested campaign archives with parent provenance", async () => {
+        const nested = createMixBytes([
+            ["missionsmo.mix", createMixBytes([
+                ["missionmo.ini", new TextEncoder().encode("[MissionMO]")],
+            ])],
+        ]);
+        const files = new Map<string, Uint8Array>([
+            ["campaign.mix", nested],
+        ]);
+        const rfs = {
+            async *getEntriesRecursive() {
+                yield* files.keys();
+            },
+            async openFile(filename: string) {
+                const bytes = files.get(filename.toLocaleLowerCase("en-US"));
+                if (!bytes) {
+                    throw new FileNotFoundError(filename);
+                }
+                return VirtualFile.fromBytes(bytes, filename);
+            },
+        } as any;
+        const vfs = new VirtualFileSystem(rfs, {
+            info: () => undefined,
+            warn: () => undefined,
+            error: () => undefined,
+        });
+
+        const result = await vfs.loadCampaignArchives({
+            filenames: ["campaign.mix"],
+        });
+
+        expect(result.loaded.map((entry) => entry.filename)).toEqual([
+            "campaign.mix",
+            "missionsmo.mix",
+        ]);
+        expect(vfs.explain("missionmo.ini").winner?.provenance).toEqual([
+            "campaign.mix",
+            "missionsmo.mix",
+        ]);
+    });
+
+    test("keeps campaign archives below mod and loose language layers", async () => {
+        const vfs = createVfs();
+        vfs.addArchive(archiveWith("missionmo.ini", "mod"), "expandmo42.mix", {
+            layer: ResourceLayer.ModPatch,
+            source: "mod",
+            profile: "mental-omega",
+        });
+        vfs.addArchive(archiveWith("missionmo.ini", "campaign"), "campaign.mix", {
+            layer: ResourceLayer.ModPatch,
+            source: "mod",
+            profile: "mental-omega",
+            campaignOnly: true,
+        });
+        vfs.addArchive(archiveWith("missionmo.ini", "loose"), "mem.archive", {
+            layer: ResourceLayer.LooseOverride,
+            source: "mod",
+        });
+
+        const result = await vfs.loadCampaignArchives({
+            filenames: ["campaign.mix"],
+        });
+
+        expect(result.loaded.map((entry) => entry.filename)).toEqual(["campaign.mix"]);
+        expect(vfs.openFile("missionmo.ini").readAsString()).toBe("loose");
+        expect(vfs.explain("missionmo.ini").shadowed.map((candidate) => candidate.archive)).toEqual([
+            "expandmo42.mix",
+            "campaign.mix",
+        ]);
+    });
+
+    test("rejects unsafe campaign archive requests without throwing", async () => {
+        const vfs = createVfs();
+        const result = await vfs.loadCampaignArchives({
+            filenames: ["../campaign.mix", "not-a-mix"],
+        });
+        expect(result.loaded).toHaveLength(0);
+        expect(result.skipped).toEqual(["../campaign.mix", "not-a-mix"]);
+    });
+
+    test("keeps a deferred expandmo campaign override available before menu parsing", async () => {
+        const profileCore = createMixBytes([
+            ["rulesmo.ini", new TextEncoder().encode("[Rules]")],
+            ["artmo.ini", new TextEncoder().encode("[Art]")],
+            ["aimo.ini", new TextEncoder().encode("[AI]")],
+        ]);
+        const campaignOverride = createMixBytes([
+            ["missionmo.ini", new TextEncoder().encode("[MissionMO]\nValue=campaign")],
+        ]);
+        const deferredLayer = createMixBytes([
+            ["deferred-only.ini", new TextEncoder().encode("deferred")],
+        ]);
+        const files = new Map<string, Uint8Array>([
+            ["expandmo99.mix", profileCore],
+            ["expandmo42.mix", campaignOverride],
+            ["expandmo41.mix", deferredLayer],
+        ]);
+        const rfs = {
+            async *getEntriesRecursive() {
+                yield* files.keys();
+            },
+            async openFile(filename: string) {
+                const bytes = files.get(filename.toLocaleLowerCase("en-US"));
+                if (!bytes) {
+                    throw new FileNotFoundError(filename);
+                }
+                return VirtualFile.fromBytes(bytes, filename);
+            },
+        } as any;
+        const vfs = new VirtualFileSystem(rfs, {
+            info: () => undefined,
+            warn: () => undefined,
+            error: () => undefined,
+        });
+
+        await vfs.loadExtraMixFiles(EngineType.YurisRevenge, GAME_PROFILES["mental-omega"], {
+            deferAfterProfileFiles: true,
+        });
+
+        expect(vfs.openFile("missionmo.ini").readAsString()).toContain("Value=campaign");
+        expect(vfs.explain("missionmo.ini").winner?.archive).toBe("expandmo42.mix");
+        expect(vfs.hasArchive("expandmo41.mix")).toBe(false);
+
+        await vfs.loadDeferredExtraMixFiles(EngineType.YurisRevenge, GAME_PROFILES["mental-omega"]);
+
+        expect(vfs.hasArchive("expandmo41.mix")).toBe(true);
+        expect(vfs.explain("missionmo.ini").winner?.archive).toBe("expandmo42.mix");
+    });
+
+    test("delaying a numbered MIX does not reverse same-priority shell ownership versus eager loading", async () => {
+        const b = (value: string) => new TextEncoder().encode(value);
+        const packs = new Map([
+            ["expand99.mix", createMixBytes([["profile.ini", b("ready")]])],
+            ["expand95.mix", createMixBytes([["screen.shp", b("numbered")]])],
+            ["unrelated.mix", createMixBytes([["screen.shp", b("fallback")], ["only-here.bin", b("kept")]])],
+        ]);
+        const profile = { ...GAME_PROFILES.yr, fileNameOverrides: { "rules.ini": "profile.ini" }, campaignIniFiles: [] };
+        async function mount(deferred: boolean) {
+            const reads: string[] = [];
+            const rfs = {
+                async *getEntriesRecursive() { yield* packs.keys(); },
+                async openFile(name: string) {
+                    const bytes = packs.get(name.toLowerCase());
+                    if (!bytes) throw new FileNotFoundError(name);
+                    reads.push(name);
+                    return VirtualFile.fromBytes(bytes, name);
+                },
+            };
+            const vfs = new VirtualFileSystem(rfs as any, { info() {}, warn() {}, error() {} });
+            await vfs.loadExtraMixFiles(EngineType.YurisRevenge, profile, { deferAfterProfileFiles: deferred, deferMapArchives: true });
+            const cache = new LazyResourceCollection(file => file.readAsString());
+            cache.setVfs(vfs);
+            if (deferred) {
+                expect(reads).not.toContain("expand95.mix");
+                expect(cache.get("screen.shp")).toBe("fallback");
+                await vfs.loadDeferredExtraMixFiles(EngineType.YurisRevenge, profile);
+                await vfs.loadDeferredExtraMixFiles(EngineType.YurisRevenge, profile);
+            }
+            expect(reads.filter(n => n === "expand95.mix")).toHaveLength(1);
+            expect(cache.get("screen.shp")).toBe("numbered");
+            expect(cache.get("only-here.bin")).toBe("kept");
+            const owners = vfs.debugListFileOwners("screen.shp");
+            vfs.removeArchive("expand95.mix");
+            expect(cache.get("screen.shp")).toBe("fallback");
+            return owners;
+        }
+        expect(await mount(false)).toEqual(["expand95.mix", "unrelated.mix"]);
+        expect(await mount(true)).toEqual(["expand95.mix", "unrelated.mix"]);
+    });
+
+    test("latest explicit directory wins same-name numbered MIX collisions, without losing older unique members", async () => {
+        const payload = (s: string) => new TextEncoder().encode(s);
+        const rfs = {
+            async *getEntriesRecursive() { yield "expand98.mix"; },
+            async openFile(name: string) { throw new FileNotFoundError(name); },
+            // Enumeration order is intentionally unrelated to the overlay order.
+            async openFilesFromLayers(name: string) {
+                return [1, 0, 2].map(i => ({
+                    file: VirtualFile.fromBytes(createMixBytes([
+                        ["pixel.bin", payload("layer" + i)], ["distinct" + i, payload("kept")],
+                    ]), name),
+                    directoryIndex: i,
+                }));
+            },
+        };
+        const vfs = new VirtualFileSystem(rfs as any, { info() {}, warn() {}, error() {} });
+        await vfs.loadExtraMixFiles(EngineType.YurisRevenge, GAME_PROFILES.yr, { deferMapArchives: true });
+        expect(vfs.openFile("pixel.bin").readAsString()).toBe("layer2");
+        for (let i = 0; i < 3; i++) expect(vfs.fileExists("distinct" + i)).toBe(true);
     });
 
     test("defers large profile MIX layers until a content consumer requests them", async () => {

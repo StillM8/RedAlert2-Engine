@@ -13,6 +13,12 @@ export interface AresSuperWeaponProviderRules {
     superWeapons?: unknown;
 }
 
+export interface AresSuperWeaponProviderBuilding {
+    name?: string;
+    rules?: AresSuperWeaponProviderRules & { name?: string };
+    aresUpgradeTrait?: { getInstalledRules(): readonly AresSuperWeaponProviderRules[] };
+}
+
 function normalize(value: unknown): string {
     return String(value ?? "").trim().toLocaleLowerCase("en-US");
 }
@@ -59,11 +65,26 @@ export function hasAresSuperWeaponProvider(rules: AresSuperWeaponProviderRules):
     return normalizeAresSuperWeaponProviders(rules).length > 0;
 }
 
+/** A slot provides its SW through its surviving host; it is NOT a building
+ * in its own right (including for SW.AuxBuildings and SW.NegBuildings). */
+export function getAresInstalledUpgradeSuperWeaponNames(building: AresSuperWeaponProviderBuilding): string[] {
+    return getAresSuperWeaponProviderNames({
+        superWeapons: (building.aresUpgradeTrait?.getInstalledRules() ?? []).flatMap(getAresSuperWeaponProviderNames),
+    });
+}
+
+export function getAresBuildingSuperWeaponProviderNames(building: AresSuperWeaponProviderBuilding): string[] {
+    return getAresSuperWeaponProviderNames({
+        superWeapons: [...getAresSuperWeaponProviderNames(building.rules ?? {}),
+            ...getAresInstalledUpgradeSuperWeaponNames(building)],
+    });
+}
+
 export function buildingProvidesAresSuperWeapon(
-    building: { name?: string; rules?: AresSuperWeaponProviderRules },
+    building: AresSuperWeaponProviderBuilding,
     superWeaponName: string,
 ): boolean {
     const expected = normalize(superWeaponName);
-    return normalizeAresSuperWeaponProviders(building.rules ?? {})
-        .some(provider => normalize(provider.name) === expected);
+    return getAresBuildingSuperWeaponProviderNames(building)
+        .some(name => normalize(name) === expected);
 }

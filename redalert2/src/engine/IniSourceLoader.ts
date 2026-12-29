@@ -1,3 +1,4 @@
+import type { VirtualFile } from "@/data/vfs/VirtualFile";
 import { IniFile, IniSection } from "@/data/IniFile";
 import type { VirtualFileSystem, VfsResolution } from "@/data/vfs/VirtualFileSystem";
 import { tryNormalizeGamePath } from "@/engine/GamePath";
@@ -6,7 +7,15 @@ export type IniDiagnosticCode =
     | "ARES_INCLUDE_MISSING"
     | "ARES_INCLUDE_CYCLE"
     | "ARES_INCLUDE_DUPLICATE"
-    | "ARES_INCLUDE_UNSAFE";
+    | "ARES_INCLUDE_UNSAFE"
+    | "PHOBOS_INCLUDE_CYCLE"
+    | "PHOBOS_INCLUDE_DUPLICATE";
+
+export class PhobosIncludeError extends Error {
+    constructor(readonly code:"PHOBOS_INCLUDE_UNSAFE"|"PHOBOS_INCLUDE_MISSING"|"PHOBOS_INCLUDE_INDEX"|"PHOBOS_INCLUDE_LIMIT"|"PHOBOS_INCLUDE_NETWORK", detail:string) {
+        super(code+": "+detail); this.name="PhobosIncludeError";
+    }
+}
 
 export interface IniDiagnostic {
     code: IniDiagnosticCode;
@@ -32,6 +41,7 @@ export interface IniValueExplanation {
     key: string;
     winner?: IniValueSource;
     shadowed: IniValueSource[];
+    inheritedFrom?: string;
 }
 
 export interface IniSourceNode {
@@ -94,20 +104,41 @@ function sourceKey(section: string, key: string): string {
  */
 export class IniSourceLoader {
     private readonly cache = new Map<string, EffectiveIni>();
+    private cacheGeneration?: number;
 
-    constructor(private readonly vfs: VirtualFileSystem) {}
+    constructor(private readonly vfs: VirtualFileSystem, private readonly inheritance:()=>boolean = ()=>false,
+                private readonly phobosInclude:()=>boolean = ()=>false) {}
 
     clear(): void {
         this.cache.clear();
     }
 
     loadEffectiveIni(entryFile: string): EffectiveIni | undefined {
+        return this.load(entryFile);
+    }
+
+    /** Explicit root bytes (e.g. the chosen local map) are authoritative and
+     * excluded from the filename cache. Includes still resolve only in the VFS. */
+    loadProvidedIni(root:VirtualFile):EffectiveIni {
+        const result=this.load(root.filename,root);
+        if(!result) throw new PhobosIncludeError("PHOBOS_INCLUDE_UNSAFE",root.filename);
+        return result;
+    }
+
+    private load(entryFile:string, providedRoot?:VirtualFile): EffectiveIni | undefined {
+        const generation = this.vfs.getContentGeneration();
+        if (generation !== this.cacheGeneration) {
+            this.cache.clear();
+            this.cacheGeneration = generation;
+        }
         const normalizedEntry = tryNormalizeGamePath(entryFile);
-        if (!normalizedEntry || !this.vfs.fileExists(normalizedEntry)) {
+        if (!normalizedEntry || (!providedRoot && !this.vfs.fileExists(normalizedEntry))) {
             return undefined;
         }
-        const cacheKey = normalizedEntry.toLocaleLowerCase("en-US");
-        const cached = this.cache.get(cacheKey);
+        const inherited = this.inheritance(), phobos = this.phobosInclude();
+        const includeIndices = new Set<string>();
+        const cacheKey = (phobos ? "phobos:" : "ares:") + (inherited ? "inherit:" : "plain:") + normalizedEntry.toLocaleLowerCase("en-US");
+        const cached = providedRoot ? undefined : this.cache.get(cacheKey);
         if (cached) {
             return cached;
         }
@@ -124,6 +155,7 @@ export class IniSourceLoader {
         const resolutions = new Map<string, VfsResolution | undefined>();
         const resolveSource = (filename: string): VfsResolution | undefined => {
             const key = filename.toLocaleLowerCase("en-US");
+            if(providedRoot && normalizedEntry.toLowerCase()===key) return undefined;
             if (!resolutions.has(key)) {
                 resolutions.set(key, this.vfs.resolve(filename));
             }
@@ -131,7 +163,7 @@ export class IniSourceLoader {
         };
 
         const mergeSection = (target: IniSection, source: IniSection, context: SourceContext): void => {
-            const numericTarget = target.isNumericIndexArray() && source.isNumericIndexArray();
+            const numericTarget = !phobos && target.isNumericIndexArray() && source.isNumericIndexArray();
             let nextIndex = numericTarget ? target.getHighestNumericIndex() + 1 : -1;
             for (const [key, value] of source.entries) {
                 const targetKey = numericTarget && /^\d+$/.test(key) && !Array.isArray(value)
@@ -139,7 +171,7 @@ export class IniSourceLoader {
                     : key;
                 const copiedValue = Array.isArray(value) ? [...value] : value;
                 target.set(targetKey, copiedValue);
-                const provenanceKey = sourceKey(target.name, targetKey);
+                const provenanceKey = phobos ? sourceKey(target.name.toLowerCase(), targetKey.toLowerCase()) : sourceKey(target.name, targetKey);
                 const entries = sources.get(provenanceKey) ?? [];
                 entries.push({
                     file: context.file,
@@ -159,7 +191,7 @@ export class IniSourceLoader {
 
         const mergeSource = (ini: IniFile, context: SourceContext): void => {
             for (const section of ini.getOrderedSections()) {
-                if (isIncludeSection(section)) {
+                if (isIncludeSection(section) || (phobos && section.name.trim().toLowerCase()==="$include")) {
                     continue;
                 }
                 const target = result.getOrCreateSection(section.name);
@@ -170,6 +202,7 @@ export class IniSourceLoader {
         const load = (requestedFile: string, parent?: SourceContext): void => {
             const normalizedFile = tryNormalizeGamePath(requestedFile);
             if (!normalizedFile) {
+                if(phobos) throw new PhobosIncludeError("PHOBOS_INCLUDE_UNSAFE",requestedFile);
                 graph.diagnostics.push({
                     code: "ARES_INCLUDE_UNSAFE",
                     message: `Unsafe Ares include path "${requestedFile}"`,
@@ -183,8 +216,8 @@ export class IniSourceLoader {
             if (active.has(key)) {
                 const chain = [...(parent?.chain ?? [normalizedEntry]), normalizedFile];
                 graph.diagnostics.push({
-                    code: "ARES_INCLUDE_CYCLE",
-                    message: `Ares INI include cycle: ${chain.join(" -> ")}`,
+                    code: phobos ? "PHOBOS_INCLUDE_CYCLE" : "ARES_INCLUDE_CYCLE",
+                    message: `${phobos?"Phobos":"Ares"} INI include cycle: ${chain.join(" -> ")}`,
                     file: parent?.file ?? normalizedEntry,
                     include: normalizedFile,
                     chain,
@@ -193,19 +226,22 @@ export class IniSourceLoader {
             }
             if (visited.has(key)) {
                 graph.diagnostics.push({
-                    code: "ARES_INCLUDE_DUPLICATE",
-                    message: `Ares INI include "${normalizedFile}" was already loaded`,
+                    code: phobos ? "PHOBOS_INCLUDE_DUPLICATE" : "ARES_INCLUDE_DUPLICATE",
+                    message: `${phobos?"Phobos":"Ares"} INI include "${normalizedFile}" was already loaded`,
                     file: parent?.file ?? normalizedEntry,
                     include: normalizedFile,
                     chain: parent?.chain ?? [normalizedEntry],
                 });
                 return;
             }
+            // Fail before partial rules can be used; limit pathological data graphs.
+            if(phobos && (active.size>=128 || visited.size>=4096)) throw new PhobosIncludeError("PHOBOS_INCLUDE_LIMIT", normalizedFile);
             let virtualFile;
             try {
-                virtualFile = this.vfs.openFile(normalizedFile);
+                virtualFile = !parent && providedRoot ? providedRoot : this.vfs.openFile(normalizedFile);
             }
             catch {
+                if(phobos) throw new PhobosIncludeError("PHOBOS_INCLUDE_MISSING", [...(parent?.chain??[]),normalizedFile].join(" -> "));
                 const resolution = resolveSource(normalizedFile);
                 graph.diagnostics.push({
                     code: "ARES_INCLUDE_MISSING",
@@ -230,7 +266,16 @@ export class IniSourceLoader {
             const parsed = new IniFile(virtualFile);
             mergeSource(parsed, { file: normalizedFile, chain: parent?.chain ?? [] });
 
-            const includes = findIncludeSection(parsed);
+            const includes = phobos ? parsed.getSection("$Include") : findIncludeSection(parsed);
+            if(phobos && includes) {
+                for(const [index,value] of includes.entries) {
+                    if(typeof value!=="string") throw new PhobosIncludeError("PHOBOS_INCLUDE_INDEX","Expected one filename for "+index+" in "+normalizedFile);
+                    if(!value.trim()) continue;
+                    const canonical=index.toLowerCase();
+                    if(includeIndices.has(canonical)) throw new PhobosIncludeError("PHOBOS_INCLUDE_INDEX",index+" in "+normalizedFile);
+                    includeIndices.add(canonical);
+                }
+            }
             for (const include of includes ? includeValues(includes) : []) {
                 node.includes.push(include);
                 load(include, { file: normalizedFile, chain });
@@ -239,14 +284,17 @@ export class IniSourceLoader {
         };
 
         load(normalizedEntry);
+        result.setPhobosInheritance(inherited);
         const effective: EffectiveIni = {
             root: normalizedEntry,
             ini: result,
             graph,
             explain: (section: string, key: string) => {
+                const owner = inherited ? result.getSection(section)?.sourceSectionFor(key)?.name : section;
+                if (owner===undefined) return undefined;
                 const matches = [...sources.entries()].filter(([candidate]) => {
                     const [candidateSection, candidateKey] = candidate.split("\u0000");
-                    return candidateSection.toLocaleLowerCase("en-US") === section.toLocaleLowerCase("en-US") &&
+                    return candidateSection.toLocaleLowerCase("en-US") === owner.toLocaleLowerCase("en-US") &&
                         candidateKey.toLocaleLowerCase("en-US") === key.toLocaleLowerCase("en-US");
                 });
                 const history = matches.flatMap(([, values]) => values);
@@ -257,12 +305,13 @@ export class IniSourceLoader {
                     file: normalizedEntry,
                     section,
                     key,
+                    ...(owner.toLowerCase() !== section.toLowerCase() ? {inheritedFrom:owner} : {}),
                     winner: history[history.length - 1],
                     shadowed: history.slice(0, -1),
                 };
             },
         };
-        this.cache.set(cacheKey, effective);
+        if(!providedRoot) this.cache.set(cacheKey, effective);
         return effective;
     }
 

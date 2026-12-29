@@ -40,8 +40,11 @@ export class DockOrder extends Order {
                 (targetObj.dockTrait.getAvailableDockCount() ?? 0) > 0 ||
                 targetObj.dockTrait.hasReservedDockForUnit(this.sourceObject)));
     }
+    rejectsNpatchOrganicNavalRepair(): boolean {
+        return !!this.sourceObject && this.target?.obj?.dockTrait?.rejectsNpatchOrganicNavalRepair?.(this.sourceObject) === true;
+    }
     isAllowed(): boolean {
-        return true;
+        return !this.rejectsNpatchOrganicNavalRepair();
     }
     process(): (ReturnOreTask | MoveToDockTask)[] {
         const targetObj = this.target.obj;
@@ -52,7 +55,7 @@ export class DockOrder extends Order {
         }
         if (targetObj.unitRepairTrait ||
             this.sourceObject.rules.dock.includes(targetObj.name)) {
-            return [new MoveToDockTask(this.game, targetObj)];
+            return [MoveToDockTask.forExplicitPlayerDock(this.game,targetObj,this.sourceObject)];
         }
         return [];
     }

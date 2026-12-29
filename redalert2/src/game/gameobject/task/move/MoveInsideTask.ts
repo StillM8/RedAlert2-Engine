@@ -1,3 +1,9 @@
+import {PLAYER_NEUTRAL_CAPTURE_INSIDE_TASK,validatePlayerNeutralCaptureParent} from "../PlayerNeutralCaptureCheckpoint";
+import {PLAYER_ENGINEER_INSIDE_TASK,validatePlayerEngineerParent} from "../PlayerEngineerRepairCheckpoint";
+import {PLAYER_GARRISON_INSIDE_TASK,validatePlayerGarrisonParent} from "../PlayerGroundGarrisonCheckpoint";
+import {PLAYER_BOARDING_INSIDE_TASK,validatePlayerBoardingParent} from "../PlayerGroundTransportCheckpoint";
+import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
+import {TaskStatus} from "../system/TaskStatus";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { getNearestFoundationCell } from "@/game/art/Foundation";
 export class MoveInsideTask extends MoveTask {
@@ -26,6 +32,66 @@ export class MoveInsideTask extends MoveTask {
         });
         this.target = target;
     }
+    /** Only called by the supported explicit first-entry parent. Other
+     * building/boarding/AI inside tasks keep the unclassified descriptor. */
+    capturePlayerGroundBoardingInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,PLAYER_BOARDING_INSIDE_TASK);
+    }
+    capturePlayerGarrisonInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,PLAYER_GARRISON_INSIDE_TASK);
+    }
+    capturePlayerEngineerInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,PLAYER_ENGINEER_INSIDE_TASK);
+    }
+    capturePlayerNeutralCaptureInside(actor:any,host:any):Record<string,unknown>|undefined{
+        return this.captureExplicitInside(actor,host,PLAYER_NEUTRAL_CAPTURE_INSIDE_TASK);
+    }
+    private captureExplicitInside(actor:any,host:any,type:string):Record<string,unknown>|undefined{
+        if(this.constructor!==MoveInsideTask||this.target!==host)return undefined;
+        const base=super.getDeterministicState();
+        const captured=this.status===TaskStatus.NotStarted?base:this.captureBoundOrdinaryPath(base,actor);
+        if(this.status!==TaskStatus.NotStarted&&captured.plainMoveState===undefined)return undefined;
+        return {...captured,type,version:1,actor:actor.id,host:host.id};
+    }
+    static fromPlayerGroundBoardingInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid player ground boarding inside parent");
+        validatePlayerBoardingParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    static fromPlayerGarrisonInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid player ground garrison inside parent");
+        validatePlayerGarrisonParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    static fromPlayerEngineerInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid player engineer repair inside parent");
+        validatePlayerEngineerParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    static fromPlayerNeutralCaptureInside(payload:any,context:TaskStateContext):MoveInsideTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host),parent=(context.checkpointOrders as any)?.tasks?.[0];
+        if(!host||context.resolveObjectById?.(payload.actor)!==actor||parent?.children?.[0]!==payload)
+            throw Error("Invalid player neutral capture inside parent");
+        validatePlayerNeutralCaptureParent(parent,context,actor,host);
+        return MoveInsideTask.restoreExplicitInside(payload,context,host);
+    }
+    private static restoreExplicitInside(payload:any,context:TaskStateContext,host:any):MoveInsideTask{
+        const task=new MoveInsideTask(context.game,host);
+        if(payload.status===TaskStatus.Running){
+            // Reuse the established exact ordinary path/locomotor binding,
+            // retaining this real subclass and its actual target behavior.
+            const movement={...payload,type:"move"};
+            task.restoreDeterministicState(movement,context);
+            task.restorePlainCheckpoint(movement,context);
+        }
+        return task;
+    }
     hasReachedDestination(unit: any): boolean {
         return (super.hasReachedDestination(unit) ||
             this.canStopAtTile(unit, unit.tile, unit.onBridge));
@@ -38,3 +104,11 @@ export class MoveInsideTask extends MoveTask {
         return this.game.map.tileOccupation.isTileOccupiedBy(tile, this.target);
     }
 }
+
+registerTaskStateFactory(PLAYER_BOARDING_INSIDE_TASK,MoveInsideTask.fromPlayerGroundBoardingInside);
+
+registerTaskStateFactory(PLAYER_GARRISON_INSIDE_TASK,MoveInsideTask.fromPlayerGarrisonInside);
+
+registerTaskStateFactory(PLAYER_ENGINEER_INSIDE_TASK,MoveInsideTask.fromPlayerEngineerInside);
+
+registerTaskStateFactory(PLAYER_NEUTRAL_CAPTURE_INSIDE_TASK,MoveInsideTask.fromPlayerNeutralCaptureInside);

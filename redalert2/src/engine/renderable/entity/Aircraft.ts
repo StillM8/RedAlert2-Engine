@@ -12,6 +12,7 @@ import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObj
 import { RotorHelper } from "@/engine/renderable/entity/unit/RotorHelper";
 import { ExtraLightHelper } from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import { DebugRenderable } from "@/engine/renderable/DebugRenderable";
+import { AlphaRenderable } from "@/engine/renderable/AlphaRenderable";
 import * as THREE from 'three';
 interface GameObject {
     id: string;
@@ -22,9 +23,11 @@ interface GameObject {
         color: any;
     };
     tile: any;
+    tileElevation?: number;
     veteranLevel: VeteranLevel;
     invulnerableTrait: {
         isActive(): boolean;
+        isFlashEnabled?(): boolean;
     };
     warpedOutTrait: {
         isActive(): boolean;
@@ -32,11 +35,15 @@ interface GameObject {
     cloakableTrait?: {
         isCloaked(): boolean;
     };
+    aresPoweredByTrait?: {
+        isOffline(): boolean;
+    };
     zone: ZoneType;
     pitch: number;
     yaw: number;
     roll: number;
     isDestroyed: boolean;
+    deactivated?: boolean;
     deathType: DeathType;
     moveTrait: {
         velocity: THREE.Vector3;
@@ -136,6 +143,7 @@ export class Aircraft {
     private lastVeteranLevel?: VeteranLevel;
     private lastInvulnerable: boolean = false;
     private lastWarpedOut: boolean = false;
+    private lastPoweredOffline: boolean = false;
     private lastCloaked: boolean = false;
     private lastZone?: ZoneType;
     private tiltObj: THREE.Object3D;
@@ -143,7 +151,10 @@ export class Aircraft {
     private rotors?: THREE.Object3D[];
     private placeholder?: DebugRenderable;
     private renderableManager?: RenderableManager;
-    constructor(gameObject: GameObject, rules: Rules, voxels: Voxels, voxelAnims: VoxelAnims, palette: Palette, lighting: Lighting, debugFrame: DebugFrame, gameSpeed: GameSpeed, selectionModel: SelectionModel, vxlBuilderFactory: VxlBuilderFactory, useSpriteBatching: boolean, pipOverlay?: PipOverlay) {
+    private imageFinder?: any;
+    private camera?: any;
+    private alphaRenderable?: AlphaRenderable;
+    constructor(gameObject: GameObject, rules: Rules, voxels: Voxels, voxelAnims: VoxelAnims, palette: Palette, lighting: Lighting, debugFrame: DebugFrame, gameSpeed: GameSpeed, selectionModel: SelectionModel, vxlBuilderFactory: VxlBuilderFactory, useSpriteBatching: boolean, pipOverlay?: PipOverlay, imageFinder?: any, camera?: any) {
         this.gameObject = gameObject;
         this.rules = rules;
         this.voxels = voxels;
@@ -161,6 +172,8 @@ export class Aircraft {
         this.objectRules = gameObject.rules;
         this.objectArt = gameObject.art;
         this.label = "aircraft_" + this.objectRules.name;
+        this.imageFinder = imageFinder;
+        this.camera = camera;
         this.init();
     }
     private init(): void {
@@ -177,6 +190,10 @@ export class Aircraft {
         this.baseExtraLight = this.lighting
             .compute(this.objectArt.lightingType as any, this.gameObject.tile)
             .addScalar(this.rules.audioVisual.extraAircraftLight);
+        if (this.gameObject.aresPoweredByTrait?.isOffline()) {
+            // Unpowered PoweredBy aircraft render at half brightness.
+            this.baseExtraLight.multiplyScalar(0.5);
+        }
     }
     updateLighting(): void {
         this.plugins.forEach((plugin) => plugin.updateLighting?.());
@@ -193,6 +210,30 @@ export class Aircraft {
         const override = this.plugins.reduce((result, plugin) => plugin.getUiNameOverride?.() ?? result, undefined as string | undefined);
         return override !== undefined ? override : this.gameObject.getUiName();
     }
+    private createAlphaImage(parent: THREE.Object3D): void {
+        const imageName = this.gameObject.rules.alphaImage;
+        if (!imageName) return;
+        const image = this.imageFinder?.tryFind?.(imageName, false);
+        if (!image) {
+            console.warn(`<${this.gameObject.name}>: Alpha image "${imageName}" not found`);
+            return;
+        }
+        this.alphaRenderable = new AlphaRenderable(image, this.camera, new THREE.Vector2(0, (Coords.ISO_TILE_SIZE + 1) / 2));
+        this.alphaRenderable.create3DObject();
+        const object = this.alphaRenderable.get3DObject();
+        if (object) parent.add(object);
+        this.updateAlphaImage();
+    }
+    private updateAlphaImage(): void {
+        this.alphaRenderable?.setFacing(this.gameObject.yaw);
+        this.alphaRenderable?.setVisible(
+            !this.gameObject.isDestroyed &&
+            !this.gameObject.deactivated &&
+            !this.gameObject.warpedOutTrait?.isActive?.() &&
+            !this.gameObject.cloakableTrait?.isCloaked?.() &&
+            (this.gameObject.zone === ZoneType.Air || (this.gameObject.tileElevation ?? 0) >= 0),
+        );
+    }
     create3DObject(): void {
         let obj = this.get3DObject();
         if (!obj) {
@@ -205,6 +246,7 @@ export class Aircraft {
             this.withPosition.matrixUpdate = true;
             this.withPosition.applyTo(this);
             this.createObjects(obj);
+            this.createAlphaImage(obj);
             this.vxlBuilders.forEach((builder) => builder.setExtraLight(this.extraLight));
             if (this.pipOverlay) {
                 this.pipOverlay.create3DObject();
@@ -234,6 +276,7 @@ export class Aircraft {
     }
     update(deltaTime: number): void {
         this.plugins.forEach((plugin) => plugin.update(deltaTime));
+        this.updateAlphaImage();
         this.pipOverlay?.update(deltaTime);
         if (this.gameObject.veteranLevel !== this.lastVeteranLevel) {
             if (this.gameObject.veteranLevel === VeteranLevel.Elite &&
@@ -245,8 +288,11 @@ export class Aircraft {
         const shouldUpdateHighlight = this.highlightAnimRunner.shouldUpdate();
         const isInvulnerable = this.gameObject.invulnerableTrait.isActive();
         const invulnChanged = isInvulnerable !== this.lastInvulnerable;
+        // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+        // flash of the protection it applies.
+        const flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
         this.lastInvulnerable = isInvulnerable;
-        if (isInvulnerable && invulnChanged) {
+        if (isInvulnerable && invulnChanged && flashEnabled) {
             this.invulnAnimRunner.animate();
         }
         if (this.invulnAnimRunner.shouldUpdate()) {
@@ -266,7 +312,22 @@ export class Aircraft {
                 ExtraLightHelper.multiplyVxl(this.extraLight as any, this.baseExtraLight as any, ambientIntensity, highlightValue);
             }
         }
-        this.vxlBuilders.forEach((builder: any) => builder.updateHvaAnimation?.(performance.now(), this.rotorSectionNames ??= new Set((this.objectArt.rotors ?? []).map((rotor: any) => rotor.name))));
+        const poweredOffline = !!this.gameObject.aresPoweredByTrait?.isOffline();
+        if (poweredOffline !== this.lastPoweredOffline) {
+            this.lastPoweredOffline = poweredOffline;
+            this.updateBaseLight();
+            this.extraLight.copy(this.baseExtraLight);
+        }
+        // Antares `AirRate`: when the type authors it, the airborne
+        // animation frame is owned by the simulation so every lockstep peer
+        // shows the same frame.
+        const airRateTrait = (this.gameObject as any).aresAirRateTrait;
+        const airRateFrame = airRateTrait ? airRateTrait.getFrame() : undefined;
+        this.vxlBuilders.forEach((builder: any) => builder.updateHvaAnimation?.(
+            performance.now(),
+            this.rotorSectionNames ??= new Set((this.objectArt.rotors ?? []).map((rotor: any) => rotor.name)),
+            airRateFrame,
+        ));
         const isWarpedOut = this.gameObject.warpedOutTrait.isActive();
         const warpedOutChanged = isWarpedOut !== this.lastWarpedOut;
         this.lastWarpedOut = isWarpedOut;
@@ -349,13 +410,13 @@ export class Aircraft {
         this.vxlBuilders.push(vxlBuilder);
         const builtObject = vxlBuilder.build();
         if (this.objectArt.rotors) {
-            this.rotors = this.objectArt.rotors.map((rotorConfig: any) => {
-                const section = vxlBuilder.getSection(rotorConfig.name);
-                if (!section) {
-                    throw new Error(`Aircraft "${this.objectRules.name}" VXL section "${rotorConfig.name}" not found`);
-                }
-                return section;
-            });
+            const rotorSections = this.objectArt.rotors.map((rotorConfig: any) => vxlBuilder.getSection(rotorConfig.name));
+            if (rotorSections.every(Boolean)) {
+                this.rotors = rotorSections as THREE.Object3D[];
+            }
+            else {
+                console.warn(`Aircraft "${this.objectRules.name}" has an incomplete rotor definition; smooth rotor animation disabled.`);
+            }
         }
         return builtObject;
     }
@@ -387,6 +448,7 @@ export class Aircraft {
     }
     dispose(): void {
         this.plugins.forEach((plugin) => plugin.dispose());
+        this.alphaRenderable?.dispose();
         this.pipOverlay?.dispose();
         this.vxlBuilders.forEach((builder) => builder.dispose());
         this.placeholder?.dispose();

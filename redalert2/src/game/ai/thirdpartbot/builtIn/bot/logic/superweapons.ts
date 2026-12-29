@@ -9,9 +9,34 @@ import {
     normalizeAresSuperWeaponAIHouse,
     resolveAresSuperWeaponAITargeting,
 } from "@/extensions/ares/AresSuperWeaponAI";
+import {
+    planAresSuperWeaponTarget,
+    type AresSuperWeaponPlannerInput,
+    type AresSuperWeaponTargetCell,
+    type AresSuperWeaponTargetPoint,
+    type AresSuperWeaponTargetUnit,
+} from "@/extensions/ares/AresSuperWeaponTargetPlanner";
+import { isAresSuperWeaponLaunchAllowed } from "@/extensions/ares/AresSuperWeaponLaunch";
+import { resolveAresAIMarkerKind } from "@/extensions/ares/AresSuperWeaponTargetPresentation";
 import { selectAresEmpulseLaunchSites } from "@/game/superweapon/EMPulseEffect";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { hasAresSuperWeaponProvider } from "@/extensions/ares/AresSuperWeaponProviders";
+import {
+    aresSuperWeaponProviderBlocksFire,
+    aresSuperWeaponProviderScore,
+    type AresSuperWeaponProviderBuildingLike,
+} from "@/extensions/ares/AresSuperWeaponProviderState";
+import {
+    aresChronosphereRulesFromSuperweapon,
+    evaluateAresChronoshiftSquad,
+    type AresChronoshiftSquadCategory,
+} from "@/extensions/ares/AresChronoshiftAiEligibility";
+import { shouldAiAlwaysUseShield } from "./common/aresAiRules";
+import {
+    aresSuperWeaponPresentationAvailable,
+    aresSuperWeaponPresentationScore,
+    isAresPostDependentSuperWeapon,
+} from "@/extensions/ares/AresAiData";
 
 // How often the officer polls superweapon state.
 const SW_CHECK_INTERVAL_TICKS = 75;
@@ -83,11 +108,43 @@ interface Cluster {
     y: number;
     count: number;
     infantry: number;
+    target?: UnitData;
+    targetValue?: number;
+    targetUsesSpecialWeight?: boolean;
+}
+
+type ClusterScoring = "ion" | "threat";
+
+/**
+ * The Ares group a superweapon belongs to.
+ *
+ * Ares names the group with `SW.Group`, and the retail team script fires
+ * the Iron Curtain of the group it names.
+ */
+function aresSuperWeaponGroupOf(superWeapon: any): number | undefined {
+    const raw = (superWeapon?.ares as any)?.swGroup ?? (superWeapon?.ares as any)?.group;
+    if (raw === undefined || raw === null || raw === "") {
+        return undefined;
+    }
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : undefined;
 }
 
 function superWeaponIndex(superWeapon: { index?: unknown; type?: unknown }): number {
     const index = Number(superWeapon.index);
     return Number.isFinite(index) ? index : Number(superWeapon.type);
+}
+
+/** Map an AI unit onto the generic Chronoshift object category. */
+function chronoCategoryOf(unit: UnitData): AresChronoshiftSquadCategory {
+    switch (unit.type as any) {
+        case ObjectType.Infantry:
+            return "infantry";
+        case ObjectType.Building:
+            return "building";
+        default:
+            return "unit";
+    }
 }
 
 /**
@@ -122,7 +179,7 @@ export class SuperweaponOfficer {
         // Anti-superweapon watch (retail AISuperDefenseProbability): when an
         // enemy nuke/storm/dominator LAUNCHES (Ready -> not Ready), roll to
         // answer with Force Shield on our densest base cluster.
-        this.watchEnemyLaunches(context, allSw, logger);
+        this.watchEnemyLaunches(context, allSw, missionController, logger);
 
         const mySw = allSw.filter((sw) => sw.playerName === player.name);
         if (mySw.length === 0) {
@@ -140,6 +197,50 @@ export class SuperweaponOfficer {
         }
 
         const fireDelay = FIRE_DELAY_BY_DIFFICULTY[this.config.difficultyId] ?? 450;
+
+        // Ares superweapon presentation: a weapon whose presentation the AI
+        // can actually see (a cameo, an animation, a launch sound) is worth
+        // more than an equivalent silent one, because the launch itself is
+        // part of the weapon's effect. The preference only reorders the AI's
+        // choices among weapons it would fire anyway.
+        const preferredPresentation = this.pickPresentationPreferred(mySw);
+        if (preferredPresentation) {
+            const preferredType = superWeaponIndex(preferredPresentation);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                // Move the preferred weapon to the front so it is considered
+                // first. The swap is stable, so the order never depends on
+                // anything but the authored data.
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredPresentation);
+            }
+        }
+
+        // Ares `SW.Group`: a superweapon belongs to a group, and the Iron
+        // Curtain team script fires the Iron Curtain of the group the script
+        // names. The AI prefers the weapon of the group the content's own
+        // team script asks for, so the two agree on which curtain fires.
+        const preferredGroup = this.pickGroupPreferred(mySw);
+        if (preferredGroup) {
+            const preferredType = superWeaponIndex(preferredGroup);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredGroup);
+            }
+        }
+
+        // Ares provider buildings: a weapon whose only provider building is
+        // about to fall is worth spending first, while the AI still has it.
+        const preferredProvider = this.pickProviderPreferred(game, player.name, mySw);
+        if (preferredProvider) {
+            const preferredType = superWeaponIndex(preferredProvider);
+            const preferredIndex = mySw.findIndex((sw) => superWeaponIndex(sw) === preferredType);
+            if (preferredIndex > 0) {
+                mySw.splice(preferredIndex, 1);
+                mySw.unshift(preferredProvider);
+            }
+        }
 
         for (const sw of mySw) {
             const type = superWeaponIndex(sw);
@@ -159,6 +260,209 @@ export class SuperweaponOfficer {
         }
     }
 
+    /**
+     * The ready superweapon whose presentation the AI should prefer.
+     *
+     * Ares lets a content hide a superweapon's cameo (`SW.ShowCameo=no`) or
+     * its animation (`SW.AnimationVisibility=none`). A weapon the AI cannot
+     * see is still a weapon, but its launch carries no battlefield signal, so
+     * the AI prefers the one it CAN see when several are ready at once.
+     *
+     * Returns undefined when the content authors no presentation data, so
+     * the vanilla firing order is untouched.
+     */
+    private pickPresentationPreferred(mySw: readonly any[]): any | undefined {
+        let best: any;
+        let bestScore = 0;
+        let sawAuthored = false;
+        for (const sw of mySw) {
+            if (Number(sw.status) !== SuperWeaponStatus.Ready) {
+                continue;
+            }
+            const ares = sw.ares;
+            if (!ares) {
+                continue;
+            }
+            const authored =
+                ares.swShowCameo !== undefined ||
+                ares.swAnimation !== undefined ||
+                ares.swAnimationVisibility !== undefined ||
+                ares.swTimerVisibility !== undefined;
+            if (!authored) {
+                continue;
+            }
+            sawAuthored = true;
+            if (!aresSuperWeaponPresentationAvailable(ares)) {
+                continue;
+            }
+            const score = aresSuperWeaponPresentationScore(ares);
+            if (score > bestScore) {
+                bestScore = score;
+                best = sw;
+            }
+        }
+        return sawAuthored ? best : undefined;
+    }
+
+    /**
+     * The ready superweapon whose provider the AI should spend first.
+     *
+     * A superweapon with a single provider building is fragile: losing that
+     * building costs the AI the weapon. The AI therefore prefers to fire the
+     * fragile weapon while it still has the building. The score only
+     * reorders the AI's choices among weapons it would fire anyway.
+     *
+     * Returns undefined when the content authors no provider list, so the
+     * vanilla firing order is untouched.
+     */
+    /**
+     * The ready superweapon of the group the content's own team script
+     * asks for.
+     *
+     * Ares lets a superweapon name a group with `SW.Group`, and the Iron
+     * Curtain team script fires the Iron Curtain of the group the script
+     * names. The AI prefers that weapon, so the bot and the script agree on
+     * which curtain fires.
+     *
+     * Returns undefined when the content authors no group, so a content
+     * without one keeps the ordinary behaviour.
+     */
+    private pickGroupPreferred(
+        superWeapons: readonly any[],
+        wantedGroup?: number,
+    ): any | undefined {
+        const grouped = superWeapons.filter((sw) => {
+            const group = aresSuperWeaponGroupOf(sw);
+            return group !== undefined;
+        });
+        if (grouped.length < 2) {
+            // Nothing to choose between: a single grouped weapon is the only
+            // one the group can name.
+            return undefined;
+        }
+        // The retail team script fires the Iron Curtain of the group it
+        // names, so that group wins when the content's script names one.
+        if (wantedGroup !== undefined) {
+            const named = grouped.find((sw) => aresSuperWeaponGroupOf(sw) === wantedGroup);
+            if (named) {
+                return named;
+            }
+        }
+        // Otherwise the lowest group is the one a script asks for first, and
+        // the choice is stable because it depends only on the authored data.
+        return grouped.slice().sort((a, b) => {
+            const left = aresSuperWeaponGroupOf(a) ?? 0;
+            const right = aresSuperWeaponGroupOf(b) ?? 0;
+            if (left !== right) {
+                return left - right;
+            }
+            return String(a.name ?? "").localeCompare(String(b.name ?? ""));
+        })[0];
+    }
+
+    private pickProviderPreferred(
+        game: GameApi,
+        playerName: string,
+        mySw: readonly any[],
+    ): any | undefined {
+        const providers = this.collectOwnProviderBuildings(game, playerName);
+        if (!providers.length) {
+            return undefined;
+        }
+        let best: any;
+        let bestScore = 0;
+        for (const sw of mySw) {
+            if (Number(sw.status) !== SuperWeaponStatus.Ready) {
+                continue;
+            }
+            const name = sw.name;
+            if (typeof name !== "string" || !name) {
+                continue;
+            }
+            const score = aresSuperWeaponProviderScore(name, providers);
+            if (score > bestScore) {
+                bestScore = score;
+                best = sw;
+            }
+        }
+        return bestScore > 0 ? best : undefined;
+    }
+
+    /**
+     * Fire the Ares two-stage superweapon pair.
+     *
+     * Ares' `SW.PostDependent` names a SECOND-STAGE weapon: a ChronoSphere
+     * whose effect depends on a ChronoWarp supplying the destination. The
+     * dependent has no effect of its own, so firing it on its own does
+     * nothing. The AI must fire the PAIR: the source first (which records
+     * the source cell), then the dependent (which supplies the destination).
+     *
+     * Returns true when the pair was fired. A content that authors no
+     * dependent keeps the ordinary single-weapon path.
+     */
+    private tryFirePostDependentPair(
+        context: SupabotContext,
+        missionController: MissionController,
+        type: number,
+        logger: DebugLogger,
+        superWeaponData: any,
+    ): boolean | undefined {
+        const ares = superWeaponData?.ares;
+        if (!ares) {
+            return undefined;
+        }
+        const dependentReference = ares.swPostDependent?.trim();
+        if (!dependentReference) {
+            return undefined;
+        }
+        // Only the SOURCE of a pair starts the two-stage flow. A dependent
+        // weapon never fires on its own.
+        if (isAresPostDependentSuperWeapon(superWeaponData, SuperWeaponType.ChronoWarp)) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} is a post-dependent; it fires as part of a pair only.`);
+            return false;
+        }
+
+        const { game, player } = context;
+        const mySw = (game as any).getAllSuperWeaponData?.() ?? [];
+        const dependent = mySw.find((candidate: any) => {
+            if (candidate.playerName !== player.name) {
+                return false;
+            }
+            const name = String(candidate.name ?? "").toLocaleLowerCase("en-US");
+            const typeId = String(candidate.typeId ?? "").toLocaleLowerCase("en-US");
+            const expected = dependentReference.toLocaleLowerCase("en-US");
+            return name === expected || typeId === expected;
+        });
+        if (!dependent) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} names dependent "${dependentReference}", which the AI does not own.`);
+            return false;
+        }
+        if (Number(dependent.status) !== SuperWeaponStatus.Ready) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} cannot fire: dependent "${dependentReference}" is not ready.`);
+            return false;
+        }
+
+        // The pair is a ChronoSphere-style move: the source cell comes from
+        // the AI's own push, the destination from the push's attack area.
+        const push = this.findChronoCandidate(game, missionController, superWeaponData);
+        if (!push) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} has no chronoshift candidate; the pair is not fired.`);
+            return false;
+        }
+        const dest = this.findLandingTile(game, push.destination);
+        if (!dest) {
+            logger(`Ares superweapon ${superWeaponData?.name ?? type} has no landing tile; the pair is not fired.`);
+            return false;
+        }
+
+        // First stage: the source records the cell the units come from.
+        player.actions.activateSuperWeapon(superWeaponData?.name ?? type, { rx: push.source.x, ry: push.source.y });
+        // Second stage: the dependent supplies the destination.
+        player.actions.activateSuperWeapon(dependent.name, { rx: dest.x, ry: dest.y });
+        logger(`Ares superweapon pair ${superWeaponData?.name ?? type} -> ${dependent.name}: ${push.source.x},${push.source.y} to ${dest.x},${dest.y}`);
+        return true;
+    }
+
     private tryFire(
         context: SupabotContext,
         missionController: MissionController,
@@ -168,6 +472,33 @@ export class SuperweaponOfficer {
     ): boolean {
         const { game, player, matchAwareness } = context;
         const playerData = game.getPlayerData(player.name);
+
+        // Ares provider buildings: a superweapon whose provider building is
+        // gone cannot be fired, so the AI must not spend the shot. The check
+        // reads the live provider state, so a provider that falls (or is
+        // sold) stops the weapon immediately. A content that authors no
+        // provider list is never blocked.
+        if (superWeaponData?.name) {
+            const providers = this.collectOwnProviderBuildings(game, player.name);
+            if (aresSuperWeaponProviderBlocksFire(superWeaponData.name, providers)) {
+                logger(`Superweapon ${superWeaponData.name} has no operational provider building; not firing.`);
+                return false;
+            }
+        }
+
+        // Ares two-stage superweapons (SW.PostDependent): the source and its
+        // dependent must be fired as a PAIR. Checked before the ordinary
+        // paths so a source with a dependent never fires alone.
+        const pairResult = this.tryFirePostDependentPair(
+            context,
+            missionController,
+            type,
+            logger,
+            superWeaponData,
+        );
+        if (pairResult !== undefined) {
+            return pairResult;
+        }
 
         const aresResult = this.tryFireWithAresTargeting(
             context,
@@ -184,7 +515,7 @@ export class SuperweaponOfficer {
             case SuperWeaponType.MultiMissile:
             case SuperWeaponType.LightningStorm:
             case SuperWeaponType.PsychicDominator: {
-                const cluster = this.bestEnemyCluster(game, playerData.name, false);
+                const cluster = this.bestEnemyCluster(game, playerData.name, false, unit => !unit.isCloaked);
                 if (!cluster) {
                     return false;
                 }
@@ -194,7 +525,8 @@ export class SuperweaponOfficer {
             }
             case SuperWeaponType.GeneticConverter: {
                 // Mutator turns infantry into Brutes for US: aim at infantry.
-                const cluster = this.bestEnemyCluster(game, playerData.name, true) ?? this.bestEnemyCluster(game, playerData.name, false);
+                const cluster = this.bestEnemyCluster(game, playerData.name, true, unit => !unit.isCloaked) ??
+                    this.bestEnemyCluster(game, playerData.name, false, unit => !unit.isCloaked);
                 if (!cluster) {
                     return false;
                 }
@@ -267,7 +599,12 @@ export class SuperweaponOfficer {
                 // Teleport our armored push right onto its target. Requires a
                 // vehicle-heavy squad (organics die in transit) and a safe
                 // landing tile (water sinks vehicles).
-                const push = this.findChronoCandidate(game, missionController);
+                //
+                // Ares content may additionally author per-TechnoType
+                // Chronoshift eligibility and a Chronosphere target mask. The
+                // AI must honour both, otherwise it would chronoshift a push
+                // the rules forbid, or skip one the rules allow.
+                const push = this.findChronoCandidate(game, missionController, superWeaponData);
                 if (!push) {
                     return false;
                 }
@@ -289,12 +626,6 @@ export class SuperweaponOfficer {
         }
     }
 
-    /**
-     * Routes custom Ares types and explicitly configured vanilla types through
-     * the documented SW.AITargeting mode. The target heuristics remain in the
-     * host AI, while mode defaults/empty-cell semantics come from the shared
-     * Ares normalized definition.
-     */
     private tryFireWithAresTargeting(
         context: SupabotContext,
         missionController: MissionController,
@@ -303,16 +634,10 @@ export class SuperweaponOfficer {
         superWeaponData?: any,
     ): boolean | undefined {
         const ares = superWeaponData?.ares;
-        if (!ares?.extensionType && !ares?.swAITargeting) {
-            return undefined;
-        }
-
-        // Firestorm changes the owner's wall state and has no target cell.
-        // Keep it out of the generic cell-targeting path even if a malformed
-        // or future ruleset supplies an explicit AI mode.
-        if (String(ares.extensionType ?? "").toLocaleLowerCase("en-US") === "firestorm") {
-            return false;
-        }
+        if (!ares) return undefined;
+        if (!ares.extensionType && !ares.swAITargeting &&
+            ares.swUseAITargeting !== true && ares.swAutoFire !== true) return undefined;
+        if (String(ares.extensionType ?? "").toLocaleLowerCase("en-US") === "firestorm") return false;
 
         const profile = resolveAresSuperWeaponAITargeting({
             ...ares,
@@ -324,121 +649,389 @@ export class SuperweaponOfficer {
             return false;
         }
 
-        const { game, player, matchAwareness } = context;
+        const { game, player } = context;
         const playerData = game.getPlayerData(player.name);
+        const input = this.createAresPlannerInput(
+            context,
+            missionController,
+            playerData,
+            ares,
+            superWeaponData,
+        );
+        const target = planAresSuperWeaponTarget(input);
+        if (!target) return false;
+        logger(`Firing Ares superweapon ${superWeaponData?.name ?? type} at (${target.x},${target.y}) using ${profile.mode}`);
+        // The player can see where the AI is aiming. The marker's colour
+        // follows the weapon's targeting preference, so an offensive strike
+        // and a defensive one are told apart.
+        game.setAresSuperWeaponPlannedTarget(
+            player.name,
+            resolveAresAIMarkerKind(profile),
+            { x: target.x, y: target.y },
+        );
+        player.actions.activateSuperWeapon(superWeaponData?.name ?? type, { rx: target.x, ry: target.y });
+        return true;
+    }
+
+
+    private createAresPlannerInput(
+        context: SupabotContext,
+        missionController: MissionController,
+        playerData: any,
+        ares: any,
+        superWeaponData: any,
+        forceShieldTargets?: readonly AresSuperWeaponTargetPoint[],
+    ): AresSuperWeaponPlannerInput {
+        const { game, player, matchAwareness } = context;
+        const units = this.collectAresPlannerUnits(game, player.name, true);
+        const gateUnits = this.collectAresPlannerUnits(game, player.name, false);
+        const cells = this.collectAresPlannerCells(game, player.name);
+        const extension = String(ares.extensionType ?? "").toLocaleLowerCase("en-US");
         const underAttack = missionController
             .getMissions()
             .some((mission) => mission instanceof DefenceMission && mission.getPriority() > 0);
-        // These two constraints are directly observable in the standalone
-        // host. Preferred-cell and active-effect constraints need corresponding
-        // state in the shared AI API and remain diagnostics-only for now.
-        if (profile.constraints.includes("low-power") && !playerData.power.isLowPower) {
-            return false;
-        }
-        if (profile.constraints.includes("attacked") && !underAttack) {
-            return false;
-        }
-        const requiredTarget = (unit: UnitData): boolean =>
-            this.matchesAresAITarget(unit, profile.requiredTarget);
-        const extension = String(ares.extensionType ?? "").toLocaleLowerCase("en-US");
-        let target: any;
-        switch (profile.mode) {
-            case "nuke":
-            case "lightning-storm":
-            case "psychic-dominator":
-            case "offensive":
-                target = extension === "empulse"
-                    ? this.bestEnemyCluster(
-                        game,
-                        playerData.name,
-                        false,
-                        requiredTarget,
-                        (cluster) => this.hasEmpulseCannonInRange(game, playerData.name, ares, cluster),
-                        profile.requiredHouse,
-                    )
-                    : this.bestEnemyCluster(game, playerData.name, false, requiredTarget);
-                break;
-            case "genetic-mutator":
-                target = this.bestEnemyCluster(game, playerData.name, true, requiredTarget);
-                break;
-            case "stealth":
-                target = this.bestEnemyCluster(game, playerData.name, false, (unit) =>
-                    !!unit.isCloaked && requiredTarget(unit));
-                break;
-            case "paradrop":
-                target = extension === "unitdelivery"
-                    ? this.findUnitDeliveryTarget(game, playerData.name, matchAwareness)
-                    : this.findArmoredPushCenter(game, missionController, 1) ??
-                      matchAwareness.getMainRallyPoint() ??
-                      this.firstEnemy(game, playerData.name)?.startLocation;
-                break;
-            case "drop-pod":
-                target = extension === "droppod"
-                    ? this.findDropPodTarget(game, playerData.name)
-                    : this.findArmoredPushCenter(game, missionController, 1) ??
-                      matchAwareness.getMainRallyPoint() ??
-                      this.firstEnemy(game, playerData.name)?.startLocation;
-                break;
-            case "force-shield":
-                target = this.bestOwnBuildingCluster(game, playerData.name);
-                break;
-            case "iron-curtain":
-                target = this.findArmoredPushCenter(game, missionController, 3) ??
-                    this.bestOwnBuildingCluster(game, playerData.name);
-                break;
-            case "self": {
-                const provider = game
-                    .getVisibleUnits(player.name, "self", (rules: any) =>
-                        hasAresSuperWeaponProvider(rules) &&
-                        [rules.superWeapon, rules.superWeapon2, ...(rules.superWeapons ?? [])]
-                            .filter(Boolean)
-                            .some((provider: string) => provider.toLocaleLowerCase("en-US") ===
-                                String(superWeaponData?.name ?? "").toLocaleLowerCase("en-US")))
-                    .map((id) => game.getUnitData(id))
-                    .find((unit) => !!unit);
-                target = provider?.tile;
-                break;
+        const enemy = this.firstEnemy(game, player.name);
+        const enemyBase = enemy?.startLocation ? { x: enemy.startLocation.x, y: enemy.startLocation.y } : undefined;
+        const ownBase = this.bestOwnBuildingCluster(game, player.name);
+        const startLocation = { x: playerData.startLocation.x, y: playerData.startLocation.y };
+        const noTargetStart = extension === "empulse" && ares.empulseTargetSelf === true
+            ? this.findEmpulseCannonCell(game, player.name, ares)
+            : startLocation;
+        const selfTargets = this.findAresSelfTargets(game, player.name, superWeaponData?.name);
+        const deliveryTargets = extension === "unitdelivery"
+            ? [this.findUnitDeliveryTarget(game, player.name, matchAwareness)]
+                .filter((value): value is Vector2 => !!value)
+                .map((value) => ({ x: value.x, y: value.y }))
+            : [];
+        const dropPodTargets = extension === "droppod"
+            ? [this.findDropPodTarget(game, player.name)]
+                .filter((value): value is Vector2 => !!value)
+                .map((value) => ({ x: value.x, y: value.y }))
+            : [];
+        const push = this.findArmoredPushCenter(game, missionController, 1);
+        const rally = matchAwareness.getMainRallyPoint?.();
+        const attackTargets = [push, rally, enemyBase]
+            .filter((value): value is { x: number; y: number } => !!value)
+            .map((value) => ({ x: value.x, y: value.y }));
+        const launchFilter = this.createAresLaunchTargetFilter(
+            game,
+            player.name,
+            ares,
+            superWeaponData,
+        );
+        const targetFilter = (target: AresSuperWeaponTargetPoint) => {
+            if (!game.mapApi.getTile(target.x, target.y)) return false;
+            return !launchFilter || launchFilter({ rx: target.x, ry: target.y });
+        };
+        const fireIntoShroudAllowed = ares
+            ? (target: AresSuperWeaponTargetPoint) => {
+                if (ares.swFireIntoShroud !== false) return true;
+                const tile = game.mapApi.getTile(target.x, target.y);
+                if (!tile) return false;
+                const visible = (game.mapApi as any).isVisibleTile;
+                return typeof visible !== "function" || visible.call(game.mapApi, tile, player.name, 0);
             }
-            case "base":
-                target = this.bestOwnBuildingCluster(game, playerData.name);
-                break;
-            case "enemy-base":
-                target = this.firstEnemy(game, playerData.name)?.startLocation;
-                break;
-            case "no-target":
-            case "hunter-seeker":
-            case "attack":
-            case "low-power":
-            case "low-power-attack":
-            case "lightning-random":
-                target = extension === "empulse" && ares.empulseTargetSelf === true
-                    ? this.findEmpulseCannonCell(game, playerData.name, ares)
-                    : matchAwareness.getMainRallyPoint() ?? playerData.startLocation;
-                break;
-            case "none":
-                return false;
-            case "multi-missile":
-                target = this.bestEnemyCluster(game, playerData.name, false, requiredTarget);
-                break;
-            case "unknown":
-                return false;
-        }
+            : undefined;
+        const candidateFilter = extension === "empulse"
+            ? (candidate: AresSuperWeaponTargetUnit) => this.hasEmpulseCannonInRange(
+                game,
+                player.name,
+                ares,
+                { x: candidate.x, y: candidate.y } as Cluster,
+            )
+            : undefined;
+        const profile = resolveAresSuperWeaponAITargeting({
+            ...ares,
+            type: superWeaponData?.type,
+            typeId: superWeaponData?.typeId,
+        });
+        return {
+            profile,
+            units,
+            gateUnits,
+            cells,
+            preferredCells: {
+                offensive: (game as any).getAresSuperWeaponTargetingCell?.(player.name, "offensive"),
+                defensive: (game as any).getAresSuperWeaponTargetingCell?.(player.name, "defensive"),
+            },
+            underAttack,
+            lowPower: playerData.power.isLowPower,
+            lightningStormActive: (game as any).isSuperWeaponEffectActive?.(SuperWeaponType.LightningStorm) === true,
+            psychicDominatorActive: (game as any).isSuperWeaponEffectActive?.(SuperWeaponType.PsychicDominator) === true,
+            startLocation: noTargetStart,
+            ownBaseCenter: ownBase ? { x: ownBase.x, y: ownBase.y } : undefined,
+            enemyBase,
+            selfTargets,
+            attackTargets,
+            deliveryTargets,
+            dropPodTargets,
+            forceShieldTargets,
+            extensionType: ares.extensionType,
+            requiresTarget: ares.swRequiresTarget,
+            requiresHouse: ares.swRequiresHouse,
+            candidateFilter,
+            targetFilter,
+            fireIntoShroudAllowed,
+            randomInt: (min: number, max: number) => game.generateRandomInt(min, max),
+            randomCell: () => {
+                const value = this.findRandomMapCell(game);
+                return value ? { x: value.x, y: value.y } : undefined;
+            },
+        };
+    }
 
-        if (!target && profile.allowsEmptyCell) {
-            target = playerData.startLocation ?? { x: 0, y: 0 };
+    private collectAresPlannerUnits(
+        game: GameApi,
+        playerName: string,
+        visibleOnly: boolean,
+    ): AresSuperWeaponTargetUnit[] {
+        const ids = visibleOnly
+            ? ["self", "allied", "enemy"].flatMap((relation) => {
+                try {
+                    return game.getVisibleUnits(playerName, relation as any);
+                }
+                catch {
+                    return [];
+                }
+            })
+            : typeof (game as any).getAllUnits === "function"
+                ? (game as any).getAllUnits()
+                : ["self", "allied", "enemy"].flatMap((relation) => {
+                    try {
+                        return game.getVisibleUnits(playerName, relation as any);
+                    }
+                    catch {
+                        return [];
+                    }
+                });
+        const unique = [...new Set(ids)].sort((first, second) => String(first).localeCompare(String(second)));
+        const units: AresSuperWeaponTargetUnit[] = [];
+        for (const id of unique) {
+            const unit = game.getUnitData(id);
+            if (!unit || unit.isWarpedOut) continue;
+            const unitType = unit.type as any;
+            const targetKind = unitType === ObjectType.Infantry
+                ? "infantry"
+                : unitType === ObjectType.Building
+                    ? "buildings"
+                    : unitType === ObjectType.Aircraft
+                        ? "aircraft"
+                        : "units";
+            let houseRelation: AresSuperWeaponTargetUnit["houseRelation"] = "enemies";
+            if (unit.owner === playerName) houseRelation = "owner";
+            else {
+                try {
+                    if (game.areAlliedPlayers(playerName, unit.owner)) houseRelation = "allies";
+                }
+                catch {
+                    houseRelation = "enemies";
+                }
+            }
+            const rules = unit.rules as any;
+            const value = rules?.cost ?? unit.maxHitPoints;
+            const categoryWeight = targetKind === "buildings"
+                ? retailCategoryWeight(rules, true, this.config.difficultyId)
+                : 50;
+            units.push({
+                id: unit.id,
+                x: unit.tile.rx,
+                y: unit.tile.ry,
+                targetKind,
+                houseRelation,
+                isCloaked: unit.isCloaked === true,
+                value,
+                score: targetKind === "buildings" ? value * (categoryWeight / 50) : value,
+                threat: rules?.threatPosed ?? rules?.threat,
+                visible: true,
+            });
         }
-        if (!target) {
-            return false;
-        }
+        return units;
+    }
 
-        const rx = Number(target.rx ?? target.x);
-        const ry = Number(target.ry ?? target.y);
-        if (!Number.isFinite(rx) || !Number.isFinite(ry)) {
-            return false;
+    private collectAresPlannerCells(game: GameApi, playerName: string): AresSuperWeaponTargetCell[] {
+        const size = game.mapApi.getRealMapSize?.();
+        const width = Number(size?.width ?? size?.x);
+        const height = Number(size?.height ?? size?.y);
+        if (!Number.isFinite(width) || !Number.isFinite(height)) return [];
+        const cells: AresSuperWeaponTargetCell[] = [];
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const tile = game.mapApi.getTile(x, y);
+                if (!tile) continue;
+                const visible = typeof (game.mapApi as any).isVisibleTile !== "function" ||
+                    (game.mapApi as any).isVisibleTile(tile, playerName, 0);
+                cells.push({
+                    x,
+                    y,
+                    zone: typeof (game.mapApi as any).getTileZone === "function"
+                        ? (game.mapApi as any).getTileZone(tile)
+                        : undefined,
+                    visible,
+                });
+            }
         }
-        logger(`Firing Ares superweapon ${superWeaponData?.name ?? type} at (${Math.round(rx)},${Math.round(ry)}) using ${profile.mode}`);
-        player.actions.activateSuperWeapon(type, { rx: Math.round(rx), ry: Math.round(ry) });
-        return true;
+        return cells;
+    }
+
+    /**
+     * The AI's own provider buildings.
+     *
+     * The list is the buildings the AI owns that name a superweapon, read
+     * from the authored `SuperWeapon`/`SuperWeapon2`/`SuperWeapons` keys. The
+     * order is stable (sorted by name), so the AI's decisions never depend
+     * on the query's iteration order.
+     */
+    private collectOwnProviderBuildings(
+        game: GameApi,
+        playerName: string,
+    ): AresSuperWeaponProviderBuildingLike[] {
+        const buildings: AresSuperWeaponProviderBuildingLike[] = [];
+        for (const id of game.getVisibleUnits(playerName, "self", (rules: any) =>
+            hasAresSuperWeaponProvider(rules))) {
+            const data = game.getUnitData(id);
+            if (!data) {
+                continue;
+            }
+            const hitPoints = (data as any)?.hitPoints;
+            const maxHitPoints = (data as any)?.maxHitPoints;
+            buildings.push({
+                name: data.name,
+                rules: (data as any)?.rules,
+                // A building that is destroyed is not a provider any more; a
+                // building that is merely suppressed still is, so the AI
+                // keeps the weapon until the building actually falls.
+                alive: hitPoints === undefined || hitPoints > 0,
+                operational: hitPoints === undefined || hitPoints > 0,
+            });
+        }
+        buildings.sort((left, right) =>
+            (left.name ?? "").localeCompare(right.name ?? "", "en-US"));
+        return buildings;
+    }
+
+    private findAresSelfTargets(game: GameApi, playerName: string, superWeaponName: string | undefined): AresSuperWeaponTargetPoint[] {        const expected = String(superWeaponName ?? "").toLocaleLowerCase("en-US");
+        if (!expected) return [];
+        return game
+            .getVisibleUnits(playerName, "self", (rules: any) =>
+                hasAresSuperWeaponProvider(rules) &&
+                [
+                    rules.superWeapon,
+                    rules.superWeapon2,
+                    ...(rules.superWeapons ?? []),
+                    ...((rules as any).superWeaponTraits ?? []).map((trait: any) => trait?.name),
+                ]
+                    .filter(Boolean)
+                    .some((provider: string) => provider.toLocaleLowerCase("en-US") === expected))
+            .map((id) => game.getUnitData(id))
+            .filter((unit): unit is UnitData => !!unit)
+            .map((unit) => ({ x: unit.tile.rx, y: unit.tile.ry }))
+            .sort((first, second) => first.x - second.x || first.y - second.y);
+    }
+
+    private createAresLaunchTargetFilter(
+        game: GameApi,
+        playerName: string,
+        ares: any,
+        superWeaponData?: any,
+    ): ((target: { rx: number; ry: number }) => boolean) | undefined {
+        const restricted = [
+            ares.swRangeMinimum,
+            ares.swRangeMaximum,
+            ...(ares.swDesignators ?? []),
+            ...(ares.swInhibitors ?? []),
+        ].some((value: any) => Number.isFinite(value) ||
+            (typeof value === "string" && value.trim().length > 0)) ||
+            ares.swAnyDesignator === true ||
+            ares.swAnyInhibitor === true;
+        if (!restricted) return undefined;
+
+        const ids = typeof (game as any).getAllUnits === "function"
+            ? (game as any).getAllUnits()
+            : ["self", "allied", "enemy"].flatMap((relation) =>
+                game.getVisibleUnits(playerName, relation as any));
+        const uniqueIds = [...new Set(ids)];
+        const data = uniqueIds
+            .map((id) => game.getUnitData(id))
+            .filter((unit): unit is UnitData => !!unit);
+        const ownerRefs = new Map<string, any>();
+        const objects: any[] = [];
+        const ownerRef = (name: string): any => {
+            let owner = ownerRefs.get(name);
+            if (owner) return owner;
+            owner = {
+                name,
+                id: name,
+                getOwnedObjects: () => objects.filter((object) => object.owner === owner),
+                getOwnedObjectsByType: (type: ObjectType) => objects
+                    .filter((object) => object.owner === owner && object.type === type),
+                powerTrait: {
+                    isLowPower: () => {
+                        try {
+                            return game.getPlayerData(name).power.isLowPower;
+                        }
+                        catch {
+                            return false;
+                        }
+                    },
+                },
+            };
+            ownerRefs.set(name, owner);
+            return owner;
+        };
+        for (const unit of data) {
+            const owner = ownerRef(unit.owner);
+            const type = unit.type as any;
+            objects.push({
+                ...unit,
+                owner,
+                centerTile: unit.tile,
+                rules: { ...unit.rules, type, name: unit.rules?.name ?? unit.name },
+                healthTrait: { health: unit.hitPoints },
+                poweredTrait: type === ObjectType.Building
+                    ? { isPoweredOn: () => unit.isPoweredOn !== false }
+                    : undefined,
+                isTechno: () => true,
+                isBuilding: () => type === ObjectType.Building,
+                isInfantry: () => type === ObjectType.Infantry,
+                isVehicle: () => type === ObjectType.Vehicle,
+                isAircraft: () => type === ObjectType.Aircraft,
+                isUnit: () => type !== ObjectType.Building,
+                isSpawned: true,
+                isDestroyed: false,
+                isDisposed: false,
+                isCrashing: false,
+            });
+        }
+        const owner = ownerRef(playerName);
+        const world = {
+            alliances: {
+                areAllied: (first: any, second: any) => {
+                    if (first === second || first?.name === second?.name) return true;
+                    try {
+                        return game.areAlliedPlayers(first?.name, second?.name);
+                    }
+                    catch {
+                        return false;
+                    }
+                },
+            },
+            getWorld: () => ({ getAllObjects: () => objects }),
+        };
+        const rules = { ...ares, name: superWeaponData?.name ?? ares.name };
+        return (target) => isAresSuperWeaponLaunchAllowed(rules, owner, target, world);
+    }
+
+    /** Deterministic project-RNG cell selection for Ares LightningRandom. */
+    private findRandomMapCell(game: GameApi): Vector2 | null {
+        const size = (game.mapApi as any).getRealMapSize?.();
+        const width = Number(size?.width ?? size?.x);
+        const height = Number(size?.height ?? size?.y);
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+            return null;
+        }
+        const x = game.generateRandomInt(0, Math.max(0, Math.floor(width) - 1));
+        const y = game.generateRandomInt(0, Math.max(0, Math.floor(height) - 1));
+        return game.mapApi.getTile(x, y) ? new Vector2(x, y) : null;
     }
 
     /**
@@ -447,7 +1040,7 @@ export class SuperweaponOfficer {
      * (land/water) cannot reject an empty centroid here, so the activation
      * path remains the final authority for those masks.
      */
-    private matchesAresAITarget(unit: UnitData, requiredTarget: string): boolean {
+    private matchesAresAITarget(game: GameApi, unit: UnitData, requiredTarget: string): boolean {
         const targets = new Set(requiredTarget
             .split(",")
             .map((token) => token.trim().toLocaleLowerCase("en-US"))
@@ -456,22 +1049,31 @@ export class SuperweaponOfficer {
             return true;
         }
 
-        const typeTargets = ["infantry", "units", "buildings"].filter((target) => targets.has(target));
-        if (typeTargets.length > 0) {
-            const unitType = unit.type as any;
-            const matchesType = (targets.has("buildings") && unitType === ObjectType.Building) ||
-                (targets.has("infantry") && unitType === ObjectType.Infantry) ||
-                (targets.has("units") && (unitType === ObjectType.Vehicle || unitType === ObjectType.Aircraft));
-            if (!matchesType) return false;
+        const tile = game.mapApi.getTile(unit.tile.rx, unit.tile.ry);
+        const zone = tile && typeof (game.mapApi as any).getTileZone === "function"
+            ? (game.mapApi as any).getTileZone(tile)
+            : unit.zone;
+        if (targets.has("water") && zone !== ZoneType.Water) {
+            return false;
+        }
+        if (targets.has("land") && zone !== undefined && zone !== ZoneType.Ground) {
+            return false;
         }
 
-        if (targets.has("water") && unit.zone !== undefined && unit.zone !== ZoneType.Water) {
+        const typeTargets = ["infantry", "units", "buildings"].filter((target) => targets.has(target));
+        // An occupied candidate can never satisfy an empty-only AI mask. A
+        // future cell sampler can handle empty-cell targeting directly.
+        if (targets.has("empty") && typeTargets.length === 0) {
             return false;
         }
-        if (targets.has("land") && unit.zone === ZoneType.Water) {
-            return false;
+        if (!typeTargets.length) {
+            return true;
         }
-        return true;
+
+        const unitType = unit.type as any;
+        return (targets.has("buildings") && unitType === ObjectType.Building) ||
+            (targets.has("infantry") && unitType === ObjectType.Infantry) ||
+            (targets.has("units") && (unitType === ObjectType.Vehicle || unitType === ObjectType.Aircraft));
     }
 
     /**
@@ -483,7 +1085,8 @@ export class SuperweaponOfficer {
      */
     private watchEnemyLaunches(
         context: SupabotContext,
-        allSw: { playerName: string; index?: number; type: any; status: any }[],
+        allSw: { playerName: string; index?: number; type: any; status: any; ares?: any; name?: string; typeId?: string }[],
+        missionController: MissionController,
         logger: DebugLogger,
     ): void {
         const { game, player } = context;
@@ -521,7 +1124,12 @@ export class SuperweaponOfficer {
         if (!shield) {
             return;
         }
-        const probability = FORCE_SHIELD_PROBABILITY[this.config.difficultyId] ?? 50;
+        // Antares' AIAlwaysUsesShield removes the dice roll: the AI raises its force
+        // shield on every detected enemy superweapon launch.
+        const alwaysUsesShield = shouldAiAlwaysUseShield(game);
+        const probability = alwaysUsesShield
+            ? 100
+            : (FORCE_SHIELD_PROBABILITY[this.config.difficultyId] ?? 50);
         if (game.generateRandomInt(0, 99) >= probability) {
             logger(`Enemy superweapon launch detected — force shield held (roll failed).`);
             return;
@@ -530,9 +1138,22 @@ export class SuperweaponOfficer {
         if (!cluster) {
             return;
         }
-        logger(`Enemy superweapon launch detected — raising force shield at (${cluster.x},${cluster.y})!`);
-        player.actions.activateSuperWeapon(SuperWeaponType.ForceShield, { rx: cluster.x, ry: cluster.y });
-        this.readySince.delete(SuperWeaponType.ForceShield);
+        let target = { x: cluster.x, y: cluster.y };
+        if (shield.ares) {
+            const plannerTarget = planAresSuperWeaponTarget(this.createAresPlannerInput(
+                context,
+                missionController,
+                game.getPlayerData(player.name),
+                shield.ares,
+                shield,
+                [target],
+            ));
+            if (!plannerTarget) return;
+            target = plannerTarget;
+        }
+        logger(`Enemy superweapon launch detected — raising force shield at (${target.x},${target.y})!`);
+        player.actions.activateSuperWeapon(superWeaponIndex(shield), { rx: target.x, ry: target.y });
+        this.readySince.delete(superWeaponIndex(shield));
     }
 
     /** Our densest building cluster by value (what the enemy would nuke). */
@@ -578,6 +1199,7 @@ export class SuperweaponOfficer {
         extraFilter?: (unit: UnitData) => boolean,
         clusterFilter?: (cluster: Cluster) => boolean,
         requiredHouse?: string,
+        scoring: ClusterScoring = "ion",
     ): Cluster | null {
         const enemyIds = this.getAresHouseUnitIds(game, playerName, requiredHouse);
         const buckets = new Map<number, Cluster>();
@@ -605,18 +1227,35 @@ export class SuperweaponOfficer {
             const isBuilding = (unit.type as any) === ObjectType.Building;
             // Retail category table dominates for structures; mobile blobs
             // still count by cost so an army with no visible base is a target.
-            const categoryWeight = retailCategoryWeight(rules, isBuilding, this.config.difficultyId);
-            const value = infantryOnly
-                ? 100
-                : isBuilding
-                  ? (rules.cost ?? unit.maxHitPoints) * (categoryWeight / 50)
-                  : (rules.cost ?? unit.maxHitPoints);
+            const special = isBuilding && scoring === "ion" && !infantryOnly
+                ? game.getNpatchSpecialBuildingWeight?.(unit.name, this.config.difficultyId)
+                : undefined;
+            const categoryWeight = special ?? retailCategoryWeight(rules, isBuilding, this.config.difficultyId);
+            const value = scoring === "threat"
+                ? (unit.isCloaked
+                    ? game.generateRandomInt(0, 100)
+                    : Number(rules.threatPosed ?? rules.threat ?? rules.cost ?? unit.maxHitPoints))
+                : infantryOnly
+                  ? 100
+                  : isBuilding
+                    ? (rules.cost ?? unit.maxHitPoints) * (categoryWeight / 50)
+                    : (rules.cost ?? unit.maxHitPoints);
             bucket.score += value;
             bucket.x += unit.tile.rx;
             bucket.y += unit.tile.ry;
             bucket.count++;
             if (isInfantry) {
                 bucket.infantry++;
+            }
+            // A special-weighted candidate must compete with the incumbent's
+            // actual weighted score, not its raw purchase cost. Preserve the
+            // officer's legacy ordering when neither candidate has an override.
+            const incumbent = bucket.target && (special !== undefined || bucket.targetUsesSpecialWeight
+                ? bucket.targetValue! : this.clusterTargetScore(bucket.target, scoring));
+            if (!bucket.target || value > incumbent!) {
+                bucket.target = unit;
+                bucket.targetValue = value;
+                bucket.targetUsesSpecialWeight = special !== undefined;
             }
         }
         let best: Cluster | null = null;
@@ -629,8 +1268,11 @@ export class SuperweaponOfficer {
             }
             const candidate = {
                 ...bucket,
-                x: Math.round(bucket.x / bucket.count),
-                y: Math.round(bucket.y / bucket.count),
+                // Keep the candidate on a real eligible object. This lets
+                // range checks and AIRequiresTarget evaluate the same cell
+                // that will be sent to the activation action.
+                x: bucket.target?.tile.rx ?? Math.round(bucket.x / bucket.count),
+                y: bucket.target?.tile.ry ?? Math.round(bucket.y / bucket.count),
             };
             if (clusterFilter && !clusterFilter(candidate)) {
                 continue;
@@ -644,14 +1286,26 @@ export class SuperweaponOfficer {
         }
         return {
             ...best,
-            x: best.x,
-            y: best.y,
+            x: best.target?.tile.rx ?? best.x,
+            y: best.target?.tile.ry ?? best.y,
         };
+    }
+
+    private clusterTargetScore(unit: UnitData, scoring: ClusterScoring): number {
+        if (scoring === "threat") {
+            return Number(unit.rules.threatPosed ?? unit.rules.threat ?? unit.rules.cost ?? unit.maxHitPoints);
+        }
+        return Number(unit.rules.cost ?? unit.maxHitPoints);
     }
 
     /** Maps Ares' AI-required house relation onto the standalone bot API. */
     private getAresHouseUnitIds(game: GameApi, playerName: string, rawHouse?: string): any[] {
-        const house = normalizeAresSuperWeaponAIHouse(rawHouse);
+        const house = rawHouse === undefined
+            ? "enemies"
+            : normalizeAresSuperWeaponAIHouse(rawHouse);
+        if (house === "none" || house === "unknown") {
+            return [];
+        }
         const relations = house === "owner"
             ? ["self"]
             : house === "allies" || house === "team"
@@ -838,7 +1492,11 @@ export class SuperweaponOfficer {
     private findChronoCandidate(
         game: GameApi,
         missionController: MissionController,
+        superWeapon?: any,
     ): { source: Vector2; destination: Vector2 } | null {
+        // The Chronosphere's own authored target mask, when Ares content
+        // supplies one. Undefined means "use the documented default".
+        const aresChronosphere = aresChronosphereRulesFromSuperweapon(superWeapon?.ares);
         for (const mission of missionController.getMissions()) {
             if (!(mission instanceof AttackMission) || mission.getState() !== AttackMissionState.Attacking) {
                 continue;
@@ -851,12 +1509,28 @@ export class SuperweaponOfficer {
             const units = mission.getUnitIds().map((id) => game.getUnitData(id)).filter((u): u is UnitData => !!u);
             const vehicles = units.filter((u) => (u.type as any) === ObjectType.Vehicle).length;
             // Majority-vehicle squads only: chrono kills organic passengers.
-            if (vehicles >= 4 && vehicles * 2 >= units.length && center.distanceTo(target) > 20) {
-                return {
-                    source: new Vector2(Math.round(center.x), Math.round(center.y)),
-                    destination: target,
-                };
+            if (!(vehicles >= 4 && vehicles * 2 >= units.length && center.distanceTo(target) > 20)) {
+                continue;
             }
+            // Ares content can further restrict which of our own units may be
+            // chronoshifted. Evaluate the squad against the authored rules and
+            // skip the push entirely when any member is ineligible: a
+            // chronoshift moves the squad as one unit, so a single ineligible
+            // member would be left behind.
+            const evaluation = evaluateAresChronoshiftSquad(
+                units.map((unit) => ({
+                    chronoshift: (unit.rules as any)?.aresChronoshift ?? null,
+                    category: chronoCategoryOf(unit),
+                })),
+                aresChronosphere,
+            );
+            if (!evaluation.eligible) {
+                continue;
+            }
+            return {
+                source: new Vector2(Math.round(center.x), Math.round(center.y)),
+                destination: target,
+            };
         }
         return null;
     }

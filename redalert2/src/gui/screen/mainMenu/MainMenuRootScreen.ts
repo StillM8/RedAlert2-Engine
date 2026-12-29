@@ -77,7 +77,7 @@ export class MainMenuRootScreen extends RootScreen {
     private async getRules(): Promise<any> {
         if (!this.rules) {
             const { Rules } = await import('../../../game/rules/Rules.js');
-            this.rules = new Rules(Engine.getRules());
+            this.rules = new Rules(Engine.getRules(), undefined, Engine.getMultiEngineerPolicy());
         }
         return this.rules;
     }
@@ -202,7 +202,7 @@ export class MainMenuRootScreen extends RootScreen {
             screen = new screenClass(this.strings, this.jsxRenderer, mapFileLoader, errorHandler, this.messageBoxApi, this.localPrefs, mapList, gameModes, mapDir, fsAccessLib, sentry);
         }
         else if (screenType === MainMenuScreenType.Score) {
-            screen = new screenClass(this.strings, this.jsxRenderer, (this as any).wolService);
+            screen = new screenClass(this.strings, this.jsxRenderer, (this as any).wolService, this.music, this.rootController);
         }
         else if (screenType === MainMenuScreenType.LoadGame) {
             const { ErrorHandler } = await import('../../../ErrorHandler.js');
@@ -241,6 +241,9 @@ export class MainMenuRootScreen extends RootScreen {
                 undefined,
             );
         }
+        else if (screenType === MainMenuScreenType.CnCNet) {
+            screen = new screenClass(this.strings, this.jsxRenderer);
+        }
         else if (screenType === MainMenuScreenType.ReplaySelection) {
             const { ErrorHandler } = await import('../../../ErrorHandler.js');
             const { Engine } = await import('../../../engine/Engine.js');
@@ -248,7 +251,7 @@ export class MainMenuRootScreen extends RootScreen {
             const rules = await this.getRules();
             const replayManager = (this as any).replayManager;
             const engineVersion = this.appVersion;
-            const engineModHash = Engine.getActiveMod?.() ?? '';
+            const engineModHash = Engine.getContentIdentity();
             screen = new screenClass(engineVersion, engineModHash, undefined, undefined, this.rootController, this.strings, this.jsxRenderer, errorHandler, this.messageBoxApi, replayManager, undefined, rules);
         }
         else if (screenType === MainMenuScreenType.LanSetup) {
@@ -277,6 +280,9 @@ export class MainMenuRootScreen extends RootScreen {
         }
         else if (screenType === MainMenuScreenType.Home) {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, true, false, this.fullScreen);
+        }
+        else if (screenType === MainMenuScreenType.CampaignSelection) {
+            screen = new screenClass(this.strings, this.jsxRenderer, this.rootController, this.sound);
         }
         else {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false);

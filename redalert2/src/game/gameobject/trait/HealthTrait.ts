@@ -1,5 +1,5 @@
 import { clamp } from '@/util/math';
-import { NotifyDamage } from './interface/NotifyDamage';
+import { NotifyDamage, type DamageNotificationPolicy } from './interface/NotifyDamage';
 import { NotifyHealthChange } from './interface/NotifyHealthChange';
 import { InflictDamageEvent } from '@/game/event/InflictDamageEvent';
 import { NotifyHeal } from './interface/NotifyHeal';
@@ -7,6 +7,7 @@ import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
 import { NotifyTick } from './interface/NotifyTick';
 import { HealthChangeEvent } from '@/game/event/HealthChangeEvent';
 import { GameObject } from '@/game/gameobject/GameObject';
+import { isLaserFenceDamageInvariant } from '@/extensions/ares/AresLaserFences';
 import { World } from '@/game/World';
 export class HealthTrait {
     private maxHitPoints: number;
@@ -30,12 +31,12 @@ export class HealthTrait {
                 ? HealthLevel.Yellow
                 : HealthLevel.Red;
     }
-    constructor(maxHitPoints: number, gameObject: GameObject, conditionYellow: number, conditionRed: number) {
+    constructor(maxHitPoints: number, gameObject: GameObject, conditionYellow: number, conditionRed: number, initialHitPoints: number = maxHitPoints) {
         this.maxHitPoints = maxHitPoints;
         this.gameObject = gameObject;
         this.conditionYellow = conditionYellow;
         this.conditionRed = conditionRed;
-        this.setHitPoints(maxHitPoints);
+        this.setHitPoints(initialHitPoints);
         this.projectedHitPoints = this.hitPoints;
     }
     setHitPoints(value: number): void {
@@ -48,10 +49,18 @@ export class HealthTrait {
     getHitPoints(): number {
         return this.hitPoints;
     }
+    /**
+     * Maximum hit points of this object. Ares' self-healing cap is a
+     * fraction of the unit's strength, so the cap needs the maximum.
+     */
+    getMaxHitPoints(): number {
+        return this.maxHitPoints;
+    }
     getProjectedHitPoints(): number {
         return this.projectedHitPoints;
     }
-    inflictDamage(amount: number, source: GameObject, world: World): void {
+    inflictDamage(amount: number, source: GameObject, world: World, policy?:DamageNotificationPolicy): void {
+        if (amount > 0 && isLaserFenceDamageInvariant(this.gameObject)) return;
         const oldHitPoints = this.hitPoints;
         const oldHealth = this.health;
         this.applyHitPoints(oldHitPoints - amount, world);
@@ -59,12 +68,13 @@ export class HealthTrait {
             this.gameObject.traits
                 .filter(NotifyDamage)
                 .forEach((trait) => {
-                trait[NotifyDamage.onDamage](this.gameObject, world, amount, source);
+                if (policy) trait[NotifyDamage.onDamage](this.gameObject, world, amount, source, policy);
+                    else trait[NotifyDamage.onDamage](this.gameObject, world, amount, source);
             });
             world.events.dispatch(new InflictDamageEvent(this.gameObject, source, amount, this.health, oldHealth));
         }
     }
-    healBy(amount: number, source: GameObject, world: World): void {
+    healBy(amount: number, source: GameObject, world: World, options?:{skipParasiteRemoval?:boolean}): void {
         if (amount < 0) {
             throw new Error("Can't heal by negative value " + amount);
         }
@@ -76,7 +86,7 @@ export class HealthTrait {
             this.gameObject.traits
                 .filter(NotifyHeal)
                 .forEach((trait) => {
-                trait[NotifyHeal.onHeal]?.(this.gameObject, world, healedAmount, source);
+                trait[NotifyHeal.onHeal]?.(this.gameObject, world, healedAmount, source, options);
             });
         }
     }
@@ -120,6 +130,21 @@ export class HealthTrait {
         if (world.currentTick % 4 === 0) {
             this.projectedHitPoints = Math.min(this.projectedHitPoints + 1, this.hitPoints);
         }
+    }
+    captureState(): { version: 1; hitPoints: number; projectedHitPoints: number } {
+        return {
+            version: 1,
+            hitPoints: this.hitPoints,
+            projectedHitPoints: this.projectedHitPoints,
+        };
+    }
+    restoreState(state: unknown): void {
+        if (!state || typeof state !== "object" || (state as any).version !== 1 ||
+            !Number.isSafeInteger((state as any).hitPoints) || !Number.isSafeInteger((state as any).projectedHitPoints)) {
+            throw new Error("Invalid health state");
+        }
+        this.setHitPoints((state as any).hitPoints);
+        this.projectedHitPoints = (state as any).projectedHitPoints;
     }
     getHash(): number {
         return this.hitPoints;

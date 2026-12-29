@@ -1,6 +1,9 @@
+import {allowsNpatchControllerBoarding} from "@/extensions/npatch/ControllerBoarding";
+import {isNpatchTrappedTransport} from "@/extensions/npatch/TrappedTransport";
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
+import { resolveAresCursorPointerTypeOr } from "@/extensions/ares/AresCursors";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { OrderFeedbackType } from "./OrderFeedbackType";
 import { EnterTransportTask } from "@/game/gameobject/task/EnterTransportTask";
@@ -21,17 +24,28 @@ export class EnterTransportOrder extends Order {
         if (isMini) {
             return this.isAllowed() ? PointerType.OccupyMini : PointerType.NoActionMini;
         }
-        return this.isAllowed() ? PointerType.Occupy : PointerType.NoOccupy;
+        // Ares' Cursor.Enter / Cursor.NoEnter are the cursor of the object
+        // the mouse hovers over, so they come from the TARGET type here.
+        // Without them the vanilla enter cursors are used.
+        const cursor = this.target?.obj?.rules?.aresAntaresType?.cursor;
+        const enterType = resolveAresCursorPointerTypeOr(cursor?.enter, PointerType.Occupy);
+        const noEnterType = resolveAresCursorPointerTypeOr(cursor?.noEnter, PointerType.NoOccupy);
+        return this.isAllowed() ? enterType : noEnterType;
     }
     isValid(): boolean {
         return !(!this.target.obj?.isVehicle() ||
             !this.target.obj.transportTrait ||
+            !this.target.obj.transportTrait.allowsManualEntry?.() ||
             this.target.obj.isDestroyed ||
             this.target.obj === this.sourceObject ||
             !this.game.areFriendly(this.target.obj, this.sourceObject) ||
             (!this.sourceObject.isVehicle() && !this.sourceObject.isInfantry()));
     }
+    rejectsNpatchTrappedTransport(): boolean {
+        return isNpatchTrappedTransport(this.game.rules?.npatchEdition, this.target?.obj);
+    }
     isAllowed(): boolean {
+        if (this.rejectsNpatchTrappedTransport()) return false;
         const target = this.target.obj;
         const source = this.sourceObject;
         // A unit stacked on a different layer than the transport (e.g. on a bridge
@@ -41,22 +55,26 @@ export class EnterTransportOrder extends Order {
             !!source.onBridge !== !!target.onBridge) {
             return false;
         }
-        return (source.zone !== ZoneType.Air &&
+        return (target.transportTrait.allowsManualEntry?.() !== false &&
+            source.zone !== ZoneType.Air &&
             target.zone !== ZoneType.Air &&
             target.transportTrait.unitFitsInside(source) &&
             target.moveTrait.moveState === MoveState.Idle &&
             !target.warpedOutTrait.isActive() &&
             !source.mindControllableTrait?.isActive() &&
-            !source.mindControllerTrait?.isActive());
+            (!source.mindControllerTrait?.isActive() ||
+                allowsNpatchControllerBoarding(this.game.rules?.npatchEdition, source, target)));
     }
     process(): (EnterTransportTask | CallbackTask)[] {
+        if (this.rejectsNpatchTrappedTransport()) return [];
         const source = this.sourceObject;
         const target = this.target.obj;
         if (this.game.map.terrain.getPassableSpeed(target.tile, source.rules.speedType, source.isInfantry(), source.onBridge)) {
-            return [new EnterTransportTask(this.game, target)];
+            return [EnterTransportTask.forPlayerOrder(this.game, target)];
         }
         return [
             new CallbackTask(() => {
+                if (isNpatchTrappedTransport(this.game.rules?.npatchEdition,target)) return;
                 target.unitOrderTrait.addTask(new MoveTask(this.game, source.tile, source.onBridge));
                 target.unitOrderTrait.addTask(new CallbackTask(() => {
                     if (this.game.map.terrain.getPassableSpeed(target.tile, source.rules.speedType, source.isInfantry(), source.onBridge)) {

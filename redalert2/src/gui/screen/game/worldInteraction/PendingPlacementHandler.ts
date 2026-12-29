@@ -16,7 +16,7 @@ export class PendingPlacementHandler {
             const gridModel = this.gridModels.get(placement);
             if (gridModel) {
                 gridModel.tiles = this.constructionWorker.getPlacementPreview(placement.rules.name, placement.tile, {
-                    normalizedTile: true,
+                    normalizedTile: true, paidPlacement: true,
                 });
             }
         }
@@ -29,7 +29,7 @@ export class PendingPlacementHandler {
         this.renderer.onFrame.subscribe(this.onFrame);
         this.disposables.add(() => this.renderer.onFrame.unsubscribe(this.onFrame));
         this.disposables.add(this.game.events.subscribe(EventType.BuildingPlace, (event: any) => {
-            this.removePendingPlacement(event.target.tile);
+            this.removePendingPlacement(event.placementTile ?? event.target.tile);
         }), this.game.events.subscribe(EventType.BuildingFailedPlace, (event: any) => {
             this.removePendingPlacement(event.tile);
         }));
@@ -45,7 +45,7 @@ export class PendingPlacementHandler {
     private addGrid(placement: any): void {
         const gridModel = {
             tiles: this.constructionWorker.getPlacementPreview(placement.rules.name, placement.tile, {
-                normalizedTile: true,
+                normalizedTile: true, paidPlacement: true,
             }),
             visible: true,
             rangeIndicator: undefined,

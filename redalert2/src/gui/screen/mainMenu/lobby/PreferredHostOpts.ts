@@ -4,10 +4,10 @@ export class PreferredHostOpts {
     credits: number = 10000;
     unitCount: number = 10;
     shortGame: boolean = true;
-    superWeapons: boolean = false;
+    superWeapons: boolean = true;
     buildOffAlly: boolean = true;
     mcvRepacks: boolean = true;
-    cratesAppear: boolean = false;
+    cratesAppear: boolean = true;
     hostTeams: boolean = false;
     destroyableBridges: boolean = true;
     multiEngineer: boolean = false;
@@ -50,7 +50,8 @@ export class PreferredHostOpts {
         return this;
     }
     applyMpDialogSettings(mpDialogSettings: any): this {
-        this.gameSpeed = mpDialogSettings.gameSpeed !== undefined ? 6 - mpDialogSettings.gameSpeed : this.gameSpeed;
+        // MpDialogSettings normalizes original INI speeds to the UI's scale.
+        this.gameSpeed = mpDialogSettings.gameSpeed ?? this.gameSpeed;
         this.credits = mpDialogSettings.money ?? this.credits;
         this.unitCount = mpDialogSettings.unitCount ?? this.unitCount;
         this.shortGame = mpDialogSettings.shortGame ?? this.shortGame;

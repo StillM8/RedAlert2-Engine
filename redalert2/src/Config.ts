@@ -79,6 +79,18 @@ export class Config {
         const url = this.generalData.getString("gameResArchiveUrl");
         return url === "" ? undefined : url;
     }
+    /**
+     * The address a game installation is served from.
+     *
+     * A browser cannot store a full Red Alert 2 or Yuri's Revenge
+     * installation locally, so the archives can be read from a host instead.
+     * The files are fetched as they are needed and are never written to the
+     * browser's storage.
+     */
+    get gameResHttpBaseUrl(): string | undefined {
+        const url = this.generalData.getString("gameResHttpBaseUrl");
+        return url === "" ? undefined : url;
+    }
     get mapsBaseUrl(): string | undefined {
         const url = this.generalData.getString("mapsBaseUrl");
         return url === "" ? undefined : url;

@@ -1,3 +1,4 @@
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { RadarRules } from './general/RadarRules';
 import { RepairRules } from './general/RepairRules';
 import { VeteranRules } from './general/VeteranRules';
@@ -13,6 +14,17 @@ import { normalizePrerequisiteId } from '@/extensions/ares/AresPrerequisites';
 import { clamp } from '@/util/math';
 import type { AresSideRegistry } from '@/extensions/ares/AresSides';
 import { parseAresBountyGeneralRules } from '@/extensions/ares/AresBounty';
+import { parseAresSecretLabRules } from '@/extensions/ares/AresSecretLabs';
+import { parseAresSecretLabPlanDefaults, type AresSecretLabPlanRef } from "@/extensions/ares/AresSecretLabProduction";
+import { parseAresWallTower } from '@/extensions/ares/AresLaserFences';
+import {
+    hasAresGeneralFields,
+    parseAresGeneralRules,
+    type AresGeneralRules,
+} from '@/extensions/ares/AresGeneralRules';
+import { parseAresAIGeneralRules, type AresAIGeneralRules } from '@/extensions/ares/AresAIGeneralRules';
+import { parseAresDegradeGeneralRules, type AresDegradeGeneralRules } from '@/extensions/ares/AresDegrade';
+import { readEngineerCaptureRules, type MultiEngineerPolicy } from "./MultiEngineerPolicy";
 export enum PrereqCategory {
     Power = 0,
     Factory = 1,
@@ -48,6 +60,24 @@ const prereqCategoryMap = new Map<PrereqCategory, string>([
 export class GeneralRules {
     /** Ares global bounty enablers; empty means bounty is always enabled. */
     public bountyEnablers: string[] = [];
+    /**
+     * Antares `[General]` AI behaviour flags. Undefined when the content
+     * authors none of them, so the built-in AI keeps its own behaviour.
+     */
+    public aresAI?: AresAIGeneralRules;
+    /** Historical engine-only global payout, never inferred as a native lab plan. */
+    public secretLabRules: any;
+    public legacySecretLabPayouts: boolean = false;
+    public secretLabPlanDefaults: AresSecretLabPlanRef[] = [];
+    /**
+     * Antares 3.0p1 `[General]` extension rules (self-heal grants and
+     * rates, special-unit reveal, civilian-vehicle behaviour and the
+     * global veterancy ratio). Absent when the section authors none of
+     * those keys, so a vanilla ruleset is unaffected.
+     */
+    public aresGeneral?: AresGeneralRules;
+    /** Antares degradation switches from `[General]`. */
+    public degradeRules?: AresDegradeGeneralRules;
     public prereqCategories = new Map<PrereqCategory, string[]>();
     /**
      * Normalized prerequisite groups, including the six vanilla groups and
@@ -65,6 +95,15 @@ export class GeneralRules {
     public cloakDelay!: number;
     public infantryBlinkDisguiseTime!: number;
     public baseUnit!: string[];
+    /**
+     * Antares `[General] BuildConst`: the construction-yard types a country
+     * may start with instead of a base unit. Empty when the content authors
+     * none of them.
+     */
+    public buildConst!: string[];
+    public startInMultiplayerUnitCost?: number;
+    public animToInfantry!: string[];
+    public wallTower?: string;
     public buildSpeed!: number;
     public buildupTime!: number;
     public wallBuildSpeedCoefficient!: number;
@@ -83,6 +122,21 @@ export class GeneralRules {
     public chronoMinimumDelay!: number;
     public chronoRangeMinimum!: number;
     public chronoTrigger!: boolean;
+    /** Ares global rule controlling whether infantry may crush non-infantry during Chronoshift. */
+    public chronoInfantryCrush!: boolean;
+    public dominatorCaptureRange: number = 1;
+    public dominatorDamage: number = 1000;
+    public dominatorWarhead: string = "DominatorWH";
+    public dominatorFirstAnim: string = "PDFXCLD";
+    public dominatorSecondAnim: string = "PDFXLOC";
+    public dominatorFireAtPercentage: number = 20;
+    /** Whether non-allied viewers may see a building repair wrench (Ares 0.8). */
+    public enemyWrench: boolean = true;
+    public forceShieldRadius: number = 4;
+    public forceShieldDuration: number = 500;
+    public forceShieldBlackoutDuration: number = 1000;
+    public forceShieldPlayFadeSoundTime: number = 0;
+    public forceShieldInvokeAnim: string = "FORCSHLD";
     public bridgeVoxelMax!: number;
     public cliffBackImpassability!: number;
     public closeEnough!: number;
@@ -99,6 +153,22 @@ export class GeneralRules {
     public revealTriggerRadius!: number;
     public padAircraft!: string[];
     public parachuteMaxFallRate!: number;
+    public noParachuteMaxFallRate!: number;
+    /**
+     * Retail `[General] SmallVisceroid`: the infantry a unit turns into when
+     * it is killed by tiberium (the Ares `TiberiumTransmogrify` behaviour).
+     */
+    public smallVisceroid!: string;
+    /**
+     * Retail `[General] LargeVisceroid`: the unit two small visceroids
+     * combine into.
+     */
+    public largeVisceroid!: string;
+    /**
+     * Retail `[General] TiberiumTransmogrify`: the percentage chance that a
+     * unit killed by tiberium turns into the small visceroid.
+     */
+    public tiberiumTransmogrify!: number;
     public dropPodWeapon!: string;
     /** Ares global fallback list for Type=DropPod superweapons. */
     public dropPodTypes!: string[];
@@ -108,6 +178,8 @@ export class GeneralRules {
     public dropPodMaximum!: number;
     /** Ares DropPod trailer animation; presentation support is separate. */
     public dropPodTrailer!: string;
+    /** Retail/Ares Tunnel locomotor speed multiplier while underground. */
+    public tunnelSpeed!: number;
     /** Ares Hunter Seeker global launch/flight fallbacks. */
     public hunterSeekerDetonateProximity!: number;
     public hunterSeekerDescendProximity!: number;
@@ -118,12 +190,38 @@ export class GeneralRules {
     public hunterSeekerBuildings!: string[];
     public refundPercent!: number;
     public returnStructures!: boolean;
+    /** #169 B56 supplies a default on defeat, not an override of authored Ares policy. */
+    public npatchReturnTechOnDefeat = false;
     public unitsUnsellable!: boolean;
     /** Ares default visibility for veterancy insignia on enemy units. */
     public enemyInsignia!: boolean;
     public purifierBonus!: number;
+    /**
+     * How much tiberium a single Silo converts per tick.
+     *
+     * Antares `Refinery.UseStorage=yes` sends harvested tiberium to the
+     * house's storage, and a Silo converts it into credits over time.
+     */
+    public siloConversionRate!: number;
+    /**
+     * Antares `Message.SilosNeeded`: the message printed when a house has
+     * tiberium in storage but no Silo to convert it. Undefined when the
+     * content authors none of it.
+     */
+    public messageSilosNeeded?: string;
     public maximumCheerRate!: number;
     public spyMoneyStealPercent!: number;
+    /**
+     * The voice an aircraft plays when it calls in an air strike.
+     *
+     * A type may name its own voice; this is the fallback.
+     */
+    public airstrikeAttackVoice?: string;
+    /**
+     * The voice an aircraft plays when the strike it called in is called
+     * off.
+     */
+    public airstrikeAbortSound?: string;
     public spyPowerBlackout!: number;
     public shipSinkingWeight!: number;
     public treeStrength!: number;
@@ -137,13 +235,49 @@ export class GeneralRules {
     public repair!: RepairRules;
     public threat!: ThreatRules;
     public v3Rocket!: V3RocketRules;
+    /**
+     * The global EMP sparkle animation.
+     *
+     * Antares plays a sparkle over a unit while it is under the effects of
+     * an EMP. A type may name its own animation; this is the fallback.
+     */
+    public empulseSparkles?: string;
     public veteran!: VeteranRules;
-    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader): void {
+    /** F04 flags are read only for the pinned Extended edition. Native
+     * simultaneous duplicate jobs are not modeled by our one-queue-per-kind
+     * production system; the former flag must not remove a speed bonus. */
+    public npatchDisableAIParallelProduction = false;
+    public npatchEnableAIBuildLimitation = false;
+    public readIni(ini: IniReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader,
+        engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none"): void {
+        this.npatchDisableAIParallelProduction = npatchEdition === "extended-169" && ini.getBool("DisableAIParallelProduction", false);
+        this.npatchEnableAIBuildLimitation = npatchEdition === "extended-169" && ini.getBool("EnableAIBuildLimitation", false);
         this.bountyEnablers = parseAresBountyGeneralRules(ini).enablers;
+        this.secretLabRules = parseAresSecretLabRules(ini);
+        this.legacySecretLabPayouts = ini.getBool("LegacySecretLab.Payouts",false);
+        this.secretLabPlanDefaults = parseAresSecretLabPlanDefaults(ini);
+        // Ares `[General]` extension keys (self-heal defaults, special-unit
+        // revelation, civilian vehicle behaviour, global veterancy ratio).
+        // Undefined when the section authors none of them, so a vanilla
+        // ruleset carries no Ares payload at all.
+        this.aresGeneral = hasAresGeneralFields(ini as any)
+            ? parseAresGeneralRules(ini as any)
+            : undefined;
+        // Antares `[General]` AI behaviour flags. Undefined when the section
+        // authors none of them, so vanilla Red Alert 2 and Yuri's Revenge
+        // keep exactly the AI behaviour they have today.
+        this.aresAI = parseAresAIGeneralRules(ini as any);
+        this.degradeRules = parseAresDegradeGeneralRules(ini as any);
         this.aircraftFogReveal = ini.getNumber('AircraftFogReveal');
         this.alliedDisguise = ini.getString('AlliedDisguise');
         this.thirdDisguise = ini.getString('ThirdDisguise');
         this.baseUnit = ini.getArray('BaseUnit');
+        this.buildConst = ini.getArray('BuildConst');
+        const startCost = ini.getNumber('StartInMultiplayerUnitCost', Number.NaN);
+        this.startInMultiplayerUnitCost = Number.isFinite(startCost) && startCost >= 0
+            ? Math.trunc(startCost) : undefined;
+        this.wallTower = parseAresWallTower(ini.getString('WallTower'));
+        this.animToInfantry = ini.getArray('AnimToInfantry');
         this.bridgeVoxelMax = ini.getNumber('BridgeVoxelMax');
         this.buildSpeed = ini.getFixed('BuildSpeed');
         this.buildupTime = ini.getNumber('BuildupTime');
@@ -153,6 +287,19 @@ export class GeneralRules {
         this.chronoMinimumDelay = ini.getNumber('ChronoMinimumDelay');
         this.chronoRangeMinimum = ini.getNumber('ChronoRangeMinimum');
         this.chronoTrigger = ini.getBool('ChronoTrigger', true);
+        this.chronoInfantryCrush = ini.getBool('ChronoInfantryCrush', true);
+        this.dominatorCaptureRange = ini.getNumber('DominatorCaptureRange', 1);
+        this.dominatorDamage = ini.getNumber('DominatorDamage', 1000);
+        this.dominatorWarhead = ini.getString('DominatorWarhead') || 'DominatorWH';
+        this.dominatorFirstAnim = ini.getString('DominatorFirstAnim') || 'PDFXCLD';
+        this.dominatorSecondAnim = ini.getString('DominatorSecondAnim') || 'PDFXLOC';
+        this.dominatorFireAtPercentage = ini.getNumber('DominatorFireAtPercentage', 20);
+        this.enemyWrench = ini.getBool('EnemyWrench', true);
+        this.forceShieldRadius = ini.getNumber('ForceShieldRadius', 4);
+        this.forceShieldDuration = ini.getNumber('ForceShieldDuration', 500);
+        this.forceShieldBlackoutDuration = ini.getNumber('ForceShieldBlackoutDuration', 1000);
+        this.forceShieldPlayFadeSoundTime = ini.getNumber('ForceShieldPlayFadeSoundTime', 0);
+        this.forceShieldInvokeAnim = ini.getString('ForceShieldInvokeAnim') || 'FORCSHLD';
         this.cliffBackImpassability = ini.getNumber('CliffBackImpassability', 2);
         this.cloakDelay = ini.getNumber('CloakDelay');
         this.closeEnough = ini.getNumber('CloseEnough');
@@ -164,15 +311,14 @@ export class GeneralRules {
         this.dropPodMinimum = Math.max(0, Math.floor(ini.getNumber('DropPodMinimum')));
         this.dropPodMaximum = Math.max(0, Math.floor(ini.getNumber('DropPodMaximum')));
         this.dropPodTrailer = ini.getString('DropPodTrailer');
+        this.tunnelSpeed = ini.getNumber('TunnelSpeed', 1);
         this.hunterSeekerDetonateProximity = ini.getNumber('HunterSeekerDetonateProximity');
         this.hunterSeekerDescendProximity = ini.getNumber('HunterSeekerDescendProximity');
         this.hunterSeekerAscentSpeed = ini.getNumber('HunterSeekerAscentSpeed');
         this.hunterSeekerDescentSpeed = ini.getNumber('HunterSeekerDescentSpeed');
         this.hunterSeekerEmergeSpeed = ini.getNumber('HunterSeekerEmergeSpeed');
         this.engineer = ini.getString('Engineer');
-        this.engineerCaptureLevel = ini.getFixed('EngineerCaptureLevel', 0.25);
-        this.engineerDamage = ini.getFixed('EngineerDamage', 0.437);
-        this.engineerAlwaysCaptureTech = ini.getBool('EngineerAlwaysCaptureTech', true);
+        Object.assign(this, readEngineerCaptureRules(ini, engineerPolicy));
         this.enemyInsignia = ini.getBool('EnemyInsignia', true);
         this.flightLevel = ini.getNumber('FlightLevel');
         this.guardAreaTargetingDelay = ini.getNumber('GuardAreaTargetingDelay');
@@ -193,13 +339,21 @@ export class GeneralRules {
         this.normalTargetingDelay = ini.getNumber('NormalTargetingDelay');
         this.padAircraft = ini.getArray('PadAircraft');
         this.parachuteMaxFallRate = ini.getNumber('ParachuteMaxFallRate');
+        this.noParachuteMaxFallRate = ini.getNumber('NoParachuteMaxFallRate');
+        this.smallVisceroid = ini.getString('SmallVisceroid');
+        this.largeVisceroid = ini.getString('LargeVisceroid');
+        this.tiberiumTransmogrify = ini.getNumber('TiberiumTransmogrify');
         this.paradrop = new ParadropRules().readIni(ini, sideRegistry, rootIni);
         this.prism = new PrismRules().readIni(ini);
         this.purifierBonus = ini.getNumber('PurifierBonus');
+        this.siloConversionRate = ini.getNumber('SiloConversionRate', 0);
+        const silosNeeded = (ini.getString('Message.SilosNeeded') ?? '').trim();
+        this.messageSilosNeeded = silosNeeded || undefined;
         this.radar = new RadarRules().readIni(ini);
         this.refundPercent = clamp(ini.getNumber('RefundPercent'), 0, 1);
         this.repair = new RepairRules().readIni(ini);
         this.returnStructures = ini.getBool('ReturnStructures');
+        this.npatchReturnTechOnDefeat = npatchEdition === "extended-169" && !ini.has("ReturnStructures");
         this.revealTriggerRadius = Math.min(10, ini.getNumber('RevealTriggerRadius'));
         this.shipSinkingWeight = ini.getNumber('ShipSinkingWeight');
         this.sovietDisguise = ini.getString('SovietDisguise');
@@ -209,6 +363,9 @@ export class GeneralRules {
         this.threat = new ThreatRules().readIni(ini);
         this.treeStrength = ini.getNumber('TreeStrength');
         this.unitsUnsellable = ini.getBool('UnitsUnsellable');
+        this.airstrikeAttackVoice = ini.getString('AirstrikeAttackVoice');
+        this.airstrikeAbortSound = ini.getString('AirstrikeAbortSound');
+        this.empulseSparkles = ini.getString('EMPulseSparkles');
         this.v3Rocket = new V3RocketRules().readIni(ini);
         this.veteran = new VeteranRules().readIni(ini);
         this.wallBuildSpeedCoefficient = ini.getFixed('WallBuildSpeedCoefficient');

@@ -1,0 +1,102 @@
+# January 1 desktop prototype: showcase qualification
+
+**Prototype, not a full game release or a stock-client replacement.** This is
+an engine-only browser package that runs against each player's own lawful,
+matching game installation. The evidence below distinguishes actual installed
+content from authored test content and from work that is still unqualified.
+
+The delivered rehearsal ZIP is a private tester, not a public download
+clearance. [Third-party notices](../THIRD-PARTY-NOTICES.md) document an
+unverified inherited client license grant and loose resource provenance that
+require review before redistribution. A technical showcase does not establish
+permission to rehost the package or unreviewed media.
+
+The delivered updated Deadline10 rehearsal package is source commit
+`e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
+`aa90ced52c8240f40785b13ac6f08779d5973fa8`. The real stock LAN movement
+retry ran local `68196b58`, the same production runtime with only later
+test/evidence changes. Its predecessor Deadline9 (`a952af9`, tree
+`176f2a3103665bc82b39eb5c2517f13930fc2850`) remains a separate verified
+package; the independent YR playtest ran its exact tree. Earlier named
+gates retain their original runtime identities; later documentation does
+not make an older run a new exact-build qualification.
+
+## What can be demonstrated honestly
+
+| Area | Observed result | Boundary |
+| --- | --- | --- |
+| Original RA2, human economy | **Actual installed content, partial core gate.** Ordinary MCV deployment, four paid buildings (power, barracks, refinery, war factory), real ore delivery and bank increase, paid infantry and tank delivery. | The first repair probe misattributed a real damage event; the corrected RA2 paid repair/outcome rerun is not established. [Core economy](RETAIL_CORE_ECONOMY.md#observed-owned-ra2-evidence-runtime-a150acf). |
+| Original Yuri's Revenge, human economy/combat | **Actual installed content, completed named core gate.** Normal lobby on a stock map, MCV deployment and four paid buildings, ore payout, paid infantry and tank, attributable weapon hit (yard HP 1000 → 961), paid repair (961 → 987), and five ordinary building sales leading to genuine local defeat and the score screen. | One controlled match, with a sale-driven defeat rather than a military victory over the AI. Not all units, maps, campaigns or native timing. [Completed YR rerun](RETAIL_CORE_ECONOMY.md#completed-owned-yr-rerun-exact-deadline9-runtime). |
+| Mental Omega 3.3.6, named skirmish | **Actual version-pinned installed content, completed named unit gate.** Foehn vs Pacific Front on Burning Streets: normal deployed base, paid Windtrap and barracks, paid Knightframe, original scene-attached sprite, ordinary movement/scouting, 50 HP attributed weapon hit, and same AI's new buildings/mobile units. | One named match/unit, not every faction, mod feature or installed artwork. Garrison, conversion, victory, cold save, multiplayer and native mod parity are separate. [MO gate](MO_UNIT_QUALIFICATION.md#owned-mo-336-knightframe-acceptance-gate-one-actual-named-skirmish-passed). |
+| Land/naval/air and armor (authored content) | **Authored two-browser LAN fixture, completed match.** Eight independently paid deliveries across infantry, land vehicles, naval and aircraft; armor-dependent HP loss, land/naval and air/ground/air damage, vessel dock repair, aircraft docking, an actual winner and defeated player. | This proves representative engine mechanisms using original test-authored content, not all installed stock or MO units. [Mixed-force gate](LAN_MIXED_FORCE_ACCEPTANCE.md). |
+| Original RA2 coastal air/naval | **Actual installed content, completed named coastal gate.** American airport and paid Orca, three ordinary airborne scout moves and real airport return; paid shipyard on a water foundation, two paid Destroyers, normal water movement, attributed 36 HP controlled friendly force-fire and paid dock repair from 564 to full 600 HP (five pulses, ten credits). | No eligible visible hostile contact or actual air strike in this selected match. Controlled friendly-fire is not hostile naval combat. No all-unit or native parity claim. [Actual coastal result](RETAIL_COASTAL_NAVAL_AIR.md). |
+| Original RA2 hostile air-to-ground | **Actual installed content, completed named hostile strike scope.** Genuine Canyon Fodder skirmish, paid U.S. airport and Orca, ordinary flight and actual sight of an opposing Soviet construction yard, normal non-force Attack; attributed original Maverick hit dealt 112 HP against concrete armor (authored 150 damage × 0.75), and the full-health aircraft returned to its paid airport. | No legal visible naval foundation in this match; hostile stock naval contact remains unqualified. One named hostile air strike, not all weapons, air-to-air or competitive victory. [Actual hostile air result](RETAIL_COASTAL_HOSTILE.md). |
+| Project-to-project local network (authored content) | **Real loopback WebSocket relay, complete authored match.** Two independent browser contexts, same selected map, ordinary inputs; all 1,587 authoritative per-tick hashes agreed through the match outcome. | Two independent browsers on one host, not two separately owned physical devices or a finished stock-content match. [Relay operation](LAN_LOCAL_RELAY.md), [mixed-force result](LAN_MIXED_FORCE_ACCEPTANCE.md#reproduced-desktop-browser-result). |
+| Project-to-project local network (original RA2 content) | **Actual installed content, completed two-human movement and paid-production scope.** Matching original official `mp21s2`, actual local relay and independent GameScreens. Both original MCVs moved, returned and deployed, paid $800 each via ordinary queues, and placed working original Allied power plants (200 power each, $9,200 left, paid queues consumed). All 16 committed player inputs matched. Normal common replay hashes matched at ticks 300, 600, 900 and 1200, and the gate passed exit 0. | Limited production and movement scope, not an entire competitive stock match. Earlier partial and movement-only runs remain separately scoped. Physical devices and native CnCNet crossplay remain unverified. [Actual paid LAN result](OWNED_STOCK_LAN_PAID_PLANT_E23AE0EF.md), [movement result](OWNED_STOCK_LAN_MOVEMENT_68196B58.md). |
+| Actual stock LAN terminal outcome | **Corrected-runtime original-stock voluntary surrender passed.** An earlier run exposed an extra final-turn `DropPlayer` when the winning peer left its relay prematurely. A bounded, post-commit terminal acknowledgment barrier was added and independently qualified against delayed consumption and genuine live disconnects. Actual original-stock rerun: both common checkpoints agreed, the guest's normal Observe command committed, both final states/histories and normal ScoreScreen Victory/Defeat matched, and both returned normally to the LAN menu. | This is an ordinary resignation outcome, not a competitive stock victory. The original e23 rehearsal ZIP predates this correction; use the same exact corrected package on every client for final score rehearsal when supplied. Physical devices and native CnCNet remain unverified. [Actual red/green terminal result](OWNED_STOCK_LAN_TERMINAL_8B1A7EA4.md). |
+| Campaign, save and replay | **Earlier separately observed installed milestones** include RA2 Boot Camp completion, YR opening, MO Red Dawn Rising opening, and stock skirmish save/restore/defeat and YR held paid queue restore. Authored branching/win/save fixtures also exist. | Not a complete retail/MO campaign played from start to finish, native save interchange, or a new run on the packaged revision. [Campaign gate](RETAIL_CAMPAIGN_GATE.md), [skirmish/save gate](RETAIL_SKIRMISH_GATE.md). |
+| Portable package and build identity | **Engine-only package built and checked** on exact Deadline10 public source: production build, known-asset-path staging check, 273 extracted checksums and byte-identical Git source archive, 59 launcher/package Python tests, extracted relay CLI exact-build rejection/admission/forwarding/foreign-Origin rejection/clean shutdown, and actual secure loopback launcher/import rejection/recovery and OPFS persistence across browser/launcher restart. | These package/transport checks are not a packaged actual-content two-device gameplay receipt. No originals are bundled, no public distribution or rights clearance is implied. [Portable package](PROTOTYPE_PORTABLE.md). |
+| Original RA2 in the delivered production package | **Actual normal operator path passed on the exact delivered Deadline10 ZIP.** Visible folder picker imported matching original RA2 archives, private OPFS retained the exact map through real browser and launcher restart without a second chooser, and a genuine stock skirmish on `mp21s2` launched. The original MCV moved to its commanded destination and deployed into a live construction yard. | Test-only media playback suppression; one original stock match opening, not a finished match, mod-folder onboarding, native install or two physical devices. [Actual packaged stock operator acceptance](PROTOTYPE_PORTABLE.md#actual-owned-stock-operator-acceptance-exact-delivered-portable-package). |
+| Mental Omega in the delivered production package | **Actual normal combined-folder operator path passed on the exact delivered ZIP.** Seventeen matching original data members imported through the visible folder picker, initial stock Home, cold launcher/browser restart automatically recognized the built-in MO profile without reimport, exact original Burning Streets and authentic Foehn vs Pacific AI. The original Foehn MCV moved and deployed into the live construction yard; real building offers and locked Knightframe prerequisite confirmed. | Test-only media suppression, one actual opening; distinct from the earlier actual paid Knightframe/combat gate. No complete MO parity, paid Knightframe in this packaged run, native gameplay or physical LAN claim. [Actual packaged MO operator acceptance](PROTOTYPE_PORTABLE.md). |
+| Full source-only regression | **Exact delivered source commit `e23ae0e` passed.** 6,335 tests passed, 21 optional owned-content tests skipped, zero failures, 132,944 assertions, all 785 unique test files across 23 disjoint serial shards. All 51 evidence checksums verified. Its asset-free browser, standard CI and native Apple Silicon candidate build workflows also passed. | Automated source/build qualification, not a physical device or full original-content parity test. Later test/evidence commits do not change the tested production runtime. [Integrated evidence](INTEGRATED_RELEASE_EVIDENCE.md#december-29-exact-delivered-prototype-full-source-regression). |
+| CnCNet/native platforms | Offline launch/recording/trace checks and local transport work exist. A selected actual CnCNet single-player launch/map pair cannot establish multiplayer peer parity; it is correctly rejected as a multiplayer manifest. | **No stock CnCNet cross-play, public matchmaking, official-compatible lobby, complete native Windows/macOS/Android/iOS gameplay, or physical-device install qualification.** [CnCNet boundary](CnCNetCrossplay.md), [native Mac evidence](MACOS_ARM64_PLAYER_RELEASE.md). |
+
+The new installed-content gameplay probes suppressed music/media/audio and
+required bounded local data access. They do not establish soundtrack or audio
+behavior. The game files, user launch data, screenshots and private recordings
+are not part of this evidence document or the distributable ZIP.
+
+An authored paid-production regression also reproduced a stale infantry
+delivery target after a legal late structure placement blocked the factory's
+cached exit. The scoped retry recovery delivered the same paid members without
+teleportation or duplication, with normal delivery controls retaining their
+sampled hashes. This is not proof that the separate preplaced-blocker stall
+observed in an actual stock map has been fixed.
+
+## Operator checklist (two desktop players)
+
+1. Give both testers the **same** engine-only ZIP and its SHA-256. Verify the
+   exact printed source SHA from each launcher, not the shared beta label.
+   For the delivered Deadline10 reference, the ZIP SHA-256 is
+   `7e3ef97c27d548e803c1159950fa1086af5de9ee13eaa1392b1464cd25f87289`.
+   If a newer ZIP is supplied, use its own manifest and checksum instead.
+2. On each computer extract the entire package and run its launcher
+   (`Start-Prototype.cmd` on Windows, `Start-Prototype.sh` on Linux/macOS).
+   Keep the terminal open. Each opens its **own** `http://127.0.0.1:4000/`
+   in a normal desktop Chromium browser. Bun 1.3.10 is recommended for the
+   relay; the static launcher also supports an installed Node 18+ runtime.
+3. Each tester imports their own complete matching game folder in the normal
+   **Select folder…** path (RA2, RA2+YR, or already-patched YR+MO), or uses
+   the complete local data-only mod archive flow described in the package.
+   For a complete combined MO folder, after the first import finishes, close
+   and restart the launcher/browser once on the same local origin so that
+   automatic profile detection can select Mental Omega. The first boot may
+   show stock RA2. Test a local skirmish first. Allow the large MO import/startup to finish;
+   a previously observed headless run took minutes, not a device benchmark.
+4. For two devices on a trusted private LAN, the host starts the package's
+   actual relay in a second terminal:
+   `bun lan-relay.ts --listen <host-private-IPv4> --port 4001`.
+   The host alone uses the host code. The guest only uses the guest code.
+   Never port-forward, share the host code, expose the game data publicly,
+   or disable content/build/security checks.
+5. Host enters **LAN → Create Room → choose map → Local Relay** and connects
+   with the host code; only then does the guest connect from **LAN → Local
+   Relay** on their own launcher. Verify map, slots, teams and readiness;
+   Start only after both clients are admitted with matching content. The
+   [full rehearsal](PROTOTYPE_PORTABLE.md#two-device-rehearsal-jan-1) explains
+   firewall, client-isolation and browser-permission troubleshooting.
+6. Exercise ordinary selection/movement and queues from both sides; verify
+   actual paid completion and delivery, then damage/repair/end outcome as
+   the chosen map permits. Record whether each step really happened on both
+   clients. Stop/restart the transient relay for a new room. Do not call a
+   lobby connection an actual finished match or the authored LAN arena a
+   stock-content match.
+
+If the network path fails, first demonstrate the already-qualified local
+skirmish milestones on each desktop independently. Record the specific
+failure (import, identity mismatch, lobby, start, order, factory, outcome or
+presentation); keep the tester's installation/logs private, and do not bypass
+a failed gate. Later qualification should complete a matching original-content
+LAN competitive match outcome, hostile naval/air-to-air combat, additional MO faction
+and unit cases, and a separate physical/native or consenting stock-client
+rehearsal rather than broaden the claims above.

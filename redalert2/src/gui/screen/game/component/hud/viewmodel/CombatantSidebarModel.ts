@@ -4,7 +4,17 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { DockTrait } from "@/game/gameobject/trait/DockTrait";
 import { SidebarModel, SidebarItemTargetType, SidebarItemStatus, SidebarCategory } from "./SidebarModel";
 import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
-import { normalizeAresPcxCameos, resolveAresSidebarCameo, resolveAresTechnoCameo } from "@/extensions/ares/AresPcxCameos";
+import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresPcxCameos, resolveAresSidebarCameo, resolveAresTechnoCameo } from "@/extensions/ares/AresPcxCameos";
+import {
+    isAresCameoElite,
+    resolveAresCameoPcxName,
+    resolveAresLegacyCameo,
+    type AresCameoCategory,
+} from "@/extensions/ares/AresCameoSelection";
+import {
+    isAresSuperWeaponCameoVisible,
+    resolveAresSuperWeaponOverlayText,
+} from "@/extensions/ares/AresSuperWeaponPresentation";
 type SidebarTechnoItem = {
     target: {
         type: SidebarItemTargetType.Techno;
@@ -12,6 +22,7 @@ type SidebarTechnoItem = {
     };
     cameo: any;
     cameoPcx?: string;
+    cameoPalette: string;
     disabled: boolean;
     progress: number;
     quantity: number;
@@ -24,17 +35,26 @@ type SidebarSpecialItem = {
     };
     cameo: any;
     cameoPcx?: string;
+    cameoPalette: string;
     disabled: boolean;
     progress: number;
     quantity: number;
     status: SidebarItemStatus;
+    statusText?: string | null;
 };
 const superWeaponStatusToSidebarStatus = new Map<SuperWeaponStatus, SidebarItemStatus>()
     .set(SuperWeaponStatus.Charging, SidebarItemStatus.Started)
     .set(SuperWeaponStatus.Paused, SidebarItemStatus.OnHold)
     .set(SuperWeaponStatus.Draining, SidebarItemStatus.Started)
     .set(SuperWeaponStatus.Ready, SidebarItemStatus.Ready);
+// Stable sort overlays Phobos priority without disturbing the ordinary
+// type/house/tech/superweapon ordering for ties or missing values.
+function applyCameoPriority(items: Array<{target: {rules: {cameoPriority?: number}}}>): void {
+    items.sort((a,b) => (b.target.rules.cameoPriority ?? 0) - (a.target.rules.cameoPriority ?? 0));
+}
 export class CombatantSidebarModel extends SidebarModel {
+    // Only tabs that gained, retained, or lost a special need a per-frame refresh.
+    private previousSpecialTabs = new Set<SidebarCategory>();
     player: any;
     rules: any;
     get credits(): number {
@@ -65,20 +85,33 @@ export class CombatantSidebarModel extends SidebarModel {
             const tab = this.tabs[this.getSidebarCategoryForQueueType(this.player.production.getQueueTypeForObject(obj))];
             const queue = this.player.production.getQueueForObject(obj);
             const factoryType = this.player.production.getFactoryTypeForQueueType(queue.type);
-            const promoted = this.player.production.hasVeteranType(factoryType) && obj.trainable;
-            const cameoResolution = resolveAresTechnoCameo(normalizeAresPcxCameos({
+            // Ares picks the cameo by asking whether the house builds the
+            // type veteran, which is the country's veteran list plus the
+            // factory infiltration state. The per-factory veteran flag is
+            // only a fallback for a content that names neither.
+            // #169 B82: the alternate icon is for a type that can actually
+            // emerge promoted. A country list does not make an untrainable
+            // ordinary land infantry/vehicle veteran at production time.
+            const untrainableLandUnit = this.rules.npatchEdition === "extended-169" &&
+                (obj.type === ObjectType.Infantry || obj.type === ObjectType.Vehicle) &&
+                !obj.naval && !obj.consideredAircraft && obj.trainable === false;
+            const promoted = !untrainableLandUnit && (this.isCameoElite(obj, objRules) ||
+                (this.player.production.hasVeteranType(factoryType) && obj.trainable));
+            const pcx = normalizeAresPcxCameos({
                 cameoPcx: objRules.art?.getString?.("CameoPCX"),
                 altCameoPcx: objRules.art?.getString?.("AltCameoPCX"),
                 cameo: objRules.cameo,
                 altCameo: objRules.altCameo,
-            }), promoted);
+            });
+            const cameoResolution = resolveAresTechnoCameo(pcx, promoted);
             const item: SidebarTechnoItem = {
                 target: {
                     type: SidebarItemTargetType.Techno,
                     rules: obj,
                 },
-                cameo: promoted ? objRules.altCameo : objRules.cameo,
-                cameoPcx: cameoResolution.source === "pcx" ? cameoResolution.assetName : undefined,
+                cameo: resolveAresLegacyCameo(pcx, promoted),
+                cameoPcx: resolveAresCameoPcxName(pcx, promoted),
+                cameoPalette: objRules.cameoPalette ?? ARES_DEFAULT_CAMEO_PALETTE,
                 disabled: false,
                 progress: 0,
                 quantity: 0,
@@ -88,6 +121,7 @@ export class CombatantSidebarModel extends SidebarModel {
             this.updateSidebarTechnoItem(item, queue, this.player.production);
         }
         for (const tab of this.tabs) {
+            applyCameoPriority(tab.items);
             this.updateTabFlashing(tab);
         }
         this.updateActiveTab();
@@ -124,44 +158,66 @@ export class CombatantSidebarModel extends SidebarModel {
             .sort((a: any, b: any) => 1000 * (a.rules.rechargeTime - b.rules.rechargeTime) +
             a.name.charCodeAt(0) -
             b.name.charCodeAt(0));
-        const tab = this.tabs[SidebarCategory.Armory];
-        tab.needsUpdate = true;
-        let firstTechnoIdx = tab.items.findIndex((item: any) => item.target.type === SidebarItemTargetType.Techno);
-        if (firstTechnoIdx !== -1) {
-            tab.items.splice(0, firstTechnoIdx);
+        const itemsByTab = new Map<SidebarCategory, SidebarSpecialItem[]>();
+        superWeapons
+            ?.filter((sw: any) => isAresSuperWeaponCameoVisible({
+                swShowCameo: sw.rules.ares?.swShowCameo,
+                swAutoFire: sw.rules.ares?.swAutoFire,
+            }))
+            .forEach((sw: any) => {
+                const status = superWeaponStatusToSidebarStatus.get(sw.status);
+                if (status === undefined) {
+                    throw new Error(`Unhandled super weapon status "${sw.status}"`);
+                }
+                const item: SidebarSpecialItem = {
+                    target: {
+                        type: SidebarItemTargetType.Special,
+                        rules: sw.rules,
+                    },
+                    cameo: sw.rules.sidebarImage,
+                    cameoPalette: sw.rules.sidebarPalette ??
+                        sw.rules.ares?.sidebarPalette ??
+                        ARES_DEFAULT_CAMEO_PALETTE,
+                    cameoPcx: (() => {
+                        const resolution = resolveAresSidebarCameo(normalizeAresPcxCameos({
+                            sidebarPcx: sw.rules.sidebarPcx ?? sw.rules.ares?.sidebarPcx,
+                            sidebarImage: sw.rules.sidebarImage,
+                        }));
+                        return resolution.source === "pcx" ? resolution.assetName : undefined;
+                    })(),
+                    disabled: false,
+                    progress: sw.getChargeProgress(),
+                    quantity: 1,
+                    status,
+                    statusText: sw.rules.ares
+                        ? resolveAresSuperWeaponOverlayText(
+                            sw.rules.ares,
+                            sw.status === SuperWeaponStatus.Ready
+                                ? "ready"
+                                : sw.status === SuperWeaponStatus.Draining
+                                    ? "active"
+                                    : sw.status === SuperWeaponStatus.Paused
+                                        ? "hold"
+                                        : "charging",
+                        )
+                        : undefined,
+                };
+                const tabId = sw.rules.sidebarTabIndex ?? SidebarCategory.Armory;
+                const group = itemsByTab.get(tabId);
+                if (group) group.push(item);
+                else itemsByTab.set(tabId, [item]);
+            });
+        for (const tabId of new Set([...this.previousSpecialTabs, ...itemsByTab.keys()])) {
+            const tab = this.tabs[tabId];
+            // Keep production item identity/progress even if a special sorts
+            // between two queued items or the final grant in this tab disappears.
+            const technos = tab.items.filter(item => item.target.type === SidebarItemTargetType.Techno);
+            tab.items.splice(0, tab.items.length, ...(itemsByTab.get(tabId) ?? []), ...technos);
+            applyCameoPriority(tab.items);
+            this.updateTabFlashing(tab);
+            tab.needsUpdate = true;
         }
-        else {
-            tab.items.length = 0;
-        }
-        const items = superWeapons?.map((sw: any) => {
-            const status = superWeaponStatusToSidebarStatus.get(sw.status);
-            if (status === undefined) {
-                throw new Error(`Unhandled super weapon status "${sw.status}"`);
-            }
-            const item: SidebarSpecialItem = {
-                target: {
-                    type: SidebarItemTargetType.Special,
-                    rules: sw.rules,
-                },
-                cameo: sw.rules.sidebarImage,
-                cameoPcx: (() => {
-                    const resolution = resolveAresSidebarCameo(normalizeAresPcxCameos({
-                        sidebarPcx: sw.rules.sidebarPcx ?? sw.rules.ares?.sidebarPcx,
-                        sidebarImage: sw.rules.sidebarImage,
-                    }));
-                    return resolution.source === "pcx" ? resolution.assetName : undefined;
-                })(),
-                disabled: false,
-                progress: sw.getChargeProgress(),
-                quantity: 1,
-                status,
-            };
-            return item;
-        }) ?? [];
-        if (items.length) {
-            tab.items.unshift(...items);
-        }
-        this.updateTabFlashing(tab);
+        this.previousSpecialTabs = new Set(itemsByTab.keys());
     }
     updateTabFlashing(tab: any) {
         tab.flashing = tab.items.some((item: any) => item.status === SidebarItemStatus.Ready);
@@ -174,15 +230,12 @@ export class CombatantSidebarModel extends SidebarModel {
         const buildings = [...this.player.buildings];
         let buildLimitReached = false;
         if (Number.isFinite(rules.buildLimit)) {
-            let builtCount: number;
-            if (rules.buildLimit >= 0) {
-                builtCount = (rules.type === ObjectType.Building
-                    ? buildings
-                    : this.player.getOwnedObjectsByType(rules.type, true)).filter((o: any) => o.name === rules.name).length;
-            }
-            else {
-                builtCount = this.player.getLimitedUnitsBuilt(rules.name);
-            }
+            const builtCount = rules.buildLimit >= 0
+                ? this.player.getBuildLimitCount?.(rules) ??
+                    (rules.type === ObjectType.Building
+                        ? buildings
+                        : this.player.getOwnedObjectsByType(rules.type, true)).filter((o: any) => o.name === rules.name).length
+                : this.player.getLimitedUnitsBuilt(rules.name);
             buildLimitReached = builtCount >= Math.abs(rules.buildLimit);
         }
         if (this.rules.general.padAircraft.includes(rules.name)) {
@@ -206,6 +259,54 @@ export class CombatantSidebarModel extends SidebarModel {
                 buildLimitReached ||
                 (!availableFactories.length &&
                     (!queue.currentSize || found[0] !== queue.getFirst()));
+    }
+    /**
+     * Whether the house shows the veteran cameo for this type.
+     *
+     * Ares decides this from the country's veteran lists and the factory
+     * infiltration state, not from the factory the unit happens to come
+     * out of.
+     */
+    private isCameoElite(obj: any, objRules: any): boolean {
+        const house = this.player?.country?.cameoSelection;
+        if (!house) {
+            return false;
+        }
+        const category = this.cameoCategoryOf(obj, objRules);
+        if (!category) {
+            return false;
+        }
+        const undeploysInto = objRules?.undeploysInto ?? objRules?.undeploysIntoType;
+        return isAresCameoElite({
+            category,
+            name: obj?.name ?? objRules?.name,
+            trainable: obj?.trainable ?? objRules?.trainable,
+            naval: obj?.naval ?? objRules?.naval,
+            ...(undeploysInto ? {
+                undeploysInto: {
+                    category: this.cameoCategoryOf(undeploysInto, undeploysInto) ?? "unit",
+                    name: undeploysInto?.name,
+                    trainable: undeploysInto?.trainable,
+                    naval: undeploysInto?.naval,
+                },
+            } : {}),
+        }, house);
+    }
+    /** The cameo category of a type, or undefined when it has none. */
+    private cameoCategoryOf(obj: any, objRules: any): AresCameoCategory | undefined {
+        const type = obj?.type ?? objRules?.type;
+        switch (type) {
+            case ObjectType.Infantry:
+                return "infantry";
+            case ObjectType.Vehicle:
+                return "unit";
+            case ObjectType.Aircraft:
+                return "aircraft";
+            case ObjectType.Building:
+                return "building";
+            default:
+                return undefined;
+        }
     }
     getTabForQueueType(type: QueueType) {
         return this.tabs[this.getSidebarCategoryForQueueType(type)];

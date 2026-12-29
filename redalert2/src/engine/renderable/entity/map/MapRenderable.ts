@@ -61,6 +61,10 @@ export class MapRenderable {
     getGameObject() {
         return this.gameObj;
     }
+    /** The current presentation shroud, including spectator view changes. */
+    getShroud() {
+        return this.mapShroud;
+    }
     init() {
         const gameObject = this.getGameObject();
         this.tileLayer = new MapTileLayer(gameObject, this.theater, this.art, this.imageFinder, this.camera, this.debugWireframe, this.gameSpeed, this.worldSound, this.lighting, this.useSpriteBatching);

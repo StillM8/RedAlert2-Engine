@@ -21,7 +21,13 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
         }
     }, [dragTarget]);
     useEffect(() => {
-        urlInputRef.current?.focus();
+        const frameId = requestAnimationFrame(() => {
+            const input = urlInputRef.current;
+            if (input && document.activeElement !== input) {
+                input.focus();
+            }
+        });
+        return () => cancelAnimationFrame(frameId);
     }, []);
     useEffect(() => {
         const preventDefault = (event: Event) => event.preventDefault();
@@ -53,9 +59,7 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
         }
     };
     return (<div>
-            {closable && (<div className="close-button" onClick={onClose} role="button" tabIndex={0} aria-label="Close">
-                    
-                </div>)}
+            {closable && (<button type="button" className="close-button" onClick={onClose} aria-label="Close"/>)}
             <div className="title">{strings.get("ts:gameres_locate_title")}</div>
             <div className="browse-container">
                 <p>{strings.get("ts:gameres_import_desc")}</p>

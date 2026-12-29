@@ -1,0 +1,30 @@
+# NPatch Extended #169 B93 — centered paradrop and released tile
+
+**Evidence-only** on B70 base `874efb40293ccafc2f7e898e6ebc2581482fb024`, tree `b269ed68064dac790a3b4db09d4d6fb326db677a`. No production, simulation, profile, snapshot or pathfinding changes.
+
+## Source and scope
+
+The [NPatch Extended #169 maintainer manual, section 3 item 93](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) describes centering a paradropped tank inside its cell and preventing that cell from becoming unusable if the unit is destroyed in midair. Earlier authored canopy delivery proved normal simulated vehicle descent but did not quantify exact horizontal placement or lethal removal and independent cell reuse.
+
+The current implementation already uses the normal player-activated `ParadropEffect`: a registered vehicle payload receives subCell 0, its authored cell and altitude, enters the Air zone, and falls through the actual `ParadropTask`. `ObjectPosition` derives the centered subcell from half of the ordinary game tile size. The normal world destruction/unspawn path removes the victim's tile occupancy and spatial/owner references. This test observes the genuine operation; it does not change game state directly, synthesize a fall, trigger a fake destruction event, or restore a snapshot.
+
+## Authored game proof
+
+The synthetic GameFactory map supplies a real charged provider and authored carrier/vehicle/infantry payload. Both normal `AmerParaDrop` and `ParaDrop` player activations are issued through ActionsApi, ActionQueue and SoloPlayTurnManager. A second player owns an actual eligible in-game attacker; two separate Blue ground units are available for ordinary movement tests. There is no real art, audio, rendering, network or native content: this is game-only placement/occupation behavior.
+
+- Real activation tick 30; carrier delivers the first full-cell vehicle at tick 123 to the actual [20,22] cell rather than an assumed requested target tile. `ObjectSpawn` already has half-cell offsets [128,128], subCell/desiredSubCell 0, real altitude approximately 256, and exact centered world horizontal position. The first normal falling-task sample at tick 124 has the same center, Air layer and live owner/world/spatial references. The mid-fall sample tick 126 is still centered with altitude approximately 224. Every real descending sample for each vehicle keeps its authored center and reciprocal occupancy. The first vehicle lands at tick 141 with altitude exactly zero, ground zone and full health. The two-payload cases independently place and settle two full-cell vehicles on different cells; no overlapping phantom reservations.
+- On successful landing the target becomes a real ground-layer obstacle for the separate rover and walker; it is not incorrectly absent. A genuine owner Move command moves the landed vehicle away and removes its original-cell occupancy. The separate rover then moves onto the original centered cell, leaves it, and a different infantry walker genuinely occupies that same cell. Every arrival is observed idle and genuinely registered in the ground layer. No guessed path or manual occupancy mutation.
+- In lethal cases the Amber player gives a normal eligible fictional in-game attack order while the vehicle is still falling. The genuine WeaponFire, attributed damage, HP-zero ObjectDestroy and paired ObjectUnspawn occur at tick 128 while the victim is still in Air and `ParadropTask` at positive altitude (approximately 176). The victim never lands. A real same-event scan of the complete tile-occupation map, the owner roster, world lookup and spatial index finds no surviving victim reference. The immediate post-turn check also confirms zero victim path nodes and no rover/walker obstacle on the former cell. There were no explicit MoveTrait path nodes during a stationary vertical drop; this proof demonstrates the existing live occupancy reference is removed, not a fictitious earlier reservation. The separate rover genuinely enters the now-free cell, departs, and the independent walker enters it. In the two-payload lethal case, the second genuine vehicle survives and settles on its own centered cell while the first is absent.
+- Ground-only targeting control does not hit the descending vehicle, then the ordinary landing and reuse checks still pass. Both edition-disabled vehicle activations are accepted as ordinary superweapon commands, but their unsupported vehicle registry produces no carrier or payload; this is a negative control, **not** stock vehicle-paradrop parity. Actual stock and #169 infantry drops retain the existing off-center infantry subcell and settle normally.
+- The full per-turn authoritative samples include world/PRNG hashes, actual payload position/offset, altitude, layer and owner, move/path reservations, real placement and damage/destruction event provenance. The entire scenario is independently repeated, comparing every sample and all lifecycle/reuse evidence. The game may still have the unrelated outbound carrier in flight when an infantry or lethal case finishes; no full transport-flight termination claim is made.
+
+## Qualification
+
+Twelve new authored cases pass on unchanged production code. Wider focused regressions: 42/42 across six files, 457 Bun expect calls plus shared strict assertions. Offline Chromium: 12/12, 3,088 matched repeat-run authoritative world/PRNG hash samples, no page errors, external requests or sockets.
+
+Commands from `redalert2/`:
+
+- `bun test --timeout 60000 src/test/game/NpatchParadropPlacement.test.ts`
+- `RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-npatch-paradrop-placement.ts`
+
+Scope: authored flat valid ground cells, exact normal #169 vehicle admission, one/two payloads, successful descent and one actual midair lethal removal with subsequent ordinary tile reuse. Does not qualify bridge/ramp/water/blocked-at-landing behavior, simultaneous competing movement during descent, cascade or special effects, active save restoration, full transport-flight cleanup, native physics, original assets or multiplayer transport/native parity.

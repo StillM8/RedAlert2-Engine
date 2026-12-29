@@ -1,3 +1,5 @@
+import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
+import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import { GameObject } from '../GameObject';
 export class UnitSelectionLite {
     private player: any;
@@ -6,7 +8,10 @@ export class UnitSelectionLite {
         this.player = player;
         this.selectedUnits = new Set();
     }
-    update(units: GameObject[]): void {
+    private edition?: NpatchEdition;
+    update(units: GameObject[], edition?: NpatchEdition): void {
+        this.edition = edition;
+        if (edition === "extended-169") units = units.filter(unit => !isNpatchDyingInfantry(edition,unit));
         const enemyUnit = [...units].reverse().find(unit => unit.owner !== this.player);
         if (enemyUnit) {
             units = [enemyUnit];
@@ -22,6 +27,6 @@ export class UnitSelectionLite {
         return [...this.selectedUnits].filter(unit => !unit.isDestroyed && !unit.isCrashing);
     }
     isSelected(unit: GameObject): boolean {
-        return this.selectedUnits.has(unit);
+        return this.selectedUnits.has(unit) && !isNpatchDyingInfantry(this.edition,unit);
     }
 }

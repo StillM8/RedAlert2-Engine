@@ -6,6 +6,8 @@ import { DefenceMission, DefenceMissionFactory } from "../logic/mission/missions
 import { EngineerMissionFactory } from "../logic/mission/missions/engineerMission";
 import { GarrisonMissionFactory } from "../logic/mission/missions/garrisonMission";
 import { SpyMissionFactory } from "../logic/mission/missions/spyMission";
+import { ReverseEngineerMission } from "../logic/mission/missions/reverseEngineerMission";
+import { PrebuildMission } from "../logic/mission/missions/prebuildMission";
 import { SupabotContext } from "../logic/common/context";
 import { MissionController } from "../logic/mission/missionController";
 import { DebugLogger } from "../logic/common/utils";
@@ -152,6 +154,9 @@ function collectCosts(costs: Map<string, number>, rulesMap: any): void {
  * divergence for anyone who played a previous match in the same session.
  */
 export function buildAiTriggerDatabase(context: SupabotContext): AiTriggerDatabase | null {
+    if (context.game.shouldIgnoreGlobalAITriggers?.()) {
+        return null;
+    }
     try {
         const aiIni = (Engine as any).ai;
         if (!aiIni) {
@@ -220,10 +225,61 @@ export class DefaultStrategy implements Strategy {
     private garrisonFactory: GarrisonMissionFactory;
     private spyFactory: SpyMissionFactory;
     private hadActiveDefence = false;
+    /** Whether the prebuilt members have already been requested. */
+    private prebuildRequested = false;
 
     constructor(private config: EffectiveBotConfig = DEFAULT_CONFIG) {
         this.garrisonFactory = new GarrisonMissionFactory(config);
         this.spyFactory = new SpyMissionFactory(config);
+    }
+
+    /**
+     * Keep the members of the prebuilt teams in production.
+     *
+     * A team authored with `TeamType.Prebuild=yes` is built in advance, so
+     * its members are requested with a standing order that the production
+     * keeps filling. The request is made once and then held, so the team is
+     * ready when the mission that needs it is launched.
+     */
+    private requestPrebuiltMembers(
+        context: SupabotContext,
+        missionController: MissionController,
+        logger: DebugLogger,
+    ): void {
+        if (this.prebuildRequested) {
+            return;
+        }
+        const triggerDb = this.attackFactory?.getTriggerDatabase?.();
+        if (!triggerDb) {
+            return;
+        }
+        const playerData = context.game.getPlayerData(context.player.name);
+        if (!playerData.country) {
+            return;
+        }
+        const difficulty = this.config.difficultyId === "easy"
+            ? "easy"
+            : this.config.difficultyId === "brutal"
+              ? "hard"
+              : "medium";
+        const buildable = new Set(context.player.production.getAvailableObjects().map((o) => o.name));
+        const members = triggerDb.getPrebuiltTeamMembers(
+            context.game,
+            playerData,
+            difficulty,
+            buildable,
+        );
+        if (members.length === 0) {
+            // Nothing is marked for prebuilding in this content, so there is
+            // no standing order to keep.
+            this.prebuildRequested = true;
+            return;
+        }
+        this.prebuildRequested = true;
+        logger(`Prebuilding ${members.length} unit types for the teams marked as prebuilt.`);
+        missionController.addMission(
+            new PrebuildMission(members, logger),
+        );
     }
 
     onAiUpdate(context: SupabotContext, missionController: MissionController, logger: DebugLogger) {
@@ -232,6 +288,11 @@ export class DefaultStrategy implements Strategy {
             // unit costs.
             this.attackFactory = new AttackMissionFactory(this.config, buildAiTriggerDatabase(context));
         }
+
+        // Retail `TeamType.Prebuild`: a team marked as prebuilt is built
+        // before the mission that needs it starts, so its members are
+        // produced ahead of the fight rather than during it.
+        this.requestPrebuiltMembers(context, missionController, logger);
 
         this.expansionFactory.maybeCreateMissions(context, missionController, logger);
         this.scoutingFactory.maybeCreateMissions(context, missionController, logger);
@@ -243,6 +304,9 @@ export class DefaultStrategy implements Strategy {
         this.engineerFactory.maybeCreateMissions(context, missionController, logger);
         this.garrisonFactory.maybeCreateMissions(context, missionController, logger);
         this.spyFactory.maybeCreateMissions(context, missionController, logger);
+        // Ares reverse engineering: only when the content actually uses it,
+        // which the mission checks before it creates anything.
+        ReverseEngineerMission.maybeCreateMissions(context, missionController, logger, this.config);
 
         // Counterattack: the moment a defence stands down (attackers wiped or
         // driven off), punch back while the enemy army is spent. Opportunists
@@ -262,6 +326,9 @@ export class DefaultStrategy implements Strategy {
 
     private selectRandomAttackComposition(context: SupabotContext, logger: DebugLogger): SideComposition | null {
         const playerData = context.game.getPlayerData(context.player.name);
+        if (playerData.aiTriggersEnabled === false) {
+            return null;
+        }
         const side = playerData.country?.side;
         if (side === undefined) {
             return null;

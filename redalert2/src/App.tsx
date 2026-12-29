@@ -3,11 +3,14 @@ import { Application, SplashScreenUpdateCallback } from './Application';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import { installShellDebugLog, installShellRepl, seedGameResFromShell } from './shell/nativeShell';
 import { installPowerStateReceiver } from './engine/PowerState';
+import NativeSeedRecovery from './shell/NativeSeedRecovery';
+import { ContentRegistry } from './content/ContentRegistry';
 import type { ComponentProps } from 'react';
 function App() {
     const appRef = useRef<Application | null>(null);
     const appInitialized = useRef<boolean>(false);
     const [splashScreenProps, setSplashScreenProps] = useState<ComponentProps<typeof SplashScreenComponent> | null>(null);
+    const [seedFailure, setSeedFailure] = useState<string | null>(null);
     const [showTestMode, setShowTestMode] = useState(false);
     useEffect(() => {
         if (appInitialized.current) {
@@ -48,7 +51,11 @@ function App() {
                     // resources are being seeded/loaded.
                     const params = new URLSearchParams(window.location.search);
                     const content = params.get('content');
-                    const profile = content === 'builtin:yr'
+                    // Keep the first-frame branding aligned with the same content
+                    // route Application.resolveSelection() will use. Mental Omega is
+                    // a Yuri's Revenge profile at the engine level, but it has its own
+                    // runtime/resource profile and must not briefly boot as vanilla RA2.
+                    const profile = content === 'builtin:yr' || content === 'builtin:mental-omega' || content?.startsWith('mod:')
                         ? 'yr'
                         : 'ra2';
                     handleSplashScreenUpdate({
@@ -68,7 +75,28 @@ function App() {
                     // makes the native state delivery reliable on cold boot
                     // and after renderer recovery.
                     window.Ra2Android?.platformReady?.();
-                    await seedGameResFromShell();
+                    try {
+                        await seedGameResFromShell();
+                    } catch (error) {
+                        console.error('[nativeShell] Game files could not be prepared:', error);
+                        setSplashScreenProps(null);
+                        setSeedFailure(error instanceof Error ? error.message : String(error));
+                        return;
+                    }
+                    const detectedSelection = await new ContentRegistry().resolveSelection({
+                        location: window.location,
+                        persist: false,
+                    });
+                    const detectedProfile = detectedSelection.profileId === 'ra2' ? 'ra2' : 'yr';
+                    handleSplashScreenUpdate({
+                        width: window.innerWidth,
+                        height: window.innerHeight,
+                        parentElement: rootElement,
+                        backgroundImage: detectedProfile === 'yr'
+                            ? '/res/img/yr-loading.png'
+                            : '/res/img/ra2-loading.png',
+                        loadingText: 'Initializing...',
+                    });
                     await app.main();
                     console.log('App.tsx: app.main() completed.');
                 }
@@ -97,6 +125,7 @@ function App() {
             setSplashScreenProps(null);
         };
     }, []);
+    if (seedFailure !== null) return <NativeSeedRecovery reason={seedFailure}/>;
     if (showTestMode) {
         return (<div className="App">
         <div style={{

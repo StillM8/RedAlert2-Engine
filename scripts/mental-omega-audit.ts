@@ -8,13 +8,9 @@
  * The input installation is never copied into the repository.  --write only
  * writes the aggregate Markdown report requested by the compatibility audit.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { IniFile, type IniSection } from "../redalert2/src/data/IniFile";
-import { MixFile } from "../redalert2/src/data/MixFile";
-import { VirtualFile } from "../redalert2/src/data/vfs/VirtualFile";
-import { VirtualFileSystem } from "../redalert2/src/data/vfs/VirtualFileSystem";
-import { ResourceLayer } from "../redalert2/src/data/vfs/ResourceLayer";
 import { IniSourceLoader } from "../redalert2/src/engine/IniSourceLoader";
 import { getGameProfile } from "../redalert2/src/engine/GameProfile";
 import {
@@ -28,6 +24,7 @@ import {
     getAresCapability,
     getAresImplementationCapability,
 } from "../redalert2/src/extensions/ares/AresFeatureCatalog";
+import { createMentalOmegaVfs } from "./mental-omega-content";
 
 const installRoot = resolve(process.argv[2] ?? process.env.MO_INSTALL_DIR ?? "");
 const shouldWrite = process.argv.includes("--write");
@@ -85,66 +82,6 @@ function entryValues(section: IniSection | undefined, key: string): string[] {
         if (normalize(actualKey) === expected) return valuesOf(value);
     }
     return [];
-}
-
-function archiveOrder(names: string[]): string[] {
-    const priority = (name: string): [number, number, string] => {
-        const lower = name.toLocaleLowerCase("en-US");
-        const moExpand = lower.match(/^expandmo(\d+)\.mix$/);
-        if (moExpand) return [0, -Number(moExpand[1]), lower];
-        if (lower === "multimo.mix" || lower === "thememo.mix") return [1, 0, lower];
-        const mdExpand = lower.match(/^expandmd(\d+)\.mix$/);
-        if (mdExpand) return [2, -Number(mdExpand[1]), lower];
-        const expand = lower.match(/^expand(\d+)\.mix$/);
-        if (expand) return [3, -Number(expand[1]), lower];
-        return [4, 0, lower];
-    };
-    return [...names].sort((left, right) => {
-        const a = priority(left);
-        const b = priority(right);
-        return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]);
-    });
-}
-
-function createVfs(): { vfs: VirtualFileSystem; archives: string[] } {
-    const mixFiles = readdirSync(installRoot)
-        .filter((name) => /\.mix$/i.test(name))
-        .filter((name) => /^(?:expandmo\d+|expandmd\d+|multimo|thememo|ra2md|multimd|ra2|multi|language|langmd)\.mix$/i.test(name))
-        .map((name) => join(installRoot, name));
-    const orderedPaths = archiveOrder(mixFiles.map((path) => path.split(/[\\/]/).pop()!))
-        .map((name) => join(installRoot, name));
-    const vfs = new VirtualFileSystem(undefined as any, {
-        info: () => undefined,
-        warn: (message) => console.warn(message),
-        error: (message) => console.error(message),
-    });
-    for (const filename of orderedPaths) {
-        const archiveName = filename.split(/[\\/]/).pop()!;
-        const bytes = new Uint8Array(readFileSync(filename));
-        const virtualFile = VirtualFile.fromBytes(bytes, filename);
-        // MixFile currently emits development-only header diagnostics for the
-        // first entries of every archive. They are not audit findings.
-        const originalLog = console.log;
-        console.log = (...args: unknown[]) => {
-            if (typeof args[0] === "string" && args[0].startsWith("[Our]")) return;
-            originalLog(...args);
-        };
-        let archive: MixFile;
-        try {
-            archive = new MixFile(virtualFile.stream);
-        }
-        finally {
-            console.log = originalLog;
-        }
-        vfs.addArchive(archive, archiveName, {
-            id: archiveName,
-            layer: ResourceLayer.ModPatch,
-            source: "mod",
-            profile: "mental-omega",
-            provenance: [filename],
-        });
-    }
-    return { vfs, archives: orderedPaths.map((path) => path.split(/[\\/]/).pop()!) };
 }
 
 interface RawRootStats {
@@ -252,8 +189,8 @@ const IMPLEMENTED_AVAILABILITY_FIELDS = new Set([
 ]);
 
 const REPORT_NOTE_OVERRIDES: Readonly<Record<string, string>> = {
-    "ares.chronoshift": "Chronoshift.Allow, Chronoshift.IsVehicle, and Chronoshift.Crushable are parsed; pure eligibility decisions cover ReconsiderBuildings and SW.AffectsTarget defaults, unit candidates are filtered through the existing Chronosphere path, and non-crushable collision handling is integrated. Buildings remain outside that lifecycle, while KillCargo, transport side effects, save/load, and multiplayer/lockstep certification remain open.",
-    "ares.damage-particle-systems": "DamageSparks and explicit Smoke/Spark particle lists are normalized in TechnoRules with Ares defaults. BehavesLike fallback is metadata-aware: the pure adapter filters when ParticleSystem metadata is supplied, while the current TechnoRules path lacks that metadata lookup and preserves the vanilla candidate list. The resolved smoke list reaches the existing vehicle render gate; ParticleSystem metadata lookup, health-threshold spawning/random selection, sparks, infantry/building/aircraft coverage, save/load, and multiplayer certification remain open.",
+    "ares.chronoshift": "Chronoshift.Allow, Chronoshift.IsVehicle, Chronoshift.Crushable, ChronoInfantryCrush, and the documented Chronosphere kill/affect/placement controls are parsed and consumed by the shared Chronosphere path. Vehicle-type and explicitly undeployable buildings use foundation-aware relocation, cargo can be killed deterministically, and non-crushable/infantry-crush collisions follow authored rules. Full transport side effects, save/load, and multiplayer/lockstep certification remain open.",
+    "ares.damage-particle-systems": "DamageSparks and explicit Smoke/Spark particle lists are normalized in TechnoRules with Ares defaults. Parsed ParticleSystem metadata selects authored smoke images and spark parameters for every techno renderable; smoke applies planar SpawnRadius, SpawnFrames/Slowdown/SpawnCutoff cadence at 15 logic frames per second, authored Particle.MaxEC lifetime, SpawnTranslucencyCutoff through a separate lower-opacity emitter, and legacy Particle.Velocity/Deacc motion, while unresolved flat IDs retain the retail SGRYSMK1 fallback. Existing puffs fade after emission ends. Spark rendering uses SparkSpawnFrames as its burst window, SpawnSparkPercentage as an expected emission rate, and Particle.MaxEC for puff lifetime; exact burst dispersion, spark velocity ranges/direction, and repeated damage-system hold timing remain partial. Exact smoke sampling/rate conversion and fade-step mapping, full non-smoke behavior, complete selection/lifecycle parity, save/load, and multiplayer certification remain open.",
 };
 
 function reportReferenceForSection(report: MentalOmegaCompatibilityReport, section: string): IniKeyReference[] {
@@ -488,7 +425,39 @@ function buildReport(
     return lines.join("\n");
 }
 
-const { vfs, archives } = createVfs();
+function preserveSection(contents: string, heading: string, nextHeading: string): string | undefined {
+    const start = contents.indexOf(`${heading}\n`);
+    if (start < 0) return undefined;
+    const end = contents.indexOf(`\n${nextHeading}\n`, start);
+    if (end < 0) return undefined;
+    return contents.slice(start, end).trimEnd();
+}
+
+function preserveSupplementalSections(generated: string, existing: string): string {
+    const supplements = [
+        {
+            heading: "### Latest implementation checkpoint",
+            nextHeading: "## 1. Canonical profile roots and raw counts",
+            insertBefore: "## 1. Canonical profile roots and raw counts",
+        },
+        {
+            heading: "### Current stock map-trigger and campaign slice",
+            nextHeading: "## 4. Custom superweapon inventory",
+            insertBefore: "## 4. Custom superweapon inventory",
+        },
+    ];
+    let output = generated;
+    for (const supplement of supplements) {
+        if (output.includes(supplement.heading)) continue;
+        const section = preserveSection(existing, supplement.heading, supplement.nextHeading);
+        const insertion = output.indexOf(supplement.insertBefore);
+        if (!section || insertion < 0) continue;
+        output = `${output.slice(0, insertion)}${section}\n\n${output.slice(insertion)}`;
+    }
+    return output;
+}
+
+const { vfs, archives } = createMentalOmegaVfs(installRoot);
 const profile = getGameProfile("mental-omega");
 const loader = new IniSourceLoader(vfs);
 const report = scanMentalOmegaVfs(vfs, createDefaultAresFeatureRegistry(), loader, profile);
@@ -531,7 +500,11 @@ const customTypes = superWeaponNames.flatMap((name) => {
     }];
 });
 
-const output = buildReport(report, rawRoots, archives, customTypes);
+const existingReport = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";
+const output = preserveSupplementalSections(
+    buildReport(report, rawRoots, archives, customTypes),
+    existingReport,
+);
 if (shouldWrite) {
     writeFileSync(reportPath, output.endsWith("\n") ? output : output + "\n", "utf8");
     console.log(output.split("\n").slice(0, 18).join("\n"));

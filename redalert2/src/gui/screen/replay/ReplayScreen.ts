@@ -1,5 +1,8 @@
+import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
+import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
+import { hasSkirmishReplayContentMarker, isPreparedOfflineSkirmishReplayOpts } from '@/game/gameopts/SkirmishReplayOpts';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
@@ -15,6 +18,8 @@ import { HudFactory } from '@/gui/screen/game/HudFactory';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { SideType } from '@/game/SideType';
 import { ReplayTurnManager } from '@/network/gamestate/ReplayTurnManager';
+import { restoreExtensionState } from '@/game/state/ExtensionStateSnapshot';
+import { restoreWorldState } from '@/game/state/WorldStateSnapshot';
 import { ActionFactory } from '@/game/action/ActionFactory';
 import { ActionFactoryReg } from '@/game/action/ActionFactoryReg';
 import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageList';
@@ -43,6 +48,7 @@ interface Replay {
 interface GameOpts {
     mapName: string;
     mapDigest: string;
+    phobosEffectiveMapDigest?: string;
     mapOfficial: boolean;
     humanPlayers: Array<{
         name: string;
@@ -100,6 +106,11 @@ interface Sound {
 interface KeyBinds {
 }
 interface GeneralOptions {
+    graphics: {
+        frameLimit: {
+            value: number;
+        };
+    };
 }
 interface ActionLogger {
 }
@@ -234,11 +245,17 @@ export class ReplayScreen extends RootScreen {
         this.pointer.setVisible(false);
         await this.music?.play(MusicType.Loading);
         const { gameId, gameTimestamp, gameOpts, engineVersion, modHash } = params.replay;
+        const campaignReplay = isOfflineSoloCampaignReplayOpts(gameOpts);
+        const preparedSkirmish = isPreparedOfflineSkirmishReplayOpts(gameOpts);
+        const preparedReplay = campaignReplay || preparedSkirmish;
         let errorMessage: string | undefined;
         if (engineVersion !== this.engineVersion) {
             errorMessage = this.strings.get("GUI:ReplayVersionMismatch", engineVersion);
         }
-        else if (modHash !== this.engineModHash) {
+        else if (hasSkirmishReplayContentMarker(gameOpts) && !preparedSkirmish) {
+            errorMessage = this.strings.get("GUI:ReplayError");
+        }
+        else if (!preparedReplay && modHash !== this.engineModHash) {
             errorMessage = this.strings.get("GUI:ReplayModMismatch");
         }
         if (errorMessage) {
@@ -263,8 +280,21 @@ export class ReplayScreen extends RootScreen {
                 this.handleError("Map digest mismatch", this.strings.get("TS:MapMismatch", mapName));
                 return;
             }
-            const mapFile = new MapFile(mapFileData);
-            gameData = await this.gameLoader.load(gameId, gameTimestamp, gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
+            if (preparedReplay) {
+                const preparedIdentity = await Engine.prepareCampaignReplayContentIdentity();
+                if (!preparedIdentity || modHash !== preparedIdentity) {
+                    this.messageBoxApi.show(this.strings.get("GUI:ReplayModMismatch"), this.strings.get("GUI:Ok"), () => this.leaveAction());
+                    return;
+                }
+            } else if(Engine.getPhobosInclude()) await Engine.prepareMatchContent();
+            const {input}=Engine.prepareProfileMapInput(mapFileData,true,{digest:gameOpts.phobosEffectiveMapDigest});
+            const mapFile=MapFile.fromProfileFile(input,Engine.getPhobosEdition(),Engine.getPhobosInheritance());
+            gameData = await this.gameLoader.load(gameId, replaySeedTimestamp(gameId, gameTimestamp, gameOpts), gameOpts, mapFile, undefined, gameOpts.humanPlayers.length === 1, loadingScreenApi);
+            if (preparedReplay && Engine.getContentIdentity() !== modHash) {
+                (gameData.game as any).dispose();
+                throw new Error(campaignReplay ? "Campaign content identity changed while constructing the replay"
+                    : "Skirmish content identity changed while constructing the replay");
+            }
         }
         catch (error: any) {
             let message: string;
@@ -321,7 +351,23 @@ export class ReplayScreen extends RootScreen {
         worldScene.create3DObject();
         const actionFactory = new ActionFactory();
         new ActionFactoryReg().register(actionFactory, game, undefined);
-        const gameTurnMgr = this.gameTurnMgr = new ReplayTurnManager(game, params.replay, actionFactory, this.actionLogger as any);
+        const gameTurnMgr = this.gameTurnMgr = new ReplayTurnManager(
+            game,
+            params.replay,
+            actionFactory,
+            this.actionLogger as any,
+            state => restoreExtensionState(game, state, {
+                strict: true,
+                pendingSelectionPolicy: "viewer",
+                superWeaponWorld: game,
+            }),
+            state => restoreWorldState(game, state, {
+                strict: true,
+                createObject: (type, name) => (game as any).createObject(type, name),
+                spawnObject: (object, tile) => (game as any).restoreSpawnedObject(object, tile),
+                unspawnObject: object => (game as any).restoreUnspawnedObject(object),
+            }),
+        );
         this.gameTurnMgr.init();
         const tauntPlayback = new TauntPlayback(this.sound.audioSystem, Engine.getTaunts());
         const handleReplayEvent = (event: any) => {

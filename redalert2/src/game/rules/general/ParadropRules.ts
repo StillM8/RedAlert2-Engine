@@ -66,6 +66,13 @@ export class ParadropRules {
     private paradropRadius: number = 0;
     private squadsBySideId = new Map<string, ParadropSquad[]>();
     private warnedUnknownSides = new Set<string>();
+    /**
+     * Antares `ParaDrop.Types`/`ParaDrop.Num`/`ParaDrop.Aircraft` of a
+     * country: the squad the country delivers and the aircraft that carries
+     * it. Keyed by the country's content-defined id.
+     */
+    private squadsByCountryId = new Map<string, ParadropSquad[]>();
+    private planeByCountryId = new Map<string, string>();
     readIni(ini: IniSectionReader, sideRegistry?: AresSideRegistry, rootIni?: IniFileReader): ParadropRules {
         this.allyParaDrop = this.readParadropSquad(ini.getArray("AllyParaDropInf"), ini.getNumberArray("AllyParaDropNum"), "Ally");
         this.amerParaDrop = this.readParadropSquad(ini.getArray("AmerParaDropInf"), ini.getNumberArray("AmerParaDropNum"), "Amer");
@@ -99,6 +106,62 @@ export class ParadropRules {
         this.paradropPlane = resolveParadropAircraft(ini, rootIni);
         this.paradropRadius = ini.getNumber("ParadropRadius");
         return this;
+    }
+    /**
+     * Register a country's Antares `ParaDrop.Types`/`ParaDrop.Num` squad.
+     *
+     * Antares authors the delivered infantry types and how many of each are
+     * delivered. The country's `ParaDrop.Aircraft` overrides the global
+     * paradrop plane for that country.
+     */
+    registerCountryParaDrop(
+        countryId: string,
+        types: readonly string[],
+        num: number,
+        aircraft?: string,
+    ): void {
+        const key = countryId.trim().toLocaleLowerCase("en-US");
+        if (!key) return;
+        const count = Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 1;
+        const squads = types
+            .map((inf) => inf.trim())
+            .filter((inf) => inf.length > 0)
+            .map((inf) => ({ inf, num: count }));
+        if (squads.length) {
+            this.squadsByCountryId.set(key, squads);
+        }
+        const plane = aircraft?.trim();
+        if (plane) {
+            this.planeByCountryId.set(key, plane);
+        }
+    }
+    /**
+     * The paradrop squad a country delivers.
+     *
+     * The country's own Antares squad wins; otherwise the side's squad
+     * applies, exactly like the retail fallback chain.
+     */
+    getParadropSquadsForCountry(countryId: string | undefined, side: SideType | SideId): ParadropSquad[] {
+        const key = countryId?.trim().toLocaleLowerCase("en-US");
+        if (key) {
+            const squads = this.squadsByCountryId.get(key);
+            if (squads?.length) return squads;
+        }
+        return this.getParadropSquads(side);
+    }
+    /**
+     * The aircraft that delivers a country's paradrop.
+     *
+     * The country's own Antares `ParaDrop.Aircraft` wins; otherwise the
+     * global paradrop plane applies.
+     */
+    getParadropPlaneForCountry(countryId: string | undefined): string {
+        const key = countryId?.trim().toLocaleLowerCase("en-US");
+        if (key) {
+            const plane = this.planeByCountryId.get(key);
+            if (plane) return plane;
+        }
+        return this.paradropPlane;
     }
     private readParadropSquad(infArray: string[], numArray: number[], side: string): ParadropSquad[] {
         if (infArray.length !== numArray.length) {

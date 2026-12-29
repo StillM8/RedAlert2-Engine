@@ -38,6 +38,8 @@ interface ChatInputProps {
     forceColor?: string;
     noCycleHint?: boolean;
     submitEmpty?: boolean;
+    /** Whether to focus the compose field on mount (not explicit chat actions). */
+    initialFocus?: boolean;
     onKeyDown?: (e: React.KeyboardEvent) => void;
     onKeyUp?: (e: React.KeyboardEvent) => void;
     onBlur?: () => void;
@@ -52,7 +54,7 @@ interface ChatInputProps {
 }
 export const ChatInput = forwardRef<{
     send: () => void;
-}, ChatInputProps>(({ chatHistory: s, channels: r = [], strings: t, className: e, tooltip: i, forceColor: a, noCycleHint: n, submitEmpty: o, onKeyDown: l, onKeyUp: c, onBlur: h, onCancel: u, onSubmit: d, }, g) => {
+}, ChatInputProps>(({ chatHistory: s, channels: r = [], strings: t, className: e, tooltip: i, forceColor: a, noCycleHint: n, submitEmpty: o, initialFocus = true, onKeyDown: l, onKeyUp: c, onBlur: h, onCancel: u, onSubmit: d, }, g) => {
     const p = useRef<HTMLInputElement>(null);
     const [m, f] = useState(() => M());
     const [y, T] = useState(() => {
@@ -94,7 +96,17 @@ export const ChatInput = forwardRef<{
         T(e);
     }
     useEffect(() => {
-        p.current?.focus();
+        // This is deliberately a mount-only policy. Callers entering a
+        // touch lobby can opt out; explicit send and recipient focus below
+        // are unchanged. Defer opted-in focus until the DOM has settled.
+        if (!initialFocus) return;
+        const frameId = requestAnimationFrame(() => {
+            const input = p.current;
+            if (input && document.activeElement !== input) {
+                input.focus();
+            }
+        });
+        return () => cancelAnimationFrame(frameId);
     }, []);
     useEffect(() => {
         if (!A(y)) {

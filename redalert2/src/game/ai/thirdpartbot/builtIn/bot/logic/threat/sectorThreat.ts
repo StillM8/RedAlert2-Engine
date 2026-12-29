@@ -37,9 +37,26 @@ export function calculateDiffuseSectorThreat(sector: Sector, neighbours: SectorA
     return Math.max(totalNeighbourThreat, maxOfNeighboursThreat * 0.95);
 }
 
-export function calculateMoney(startX: number, startY: number, size: number, mapApi: MapApi) {
-    return mapApi
+/**
+ * The tiberium value of a sector.
+ *
+ * Antares' `AINoTibFactor` scales how much the AI cares about tiberium: a
+ * factor of 2 makes tiberium twice as valuable, a factor below 1 makes the AI
+ * ignore it. The factor of 1 is the bot's current behaviour.
+ */
+export function calculateMoney(
+    startX: number,
+    startY: number,
+    size: number,
+    mapApi: MapApi,
+    noTibFactor: number = 1,
+) {
+    const raw = mapApi
         .getTilesInRect({ x: startX, y: startY, width: size, height: size})
         .map((t) => mapApi.getTileResourceData(t)).map((t) => t ? t.gems + t.ore : 0)
         .reduce((pV, cV) => pV + cV, 0);
+    if (noTibFactor === 1) {
+        return raw;
+    }
+    return raw * noTibFactor;
 }

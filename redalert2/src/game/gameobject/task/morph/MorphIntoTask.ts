@@ -30,7 +30,15 @@ export class MorphIntoTask extends Task {
         }
         if (unit.isVehicle() &&
             this.morphInto.type === ObjectType.Building) {
-            this.children.push(new TurnTask(180));
+            // Ares' DeployDir gives the direction the type faces when it
+            // deploys: 0 is north, 7 is north-west, scaled to the engine's
+            // degree-based facing. Without the key the vehicle turns south
+            // (180), which is the behaviour vanilla ships.
+            const deployDir = unit.rules?.aresAntaresType?.deployDir;
+            const facing = typeof deployDir === "number" && Number.isFinite(deployDir)
+                ? (deployDir * 45) % 360
+                : 180;
+            this.children.push(new TurnTask(facing));
         }
     }
     onTick(unit: any): boolean {
@@ -59,6 +67,10 @@ export class MorphIntoTask extends Task {
             unit.dispose();
             [newObject] = constructionWorker.placeAt(this.morphInto.name, tile);
             newObject.healthTrait.health = unit.healthTrait.health;
+            // Antares copies the remaining EMP duration from the form that is
+            // leaving to the form that is taking its place, so a building
+            // sold while disabled leaves the vehicle disabled.
+            newObject.empTrait?.inheritFrom(unit.empTrait);
             // Deploying plays the same slam as sidebar placement (retail).
             this.game.events.dispatch(new BuildingPlaceEvent(newObject));
         }
@@ -70,6 +82,9 @@ export class MorphIntoTask extends Task {
             newObject = this.game.createUnitForPlayer(this.morphInto, unit.owner);
             newObject.direction = 180;
             newObject.healthTrait.health = unit.healthTrait.health;
+            // Antares copies the remaining EMP duration from the form that is
+            // leaving to the form that is taking its place.
+            newObject.empTrait?.inheritFrom(unit.empTrait);
             const foundationCenter = unit.art.foundationCenter;
             this.game.spawnObject(newObject, this.game.map.tiles.getByMapCoords(unit.tile.rx + foundationCenter.x, unit.tile.ry + foundationCenter.y));
             moveTasks.forEach((task: any) => newObject.unitOrderTrait.addTask(task));

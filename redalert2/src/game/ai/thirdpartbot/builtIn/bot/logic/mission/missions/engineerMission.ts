@@ -12,6 +12,7 @@ import { DebugLogger, toPathNode, toVector2 } from "../../common/utils";
 import { computeAdjacentRect, getAdjacentTiles } from "../../common/tileUtils";
 import { MissionContext, SupabotContext } from "../../common/context";
 import { UnitComposition } from "../../../strategy/strategy";
+import { buildAresSecretLabValue } from "../../common/aresAiContext";
 
 const CAPTURE_COOLDOWN_TICKS = 30;
 
@@ -22,6 +23,16 @@ enum EngineerMissionState {
 
 const LOST_ENGINEER = "lost_engineer";
 const NO_PATH = "no_path";
+
+/**
+ * The base priority of a capture mission.
+ *
+ * A secret lab with a good authored boon is worth more than an ordinary
+ * tech grab, so its mission outbids the plain one. The bonus is derived from
+ * the EXPECTED value of the authored boon list, so it is data-driven and
+ * zero for a content that authors no usable boon.
+ */
+const CAPTURE_BASE_PRIORITY = 100;
 
 /**
  * A mission that tries to send an engineer into a building (e.g. to capture tech building or repair bridge)
@@ -169,10 +180,14 @@ export class EngineerMissionFactory {
             return;
         }
         this.lastCheckAt = game.getCurrentTick();
+        // Ares secret lab: a lab is a capturable building whose capture pays
+        // a bonus, so it is worth an engineer trip even when it is not a
+        // cash-producing tech building. The generic filter below stays
+        // exactly as it was for a content that authors no labs.
         const eligibleTechBuildings = game.getVisibleUnits(
             playerData.name,
             "hostile",
-            (r) => r.capturable && r.produceCashAmount > 0,
+            (r) => r.capturable && (r.produceCashAmount > 0 || r.secretLab === true),
         );
 
         eligibleTechBuildings.forEach((techBuildingId) => {
@@ -183,8 +198,15 @@ export class EngineerMissionFactory {
                 return;
             }
             const escortLevel = (this.lostEngineerCounts[techBuildingId] ?? 0) + 1;
+            // Ares secret lab: capturing a lab pays a bonus drawn from the
+            // authored boon list, so a lab whose expected boon is worth more
+            // outbids an ordinary tech grab. A building with no authored boon
+            // gets the base priority, which is exactly the vanilla one.
+            const buildingRules = game.getGameObjectData(techBuildingId)?.rules;
+            const secretLabValue = buildAresSecretLabValue(game, buildingRules);
+            const priority = CAPTURE_BASE_PRIORITY + Math.round(secretLabValue / 100);
             missionController.addMission(
-                new EngineerMission("capture-" + techBuildingId, 100, techBuildingId, escortLevel, logger).withOnFinish(
+                new EngineerMission("capture-" + techBuildingId, priority, techBuildingId, escortLevel, logger).withOnFinish(
                     (unitIds, reason) => {
                         if (reason === LOST_ENGINEER) {
                             this.lostEngineerCounts[techBuildingId] =

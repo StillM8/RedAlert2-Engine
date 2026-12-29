@@ -65,7 +65,7 @@ const GameResourcesViewer: React.FC = () => {
             fontFamily: 'Arial, sans-serif',
             boxSizing: 'border-box'
         }}>
-            <h1>RA2 Web - Game Resource Storage Browser</h1>
+            <h1>Open RTS Engine - Game Resource Storage Browser</h1>
 
             <div style={{ marginBottom: '20px' }}>
                 <h2>System Status</h2>

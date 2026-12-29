@@ -2,8 +2,41 @@ import { DataStream } from '@/data/DataStream';
 
 /** Binary magic bytes: "RA2R" */
 const REPLAY_MAGIC = 0x52324152;
-/** Current replay format version */
-const REPLAY_FORMAT_VERSION = 1;
+/**
+ * Highest supported replay format version. Version 1 is the base action-log
+ * format; v2 and v3 use uint16-prefixed UTF-8 snapshot blocks. Keep those
+ * small layouts byte-compatible. V4 uses two uint32-prefixed blocks when
+ * needed for large saves or a world without an extension snapshot.
+ */
+const REPLAY_FORMAT_VERSION = 4;
+const REPLAY_FORMAT_VERSION_WITH_EXTENSION_STATE = 2;
+const REPLAY_FORMAT_VERSION_WITH_WORLD_STATE = 3;
+const REPLAY_FORMAT_VERSION_WITH_WIDE_SNAPSHOTS = 4;
+const MAX_LEGACY_SNAPSHOT_BYTES = 0xffff;
+const snapshotEncoder = new TextEncoder();
+const snapshotDecoder = new TextDecoder("utf-8", { fatal: true });
+
+function writeSnapshotBlock(ds: DataStream, bytes: Uint8Array | undefined, wide: boolean): void {
+    // A zero count in v4 means the field is absent. Valid JSON is never empty.
+    const length = bytes?.length ?? 0;
+    if (wide) {
+        if (length > 0xffffffff) throw new RangeError("Snapshot block is too large");
+        ds.writeUint32(length);
+    } else {
+        if (length > MAX_LEGACY_SNAPSHOT_BYTES) throw new RangeError("Snapshot exceeds legacy field length");
+        ds.writeUint16(length);
+    }
+    if (bytes) ds.writeUint8Array(bytes);
+}
+
+function readWideSnapshotBlock(ds: DataStream): unknown {
+    if (ds.byteLength - ds.position < 4) throw new Error("Truncated snapshot length");
+    const length = ds.readUint32();
+    // Never ask a dynamically sized DataStream to extend a malformed input.
+    if (length > ds.byteLength - ds.position) throw new Error("Snapshot length exceeds remaining replay bytes");
+    return length === 0 ? undefined : JSON.parse(snapshotDecoder.decode(ds.mapUint8Array(length)));
+}
+
 
 export interface ActionRecord {
     tick: number;
@@ -52,6 +85,10 @@ export class Replay {
     public actionRecords: ActionRecord[] = [];
     public eventRecords: ReplayEventRecord[] = [];
     public hashCheckpoints: HashCheckpoint[] = [];
+    /** Extension-owned simulation state (see game/state/ExtensionStateSnapshot). */
+    public extensionState?: unknown;
+    /** Core world checkpoint (see game/state/WorldStateSnapshot). */
+    public worldState?: unknown;
 
     get endTick(): number {
         return this.finishedTick;
@@ -68,9 +105,15 @@ export class Replay {
     serialize(): string {
         const ds = new DataStream();
 
-        // Header
+        const encode = (state: unknown) => state === undefined ? undefined
+            : snapshotEncoder.encode(JSON.stringify(this.toSerializableValue(state)));
+        const extension = encode(this.extensionState), world = encode(this.worldState);
+        const wide = (extension?.length ?? 0) > MAX_LEGACY_SNAPSHOT_BYTES ||
+            (world?.length ?? 0) > MAX_LEGACY_SNAPSHOT_BYTES || (world !== undefined && extension === undefined);
+        // Header and action/event/hash payloads remain identical to the older format.
         ds.writeUint32(REPLAY_MAGIC);
-        ds.writeUint16(REPLAY_FORMAT_VERSION);
+        ds.writeUint16(wide ? REPLAY_FORMAT_VERSION_WITH_WIDE_SNAPSHOTS :
+            world ? REPLAY_FORMAT_VERSION_WITH_WORLD_STATE : extension ? REPLAY_FORMAT_VERSION_WITH_EXTENSION_STATE : 1);
         ds.writeUtf8WithLen(this.engineVersion);
         ds.writeUtf8WithLen(this.modHash);
         ds.writeUtf8WithLen(this.gameId);
@@ -110,6 +153,9 @@ export class Replay {
             ds.writeUint32(cp.tick);
             ds.writeUint32(cp.hash);
         }
+
+        if (wide || extension) writeSnapshotBlock(ds, extension, wide);
+        if (wide || world) writeSnapshotBlock(ds, world, wide);
 
         // Convert to base64 string for storage
         const bytes = ds.toUint8Array();
@@ -178,6 +224,39 @@ export class Replay {
             const tick = ds.readUint32();
             const hash = ds.readUint32();
             this.hashCheckpoints.push({ tick, hash });
+        }
+
+        // Extension-state payload (format v2 trailing block). Version-1 files
+        // end here with no trailing bytes.
+        this.extensionState = undefined;
+        this.worldState = undefined;
+        if (version === REPLAY_FORMAT_VERSION_WITH_WIDE_SNAPSHOTS) {
+            this.extensionState = readWideSnapshotBlock(ds);
+            this.worldState = readWideSnapshotBlock(ds);
+            if (ds.position !== ds.byteLength) throw new Error("Unexpected trailing replay snapshot bytes");
+            return;
+        }
+        if (version >= REPLAY_FORMAT_VERSION_WITH_EXTENSION_STATE &&
+            (ds as any).position < ds.byteLength) {
+            const extensionStateJson = ds.readUtf8WithLen();
+            if (extensionStateJson) {
+                const state = JSON.parse(extensionStateJson);
+                // The old v3 writer omitted the first slot when there was
+                // no extension state. V3 denotes a world snapshot, so a
+                // single complete legacy block is that world, not an extension.
+                if (version === REPLAY_FORMAT_VERSION_WITH_WORLD_STATE && ds.position === ds.byteLength) {
+                    this.worldState = state;
+                } else {
+                    this.extensionState = state;
+                }
+            }
+        }
+        if (version >= REPLAY_FORMAT_VERSION_WITH_WORLD_STATE &&
+            (ds as any).position < ds.byteLength) {
+            const worldStateJson = ds.readUtf8WithLen();
+            if (worldStateJson) {
+                this.worldState = JSON.parse(worldStateJson);
+            }
         }
     }
 

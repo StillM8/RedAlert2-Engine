@@ -28,6 +28,7 @@ interface LobbyFormProps {
     hostTeams?: boolean;
     destroyableBridges: boolean;
     multiEngineer: boolean;
+    showMultiEngineer?: boolean;
     multiEngineerCount?: number;
     noDogEngiKills: boolean;
     gameSpeed: number;
@@ -38,6 +39,7 @@ interface LobbyFormProps {
     localUsername?: string;
     channels?: any[];
     chatHistory?: any;
+    initialChatFocus?: boolean;
     activeSlotIndex: number;
     countryUiNames: any;
     countryUiTooltips: any;
@@ -182,12 +184,13 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                 <span>{strings.get("GUI:DestroyableBridges")}</span>
               </label>
             </div>
-            <div data-r-tooltip={strings.get("STT:MultiEngineer", props.multiEngineerCount)}>
+            {props.showMultiEngineer !== false && <div data-r-tooltip={props.multiEngineerCount === undefined
+                ? undefined : strings.get("STT:MultiEngineer", props.multiEngineerCount)}>
               <label>
                 <input type="checkbox" name="multiEngineer" checked={props.multiEngineer} onChange={(e) => this.props.onToggleMultiEngineer?.(e.target.checked)} disabled={!isHost}/>{" "}
                 <span>{strings.get("GUI:MultiEngineer")}</span>
               </label>
-            </div>
+            </div>}
             <div data-r-tooltip={strings.get("STT:NoDogEngiKills")}>
               <label>
                 <input type="checkbox" name="noDogEngiKills" checked={props.noDogEngiKills} onChange={(e) => this.props.onToggleNoDogEngiKills?.(e.target.checked)} disabled={!isHost}/>{" "}
@@ -222,7 +225,7 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
 
         {this.props.messages !== undefined &&
                 this.props.localUsername !== undefined &&
-                this.props.onSendMessage && (<Chat messages={this.props.messages} localUsername={this.props.localUsername} channels={this.props.channels ?? []} chatHistory={this.props.chatHistory} onSendMessage={this.props.onSendMessage} onCancelMessage={() => { }} tooltips={{
+                this.props.onSendMessage && (<Chat messages={this.props.messages} localUsername={this.props.localUsername} channels={this.props.channels ?? []} chatHistory={this.props.chatHistory} initialInputFocus={this.props.initialChatFocus} onSendMessage={this.props.onSendMessage} onCancelMessage={() => { }} tooltips={{
                     button: strings.get("STT:EmoteButton"),
                     input: isHost
                         ? strings.get("STT:HostEditInput")

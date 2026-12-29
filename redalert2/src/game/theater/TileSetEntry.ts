@@ -26,7 +26,7 @@ export class TileSetEntry {
             if (preferNonDamaged &&
                 fileToReturn &&
                 subTileIndex < fileToReturn.images.length &&
-                (fileToReturn.images[subTileIndex] as any).hasDamagedData) {
+                (fileToReturn.images[subTileIndex] as any)?.hasDamagedData) {
                 const fallbackIndex = Math.min(preferNonDamaged ? 1 : 0, this.files.length - 1);
                 return this.files[fallbackIndex];
             }

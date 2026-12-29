@@ -8,11 +8,15 @@ import { HtmlContainer } from "@/gui/HtmlContainer";
 import { clamp } from "@/util/math";
 import { ObjectArt } from "@/game/art/ObjectArt";
 import { resolveSidebarItemTooltipText } from "@/gui/screen/game/TooltipTextResolver";
+import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
+import { getSidebarSlotSpriteAlignment } from "@/gui/screen/game/component/hud/SidebarCameo";
 declare const THREE: any;
 enum LabelType {
     Ready = 0,
     OnHold = 1
 }
+const sidebarShpAlignment = getSidebarSlotSpriteAlignment("shp");
+const sidebarPcxAlignment = getSidebarSlotSpriteAlignment("pcx");
 interface SidebarCardProps extends UiComponentProps {
     x?: number;
     y?: number;
@@ -23,7 +27,8 @@ interface SidebarCardProps extends UiComponentProps {
         height: number;
     };
     cameoImages: any;
-    cameoPalette: string;
+    cameoPalette: any;
+    cameoPalettes: { get(name: string): any };
     sidebarModel: any;
     cameoPcxImages?: any[];
     cameoPcxNameToIdMap?: Map<string, number>;
@@ -57,6 +62,7 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     private labelObjects: any[] = [];
     private quantityObjects: any[] = [];
     private tagObjects: any[] = [];
+    private slotHitboxes: any[] = [];
     private justCreated: boolean = true;
     private lastItemCount: number = 0;
     private pagingOffset: number = 0;
@@ -65,6 +71,7 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     private declare quantityImages: any[];
     private declare tagImages: any[];
     private declare tagFrameByText: Map<string, number>;
+    private labelFrameByText = new Map<string, number>();
     private lastActiveTab?: any;
     private hoverSlotIndex?: number;
     constructor(props: SidebarCardProps) {
@@ -147,9 +154,13 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
                         this.hoverSlotIndex = undefined;
                     }
                 },
-            }, jsx.jsx("sprite", {
+            }, jsx.jsx("mesh", {
+                zIndex: (zIndex ?? 0) + 0.25,
+            }, this.createSlotHitbox(slotSize)), jsx.jsx("sprite", {
                 image: "gclock2.shp",
                 palette: "sidebar.pal",
+                alignX: sidebarShpAlignment.x,
+                alignY: sidebarShpAlignment.y,
                 zIndex: 1,
                 frame: 0,
                 opacity: 0.5,
@@ -179,16 +190,36 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             }), jsx.jsx("sprite", {
                 image: cameoImages,
                 palette: cameoPalette,
+                batched: false,
+                alignX: sidebarShpAlignment.x,
+                alignY: sidebarShpAlignment.y,
                 ref: (element: any) => this.slotObjects.push(element),
             }), cameoPcxImages?.length
                 ? jsx.jsx("sprite", {
                     images: cameoPcxImages,
+                    alignX: sidebarPcxAlignment.x,
+                    alignY: sidebarPcxAlignment.y,
                     hidden: true,
                     ref: (element: any) => this.pcxSlotObjects.push(element),
                 })
                 : []));
         }
         return children;
+    }
+    private createSlotHitbox(slotSize: { width: number; height: number }): any {
+        const geometry = SpriteUtils.createRectGeometry(slotSize.width, slotSize.height);
+        geometry.translate(slotSize.width / 2, slotSize.height / 2, 0);
+        const material = new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0,
+            depthTest: false,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.frustumCulled = false;
+        this.slotHitboxes.push(mesh);
+        return mesh;
     }
     createSlotClickEvent(item: any, event: any): SlotClickEvent {
         return {
@@ -234,6 +265,10 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             const pcxSlotObject = this.pcxSlotObjects[slotIndex];
             if (items.length - this.pagingOffset <= slotIndex) {
                 slotObject.get3DObject().visible = false;
+                const pcxObject = pcxSlotObject?.get3DObject();
+                if (pcxObject) {
+                    pcxObject.visible = false;
+                }
                 progressOverlay.get3DObject().visible = false;
                 labelObject.get3DObject().visible = false;
                 quantityObject.get3DObject().visible = false;
@@ -269,9 +304,19 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             throw new Error(`Missing cameo placeholder image "${(ObjectArt as any).MISSING_CAMEO}.shp"`);
         }
         slotObject.setFrame(frameId);
+        slotObject.setPalette(this.resolveCameoPalette(item.cameoPalette));
         slotObject.setVisible(true);
         slotObject.setLightMult(item.disabled ? 0.5 : 1);
         pcxSlotObject?.setVisible(false);
+    }
+    private resolveCameoPalette(cameoPalette: unknown): any {
+        const filename = typeof cameoPalette === "string" && cameoPalette.trim()
+            ? cameoPalette.trim()
+            : "cameo.pal";
+        return this.props.cameoPalettes.get(filename) ??
+            this.props.cameoPalettes.get(filename.toLocaleLowerCase("en-US")) ??
+            this.props.cameoPalettes.get("cameo.pal") ??
+            this.props.cameoPalette;
     }
     private getPcxFrameId(cameoName: unknown): number | undefined {
         if (typeof cameoName !== "string") {
@@ -289,7 +334,14 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
         progressOverlay.get3DObject().visible = frame > 0;
     }
     updateStatusText(item: any, labelObject: any): void {
-        const isVisible = [SidebarItemStatus.Ready, SidebarItemStatus.OnHold].includes(item.status);
+        const hasCustomText = item.statusText !== undefined;
+        const customText = hasCustomText && typeof item.statusText === "string"
+            ? this.props.strings.get(item.statusText)
+            : undefined;
+        const isCustomVisible = hasCustomText && customText !== undefined &&
+            [SidebarItemStatus.Started, SidebarItemStatus.Ready, SidebarItemStatus.OnHold].includes(item.status);
+        const isVisible = isCustomVisible ||
+            (!hasCustomText && [SidebarItemStatus.Ready, SidebarItemStatus.OnHold].includes(item.status));
         if (!labelObject || !labelObject.get3DObject)
             return;
         labelObject.get3DObject().visible = isVisible;
@@ -297,6 +349,12 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             return;
         const labelAlign = (labelObject as any).builder?.setAlign ? (labelObject as any).builder.setAlign.bind((labelObject as any).builder) : undefined;
         const slotSize = this.getSlotSize();
+        if (isCustomVisible) {
+            labelObject.setFrame(this.ensureLabelFrame(customText!));
+            labelObject.setPosition(slotSize.width / 2, labelObject.getPosition().y);
+            labelAlign?.(0, -1);
+            return;
+        }
         if (item.status === SidebarItemStatus.Ready) {
             labelObject.setFrame(LabelType.Ready);
             labelObject.setPosition(slotSize.width / 2, labelObject.getPosition().y);
@@ -310,6 +368,35 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             if (labelAlign)
                 labelAlign(item.quantity > 1 ? -1 : 0, -1);
         }
+    }
+    private ensureLabelFrame(text: string): number {
+        const existingFrame = this.labelFrameByText.get(text);
+        if (existingFrame !== undefined) return existingFrame;
+        const frame = this.labelImages.length;
+        this.labelImages = [
+            ...this.labelImages,
+            this.createTextBox(text, this.props.textColor),
+        ];
+        this.labelFrameByText.set(text, frame);
+        this.labelObjects.forEach((labelObject) => {
+            const builder = labelObject?.builder as any;
+            if (!builder) return;
+            const currentFrame = builder.getFrame?.() ?? 0;
+            builder.images = this.labelImages;
+            builder.atlas = undefined;
+            builder.initTexture?.();
+            builder.frameGeometries?.forEach((geometry: any) => geometry.dispose());
+            builder.frameGeometries?.clear?.();
+            if (builder.mesh) {
+                if (builder.mesh.material) {
+                    builder.mesh.material.map = builder.atlas?.getTexture?.();
+                    builder.mesh.material.needsUpdate = true;
+                }
+                builder.frameNo = -1;
+                builder.setFrame(Math.min(currentFrame, builder.frameCount - 1));
+            }
+        });
+        return frame;
     }
     updateQuantities(item: any, quantityObject: any): void {
         const threshold = item.status === SidebarItemStatus.InQueue ? 0 : 1;
@@ -433,6 +520,13 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             side: THREE.DoubleSide,
         });
         return new THREE.Line(geometry, material);
+    }
+    onDispose(): void {
+        this.slotHitboxes.forEach((mesh) => {
+            mesh.geometry?.dispose?.();
+            mesh.material?.dispose?.();
+        });
+        this.slotHitboxes = [];
     }
     hide(): void {
         this.visible = false;

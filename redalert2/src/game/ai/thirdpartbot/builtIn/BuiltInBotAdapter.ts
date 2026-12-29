@@ -170,7 +170,7 @@ export class BuiltInBotAdapter extends Bot {
 
         if (queueData.status === QueueStatus.Ready && queueData.items.length > 0) {
             const readyType = queueData.items[0]?.rules?.name || this.failSafePendingBuildingType;
-            if (readyType) {
+            if (readyType && !this.innerBot.isBuildRequestSatisfied(readyType, gameApi)) {
                 this.tryPlaceBuildingNearConyard(gameApi, readyType);
             }
             return;

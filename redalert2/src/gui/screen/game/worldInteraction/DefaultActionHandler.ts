@@ -1,3 +1,10 @@
+import { blocksNpatchRadarDemolition } from "@/extensions/npatch/RadarDemolition";
+import { isNpatchDyingInfantry } from "@/extensions/npatch/DyingInfantrySelection";
+import { isPhobosPassableTerrainMove } from "@/extensions/phobos/TerrainAccess";
+import { isNpatchUndeliveredFactoryVehicle } from "@/extensions/npatch/FactoryDeliverySelection";
+import { isNpatchLinkedAircraft } from "@/extensions/npatch/SpawnSelection";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { LocomotorType } from "@/game/type/LocomotorType";
 import { PointerType } from '@/engine/type/PointerType';
 import { Coords } from '@/game/Coords';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
@@ -10,6 +17,7 @@ import { Target, TargetBridgeMode } from '@/game/Target';
 import { AttackMoveOrder } from '@/game/order/AttackMoveOrder';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { GuardAreaOrder } from '@/game/order/GuardAreaOrder';
+import { allowsAresManualFire } from '@/extensions/ares/AresManualControl';
 class SelectAction {
     private force = false;
     private allowTypeSelect = false;
@@ -53,7 +61,8 @@ class SelectAction {
             selected[0].owner === this.currentPlayer) {
             return false;
         }
-        return (target.rules.selectable &&
+        return (target.rules.selectable && !isNpatchDyingInfantry(this.game.rules?.npatchEdition,target) && !isNpatchLinkedAircraft(this.game.rules?.npatchEdition, target) &&
+            !isNpatchUndeliveredFactoryVehicle(this.game.rules?.npatchEdition, target, this.game) &&
             (this.toggleSelect ||
                 this.force ||
                 (this.allowTypeSelect && selected.length === 1 && selected[0] === target) ||
@@ -94,12 +103,13 @@ export class DefaultActionHandler {
     private currentTarget?: any;
     private currentSelected?: any[];
     private currentHover?: any;
+    private currentGuardModifiers?: boolean;
     private mostSignificantAction?: any;
     get onOrder() {
         return this._onOrder.asEvent();
     }
     static factory(renderableManager: any, unitSelection: any, unitSelectionHandler: any, currentPlayer: any, map: any, game: any, audioVisualRules: any): DefaultActionHandler {
-        const handler = new DefaultActionHandler(renderableManager, currentPlayer, audioVisualRules, map);
+        const handler = new DefaultActionHandler(renderableManager, currentPlayer, audioVisualRules, map, game);
         const selectAction = new SelectAction(game, unitSelectionHandler, currentPlayer);
         handler.selectAction = selectAction;
         if (currentPlayer && !currentPlayer.isObserver) {
@@ -127,7 +137,7 @@ export class DefaultActionHandler {
         }
         return handler;
     }
-    constructor(private readonly renderableManager: any, private readonly currentPlayer: any, private readonly audioVisualRules: any, private readonly map: any) { }
+    constructor(private readonly renderableManager: any, private readonly currentPlayer: any, private readonly audioVisualRules: any, private readonly map: any, private readonly game: any) { }
     private createOrderTarget(hover: any): Target {
         return new Target(hover?.gameObject, hover?.tile, this.map.tileOccupation);
     }
@@ -177,6 +187,7 @@ export class DefaultActionHandler {
                 : undefined;
         }
         const allWarpedOut = selected.every((unit) => unit.warpedOutTrait?.isActive?.());
+        const manualFireAllowed = allowsAresManualFire(sourceObject.rules);
         if (keyboardEvent?.ctrlKey && !allWarpedOut) {
             if (keyboardEvent.shiftKey) {
                 const target = this.attackMoveAction && this.createTargetForAction(hover, sourceObject, this.attackMoveAction);
@@ -190,7 +201,10 @@ export class DefaultActionHandler {
                     return this.guardAreaAction;
                 }
             }
-            else if (this.forceAttackAction) {
+            // Ares NoManualFire hooks Techno cursor selection for both objects
+            // and cells. Force-fire is therefore unavailable to the human
+            // player, while AttackMove/GuardArea remain autonomous behaviors.
+            else if (manualFireAllowed && this.forceAttackAction) {
                 const target = this.createTargetForAction(hover, sourceObject, this.forceAttackAction);
                 if (this.forceAttackAction.set(sourceObject, target).isValid()) {
                     return this.forceAttackAction;
@@ -203,7 +217,17 @@ export class DefaultActionHandler {
                 return this.forceMoveAction;
             }
         }
+        const moveOverTerrain = !keyboardEvent?.ctrlKey && isPhobosPassableTerrainMove(sourceObject, hoveredObject);
         for (const action of this.defaultActions) {
+            // Phobos' normal hover returns Move rather than Attack over
+            // passable terrain. Explicit force-fire above stays untouched.
+            if (moveOverTerrain && !(action instanceof MoveOrder)) continue;
+            // This is deliberately a UI/input gate rather than an AttackOrder
+            // validity rule. AI, trigger, retaliation and opportunity-fire
+            // code may continue creating/processing attacks normally.
+            if (!manualFireAllowed && action instanceof AttackOrder) {
+                continue;
+            }
             if (action instanceof SelectAction) {
                 if (filter !== ActionFilter.NoSelect && !minimap && action.setForce(force).setTypeSelect(false).isValidTarget(hoveredObject)) {
                     return action;
@@ -245,7 +269,7 @@ export class DefaultActionHandler {
         if (!actions.length) {
             return undefined;
         }
-        return actions.reduce((best: any, entry: any) => {
+        const chosen = actions.reduce((best: any, entry: any) => {
             if (!best) {
                 return entry.action instanceof SelectAction ? entry.action : entry.action.set(entry.unit, entry.target);
             }
@@ -262,8 +286,36 @@ export class DefaultActionHandler {
                     : entry.action.set(entry.unit, entry.target)
                 : best;
         }, undefined);
+        // Inspect the actual winning group command. Even when the selected
+        // gun unit appears to be the leader, the other actors receive the
+        // same action and its priority fallbacks. Preserve valid ordinary
+        // non-demolition commands (e.g. explicit move or occupy).
+        if (minimap && !(chosen instanceof SelectAction) && blocksNpatchRadarDemolition(
+            this.game, this.currentPlayer, selected, chosen.target?.obj, chosen.orderType, unit => {
+                const order = new OrderFactory(this.game, this.map).create(chosen.orderType, this.game.getUnitSelection());
+                order.set(unit, chosen.target);
+                return (order.singleSelectionRequired && selected.length > 1) || (order.isValid() && order.isAllowed());
+            })) return undefined;
+        return chosen;
+    }
+    /** #169 B28: during the finite, non-invulnerable arrival of a
+     * Chrono locomotor, Ctrl+Alt over another friendly unit previews guard.
+     * Do not change command validation or queue a command while locked. */
+    private showsNpatchUnwarpGuard(hover: any, selected: any[] | undefined, modifiers: boolean, minimap: boolean): boolean {
+        if (this.game.rules?.npatchEdition !== "extended-169" || minimap || !modifiers || selected?.length !== 1) return false;
+        const actor = selected[0], target = hover?.gameObject;
+        return !!(actor.owner === this.currentPlayer && actor.isSpawned && !actor.isDestroyed && !actor.isCrashing &&
+            actor.zone === ZoneType.Ground && (actor.isInfantry() || actor.isVehicle()) &&
+            actor.rules.locomotor === LocomotorType.Chrono &&
+            actor.warpedOutTrait?.isActive() && !actor.warpedOutTrait.isInvulnerable() &&
+            target && target !== actor && target.isUnit?.() && target.isSpawned &&
+            target.zone === ZoneType.Ground && !target.isDestroyed &&
+            this.game.areFriendly(actor, target));
     }
     getPointerType(minimap: boolean): PointerType {
+        if (this.showsNpatchUnwarpGuard(this.currentHover, this.currentSelected, !!this.currentGuardModifiers, minimap)) {
+            return PointerType.Guard;
+        }
         if (this.mostSignificantAction instanceof SelectAction) {
             return this.mostSignificantAction.getPointerType();
         }
@@ -291,6 +343,7 @@ export class DefaultActionHandler {
     update(hover: any, selected: any[], rightClickMove: boolean, keyboardEvent: any, minimap: boolean = false): void {
         this.currentHover = hover;
         this.currentSelected = selected;
+        this.currentGuardModifiers = !!(keyboardEvent?.ctrlKey && keyboardEvent.altKey && !keyboardEvent.shiftKey);
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, ActionFilter.All, rightClickMove, false, keyboardEvent, minimap);
         this.currentTarget = this.mostSignificantAction instanceof SelectAction
             ? this.createOrderTarget(hover)
@@ -299,6 +352,14 @@ export class DefaultActionHandler {
     execute(hover: any, selected: any[], filter: ActionFilter, force: boolean, allowTypeSelect: boolean, keyboardEvent: any, minimap: boolean = false): boolean {
         this.currentHover = hover;
         this.currentSelected = selected;
+        this.currentGuardModifiers = !!(keyboardEvent?.ctrlKey && keyboardEvent.altKey && !keyboardEvent.shiftKey);
+        if (filter !== ActionFilter.SelectOnly &&
+            this.showsNpatchUnwarpGuard(hover, selected, this.currentGuardModifiers, minimap)) {
+            // The preview is an unavailable guard command until the actor
+            // has actually unwarped; consume the click without changing
+            // selection or dispatching a pending simulation order.
+            return true;
+        }
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, filter, force, allowTypeSelect, keyboardEvent, minimap);
         if (!this.mostSignificantAction) {
             return false;

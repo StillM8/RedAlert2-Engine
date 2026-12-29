@@ -10,6 +10,7 @@ import {
 import { scanMentalOmegaIniSources } from "@/extensions/ares/AresCompatibilityScanner";
 import { parseAresSuperWeaponDefinition } from "@/extensions/ares/AresSuperWeapons";
 import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
+import { AresSuperWeaponDeactivateEvent } from "@/game/event/AresSuperWeaponDeactivateEvent";
 import { SuperWeaponsTrait } from "@/game/trait/SuperWeaponsTrait";
 
 function makeRules(ares: Record<string, unknown> = {}): any {
@@ -142,6 +143,33 @@ UseChargeDrain=yes
         expect(weapon.deactivateChargeDrain()).toBe(true);
         expect(weapon.status).toBe(SuperWeaponStatus.Charging);
         expect(weapon.chargeTicks).toBe(2);
+    });
+
+    test("manual shutdown and natural charge-drain expiry each emit one deactivation incident", () => {
+        const events: any[] = [];
+        const bus = { dispatch: (event: any) => events.push(event) };
+        const makeReadyWeapon = () => {
+            const weapon = new SuperWeapon("Firewall", makeRules({ useChargeDrain: true }), {}, false, bus);
+            weapon.rechargeTicks = 2;
+            weapon.chargeTicks = 0;
+            weapon.status = SuperWeaponStatus.Ready;
+            return weapon;
+        };
+
+        const manuallyStopped = makeReadyWeapon();
+        manuallyStopped.startChargeDrain(1);
+        expect(manuallyStopped.deactivateChargeDrain()).toBe(true);
+
+        const naturallyExpired = makeReadyWeapon();
+        naturallyExpired.startChargeDrain(1);
+        naturallyExpired.update({ events: bus });
+        naturallyExpired.update({ events: bus });
+
+        expect(events).toHaveLength(2);
+        expect(events).toEqual([
+            new AresSuperWeaponDeactivateEvent("Firewall", manuallyStopped.rules, manuallyStopped.owner),
+            new AresSuperWeaponDeactivateEvent("Firewall", naturallyExpired.rules, naturallyExpired.owner),
+        ]);
     });
 
     test("SuperWeaponsTrait starts and stops the shared state machine", () => {

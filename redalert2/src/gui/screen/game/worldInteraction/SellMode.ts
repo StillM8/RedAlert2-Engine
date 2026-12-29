@@ -54,7 +54,7 @@ export class SellMode {
             this.game.sellTrait.computeRefundValue(gameObject) > 0 &&
             (gameObject.isBuilding?.()
                 ? gameObject.buildStatus === BuildStatus.Ready && !gameObject.warpedOutTrait.isActive()
-                : gameObject.traits.find(DockableTrait)?.dock?.rules.unitSell));
+                : gameObject.traits?.find?.(DockableTrait)?.canSellAtDock(gameObject)));
     }
     execute(hover: any, minimap: boolean): boolean {
         if (minimap) {

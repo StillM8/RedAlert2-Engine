@@ -23,6 +23,7 @@ const MISSING_UNIT_TYPE_REQUEST_DECAY_MULT_RATE = 0.75;
 const MISSING_UNIT_TYPE_REQUEST_DECAY_FLAT_RATE = 1;
 
 export type UnitRequest = {
+    planTarget?:number;
     priority: number;
     // Relevant for structures only.
     specificLocation: Vector2 | null;
@@ -310,6 +311,7 @@ export class MissionController {
                     unitTypeToHighestRequest[rulesName] = {
                         mission: a.mission,
                         priority: a.action.priority,
+                        ...(a.action.planTarget===undefined?{}:{planTarget:a.action.planTarget}),
                         specificLocation: new Vector2(rx, ry),
                     };
                 }
@@ -317,6 +319,7 @@ export class MissionController {
                 unitTypeToHighestRequest[rulesName] = {
                     mission: a.mission,
                     priority: a.action.priority,
+                    ...(a.action.planTarget===undefined?{}:{planTarget:a.action.planTarget}),
                     specificLocation: new Vector2(rx, ry),
                 };
             }
@@ -391,7 +394,6 @@ export class MissionController {
         this.unitIdToMission.set(unit.id, mission);
         actionsApi.setUnitDebugText(unit.id, mission.getUniqueName() + "_" + unit.id);
     }
-
     private removeUnitFromMission(mission: Mission<any>, unitId: number, actionsApi: ActionsApi) {
         mission.removeUnit(unitId);
         this.unitIdToMission.delete(unitId);

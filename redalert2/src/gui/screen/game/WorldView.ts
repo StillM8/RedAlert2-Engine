@@ -1,4 +1,5 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import { EventType } from "@/game/event/EventType";
 import { WorldScene } from '@/engine/renderable/WorldScene';
 import { WorldViewportHelper } from '@/engine/util/WorldViewportHelper';
 import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
@@ -17,6 +18,12 @@ import { WarheadDetonateFxHandler } from '@/engine/renderable/fx/handler/Warhead
 import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeaponFxHandler';
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
+import { PhobosCreditDisplayHandler } from '@/engine/renderable/fx/handler/PhobosCreditDisplayHandler';
+import { creditCurrency } from '@/extensions/phobos/ImpactCreditDisplay';
+import { AresBountyFxHandler } from '@/engine/renderable/fx/handler/AresBountyFxHandler';
+import { AresPreferredCellFxHandler } from '@/engine/renderable/fx/handler/AresPreferredCellFxHandler';
+import { FirestormWallFxHandler } from '@/engine/renderable/fx/handler/FirestormWallFxHandler';
+import { PrismSupportFxHandler } from '@/engine/renderable/fx/handler/PrismSupportFxHandler';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
 export class WorldView {
     private disposables = new CompositeDisposable();
@@ -58,9 +65,23 @@ export class WorldView {
         const startLocationIndex = (!localPlayer || localPlayer.isObserver)
             ? this.game.getCombatants()[0].startLocation
             : localPlayer.startLocation;
-        const startPos = this.game.map.startingLocations[startLocationIndex];
+        const startPos = this.game.map.getStartingLocation?.(startLocationIndex) ??
+            this.game.map.startingLocations[startLocationIndex];
         const panningHelper = new MapPanningHelper(this.game.map);
         worldScene.cameraPan.setPan(panningHelper.computeCameraPanFromTile(startPos.x, startPos.y));
+        // The retail trigger actions 48 and 112 move the camera to a waypoint.
+        // They run in the simulation and reach the view through an event,
+        // because the camera belongs to the presentation layer.
+        const cameraToListener = (event: any) => {
+            const tile = event?.tile;
+            if (!tile) {
+                return;
+            }
+            worldScene.cameraPan.setPan(
+                panningHelper.computeCameraPanFromTile(tile.rx, tile.ry),
+            );
+        };
+        this.disposables.add(this.game.events.subscribe(EventType.TriggerCameraTo, cameraToListener));
         try {
             console.log('[WorldView.init] startLocation', { startLocationIndex, startPos });
         }
@@ -178,7 +199,7 @@ export class WorldView {
         const chronoFx = new ChronoFxHandler(this.game, renderableManager as any);
         chronoFx.init();
         this.disposables.add(chronoFx);
-        const warheadFx = new WarheadDetonateFxHandler(this.game, renderableManager as any);
+        const warheadFx = new WarheadDetonateFxHandler(this.game, renderableManager as any, worldScene);
         warheadFx.init();
         this.disposables.add(warheadFx);
         const superWeaponFxHandler = new SuperWeaponFxHandler(this.game, renderableManager as any, lightingDirector as any);
@@ -190,6 +211,24 @@ export class WorldView {
         const beaconFxHandler = new BeaconFxHandler(this.game, localPlayer, renderableManager as any, this.renderer, worldSound);
         beaconFxHandler.init();
         this.disposables.add(beaconFxHandler);
+        const bountyFxHandler = new AresBountyFxHandler(this.game, renderableManager as any, worldScene.camera);
+        bountyFxHandler.init();
+        this.disposables.add(bountyFxHandler);
+        if (this.game.rules.phobosEdition === "0.4.0.2") {
+            const key=Engine.getUiIni().getSection("ToolTips")?.getString("CostLabel");
+            const effect=new PhobosCreditDisplayHandler(this.game,localPlayer,renderableManager,worldScene,creditCurrency(key,this.strings));
+            effect.init();
+            this.disposables.add(effect);
+        }
+        const preferredCellFxHandler = new AresPreferredCellFxHandler(this.game, renderableManager as any, worldScene.camera);
+        preferredCellFxHandler.init();
+        this.disposables.add(preferredCellFxHandler);
+        const firestormWallFxHandler = new FirestormWallFxHandler(this.game, renderableManager as any);
+        firestormWallFxHandler.init();
+        this.disposables.add(firestormWallFxHandler);
+        const prismSupportFxHandler = new PrismSupportFxHandler(this.game, renderableManager as any, worldScene.camera as any);
+        prismSupportFxHandler.init();
+        this.disposables.add(prismSupportFxHandler);
         const handleLightingChange = (lightingData: any) => {
             worldScene.applyLighting(lighting);
             renderableManager.updateLighting();
@@ -209,7 +248,8 @@ export class WorldView {
             worldSound,
             renderableManager,
             superWeaponFxHandler,
-            beaconFxHandler
+            beaconFxHandler,
+            bountyFxHandler,
         };
     }
     handleViewportChange(viewport: any): void {

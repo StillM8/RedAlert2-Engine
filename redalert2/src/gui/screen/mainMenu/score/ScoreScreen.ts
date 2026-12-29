@@ -2,75 +2,443 @@ import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { ScoreTable } from "@/gui/screen/mainMenu/score/ScoreTable";
 import { SideType } from "@/game/SideType";
-import { resolveMultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
+import { expandAresMultiplayerScoreBars, resolveCampaignScorePresentation, resolveDefaultCampaignScoreArt, resolveMultiplayerScorePresentation, type CampaignScorePresentation, type MultiplayerScorePresentation, type SideDescriptor } from "@/extensions/ares/AresSides";
 import { Engine } from "@/engine/Engine";
 import { MusicType } from "@/engine/sound/Music";
 import { MainMenuScreen } from "@/gui/screen/mainMenu/MainMenuScreen";
+import { MainMenuRoute } from "@/gui/screen/mainMenu/MainMenuRoute";
+import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import { WolGameReportResult } from "@/network/WolGameReport";
 import { Task } from "@puzzl/core/lib/async/Task";
 import { OperationCanceledError } from "@puzzl/core/lib/async/cancellation/OperationCanceledError";
 import { sleep } from "@puzzl/core/lib/async/sleep";
+import {
+    campaignLaunchToGameScreenParams,
+    getCampaignLaunch,
+    loadNextCampaignLaunch,
+} from "@/campaign/CampaignLaunch";
+import type {
+    CampaignCatalog,
+    CampaignLaunch,
+} from "@/campaign/CampaignTypes";
+
 interface Game {
     id: string;
+    campaignResult?: any;
+    getCampaignResult?: () => any;
 }
 interface Player {
+    name?: string;
+    defeated?: boolean;
+    isObserver?: boolean;
     country?: {
         side: SideType;
         sideDefinition?: SideDescriptor;
     };
 }
-interface ScoreScreenParams {
+export interface ScoreScreenRoute {
+    screenType: any;
+    params?: any;
+}
+export interface ScoreScreenParams {
     game: Game;
     localPlayer: Player;
     singlePlayer: boolean;
     tournament: boolean;
-    returnTo: {
-        screenType: any;
-        params: any;
-    };
+    /** Player chose Abort/Quit before simulation reported an outcome. */
+    aborted?: boolean;
+    returnTo?: ScoreScreenRoute;
+    campaignLaunch?: CampaignLaunch;
+    campaign?: CampaignLaunch;
+    campaignSession?: any;
+    campaignState?: any;
+    result?: any;
+    nextScenario?: string;
+    altNextScenario?: string;
+    skipScore?: boolean;
+    endOfGame?: boolean;
+    catalog?: CampaignCatalog;
+}
+export interface ScoreScreenRootController {
+    goToScreen(screenType: ScreenType, params?: any): void;
+}
+export interface ScoreScreenOptions {
+    catalog?: CampaignCatalog;
+    catalogLoader?: () => CampaignCatalog | undefined | Promise<CampaignCatalog | undefined>;
 }
 interface GameReport {
     gameId: string;
+    players?: any[];
 }
 interface WolService {
-    getLastGameReport(): GameReport | undefined;
+    getLastGameReport?(): GameReport | undefined;
 }
+
+function resolveScoreResult(game: any, localPlayer: any, singlePlayer: boolean, gameReport?: GameReport): WolGameReportResult | undefined {
+    const reportPlayer = (gameReport as any)?.players?.find((player: any) =>
+        player.name?.toLowerCase() === localPlayer?.name?.toLowerCase(),
+    );
+    if (reportPlayer?.resultType !== undefined) {
+        return reportPlayer.resultType;
+    }
+    if (game.stalemateDetectTrait?.isStale?.() && game.stalemateDetectTrait.getCountdownTicks?.() === 0) {
+        return WolGameReportResult.Draw;
+    }
+    if (localPlayer?.defeated) {
+        if (!game.alliances
+            ?.getAllies(localPlayer)
+            ?.filter((ally: any) => !ally.isAi && !ally.defeated).length) {
+            return WolGameReportResult.Loss;
+        }
+    }
+    else if (!singlePlayer && !localPlayer?.isObserver) {
+        return WolGameReportResult.Win;
+    }
+    else if (singlePlayer && !localPlayer?.isObserver) {
+        return WolGameReportResult.Win;
+    }
+    return undefined;
+}
+
+function hasCampaignResult(value: any): boolean {
+    if (value && typeof value === "object") {
+        return ["victory", "outcome", "scripted", "nextScenario", "altNextScenario", "endOfGame", "skipScore"]
+            .some((key) => key in value);
+    }
+    if (typeof value === "string") {
+        return ["win", "won", "victory", "lose", "lost", "loss", "defeat"]
+            .includes(value.trim().toLocaleLowerCase("en-US"));
+    }
+    return false;
+}
+
+function isCampaignContext(params: ScoreScreenParams): boolean {
+    return Boolean(
+        params.campaignLaunch ||
+        params.campaign ||
+        params.campaignSession ||
+        params.campaignState ||
+        hasCampaignResult(params.result) ||
+        params.nextScenario ||
+        params.altNextScenario ||
+        params.skipScore === true ||
+        params.endOfGame === true,
+    );
+}
+
+function campaignResult(params: ScoreScreenParams): any {
+    const candidates = [
+        params.result,
+        params.campaignState?.result,
+        params.campaignSession?.result,
+        hasCampaignResult(params.campaignState) ? params.campaignState : undefined,
+        hasCampaignResult(params.campaignSession) ? params.campaignSession : undefined,
+        params.game?.campaignResult,
+    ];
+    for (const candidate of candidates) {
+        if (candidate !== undefined && candidate !== null) {
+            return candidate;
+        }
+    }
+    try {
+        const result = params.game?.getCampaignResult?.();
+        if (result !== undefined && result !== null) {
+            return result;
+        }
+    }
+    catch {
+    }
+    return undefined;
+}
+
+function resultVictory(result: any): boolean | undefined {
+    if (typeof result === "boolean") {
+        return result;
+    }
+    if (typeof result === "string") {
+        const outcome = result.trim().toLocaleLowerCase("en-US");
+        if (["win", "won", "victory"].includes(outcome)) {
+            return true;
+        }
+        if (["lose", "lost", "loss", "defeat"].includes(outcome)) {
+            return false;
+        }
+    }
+    if (typeof result?.victory === "boolean") {
+        return result.victory;
+    }
+    if (typeof result?.victory === "number") {
+        return result.victory !== 0;
+    }
+    if (typeof result?.outcome === "string") {
+        const outcome = result.outcome.toLocaleLowerCase("en-US");
+        if (["win", "won", "victory"].includes(outcome)) {
+            return true;
+        }
+        if (["lose", "lost", "loss", "defeat"].includes(outcome)) {
+            return false;
+        }
+    }
+    return undefined;
+}
+
+export function getScoreCampaignResult(params: ScoreScreenParams): any {
+    return campaignResult(params);
+}
+
+export function getScoreCampaignVictory(params: ScoreScreenParams): boolean | undefined {
+    const result = campaignResult(params);
+    const scriptedResult = resultVictory(result);
+    if (scriptedResult !== undefined) {
+        return scriptedResult;
+    }
+    if (isCampaignContext(params)) {
+        return !params.localPlayer?.defeated && !params.localPlayer?.isObserver;
+    }
+    return undefined;
+}
+
+/**
+ * Antares' mission par time, in seconds.
+ *
+ * The retail campaign INI authors a `Par` value per mission; Ares compares
+ * the elapsed mission time against it to pick the under-par or over-par
+ * score theme.
+ */
+function getCampaignParTimeSeconds(params: ScoreScreenParams): number | undefined {
+    const values = params.campaignLaunch?.campaign?.mission?.values;
+    const raw = values?.Par ?? values?.par;
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (text === undefined) return undefined;
+    const parsed = Number(String(text).trim());
+    if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+    return parsed;
+}
+
+/**
+ * Antares `CampaignScore.UnderParTheme`/`CampaignScore.OverParTheme`.
+ *
+ * The theme is selected by comparing the elapsed mission time against the
+ * mission's par time. Without an authored par time the under-par theme is
+ * used, matching Antares' behaviour when a mission has no par.
+ */
+export function resolveAresCampaignScoreTheme(
+    params: ScoreScreenParams,
+    presentation: CampaignScorePresentation | undefined,
+    elapsedSeconds: number | undefined,
+): string | undefined {
+    if (!presentation) return undefined;
+    const par = getCampaignParTimeSeconds(params);
+    if (par === undefined || elapsedSeconds === undefined) {
+        return presentation.underParTheme;
+    }
+    return elapsedSeconds > par
+        ? presentation.overParTheme
+        : presentation.underParTheme;
+}
+
 export class ScoreScreen extends MainMenuScreen {
     private strings: any;
     private jsxRenderer: any;
     private wolService?: WolService;
     private scoreTable?: any;
     private reportUpdateTask?: Task<void>;
-    constructor(strings: any, jsxRenderer: any, wolService: WolService) {
+    private scorePresentation?: MultiplayerScorePresentation;
+    private campaignScorePresentation?: CampaignScorePresentation;
+    private music?: { play(type: MusicType): Promise<void> };
+    private rootController?: ScoreScreenRootController;
+    private options: ScoreScreenOptions;
+    private campaignLaunch?: CampaignLaunch;
+    private nextCampaignLaunch?: CampaignLaunch;
+    private navigationStarted = false;
+    constructor(
+        strings: any,
+        jsxRenderer: any,
+        wolService: WolService,
+        music?: { play(type: MusicType): Promise<void> },
+        rootControllerOrOptions?: ScoreScreenRootController | ScoreScreenOptions,
+        options: ScoreScreenOptions = {},
+    ) {
         super();
         this.strings = strings;
         this.jsxRenderer = jsxRenderer;
         this.wolService = wolService;
+        this.music = music;
+        if (rootControllerOrOptions && typeof (rootControllerOrOptions as ScoreScreenRootController).goToScreen === "function") {
+            this.rootController = rootControllerOrOptions as ScoreScreenRootController;
+            this.options = options;
+        }
+        else {
+            this.options = (rootControllerOrOptions as ScoreScreenOptions | undefined) ?? options;
+        }
         this.musicType = MusicType.Score;
     }
     async onEnter(params: ScoreScreenParams): Promise<void> {
+        this.navigationStarted = false;
+        this.campaignLaunch = getCampaignLaunch(params);
+        this.nextCampaignLaunch = undefined;
+        const campaign = isCampaignContext(params);
+        const victory = getScoreCampaignVictory(params) ?? true;
+        if (campaign && this.campaignLaunch && victory) {
+            this.nextCampaignLaunch = await this.resolveNextCampaignLaunch(params);
+        }
+        const skipScore = this.resolveSkipScore(params);
+        if (campaign && victory && skipScore) {
+            this.continueCampaign(params);
+            return;
+        }
         this.title = params.singlePlayer
             ? this.strings.get("GUI:SkirmishScore")
             : this.strings.get("GUI:MultiplayerScore");
         this.controller.toggleMainVideo(false);
-        this.initView(params);
-        if (!params.singlePlayer) {
-            this.loadGameReport(params.game);
+        this.scorePresentation = resolveMultiplayerScorePresentation(
+            params.localPlayer.country?.sideDefinition,
+            params.localPlayer.country?.side ?? SideType.GDI,
+        );
+        // Antares `CampaignScore.*`: the campaign score screen uses its own
+        // background and transition art and its own score themes.
+        this.campaignScorePresentation = resolveCampaignScorePresentation(
+            params.localPlayer.country?.sideDefinition,
+        );
+        this.updateScoreMusic(params, undefined);
+        this.initView(params, campaign, victory);
+        if (!params.singlePlayer && !campaign) {
+            this.loadGameReport(params.game, params);
         }
     }
-    private initView({ game, localPlayer, singlePlayer, tournament, returnTo, }: ScoreScreenParams): void {
-        this.controller.setSidebarButtons([
+    private resolveSkipScore(params: ScoreScreenParams): boolean {
+        const result = campaignResult(params);
+        const values = [
+            params.skipScore,
+            result?.skipScore,
+            (this.campaignLaunch as any)?.skipScore,
+            params.campaignState?.skipScore,
+            params.campaignSession?.skipScore,
+        ];
+        for (const value of values) {
+            if (typeof value === "boolean") {
+                return value;
+            }
+            if (typeof value === "number") {
+                return value !== 0;
+            }
+            if (typeof value === "string") {
+                const normalized = value.trim().toLocaleLowerCase("en-US");
+                if (["yes", "y", "true", "1", "on"].includes(normalized)) {
+                    return true;
+                }
+                if (["no", "n", "false", "0", "off"].includes(normalized)) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+    private async resolveNextCampaignLaunch(params: ScoreScreenParams): Promise<CampaignLaunch | undefined> {
+        if (!this.campaignLaunch) {
+            return undefined;
+        }
+        try {
+            return await loadNextCampaignLaunch(this.campaignLaunch, {
+                catalog: params.catalog ?? this.options.catalog,
+                loadCatalog: this.options.catalogLoader,
+                nextScenario: params.nextScenario,
+                altNextScenario: params.altNextScenario,
+                endOfGame: params.endOfGame ?? (this.campaignLaunch as any)?.endOfGame,
+                nextMission: params.campaignState?.nextMission,
+                result: campaignResult(params),
+                campaignState: params.campaignState,
+                campaignSession: params.campaignSession,
+            });
+        }
+        catch {
+            return undefined;
+        }
+    }
+    private getSidebarButtons(params: ScoreScreenParams, campaign: boolean, victory: boolean): any[] {
+        if (campaign) {
+            if (!victory) {
+                return [
+                    {
+                        label: this.strings.get("GUI:Retry") || "Retry",
+                        tooltip: this.strings.get("STT:MPScoreButtonContinue"),
+                        isBottom: true,
+                        onClick: () => this.retryCampaign(params),
+                    },
+                    {
+                        label: this.strings.get("GUI:Return") || "Return",
+                        tooltip: this.strings.get("GUI:Back"),
+                        isBottom: true,
+                        onClick: () => this.returnFromScore(params),
+                    },
+                ];
+            }
+            const label = this.nextCampaignLaunch
+                ? this.strings.get("GUI:NextMission") || this.strings.get("GUI:Continue") || "Next Mission"
+                : this.strings.get("GUI:Continue") || "Continue";
+            return [
+                {
+                    label,
+                    tooltip: this.strings.get("STT:MPScoreButtonContinue"),
+                    isBottom: true,
+                    onClick: () => this.continueCampaign(params),
+                },
+            ];
+        }
+        const returnTo = params.returnTo ?? {
+            screenType: MainMenuScreenType.Home,
+            params: undefined,
+        };
+        return [
             {
                 label: this.strings.get("GUI:Continue"),
                 tooltip: this.strings.get("STT:MPScoreButtonContinue"),
                 isBottom: true,
-                onClick: () => {
-                    this.controller?.goToScreen(returnTo.screenType, returnTo.params);
-                },
+                onClick: () => this.controller?.goToScreen(returnTo.screenType, returnTo.params),
             },
-        ]);
+        ];
+    }
+    private continueCampaign(params: ScoreScreenParams): void {
+        if (this.navigationStarted) {
+            return;
+        }
+        this.navigationStarted = true;
+        if (this.nextCampaignLaunch) {
+            this.launchCampaign(this.nextCampaignLaunch, params, true);
+            return;
+        }
+        const route = new MainMenuRoute(MainMenuScreenType.CampaignSelection, {
+            returnTo: new MainMenuRoute(MainMenuScreenType.Home, undefined),
+        });
+        this.controller?.goToScreen(route.screenType, route.params);
+    }
+    private retryCampaign(params: ScoreScreenParams): void {
+        if (!this.campaignLaunch || this.navigationStarted) {
+            return;
+        }
+        this.navigationStarted = true;
+        this.launchCampaign(this.campaignLaunch, params);
+    }
+    private launchCampaign(launch: CampaignLaunch, params: ScoreScreenParams, saveMissionStart = false): void {
+        const screenParams = campaignLaunchToGameScreenParams(launch, {
+            returnTo: params.returnTo,
+        });
+        const controller: any = this.rootController ?? this.controller;
+        controller?.goToScreen?.(ScreenType.Game, saveMissionStart ? { ...screenParams, saveMissionStart: true } : screenParams);
+    }
+    private returnFromScore(params: ScoreScreenParams): void {
+        const returnTo = params.returnTo ?? {
+            screenType: MainMenuScreenType.Home,
+            params: undefined,
+        };
+        this.controller?.goToScreen(returnTo.screenType, returnTo.params);
+    }
+    private initView(params: ScoreScreenParams, campaign: boolean, victory: boolean): void {
+        this.controller.setSidebarButtons(this.getSidebarButtons(params, campaign, victory));
         this.controller.showSidebarButtons();
+        const { game, localPlayer, singlePlayer, tournament } = params;
         const side = localPlayer.country?.side ?? SideType.GDI;
-        const scorePresentation = resolveMultiplayerScorePresentation(
+        const scorePresentation = this.scorePresentation ?? resolveMultiplayerScorePresentation(
             localPlayer.country?.sideDefinition,
             side,
         );
@@ -85,11 +453,46 @@ export class ScoreScreen extends MainMenuScreen {
         };
         const customAssetsAvailable = hasAssetPair(scorePresentation.image, scorePresentation.palette);
         const fallbackAssetsAvailable = hasAssetPair(fallbackPresentation.image, fallbackPresentation.palette);
-        const assets = customAssetsAvailable
-            ? { img: scorePresentation.image, pal: scorePresentation.palette }
-            : fallbackAssetsAvailable
-                ? { img: fallbackPresentation.image, pal: fallbackPresentation.palette }
-                : undefined;
+        // The authored/default campaign pair is exclusive to campaigns.
+        // An explicit missing image/palette never substitutes default art
+        // or recolors it with a multiplayer palette. Only old authored images
+        // with an omitted palette retain the implicit ordinary-palette
+        // fallback when the documented campaign default pair is unavailable.
+        const defaultCampaignArt = campaign
+            ? resolveDefaultCampaignScoreArt(localPlayer.country?.sideDefinition, side)
+            : undefined;
+        const authoredCampaignImage = campaign ? this.campaignScorePresentation?.background : undefined;
+        const authoredCampaignPalette = campaign ? this.campaignScorePresentation?.palette : undefined;
+        const campaignBackground = authoredCampaignImage ?? defaultCampaignArt?.image;
+        const campaignPalette = authoredCampaignPalette ?? (defaultCampaignArt &&
+            (!authoredCampaignImage || hasAssetPair(authoredCampaignImage, defaultCampaignArt.palette))
+            ? defaultCampaignArt.palette : scorePresentation.palette);
+        const campaignBackgroundAvailable = campaignBackground
+            ? hasAssetPair(campaignBackground, campaignPalette)
+            : false;
+        const assets = campaignBackgroundAvailable
+            ? { img: campaignBackground!, pal: campaignPalette }
+            : customAssetsAvailable
+                ? { img: scorePresentation.image, pal: scorePresentation.palette }
+                : fallbackAssetsAvailable
+                    ? { img: fallbackPresentation.image, pal: fallbackPresentation.palette }
+                    : undefined;
+        const resolveExistingBars = (presentation: MultiplayerScorePresentation): string[] =>
+            expandAresMultiplayerScoreBars(presentation.bars).filter((filename) => {
+                try {
+                    return !!Engine.vfs?.fileExists(filename);
+                }
+                catch {
+                    return false;
+                }
+            });
+        const customBars = resolveExistingBars(scorePresentation);
+        const fallbackBars = resolveExistingBars(fallbackPresentation);
+        const scoreBars = customBars.length === expandAresMultiplayerScoreBars(scorePresentation.bars).length
+            ? customBars
+            : fallbackBars.length === expandAresMultiplayerScoreBars(fallbackPresentation.bars).length
+                ? fallbackBars
+                : customBars.length ? customBars : fallbackBars;
         console.info('[ScoreScreen] Faction presentation', {
             side,
             image: assets?.img ?? scorePresentation.image,
@@ -97,6 +500,7 @@ export class ScoreScreen extends MainMenuScreen {
             imageAvailable: customAssetsAvailable || fallbackAssetsAvailable,
             paletteAvailable: customAssetsAvailable || fallbackAssetsAvailable,
             usingFallback: !customAssetsAvailable && fallbackAssetsAvailable,
+            scoreBars: scoreBars.length,
         });
         const [component] = this.jsxRenderer.render(jsx("container", { width: "100%", height: "100%" }, assets
             ? jsx("sprite", { image: assets.img, palette: assets.pal })
@@ -110,12 +514,15 @@ export class ScoreScreen extends MainMenuScreen {
                 singlePlayer: singlePlayer,
                 localPlayer: localPlayer,
                 tournament: tournament,
+                aborted: params.aborted,
+                campaignVictory: campaign ? resultVictory(campaignResult(params)) : undefined,
                 strings: this.strings,
+                scoreBars: !singlePlayer ? scoreBars : undefined,
             },
         })));
         this.controller.setMainComponent(component);
     }
-    private loadGameReport(game: Game): void {
+    private loadGameReport(game: Game, params: ScoreScreenParams): void {
         this.reportUpdateTask?.cancel();
         const task = (this.reportUpdateTask = new Task(async (cancellationToken) => {
             while (true) {
@@ -126,6 +533,7 @@ export class ScoreScreen extends MainMenuScreen {
                     this.scoreTable.applyOptions((options: any) => {
                         options.gameReport = report;
                     });
+                    this.updateScoreMusic(params, report);
                     return;
                 }
                 await sleep(1000, cancellationToken);
@@ -136,6 +544,35 @@ export class ScoreScreen extends MainMenuScreen {
                 console.error(error);
             }
         });
+    }
+    private updateScoreMusic(params: ScoreScreenParams, report?: GameReport): void {
+        const result = resolveScoreResult(params.game, params.localPlayer, params.singlePlayer, report);
+        const theme = !params.singlePlayer
+            ? result === WolGameReportResult.Win
+                ? this.scorePresentation?.winTheme
+                : result === WolGameReportResult.Loss
+                    ? this.scorePresentation?.loseTheme
+                    : undefined
+            : resolveAresCampaignScoreTheme(
+                params,
+                this.campaignScorePresentation,
+                this.resolveElapsedMissionSeconds(params),
+            );
+        const nextMusicType = (theme || MusicType.Score) as MusicType;
+        if (this.musicType === nextMusicType) {
+            return;
+        }
+        this.musicType = nextMusicType;
+        this.music?.play(nextMusicType).catch((error) => {
+            console.warn(`[ScoreScreen] Failed to play score theme "${String(nextMusicType)}"`, error);
+        });
+    }
+    /** The elapsed mission time in seconds, when the game exposes it. */
+    private resolveElapsedMissionSeconds(params: ScoreScreenParams): number | undefined {
+        const currentTime = (params.game as any)?.currentTime;
+        if (!Number.isFinite(currentTime)) return undefined;
+        const speed = (params.game as any)?.speed?.value ?? 1;
+        return Math.floor(currentTime / 1000 / (speed || 1));
     }
     async onLeave(): Promise<void> {
         if (this.reportUpdateTask) {

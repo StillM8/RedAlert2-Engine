@@ -1,5 +1,6 @@
 import { Screen } from '../../Controller';
 import { MainMenuScreenType } from '../../ScreenType';
+import { MainMenuRoute } from '../MainMenuRoute';
 import { MainMenuController } from '../MainMenuController';
 import { Strings } from '../../../../data/Strings';
 import { MusicType } from '../../../../engine/sound/Music';
@@ -62,6 +63,15 @@ export class HomeScreen implements Screen {
                 }
             },
             {
+                label: this.strings.get('GUI:Campaign') || 'Campaign',
+                tooltip: this.strings.get('STT:CampaignList') || 'Select a campaign',
+                onClick: () => {
+                    this.controller?.pushScreen(MainMenuScreenType.CampaignSelection, {
+                        returnTo: new MainMenuRoute(MainMenuScreenType.Home, {}),
+                    });
+                },
+            },
+            {
                 label: 'Load Game',
                 tooltip: 'Continue a saved skirmish match',
                 onClick: () => {
@@ -93,6 +103,16 @@ export class HomeScreen implements Screen {
                     },
                 ]
                 : []),
+            {
+                label: 'CnCNet',
+                tooltip: 'Inspect a launcher match locally or browse the tunnel directory (not a game lobby)',
+                onClick: () => {
+                    console.log('[HomeScreen] C&C Net clicked');
+                    if (this.controller) {
+                        this.controller.pushScreen(MainMenuScreenType.CnCNet);
+                    }
+                }
+            },
             {
                 label: 'LAN Multiplayer',
                 tooltip: 'Exchange SDP manually to establish a LAN P2P data channel',

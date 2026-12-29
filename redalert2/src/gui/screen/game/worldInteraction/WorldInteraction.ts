@@ -48,6 +48,8 @@ export class WorldInteraction {
         this.pointerEvents.addEventListener('canvas', 'wheel', this.handleWheel);
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
+        this.document.defaultView?.addEventListener('blur', this.resetScrollInput);
+        this.document.addEventListener('visibilitychange', this.handleVisibilityChange);
         this.mapHoverHandler.onHoverChange.subscribe(this.handleMapHoverChange);
         this.renderer.onFrame.subscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.subscribe(this.handleSelectionChange);
@@ -65,6 +67,8 @@ export class WorldInteraction {
         this.pointerEvents.removeEventListener('canvas', 'wheel', this.handleWheel);
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
+        this.document.defaultView?.removeEventListener('blur', this.resetScrollInput);
+        this.document.removeEventListener('visibilitychange', this.handleVisibilityChange);
         this.mapHoverHandler.onHoverChange.unsubscribe(this.handleMapHoverChange);
         this.renderer.onFrame.unsubscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.unsubscribe(this.handleSelectionChange);
@@ -75,10 +79,18 @@ export class WorldInteraction {
         this.minimapHandler.minimap.onMouseMove.unsubscribe(this.handleMinimapMouseMove);
         this.minimapHandler.minimap.onMouseOut.unsubscribe(this.handleMinimapMouseOut);
         this.tooltipHandler.dispose();
-        this.mapScrollHandler.cancel();
+        this.resetScrollInput();
+    }
+    private readonly resetScrollInput = (): void => {
+        // A release may go to the menu, another document, or another application.
+        this.queuedMouseMoveEvent = undefined;
         this.arrowScrollHandler.cancel();
         this.customScrollHandler.cancel();
-    }
+        this.mapScrollHandler.resetInput();
+    };
+    private readonly handleVisibilityChange = (): void => {
+        if (this.document.hidden) this.resetScrollInput();
+    };
     dispose(): void {
         if (this.initialized && this.enabled) {
             this.teardownHandlers();
@@ -216,6 +228,13 @@ export class WorldInteraction {
         }
     };
     private readonly handleMouseMove = (event: any): void => {
+        // Remember the first threshold crossing even if all moves and the release
+        // happen between two rendered frames (including an excursion back to origin).
+        if (this.mousePressed === 0 && this.minimapDragButton === undefined && !this.currentMode &&
+            !this.hasDragged && !this.isClickRange(event.pointer)) {
+            this.hasDragged = true;
+            this.unitSelectionHandler.startBoxSelect(this.clickOrigin);
+        }
         this.queuedMouseMoveEvent = event;
     };
     private readonly handleFrame = (time: number): void => {
@@ -249,6 +268,7 @@ export class WorldInteraction {
             event.button = 0;
         }
         this.mapScrollHandler.cancel();
+        this.queuedMouseMoveEvent = undefined; // do not treat a preceding hover as a drag
         if (event.button === 0 &&
             this.isMinimapHover &&
             this.minimapHandler.isTileWithinViewport(this.minimapHoverTile)) {
@@ -342,12 +362,13 @@ export class WorldInteraction {
             }
             return;
         }
-        let boxSelectionHandled = false;
-        if (event.button === 0 && this.hasDragged) {
-            boxSelectionHandled = this.unitSelectionHandler.finishBoxSelect(event.pointer, !event.shiftKey);
-            if (!boxSelectionHandled) {
-                this.mapHoverHandler.update(event.pointer, true);
-            }
+        if (event.button === 0 && (this.hasDragged || !this.isClickRange(event.pointer))) {
+            if (!this.hasDragged) this.unitSelectionHandler.startBoxSelect(this.clickOrigin);
+            this.unitSelectionHandler.finishBoxSelect(event.pointer, !event.shiftKey);
+            this.queuedMouseMoveEvent = undefined;
+            this.mapHoverHandler.update(event.pointer, true);
+            this.lastDefaultModeClickDetails = undefined;
+            return; // an empty marquee is still a drag, never a move/order click
         }
         if (event.button !== 0 && event.button !== 2) {
             return;
@@ -384,7 +405,7 @@ export class WorldInteraction {
             }
             this.unitSelectionHandler.deselectAll();
         }
-        if (!boxSelectionHandled && (rightClickMove ? executeDefaultClick : executeDefaultClick || event.button === 0)) {
+        if (executeDefaultClick || event.button === 0) {
             this.handleDefaultClickAction(rightClickMove, executeDefaultClick, isDoubleSameClick, isTouchLongPress, event, hover);
             if (this.lastDefaultModeClickDetails) {
                 this.lastDefaultModeClickDetails.selectionHash = this.unitSelectionHandler.getHash();

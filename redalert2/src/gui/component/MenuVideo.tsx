@@ -51,7 +51,7 @@ const MenuVideo: React.FC<MenuVideoProps> = ({ src, className = 'video-wrapper' 
                 fontSize: '24px',
                 fontWeight: 'bold'
             }}>
-          RED ALERT 2 WEB
+          OPEN RTS ENGINE
         </div>
         
       </div>);

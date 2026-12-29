@@ -1,0 +1,20 @@
+import {expect,test} from "bun:test";
+import {runPassengerShoreline} from "@/test/helpers/NpatchPassengerShoreline";
+for(const [edition,open] of [["extended-169",true],["none",true],["extended-169",false]] as const)test(edition+" actual passenger shoreline symbolic cue isolation, open="+open,()=>{
+    const a=runPassengerShoreline(edition,open,true),id=a.initial.rider.id,walker=a.initial.walker.id;
+    expect(a.initial.rider.rendered).toBe(true);
+    expect(a.boarded.rider).toMatchObject({spawned:false,limbo:true,rendered:false});
+    expect(a.boarded.cargo).toEqual([id]);expect(a.boarded.armed).toBe(open?1:0);
+    expect(a.wet.carrier.zone).toBe(a.water);expect(a.dry.carrier.zone).toBe(a.ground);
+    const carried=a.rows.filter(r=>r.tick>=a.boarded.tick&&r.tick<=a.dry.tick);
+    expect(carried.length).toBeGreaterThan(2);
+    expect(carried.every(r=>!r.rider.rendered&&!r.rider.spawned&&r.rider.limbo&&r.cargo.includes(id)&&r.armed===(open?1:0))).toBe(true);
+    expect(a.carriedCalls.map(c=>[c.object,c.name])).toEqual([[walker,"ProbeEnter"],[walker,"ProbeLeave"]]);
+    expect(a.unloaded.rider).toMatchObject({spawned:true,limbo:false,rendered:true,zone:a.ground});
+    expect(a.unloaded.cargo).toEqual([]);
+    expect(a.riderWet.rider.zone).toBe(a.water);expect(a.riderDry.rider.zone).toBe(a.ground);
+    expect(a.calls.map(c=>[c.object,c.name])).toEqual([[walker,"ProbeEnter"],[walker,"ProbeLeave"],[id,"ProbeEnter"],[id,"ProbeLeave"]]);
+    expect(a.calls.every(c=>c.owner==="Blue"&&c.spawned&&!c.limbo&&c.volume===1&&c.loops===0)).toBe(true);
+    expect(a.events.map(e=>e.event)).toEqual(["enter","leave"]);
+    expect(a.lifetimes.filter(r=>r.id===id)).toHaveLength(2);
+});

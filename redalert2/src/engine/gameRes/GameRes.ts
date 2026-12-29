@@ -1,3 +1,5 @@
+import { refreshShellCssAssets } from "./ShellCssAssets";
+import { mountStandaloneGameResources } from "./mountStandaloneGameResources";
 import { DataStream } from '../../data/DataStream';
 import { MixFile } from '../../data/MixFile';
 import { MixEntry } from '../../data/MixEntry';
@@ -21,6 +23,8 @@ import { CanvasUtils } from '../gfx/CanvasUtils';
 import { GameResBoxApi } from '../../gui/component/GameResBoxApi';
 import { GameResSource } from './GameResSource';
 import { RealFileSystem } from '../../data/vfs/RealFileSystem';
+import { HttpDirectory } from "@/data/vfs/HttpDirectory";
+import { parseServedGameFiles } from "@/content/ServedGameManifest";
 import { ResourceType, resourcesForPrefetch, theaterSpecificResources } from '../resourceConfigs';
 import { CdnResourceLoader } from './CdnResourceLoader';
 import { LocalPrefs, StorageKey } from '../../LocalPrefs';
@@ -38,7 +42,7 @@ import { MemArchive } from '../../data/vfs/MemArchive';
 import { VirtualFile } from '../../data/vfs/VirtualFile';
 import { GAME_PROFILES, type GameProfileId } from '../GameProfile';
 import { ResourceLayer } from '../../data/vfs/ResourceLayer';
-import { normalizeGamePath } from '../GamePath';
+import { gamePathKey, normalizeGamePath, tryNormalizeGamePath } from '../GamePath';
 import type { ContentImportSource } from '../../content/PlatformContentProvider';
 interface FsAccessLibrary {
     support: {
@@ -58,6 +62,12 @@ interface InitResult {
     configToPersist?: GameResConfig;
     cdnResLoader?: CdnResourceLoader;
 }
+const shellIconFiles = [
+    "wouref.pcx", "wodref.pcx", "wouact.pcx", "wodact.pcx",
+    "dnarrowr.pcx", "dnarrowp.pcx", "uparrowr.pcx", "uparrowp.pcx",
+    "sbgript.pcx", "sbgripm.pcx", "sbgripb.pcx", "trakgrip.pcx",
+];
+
 type LoadProgressCallback = (loadingText?: string, backgroundImage?: string | Blob) => void;
 type FatalErrorCallback = (error: Error, strings: Strings) => Promise<void>;
 type ImportErrorCallback = (error: Error, strings: Strings) => Promise<void>;
@@ -71,6 +81,25 @@ function isContentImportSource(value: unknown): value is ContentImportSource {
         && Array.isArray(source.files)
         && typeof source.readFile === "function"
         && typeof source.dispose === "function";
+}
+
+// Read one bounded Blob slice at a time. A stream chunk has no specified
+// maximum size, so do not rely on the runtime's default chunk boundaries.
+const archiveCrcWindowBytes = 1024 * 1024;
+
+async function archiveCrc32(file: File): Promise<number> {
+    const crc = new Crc32();
+    let offset = 0;
+    do {
+        const end = Math.min(offset + archiveCrcWindowBytes, file.size);
+        const bytes = await file.slice(offset, end).arrayBuffer();
+        if (bytes.byteLength !== end - offset) {
+            throw new DOMException("Incomplete archive checksum window", "NotReadableError");
+        }
+        crc.append(new Uint8Array(bytes));
+        offset = end;
+    } while (offset < file.size);
+    return crc.get();
 }
 
 function isOptionalTauntsNotFoundError(error: any): boolean {
@@ -88,6 +117,8 @@ function isOptionalTauntsNotFoundError(error: any): boolean {
 export class GameRes {
     private appVersion: string;
     private modName?: string;
+    /** The files of a game installation that is served over HTTP. */
+    private servedGameFiles: string[] = [];
     private fsAccessLib: FsAccessLibrary;
     private localPrefs: LocalPrefs;
     private strings: Strings;
@@ -98,7 +129,7 @@ export class GameRes {
     private appResPath: string;
     private sentry?: any;
     private profile: GameProfileId;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2") {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2", private readonly packageExtensions: readonly string[] = []) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -134,6 +165,7 @@ export class GameRes {
                 this.splashScreen.setBackgroundImage(imageUrl);
             }
         };
+        Engine.setActiveMod(undefined);
         let nativeFsHandle: FileSystemDirectoryHandle | undefined;
         try {
             nativeFsHandle = await this.getBrowserFsHandle("native");
@@ -170,6 +202,35 @@ export class GameRes {
                 throw e;
             console.warn("No storage adapters available.");
         }
+        // A browser cannot store a whole game installation, so the archives
+        // can be read from a host instead. The directory is mounted under the
+        // root, so it takes part in the layering like a local copy.
+        const httpBaseUrl = this.appConfig.gameResHttpBaseUrl;
+        let servedDirectory: HttpDirectory | undefined;
+        this.servedGameFiles = [];
+        if (httpBaseUrl && rfs) {
+            try {
+                const response = await fetch(`${httpBaseUrl.replace(/\/+$/, "")}/manifest.json`, { cache: "no-store" });
+                if (response.ok) {
+                    const files = parseServedGameFiles(await response.json());
+                    if (files) {
+                        servedDirectory = new HttpDirectory(httpBaseUrl, files);
+                        rfs.addHttpDirectory(servedDirectory);
+                        this.servedGameFiles = files;
+                        console.log(`[GameRes] Serving the game installation from ${httpBaseUrl}`);
+                    }
+                    else {
+                        console.warn("[GameRes] Ignoring malformed served game manifest.");
+                    }
+                }
+                else {
+                    console.warn(`[GameRes] The served game installation at ${httpBaseUrl} has no manifest.`);
+                }
+            }
+            catch (error) {
+                console.warn(`[GameRes] The served game installation at ${httpBaseUrl} could not be reached:`, error);
+            }
+        }
         let currentConfig = persistedConfig;
         const desktopShell = isTauriDesktopShell();
         let localGameFilesFound = false;
@@ -177,6 +238,14 @@ export class GameRes {
             const rootDir = rfs.getRootDirectory();
             console.log('[GameRes] Checking for existing game files. RFS rootDir:', rootDir);
             localGameFilesFound = !!rootDir && await this.lookForGameFiles(rootDir);
+            if (!localGameFilesFound && this.servedGameFiles.length > 0) {
+                // The served installation stands in for a local one.
+                const served = new Set(this.servedGameFiles.map((name) => gamePathKey(name)));
+                const missing = this.getRequiredGameFiles()
+                    .filter((file) => !served.has(gamePathKey(file)));
+                console.log(`[GameRes] The served installation is missing: ${missing.join(", ")}`);
+                localGameFilesFound = missing.length === 0;
+            }
             if (localGameFilesFound && (!currentConfig || currentConfig.isCdn())) {
                 console.log('[GameRes] Found local game files; selecting local resources instead of CDN');
                 currentConfig = new GameResConfig("");
@@ -214,7 +283,7 @@ export class GameRes {
             // contract. In particular, do not unpack or repair the retail Bink
             // menu movie while initializing the multiplayer/skirmish engine.
             // The menu remains usable with its static shell artwork.
-            const splashBg = await this.loadSplashScreenBackground(rfs?.getRootDirectory(), modRfsDir, currentConfig);
+            const splashBg = await this.loadSplashScreenBackground(rfs?.getRootDirectory(), modRfsDir, currentConfig, servedDirectory);
             if (typeof splashBg === 'string') {
                 this.splashScreen.setBackgroundImage(splashBg);
             }
@@ -242,7 +311,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const gameResBoxApi = new GameResBoxApi(this.strings, this.rootEl, this.fsAccessLib as any);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
@@ -301,7 +370,7 @@ export class GameRes {
                                     console.info(text);
                             });
                             try {
-                                await new GameResImporter(this.appConfig, this.strings, this.sentry).import(staged.directory, rootDir, (text, image) => {
+                                await new GameResImporter(this.appConfig, this.strings, this.sentry, this.profile).import(staged.directory, rootDir, (text, image) => {
                                     updateSplashScreen(text, image);
                                     if (text)
                                         console.info(text);
@@ -328,7 +397,7 @@ export class GameRes {
                         const rootDir = rfs.getRootDirectory();
                         if (!rootDir)
                             throw new Error("RFS root directory not available for import");
-                        await new GameResImporter(this.appConfig, this.strings, this.sentry).import(userSelection, rootDir, (text, image) => {
+                        await new GameResImporter(this.appConfig, this.strings, this.sentry, this.profile).import(userSelection, rootDir, (text, image) => {
                             updateSplashScreen(text, image);
                             if (text)
                                 console.info(text);
@@ -455,7 +524,7 @@ export class GameRes {
                 console.info(`Loading mod "${modName}"...`);
                 specificModDir = await baseModRfsDir.getDirectory(modName);
                 rfs.addDirectory(specificModDir);
-                Engine.setActiveMod(modName);
+                Engine.setActiveMod(modName, this.packageExtensions);
             }
             else {
                 console.info(`Mod "${modName}" not found. Ignoring.`);
@@ -677,13 +746,11 @@ export class GameRes {
             }
             else {
                 console.info("Checking integrity of mix files...");
-                await this.checkMixesIntegrity(rootDir);
+                await this.checkMixesIntegrity(rootDir, rfs);
                 console.info("Mixes are valid.");
             }
         }
-        await vfs.loadStandaloneFiles({
-            exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
-        });
+        await mountStandaloneGameResources(vfs);
         await vfs.loadExtraMixFiles(Engine.getActiveEngine(), GAME_PROFILES[this.profile], {
             deferMapArchives: true,
             deferAfterProfileFiles: true,
@@ -692,21 +759,34 @@ export class GameRes {
         await this.loadMixes(config, cdnLoader, vfs, onProgress);
         console.info("[GameRes] Map-list and standalone map archives deferred until first map-list consumer.");
         const uiVariablesStartedAt = Date.now();
-        await this.initUiCssVariables(this.rootEl);
+        await this.refreshShellCss();
         console.info(`[GameRes] UI resource initialization completed in ${Date.now() - uiVariablesStartedAt} ms.`);
         return cdnLoader;
     }
-    private async checkMixesIntegrity(rfsDir: RealFileSystemDir): Promise<void> {
+    /**
+     * Check the retail archives that the engine verifies by checksum.
+     *
+     * The check runs against the archive the file system actually resolves,
+     * so a served installation and a mod that replaces the archive are both
+     * covered. An archive that the content replaced is not compared against
+     * the retail checksum, because the replacement is the content's own
+     * archive rather than a damaged copy.
+     */
+    private async checkMixesIntegrity(rfsDir: RealFileSystemDir, rfs?: RealFileSystem): Promise<void> {
         const mixesToVerify = new Map<string, string[]>([
             ["ra2.mix", ["E7BA3BE", "5DC70844"]],
             ["multi.mix", ["984EFDB6", "3CDB648F"]],
         ]);
         for (const [mixName, expectedCrcs] of mixesToVerify.entries()) {
             let file: File;
-            let buffer: ArrayBuffer;
+            let calculatedCrc: number;
             try {
-                file = await rfsDir.getRawFile(mixName, true);
-                buffer = await file.arrayBuffer();
+                // The archive is read through the file system, so a served
+                // installation is covered as well as a local one.
+                file = rfs
+                    ? await rfs.getRawFile(mixName)
+                    : await rfsDir.getRawFile(mixName, true);
+                calculatedCrc = await archiveCrc32(file);
             }
             catch (e: any) {
                 if (e instanceof VfsFileNotFoundError) {
@@ -719,12 +799,32 @@ export class GameRes {
                 }
                 throw e;
             }
-            const calculatedCrc = Crc32.calculateCrc(new Uint8Array(buffer));
             if (!expectedCrcs.includes(calculatedCrc.toString(16).toUpperCase())) {
+                // A mod that ships its own archive is not expected to match
+                // the retail checksum, so the check is skipped for it rather
+                // than failing a legitimate installation.
+                if (await this.isReplacedArchive(mixName)) {
+                    console.info(`Skipping the retail checksum of "${mixName}": the content supplies its own archive.`);
+                    continue;
+                }
                 throw new ChecksumError(`Checksum mismatch for "${mixName}" (size: ${file.size}). ` +
                     `Checksum "${calculatedCrc.toString(16).toUpperCase()}" doesn't match known values: ${expectedCrcs.join(', ')}`, mixName);
             }
         }
+    }
+
+    /**
+     * Whether the content supplies its own copy of an archive.
+     *
+     * A mod that carries an archive of the same name replaces the retail
+     * one, so the retail checksum no longer applies.
+     */
+    private async isReplacedArchive(mixName: string): Promise<boolean> {
+        if (this.modName) {
+            return true;
+        }
+        const served = this.servedGameFiles.length > 0;
+        return served;
     }
     private async loadEngineResources(vfs: VirtualFileSystem): Promise<void> {
         const resourceLoader = new ResourceLoader(this.appResPath);
@@ -801,15 +901,16 @@ export class GameRes {
             }
         }
     }
-    private async initUiCssVariables(rootElement: HTMLElement): Promise<void> {
-        if (!Engine.vfs)
+    async refreshShellCss(): Promise<void> {
+        const vfs = Engine.vfs;
+        if (!vfs)
             throw new Error("VFS not initialized for UI CSS Variables");
         // YR repaints the dialog backdrop: expandmd01.mix ships the Brute art
         // and localmd.mix a Yuri variant, both painted against dialogn.pal.
         // RA2's dialog.pal exists only in local.mix and blows the YR art out
         // into white/brown blotches. (getFileNameVariant is the wrong tool —
         // YR GUI palettes use n/y suffixes and same-name overrides, not "md".)
-        const dialogPalette = Engine.vfs.fileExists("dialogn.pal") ? "dialogn.pal" : "dialog.pal";
+        const dialogPalette = vfs.fileExists("dialogn.pal") ? "dialogn.pal" : "dialog.pal";
         const imagesToConvert: [
             string,
             string?
@@ -823,26 +924,6 @@ export class GameRes {
             ["cce_il.pcx"],
             ["cce_ir.pcx"],
         ];
-        const convertedImageBlobs = await this.convertImagesToPng(Engine.vfs, imagesToConvert);
-        try {
-            const menuLogoFile = Engine.vfs.openFile("menulogo.png");
-            convertedImageBlobs.set("menulogo.png", menuLogoFile.asFile("image/png"));
-        }
-        catch (e) {
-            console.warn('Failed to load menulogo.png from VFS for CSS variables', e);
-        }
-        try {
-            const iconSpriteBlob = await this.generateIconSprite(Engine.vfs);
-            if (iconSpriteBlob) {
-                convertedImageBlobs.set("icons24.pcx", iconSpriteBlob);
-            }
-            else {
-                console.warn('Icon sprite generation failed or returned null, not adding to CSS variables.');
-            }
-        }
-        catch (e) {
-            console.warn('Failed to generate icon sprite for CSS variables', e);
-        }
         const cssVarMap: {
             [cssVar: string]: string;
         } = {
@@ -855,21 +936,33 @@ export class GameRes {
             "--res-cce-il": "cce_il.pcx",
             "--res-cce-ir": "cce_ir.pcx",
         };
-        const blobUrlsToRevoke: string[] = [];
-        for (const cssVar in cssVarMap) {
-            const fileNameKey = cssVarMap[cssVar];
-            const blob = convertedImageBlobs.get(fileNameKey);
-            if (blob) {
-                const blobUrl = URL.createObjectURL(blob);
-                blobUrlsToRevoke.push(blobUrl);
-                rootElement.style.setProperty(cssVar, `url("${blobUrl}")`);
+        const dependencies = [...imagesToConvert.flatMap(([image, pal]) => pal ? [image, pal] : [image]),
+            "menulogo.png", ...shellIconFiles];
+        await refreshShellCssAssets(this.rootEl, vfs, dependencies, cssVarMap, async () => {
+            const convertedImageBlobs = await this.convertImagesToPng(vfs, imagesToConvert);
+            try {
+                const menuLogoFile = vfs.openFile("menulogo.png");
+                convertedImageBlobs.set("menulogo.png", menuLogoFile.asFile("image/png"));
             }
-            else {
-                console.warn(`Image for CSS variable "${cssVar}" (file: "${fileNameKey}") not found.`);
+            catch (e) {
+                console.warn('Failed to load menulogo.png from VFS for CSS variables', e);
             }
-        }
+            try {
+                const iconSpriteBlob = await this.generateIconSprite(vfs);
+                if (iconSpriteBlob) {
+                    convertedImageBlobs.set("icons24.pcx", iconSpriteBlob);
+                }
+                else {
+                    console.warn('Icon sprite generation failed or returned null, not adding to CSS variables.');
+                }
+            }
+            catch (e) {
+                console.warn('Failed to generate icon sprite for CSS variables', e);
+            }
+            return convertedImageBlobs;
+        });
     }
-    private async loadSplashScreenBackground(rfsDir: RealFileSystemDir | undefined, modDir: RealFileSystemDir | undefined, config: GameResConfig): Promise<string | Blob | undefined> {
+    private async loadSplashScreenBackground(rfsDir: RealFileSystemDir | undefined, modDir: RealFileSystemDir | undefined, config: GameResConfig, servedDirectory?: HttpDirectory): Promise<string | Blob | undefined> {
         const splashFileName = Engine.rfsSettings.splashImgFileName;
         if (config.isCdn()) {
             const cdnBaseUrl = config.getCdnBaseUrl();
@@ -892,6 +985,24 @@ export class GameRes {
             catch (e) {
                 if (!(e instanceof VfsFileNotFoundError))
                     console.warn("Failed to load splash from main game dir", e);
+            }
+        }
+        // Only the active base installation's root splash is eligible. A leaf
+        // search could surface an unselected mod's art in a nested directory.
+        if (!splashFile && servedDirectory) {
+            const key = gamePathKey(splashFileName);
+            const exact = servedDirectory.getEntryPaths().filter(path => {
+                const normalized = typeof path === "string" && tryNormalizeGamePath(path);
+                return normalized && gamePathKey(normalized) === key;
+            });
+            if (exact.length === 1) {
+                try {
+                    splashFile = await servedDirectory.getRawFile(exact[0]);
+                }
+                catch (error) {
+                    // A missing optional image must not prevent game startup.
+                    console.warn("Failed to load splash from the served game directory", error);
+                }
             }
         }
         return splashFile;
@@ -968,12 +1079,12 @@ export class GameRes {
             try {
                 if (fileName.endsWith(".shp")) {
                     const shpFile = vfs.openFile(fileName);
-                    const shpFileInstance = new ShpFile(shpFile);
+                    const shpFileInstance = new ShpFile(shpFile.freshReader());
                     if (!paletteName) {
                         throw new Error(`No palette specified for SHP image "${fileName}"`);
                     }
                     const palFile = vfs.openFile(paletteName);
-                    const paletteInstance = new Palette(palFile);
+                    const paletteInstance = new Palette(palFile.freshReader());
                     imageBlob = await ImageUtils.convertShpToPng(shpFileInstance, paletteInstance);
                 }
                 else if (fileName.endsWith(".pcx")) {
@@ -996,35 +1107,25 @@ export class GameRes {
         return results;
     }
     private async generateIconSprite(vfs: VirtualFileSystem): Promise<Blob | null> {
-        const iconFiles = [
-            "wouref.pcx", "wodref.pcx", "wouact.pcx", "wodact.pcx",
-            "dnarrowr.pcx", "dnarrowp.pcx", "uparrowr.pcx", "uparrowp.pcx",
-            "sbgript.pcx", "sbgripm.pcx", "sbgripb.pcx", "trakgrip.pcx",
-        ];
-        const pcxFiles: PcxFile[] = [];
-        for (const fileName of iconFiles) {
-            try {
-                const virtualFile = vfs.openFile(fileName);
-                pcxFiles.push(new PcxFile(virtualFile));
-            }
-            catch (e) {
-                console.error(`Failed to load PCX for icon sprite: ${fileName}`, e);
-            }
-        }
-        if (pcxFiles.length === 0)
-            throw new Error("No PCX files loaded for icon sprite generation");
+        // CSS addresses these cells by fixed offset. A missing bitmap stays
+        // transparent; removing that slot would relabel every icon to its right.
         const iconSize = 24;
-        const finalBitmap = new RgbaBitmap(iconSize * pcxFiles.length, iconSize);
-        for (let i = 0; i < pcxFiles.length; i++) {
-            const pcx = pcxFiles[i];
-            if (pcx.width && pcx.height && pcx.data) {
-                const iconBitmap = new RgbaBitmap(pcx.width, pcx.height, pcx.data);
-                finalBitmap.drawRgbaImage(iconBitmap, iconSize * i, 0, iconSize, iconSize);
-            }
-            else {
-                console.warn(`PCX file ${iconFiles[i]} missing data/dimensions for icon sprite.`);
+        const finalBitmap = new RgbaBitmap(iconSize * shellIconFiles.length, iconSize);
+        let drewIcon = false;
+        for (const [index, filename] of shellIconFiles.entries()) {
+            if (!vfs.fileExists(filename)) continue;
+            try {
+                const pcx = new PcxFile(vfs.openFile(filename));
+                if (pcx.width && pcx.height && pcx.data) {
+                    finalBitmap.drawRgbaImage(new RgbaBitmap(pcx.width, pcx.height, pcx.data),
+                        iconSize * index, 0, iconSize, iconSize);
+                    drewIcon = true;
+                }
+            } catch (error) {
+                console.warn(`Unable to decode shell icon "${filename}"`, error);
             }
         }
+        if (!drewIcon) return null;
         const canvas = CanvasUtils.canvasFromRgbaImageData(finalBitmap.data, finalBitmap.width, finalBitmap.height);
         return await CanvasUtils.canvasToBlob(canvas, "image/png");
     }

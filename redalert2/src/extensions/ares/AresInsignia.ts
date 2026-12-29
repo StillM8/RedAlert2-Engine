@@ -5,6 +5,10 @@ export interface AresInsigniaSelection {
     frame: number;
 }
 
+export const ARES_DEFAULT_INSIGNIA_FILE = "pips";
+export const ARES_VETERAN_INSIGNIA_FRAME = 14;
+export const ARES_ELITE_INSIGNIA_FRAME = 15;
+
 export interface AresInsigniaRules {
     rookie?: string;
     veteran?: string;
@@ -43,24 +47,36 @@ export function parseAresInsigniaRules(
     ini: IniSection | IniReader,
     defaultShowEnemy = true,
 ): AresInsigniaRules | undefined {
+    // Antares reads the insignia family with its `Promotable<T>` template:
+    // the base key `Insignia` names the default file for every rank, and the
+    // rank key `Insignia.Rookie`/`Veteran`/`Elite` overrides one rank. The
+    // frame family behaves the same way with `InsigniaFrame`.
+    const baseFile = getString(ini, "Insignia") || undefined;
+    const baseFrame = findKey(ini, "InsigniaFrame") === undefined
+        ? undefined
+        : getNumber(ini, "InsigniaFrame", -1);
     const values = {
-        rookie: getString(ini, "Insignia.Rookie") || undefined,
-        veteran: getString(ini, "Insignia.Veteran") || undefined,
-        elite: getString(ini, "Insignia.Elite") || undefined,
+        rookie: getString(ini, "Insignia.Rookie") || baseFile,
+        veteran: getString(ini, "Insignia.Veteran") || baseFile,
+        elite: getString(ini, "Insignia.Elite") || baseFile,
     };
     const hasFrame = ["Rookie", "Veteran", "Elite"].some((rank) =>
         findKey(ini, `InsigniaFrame.${rank}`) !== undefined,
-    );
+    ) || baseFrame !== undefined;
     if (!values.rookie && !values.veteran && !values.elite && !hasFrame) {
         return undefined;
     }
+    const frameFor = (rank: string): number => {
+        const authored = getNumber(ini, `InsigniaFrame.${rank}`, -1);
+        return authored >= 0 ? authored : (baseFrame ?? -1);
+    };
 
     const showEnemyKey = findKey(ini, "Insignia.ShowEnemy");
     return {
         ...values,
-        rookieFrame: getNumber(ini, "InsigniaFrame.Rookie", -1),
-        veteranFrame: getNumber(ini, "InsigniaFrame.Veteran", -1),
-        eliteFrame: getNumber(ini, "InsigniaFrame.Elite", -1),
+        rookieFrame: frameFor("Rookie"),
+        veteranFrame: frameFor("Veteran"),
+        eliteFrame: frameFor("Elite"),
         showEnemy: showEnemyKey === undefined
             ? defaultShowEnemy
             : ini.getBool(showEnemyKey, defaultShowEnemy),
@@ -96,5 +112,14 @@ export function selectAresInsignia(
         fileName = rules.elite;
         frame = rules.eliteFrame;
     }
-    return fileName ? { fileName, frame: frame < 0 ? 0 : Math.trunc(frame) } : undefined;
+    if (fileName) {
+        return { fileName, frame: frame < 0 ? 0 : Math.trunc(frame) };
+    }
+    if (veteranLevel === 1) {
+        return { fileName: ARES_DEFAULT_INSIGNIA_FILE, frame: ARES_VETERAN_INSIGNIA_FRAME };
+    }
+    if (veteranLevel > 1) {
+        return { fileName: ARES_DEFAULT_INSIGNIA_FILE, frame: ARES_ELITE_INSIGNIA_FRAME };
+    }
+    return undefined;
 }

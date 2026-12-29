@@ -1,3 +1,6 @@
+import { DockOrder } from "@/game/order/DockOrder";
+import { AttackOrder } from "@/game/order/AttackOrder";
+import {EnterTransportOrder} from "@/game/order/EnterTransportOrder";
 import { DataStream } from "@/data/DataStream";
 import { Action } from "@/game/action/Action";
 import { OrderType } from "@/game/order/OrderType";
@@ -265,20 +268,58 @@ export class OrderUnitsAction extends Action {
                 continue;
             }
             baseOrder.sourceObject = unit;
-            if (baseOrder instanceof DeployOrder && baseOrder.isValid() && !baseOrder.isAllowed()) {
-                this.game.events.dispatch(new DeployNotAllowedEvent(unit));
+            // Rejected explicit Phobos MOVE/ForceMove must not turn into an
+            // unrelated priority order or consume a formation destination.
+            // Other explicit gameplay orders retain normal validation.
+            if (baseOrder instanceof MoveOrder && (baseOrder.rejectsPhobosManualMove() || baseOrder.rejectsNpatchSaleRepack())) continue;
+            // An explicit refused embark request is not a ground-move command.
+            if (baseOrder instanceof EnterTransportOrder && baseOrder.rejectsNpatchTrappedTransport()) continue;
+            if (baseOrder instanceof DockOrder && baseOrder.rejectsNpatchOrganicNavalRepair()) continue;
+            // A human direct attack refused by #169 B41 is not a request to
+            // approach the protected target or to issue another priority order.
+            if (baseOrder instanceof AttackOrder &&
+                (this.orderType === OrderType.Attack || this.orderType === OrderType.ForceAttack) &&
+                baseOrder.rejectsNpatchIronCurtain()) continue;
+            if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
+                const target = baseOrder.unresolvedMorphTarget();
+                if (target !== undefined) {
+                    this.game.events.dispatch(new DeployNotAllowedEvent(unit, { code: "UNRESOLVED_DEPLOY_TARGET", target }));
+                    const npatch = baseOrder.isNpatchTrueConversion();
+                    console.warn("Cannot deploy ["+unit.name+"]: "+(npatch ? "UnloadingClass" : "DeploysInto")+"="+target+" is not a registered "+(npatch ? "vehicle" : "building"));
+                    // A data error is not a request for another default command.
+                    continue;
+                }
+                if (!baseOrder.isAllowed()) {
+                    this.game.events.dispatch(new DeployNotAllowedEvent(unit));
+                    // A temporarily blocked or not-yet-supported requested
+                    // true conversion is not an instruction to move/guard.
+                    if (baseOrder.isNpatchTrueConversion() || baseOrder.rejectsPhobosAmmoUnlock()) continue;
+                }
             }
             if (baseOrder.singleSelectionRequired && selectedUnits.length > 1) {
                 continue;
             }
-            if (baseOrder.isValid() && baseOrder.isAllowed()) {
+            // Carry only the recognized direct Phobos refusal through this
+            // unit's original validation call. Undefined weapon or generic
+            // invalidity alone is not a recognized refusal; no stored state.
+            let phobosOrdinaryFallbackHeld = false;
+            const valid = this.orderType === OrderType.Attack && baseOrder instanceof AttackOrder && baseOrder.constructor === AttackOrder
+                ? (baseOrder as AttackOrder).isValid(() => { phobosOrdinaryFallbackHeld = true; })
+                : baseOrder.isValid();
+            if (valid && baseOrder.isAllowed()) {
                 const order = this.orderFactory.create(this.orderType, selection);
                 order.set(unit, this.target);
                 validOrders.push(order);
             }
             else {
+                if (this.orderType === OrderType.Carryall) continue;
                 let orderFound = false;
                 for (const priorityOrderType of orderPriorities) {
+                    // PlaceBomb's existing Ivan-enabled AttackOrder can also
+                    // admit a conventional weapon. Only after the exact
+                    // original ordinary suppression, do not reissue that
+                    // same conventional attack under this alternative.
+                    if (phobosOrdinaryFallbackHeld && priorityOrderType === OrderType.PlaceBomb) continue;
                     const order = this.orderFactory.create(priorityOrderType, selection);
                     order.set(unit, this.target);
                     if (!(order.singleSelectionRequired && selectedUnits.length > 1) &&

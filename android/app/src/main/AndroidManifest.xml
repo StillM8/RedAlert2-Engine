@@ -13,7 +13,7 @@
         android:icon="@drawable/app_icon_ra2"
         android:roundIcon="@drawable/app_icon_ra2"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RA2"
+        android:theme="@style/Theme.OpenRTSEngine"
         android:usesCleartextTraffic="${allowCleartext}">
         <activity
             android:name=".MainActivity"
@@ -21,12 +21,13 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustNothing" />
 
         <activity
             android:name=".IconSwitchActivity"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>

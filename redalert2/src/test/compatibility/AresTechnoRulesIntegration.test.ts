@@ -45,4 +45,55 @@ describe("Ares TechnoRules integration", () => {
         expect(defaultRules.subjectToTrenches).toBe(true);
         expect(explicitRules.subjectToTrenches).toBe(false);
     });
+
+    test("attaches Ares IFV data to an IFVMode-only section", () => {
+        const section = new IniSection("PASSENGER");
+        section.set("IFVMode", "7");
+        const rules = new TechnoRules(ObjectType.Infantry, section, 0, {}, new ArmorRegistry());
+
+        expect(rules.ifvMode).toBe(7);
+        expect(rules.ares?.ifv.ifvMode).toBe(7);
+    });
+
+    test("loads documented spotlight configuration without implying runtime support", () => {
+        // Content that authors no spotlight key carries no spotlight payload,
+        // so vanilla rules stay free of the Ares extension.
+        expect(techno(new IniSection("Default")).aresSpotlight).toBeUndefined();
+        const ini = new IniSection("Spotlight");
+        for (const [key, value] of Object.entries({
+            HasSpotlight: "yes", "Spotlight.StartHeight": "400", "Spotlight.Distance": "900",
+            "Spotlight.AttachedTo": "Turret", "Spotlight.DisableRed": "yes",
+            "Spotlight.DisableGreen": "yes", "Spotlight.DisableBlue": "yes",
+            "Spotlight.DisableColor": "yes",
+        })) ini.set(key, value);
+        expect(techno(ini).aresSpotlight).toEqual({
+            enabled: true, startHeight: 400, distance: 900, attachedTo: "turret",
+            disableRed: true, disableGreen: true, disableBlue: true, disableColor: true,
+        });
+        ini.set("Spotlight.StartHeight", "-5");
+        expect(techno(ini).aresSpotlight.startHeight).toBe(0);
+    });
+
+    test("parses KeepAlive for the Ares victory trigger events", () => {
+        const keepAliveSection = new IniSection("MissionCriticalUnit");
+        keepAliveSection.set("KeepAlive", "yes");
+        expect(techno(keepAliveSection).keepAlive).toBe(true);
+        expect(techno(new IniSection("OrdinaryBuilding")).keepAlive).toBe(true);
+        const infantry = new TechnoRules(ObjectType.Infantry, new IniSection("OrdinaryInfantry"), 0, {});
+        expect(infantry.keepAlive).toBe(false);
+    });
+
+    test("defaults Ares designator and inhibitor ranges to Sight", () => {
+        const section = new IniSection("RangeBuilding");
+        section.set("Sight", "5");
+        const defaultRules = techno(section);
+        expect(defaultRules.designatorRange).toBe(5);
+        expect(defaultRules.inhibitorRange).toBe(5);
+
+        section.set("DesignatorRange", "9");
+        section.set("InhibitorRange", "2");
+        const explicitRules = techno(section);
+        expect(explicitRules.designatorRange).toBe(9);
+        expect(explicitRules.inhibitorRange).toBe(2);
+    });
 });

@@ -228,6 +228,12 @@ html:-moz-full-screen body {
   }
 
 #ra2web-root .menu-button {
+    /* The game supplies the SHP button artwork beneath this DOM label. */
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
     cursor: default;
     text-align: center;
     box-sizing: border-box;
@@ -238,6 +244,11 @@ html:-moz-full-screen body {
     -moz-user-select: none;
     -ms-user-select: none;
     user-select: none;
+}
+
+#ra2web-root .menu-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
 }
 
 #ra2web-root .menu-button.disabled {
@@ -456,6 +467,7 @@ html:-moz-full-screen body {
 #ra2web-root .map-sel-form,
 #ra2web-root .replay-sel-form,
 #ra2web-root .mod-sel-form,
+#ra2web-root .campaign-selection-form,
 #ra2web-root .qm-form,
 #ra2web-root .ladder {
     width: 632px;
@@ -1858,6 +1870,16 @@ input[type="range"]:focus {
 }
 
 
+#ra2web-root .loading-screen .mission-briefing-text {
+    top: 94px;
+    box-sizing: border-box;
+    max-width: calc(100% - 40px);
+    max-height: 174px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
 #ra2web-root .loading-screen .loading-text {
     position: absolute;
     top: 280px;
@@ -2214,13 +2236,102 @@ input[type="range"]:focus {
     margin-top: 8px;
 }
 
-#ra2web-root .mod-sel-form {
-    padding: 46px;
+/* CampaignSelection is mounted inside the same 632×568 main panel as
+   ModSel. Its HtmlView wrapper is intentionally zero-sized; the form owns
+   the logical bounds, with independent scrolling for long lists/details. */
+#ra2web-root .campaign-selection-form {
     box-sizing: border-box;
+    height: 568px;
+    padding: 30px 46px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-title {
+    flex: 0 0 auto;
+    text-align: center;
+    font-size: 16px;
+}
+
+#ra2web-root .campaign-selection-form .list-title {
+    flex: 0 0 auto;
+    margin: 0;
+    text-align: left;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-list {
+    flex: 0 1 auto;
+    min-height: 64px;
+    max-height: 200px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-list .list-item {
+    box-sizing: border-box;
+    min-height: 32px;
+    padding: 6px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 8px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > div {
+    flex: 1 1 auto;
+    min-height: 40px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button,
+#ra2web-root .campaign-selection-form .campaign-selection-details > label {
+    flex: 0 0 auto;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button {
+    align-self: flex-start;
+    min-height: 30px;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details > button:last-child {
+    align-self: flex-end;
+}
+
+#ra2web-root .campaign-selection-form .campaign-selection-details :is(button, select, input):focus-visible {
+    outline: 2px solid yellow;
+    outline-offset: 2px;
+}
+
+#ra2web-root .mod-sel-form {
+    padding: 30px 46px 20px;
+    box-sizing: border-box;
+    max-height: 570px;
+    overflow-y: auto;
 }
 
 #ra2web-root .mod-sel-form .mod-list {
-    height: 200px;
+    height: 166px;
 }
 
 #ra2web-root .mod-sel-form .mod-list .mod-name {
@@ -2232,7 +2343,10 @@ input[type="range"]:focus {
 #ra2web-root .mod-sel-form .mod-details {
     border: 1px red solid;
     padding: 3px;
-    margin-top: 16px;
+    margin-top: 12px;
+    max-height: 145px;
+    overflow: auto;
+    overflow-wrap: anywhere;
 }
 
 #ra2web-root .mod-sel-form .mod-details .mod-desc {
@@ -2460,7 +2574,45 @@ input[type="range"]:focus {
     margin: 8px 0 15px 0;
 }
 
+/* An oversized logical game/splash surface can make mobile Chromium
+   auto-zoom the entire document after rotation. It is not interactive while
+   choosing files. Constrain only that backdrop; restore gameplay sizing
+   automatically when the dialog closes. */
+#ra2web-root:has(> .game-res-viewport[open]) {
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
+    overflow: clip;
+}
+#ra2web-root .game-res-viewport {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border: none;
+    overflow: hidden;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+}
+#ra2web-root .game-res-viewport::backdrop { background: #101318; }
+#ra2web-root .game-res-box .message-box-footer:empty { display: none; }
+#ra2web-root .game-res-box button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
 #ra2web-root .game-res-box.message-box .close-button {
+    appearance: none;
+    padding: 0;
+    border: none;
+    background-color: transparent;
+    background-position: center;
+    background-repeat: no-repeat;
     background-image: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB3aWR0aD0iMjRweCIgaGVpZ2h0PSIyNHB4IiB2aWV3Qm94PSIwIDAgMjQgMjQiIHZlcnNpb249IjEuMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+CiAgICA8IS0tIEdlbmVyYXRvcjogU2tldGNoIDUyLjIgKDY3MTQ1KSAtIGh0dHA6Ly93d3cuYm9oZW1pYW5jb2RpbmcuY29tL3NrZXRjaCAtLT4KICAgIDx0aXRsZT5iYXNlbGluZS1jbG9zZS0yNHB4PC90aXRsZT4KICAgIDxkZXNjPkNyZWF0ZWQgd2l0aCBTa2V0Y2guPC9kZXNjPgogICAgPGcgaWQ9InJlQ3JlYXRlIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIj4KICAgICAgICA8ZyBpZD0idHhWaWV3X2dyYXBocyIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTExMzIuMDAwMDAwLCAtMTk4LjAwMDAwMCkiIGZpbGw9InllbGxvdyIgZmlsbC1ydWxlPSJub256ZXJvIj4KICAgICAgICAgICAgPGcgaWQ9Ikdyb3VwLTE0IiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMzAuMDAwMDAwLCAxNzYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICA8ZyBpZD0iR3JvdXAtMTAiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIyLjAwMDAwMCwgMTYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICAgICAgPGcgaWQ9ImJhc2VsaW5lLWNsb3NlLTI0cHgiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDc4MC4wMDAwMDAsIDYuMDAwMDAwKSI+CiAgICAgICAgICAgICAgICAgICAgICAgIDxwb2x5Z29uIGlkPSJTaGFwZSIgcG9pbnRzPSIxOSA2LjQxIDE3LjU5IDUgMTIgMTAuNTkgNi40MSA1IDUgNi40MSAxMC41OSAxMiA1IDE3LjU5IDYuNDEgMTkgMTIgMTMuNDEgMTcuNTkgMTkgMTkgMTcuNTkgMTMuNDEgMTIiPjwvcG9seWdvbj4KICAgICAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgIDwvZz4KICAgICAgICA8L2c+CiAgICA8L2c+Cjwvc3ZnPg==");
     width: 24px;
     height: 24px;
@@ -2473,7 +2625,7 @@ input[type="range"]:focus {
 #ra2web-root .game-res-box.message-box .message-box-content .drop-container {
     border: 2px dashed #353535;
     background-repeat: no-repeat;
-    background-image: url(res/img/download-arrow.png);
+    background-image: url(../res/img/download-arrow.png);
     background-position: 50% 170px;
     -webkit-user-select: none;
     -moz-user-select: none;
@@ -2551,6 +2703,36 @@ input[type="range"]:focus {
     font-size: 11px;
 }
 
+/* The setup form is browser UI: keep its controls within the physical
+   viewport instead of scaling desktop art or clipping it after rotation. */
+@media (max-width: 700px), (max-height: 610px) {
+    #ra2web-root .game-res-box.message-box {
+        width: min(640px, calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        height: auto;
+        max-height: calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        box-sizing: border-box;
+        margin: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+    }
+    #ra2web-root .game-res-box.message-box .message-box-content { padding: 5px 14px 10px; }
+    #ra2web-root .game-res-box.message-box .message-box-content .title { padding: 0 30px; }
+    #ra2web-root .game-res-box.message-box .link-field { flex-wrap: wrap; gap: 4px; }
+    #ra2web-root .game-res-box .link-field input { min-width: 0; }
+}
+@media (max-width: 550px), (max-height: 560px) {
+    #ra2web-root .game-res-box.message-box .drop-container { background-image: none; }
+    #ra2web-root .game-res-box.message-box .message-box-content .drop-container .drop-figures { display: none; }
+}
+@media (pointer: coarse) {
+    #ra2web-root .game-res-box.message-box .close-button {
+        width: 44px; height: 44px; top: 0; right: 0;
+    }
+    #ra2web-root .game-res-box.message-box .dialog-button { min-height: 44px; }
+    #ra2web-root .game-res-box.message-box input { min-height: 32px; font-size: 16px; }
+}
+
 #ra2web-root .patch-notes-box.message-box .message-box-content {
     height: calc(100% - 65px);
     padding: 0;
@@ -2562,10 +2744,40 @@ input[type="range"]:focus {
 }
 
 #ra2web-root .score-wrapper {
+    position: relative;
     margin: 86px;
     padding: 8px;
     box-sizing: border-box;
     background-color: rgba(0, 0, 0, .65);
+}
+
+#ra2web-root .score-wrapper .ares-score-bars {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+
+#ra2web-root .score-wrapper .ares-score-bar {
+    position: absolute;
+    left: 50%;
+    width: 440px;
+    height: 36px;
+    transform: translateX(-50%);
+    opacity: .58;
+}
+
+#ra2web-root .score-wrapper .ares-score-bar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .score-wrapper > :not(.ares-score-bars) {
+    position: relative;
+    z-index: 1;
 }
 
 #ra2web-root .score-wrapper .score-title {
@@ -3339,3 +3551,82 @@ input[type="range"]:focus {
 #ra2web-root .bot-upload-btn:hover {
     background: rgba(178, 34, 34, 0.7);
 }
+
+#ra2web-root .cncnet-panel { width:632px; max-height:430px; overflow-y:auto; box-sizing:border-box; padding:32px 44px; line-height:1.35; overflow-wrap:anywhere; }
+#ra2web-root .cncnet-panel nav {display:flex;flex-wrap:wrap;gap:8px;}
+#ra2web-root .cncnet-panel button,#ra2web-root .cncnet-file input::file-selector-button {color:#ffef9b;background:#321c18;border:1px solid #9a6d52;padding:3px 8px;}
+#ra2web-root .cncnet-panel nav [aria-pressed="true"] {color:#fff4c5;background:#592a19;border-color:#f5c271;}
+#ra2web-root .cncnet-panel button:focus-visible,#ra2web-root .cncnet-panel input:focus-visible {outline:2px solid #ffe9a1;outline-offset:2px;}
+#ra2web-root .cncnet-panel h2,#ra2web-root .cncnet-panel h3 {margin:14px 0 4px;}
+#ra2web-root .cncnet-panel p {margin:5px 0 9px;}
+#ra2web-root .cncnet-panel p:empty {display:none;}
+#ra2web-root .cncnet-file {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:8px 0 2px;}
+#ra2web-root .cncnet-file input {max-width:100%;}
+#ra2web-root .cncnet-note {padding-top:8px;border-top:1px solid currentColor;}
+#ra2web-root .cncnet-tunnels {max-height:190px;overflow:auto;}
+
+/* Asset-free entry reuses the in-game tools, without fixed game-canvas dimensions. */
+#ra2web-root.cncnet-standalone {
+    width: min(100%, 46rem);
+    max-height: 100%;
+    overflow-y: auto;
+    color: #ece2c7;
+    background: #181a17;
+    border-top: 3px solid #b18d4c;
+    user-select: text;
+    font: 16px/1.45 system-ui, sans-serif;
+    box-sizing: border-box;
+}
+#ra2web-root.cncnet-standalone .cncnet-standalone-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 1rem clamp(12px, 4vw, 30px) .5rem;
+}
+#ra2web-root.cncnet-standalone h1 { margin: 0; font-size: 1.25rem; }
+#ra2web-root.cncnet-standalone a { color: #eec47b; }
+#ra2web-root.cncnet-standalone .cncnet-panel {
+    width: 100%;
+    max-height: none;
+    padding: .5rem clamp(12px, 4vw, 30px) 1.5rem;
+    overflow: visible;
+}
+#ra2web-root.cncnet-standalone button,
+#ra2web-root.cncnet-standalone .cncnet-file input::file-selector-button {
+    min-height: 36px;
+    padding: .3rem .65rem;
+    cursor: pointer;
+}
+
+/* The compatibility inventory can contain hundreds of declarations. Keep its
+   evidence scrollable without pushing the mod selector/sidebar off-screen. */
+#ra2web-root .mod-sel-form .mod-scan {
+    border: 1px solid #8d5050;
+    padding: 8px;
+    margin-top: 8px;
+    max-height: 170px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    user-select: text;
+    -webkit-user-select: text;
+}
+#ra2web-root .mod-sel-form .mod-scan-title {
+    font-size: 1em;
+    margin: 0 0 5px;
+}
+#ra2web-root .mod-sel-form .mod-scan p { margin: 4px 0; }
+#ra2web-root .mod-sel-form .mod-scan summary { cursor: pointer; padding: 3px 0; }
+#ra2web-root .mod-sel-form .mod-scan-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 12px;
+    list-style: none;
+    padding-left: 0;
+}
+#ra2web-root .mod-sel-form .mod-scan-features > li { margin-bottom: 8px; }
+#ra2web-root .mod-sel-form .mod-scan-reference { font-family: monospace; }
+#ra2web-root .mod-sel-form .mod-scan-note { opacity: .85; }

@@ -1,0 +1,10 @@
+# Ordinary supported paid exits: strict local occupancy
+The original held-outside and released-idle task codec accepts an ordinary paid member and its own 1×1 factory only after validating the real independently replayed ticket, path, owner, inventory, queue, movement, and release receipt.
+
+In an actual selected terrain-placement scenario, an authored buildable-only obstacle is lawfully removed by paid construction. A forged saved world could resurrect that removed object at the occupied source/rally. The original checked member and factory records remained intact (both during pre-clear and supported tail phases); generic world restoration then changed unrelated money and recreated the obstacle before a late task refusal.
+
+Infantry tail revision 2, infantry pre-clear revision 3, and ordinary moving-only tracked vehicle revision 2 require the saved local occupancy claims intersecting those two cells to agree with independently replayed actual object records before world writes. It accounts for authored building foundation offsets, bridge overlay foundation and smudge dimensions without creating objects. Other tiles (including the legitimate actor standing on a distinct passable terrain tile) are not reclassified. This is not support for a blocked, custom-rally, unsupported vehicle phases, generic delivery or native checkpoint.
+
+The authored regression starts from actual paid $200 construction and a second $75 infantry ticket with matching world/extension snapshots; it exercises both real supported tail phases plus the earlier pre-clear ordinary checkpoint, ordinary completion, third ticket denial, omitted/duplicate actual bodies, moved surviving terrain and resurrection of the independently removed terrain at either cell. All malformed cases preserve both checkpoint envelopes and unrelated cash.
+
+The separately reproduced moving-only ordinary tracked vehicle case applies the same two-cell proof at its real pre-clear point, including actual retired terrain resurrection and relocation of genuine other bodies; honest same-vehicle continuation remains supported. Not a broad vehicle save expansion.

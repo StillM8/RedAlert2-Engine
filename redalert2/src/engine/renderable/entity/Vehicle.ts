@@ -1,3 +1,5 @@
+import { usesVoxelPresentation } from "@/game/art/ObjectArt";
+import { flashPalette } from "@/engine/renderable/fx/FlashPalette";
 import * as LiangBarsky from "liang-barsky";
 import * as GameVehicle from "@/game/gameobject/Vehicle";
 import * as Coords from "@/game/Coords";
@@ -27,6 +29,8 @@ import * as RotorHelper from "@/engine/renderable/entity/unit/RotorHelper";
 import * as ExtraLightHelper from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as GfxMathUtils from "@/engine/gfx/MathUtils";
+import { resolveNpatchWaterBodyArt, isNpatchOnWaterSurface } from "@/extensions/npatch/WaterArt";
+import { AlphaRenderable } from "@/engine/renderable/AlphaRenderable";
 import * as THREE from "three";
 const o = LiangBarsky;
 const a = GameVehicle;
@@ -82,6 +86,19 @@ interface GameObjectInterface {
     isMoving: boolean;
     isFiring: boolean;
     isDestroyed: boolean;
+    deactivated?: boolean;
+    /** The damage flash, which makes the object show white for a few frames. */
+    flashTrait?: {
+        isFlashing?(): boolean;
+    };
+    /** The Ares EMP counter, when the unit has one. */
+    empTrait?: {
+        isUnderEMP?(): boolean;
+    };
+    /** The Ares operator trait, when the unit has one. */
+    operatorTrait?: {
+        isOperated?(object?: any): boolean;
+    };
     position: {
         worldPosition: any;
     };
@@ -90,12 +107,30 @@ interface GameObjectInterface {
     };
     invulnerableTrait: {
         isActive(): boolean;
+        isFlashEnabled?(): boolean;
     };
     warpedOutTrait: {
         isActive(): boolean;
     };
+    robotControlTrait?: {
+        isOffline(): boolean;
+    };
+    aresPoweredByTrait?: {
+        isOffline(): boolean;
+    };
+    berserkTrait?: {
+        isActive(): boolean;
+    };
+    attackTrait?: {
+        currentTarget?: {
+            obj?: any;
+        };
+    };
     cloakableTrait?: {
         isCloaked(): boolean;
+    };
+    disguiseTrait?: {
+        isDisguised(): boolean;
     };
     submergibleTrait?: {
         isSubmerged(): boolean;
@@ -141,6 +176,7 @@ export class Vehicle {
     gameObject: GameObjectInterface;
     rules: any;
     imageFinder: any;
+    private artCatalog: any;
     voxels: any;
     voxelAnims: any;
     palette: any;
@@ -162,6 +198,10 @@ export class Vehicle {
     objectArt: any;
     label: string;
     paletteRemaps: any[];
+    /** The white palette while the object is flashing. */
+    private flashingPalette?: any;
+    /** Whether the object was flashing the last time its palette was set. */
+    private wasFlashing = false;
     lastOwnerColor: any;
     baseVxlExtraLight: any;
     baseShpExtraLight: any;
@@ -177,6 +217,7 @@ export class Vehicle {
     bodyVxlBuilder?: any;
     mainVxl?: any;
     noSpawnAltVxl?: any;
+    waterAltVxl?: any;
     harvesterAltVxl?: any;
     turret?: any;
     allTurrets?: any[];
@@ -218,12 +259,14 @@ export class Vehicle {
     rockingPoint?: any;
     rockingAxis?: any;
     renderableManager?: any;
+    alphaRenderable?: AlphaRenderable;
     ambientSound?: any;
     resolveObjectRemove?: () => void;
     constructor(e, t, i, r, s, a, n, o, l, c, h, u, d, g, p, m, f) {
         (this.gameObject = e),
             (this.rules = t),
             (this.imageFinder = r),
+            (this.artCatalog = i),
             (this.voxels = a),
             (this.voxelAnims = n),
             (this.palette = o),
@@ -263,12 +306,41 @@ export class Vehicle {
             (this.baseVxlExtraLight = this.lighting
                 .compute(this.objectArt.lightingType, this.gameObject.tile, this.gameObject.tileElevation)
                 .addScalar(this.rules.audioVisual.extraUnitLight));
-        if (this.gameObject.robotControlTrait?.isOffline()) {
-            // Shut-down robot tanks render at half brightness. SHP extra light
-            // is a delta around 0; VXL extra light is the cell multiplier.
-            this.baseShpExtraLight.addScalar(1).multiplyScalar(0.5).addScalar(-1);
-            this.baseVxlExtraLight.multiplyScalar(0.5);
+        // Antares draws a deactivated unit dimmer, with a separate factor
+        // for each reason it can be deactivated: under an EMP, without the
+        // power it needs, or without the operator it needs.
+        const dim = this.deactivationDim();
+        if (dim !== undefined && dim < 1) {
+            // SHP extra light is a delta around 0; VXL extra light is the cell
+            // multiplier.
+            this.baseShpExtraLight.addScalar(1).multiplyScalar(dim).addScalar(-1);
+            this.baseVxlExtraLight.multiplyScalar(dim);
         }
+    }
+    /**
+     * How dim a deactivated unit is drawn.
+     *
+     * Antares has a separate factor for each reason a unit can be
+     * deactivated, so an EMP reads differently from a loss of power, which
+     * reads differently from a missing operator.
+     */
+    private deactivationDim(): number | undefined {
+        const audioVisual = this.rules.audioVisual;
+        if (this.gameObject.empTrait?.isUnderEMP?.() === true) {
+            return audioVisual.deactivateDimEMP;
+        }
+        if (this.gameObject.deactivated) {
+            // A unit that needs an operator and has none is dimmed like an
+            // unpowered one.
+            const needsOperator = this.gameObject.operatorTrait?.isOperated?.(this.gameObject) === false;
+            return needsOperator
+                ? audioVisual.deactivateDimOperator
+                : audioVisual.deactivateDimPowered;
+        }
+        if (this.gameObject.robotControlTrait?.isOffline() || this.gameObject.aresPoweredByTrait?.isOffline()) {
+            return audioVisual.deactivateDimPowered;
+        }
+        return undefined;
     }
     registerPlugin(e) {
         this.plugins.push(e);
@@ -288,6 +360,32 @@ export class Vehicle {
     get3DObject() {
         return this.target;
     }
+    private createAlphaImage(parent: THREE.Object3D): void {
+        const imageName = this.gameObject.rules.alphaImage;
+        if (!imageName) return;
+        const image = this.imageFinder.tryFind?.(imageName, false);
+        if (!image) {
+            console.warn(`<${this.gameObject.name}>: Alpha image "${imageName}" not found`);
+            return;
+        }
+        this.alphaRenderable = new AlphaRenderable(image, this.camera, new THREE.Vector2(0, (S.Coords.ISO_TILE_SIZE + 1) / 2));
+        this.alphaRenderable.create3DObject();
+        const object = this.alphaRenderable.get3DObject();
+        if (object) parent.add(object);
+        this.updateAlphaImage();
+    }
+    private updateAlphaImage(): void {
+        this.alphaRenderable?.setFacing(this.gameObject.direction);
+        this.alphaRenderable?.setVisible(
+            !this.gameObject.isDestroyed &&
+            !this.gameObject.deactivated &&
+            !this.gameObject.warpedOutTrait?.isActive?.() &&
+            !this.gameObject.cloakableTrait?.isCloaked?.() &&
+            !this.gameObject.disguiseTrait?.isDisguised?.() &&
+            !this.gameObject.submergibleTrait?.isSubmerged?.() &&
+            (this.gameObject.tileElevation ?? 0) >= 0,
+        );
+    }
     create3DObject() {
         let e = this.get3DObject();
         e ||
@@ -299,6 +397,7 @@ export class Vehicle {
                 (this.withPosition.matrixUpdate = !0),
                 this.withPosition.applyTo(this),
                 this.createObjects(e),
+                this.createAlphaImage(e),
                 this.updateBridgeRenderOrder(),
                 this.vxlBuilders.forEach((e) => e.setExtraLight(this.vxlExtraLight)),
                 this.shpRenderable?.setExtraLight(this.shpExtraLight),
@@ -334,7 +433,8 @@ export class Vehicle {
                 this.highlightAnimRunner.animate(2));
     }
     update(i, r = 0) {
-        this.plugins.forEach((e) => e.update(i)),
+        this.updateAlphaImage(),
+            this.plugins.forEach((e) => e.update(i)),
             this.pipOverlay?.update(i),
             this.updateBridgeRenderOrder(),
             this.gameObject.veteranLevel !== this.lastVeteranLevel &&
@@ -351,13 +451,16 @@ export class Vehicle {
                 this.updateBaseLight(),
                 this.updateClippingPlanes(this.gameObject.tile.z));
         var s = this.gameObject.invulnerableTrait.isActive(), a = s !== this.lastInvulnerable;
+        // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+        // flash of the protection it applies.
+        var flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
         this.lastInvulnerable = s;
         var bk = !!this.gameObject.berserkTrait?.isActive(), bkChanged = bk !== this.lastBerserk;
         this.lastBerserk = bk;
-        var ro = !!this.gameObject.robotControlTrait?.isOffline(), roChanged = ro !== this.lastRobotOffline;
+        var ro = !!this.gameObject.robotControlTrait?.isOffline() || !!this.gameObject.aresPoweredByTrait?.isOffline(), roChanged = ro !== this.lastRobotOffline;
         (this.lastRobotOffline = ro), roChanged && this.updateBaseLight();
         var n = this.highlightAnimRunner.shouldUpdate();
-        s && a && this.invulnAnimRunner.animate(),
+        s && a && flashEnabled && this.invulnAnimRunner.animate(),
             this.invulnAnimRunner.shouldUpdate() &&
                 this.invulnAnimRunner.tick(i);
         var o = this.gameObject.warpedOutTrait.isActive(), l = o !== this.lastWarpedOut;
@@ -420,7 +523,7 @@ export class Vehicle {
             var p = e !== this.lastDirection;
             p &&
                 void 0 !== this.lastDirection &&
-                this.objectArt.isVoxel &&
+                usesVoxelPresentation(this.objectArt) &&
                 this.gameObject.zone === M.ZoneType.Air &&
                 ((T = (e - this.lastDirection) as any),
                     void 0 !== this.lastDirectionDelta &&
@@ -431,14 +534,20 @@ export class Vehicle {
                         : (this.lastDirectionDelta = T as any)),
                 (this.lastDirection = e);
             var m = this.gameObject.owner.color;
-            this.lastOwnerColor !== m &&
+            // The damage flash whites the object's palette, so the player sees
+            // that the hit landed. The flash's state is the object's own, so
+            // both lockstep peers flash the same frames.
+            const flashing = this.gameObject.flashTrait?.isFlashing?.() === true;
+            this.lastOwnerColor !== m || this.wasFlashing !== flashing &&
                 (this.palette.remap(m),
-                    (this.lastOwnerColor = m),
-                    this.vxlBuilders.forEach((e) => e.setPalette(this.palette)),
-                    this.shpRenderable?.setPalette(this.palette),
-                    this.placeholder?.setPalette(this.palette));
+                    this.lastOwnerColor = m,
+                    this.wasFlashing = flashing,
+                    (this.flashingPalette = flashing ? flashPalette(this.palette) : undefined),
+                    this.vxlBuilders.forEach((e) => e.setPalette(this.flashingPalette ?? this.palette)),
+                    this.shpRenderable?.setPalette(this.flashingPalette ?? this.palette),
+                    this.placeholder?.setPalette(this.flashingPalette ?? this.palette));
             var f, y = this.gameObject.isMoving ||
-                (!this.objectArt.isVoxel &&
+                (!usesVoxelPresentation(this.objectArt) &&
                     !!this.gameObject.spinVelocity), d = this.gameObject.isFiring as any, g = (void 0 === this.lastMoving || this.lastMoving !== y) as any, T = (void 0 === this.lastFiring || this.lastFiring !== (d as any)) as any;
             if (0 < r && (y || g)) {
                 let e = this.gameObject.moveTrait.velocity.clone(), t = e.multiplyScalar(r);
@@ -448,7 +557,7 @@ export class Vehicle {
             (g || T) &&
                 ((this.lastMoving = y),
                     (this.lastFiring = d as any),
-                    this.objectArt.isVoxel ||
+                    usesVoxelPresentation(this.objectArt) ||
                         this.updateShapeAnimation(y, d));
             let t;
             if (this.gameObject.rules.isChargeTurret) {
@@ -470,7 +579,7 @@ export class Vehicle {
             else
                 (t = this.gameObject.turretNo !== this.currentTurretIdx),
                     (this.currentTurretIdx = this.gameObject.turretNo);
-            this.objectArt.isVoxel
+            usesVoxelPresentation(this.objectArt)
                 ? (this.updateVxlRotation(e, p),
                     this.updateBodyVxl(),
                     (v =
@@ -736,7 +845,7 @@ export class Vehicle {
     }
     createMainObject() {
         let n = new THREE.Object3D();
-        if (((n.matrixAutoUpdate = !1), this.objectArt.isVoxel)) {
+        if (((n.matrixAutoUpdate = !1), usesVoxelPresentation(this.objectArt))) {
             var o = !this.objectArt.noHva, e = this.objectArt.imageName.toLowerCase(), t = e + ".vxl", r = this.voxels.get(t);
             if (r) {
                 var s = o ? this.voxelAnims.get(e + ".hva") : void 0;
@@ -746,16 +855,34 @@ export class Vehicle {
                 s = this.mainVxl = i.build();
                 n.add(s),
                     this.objectArt.rotors &&
-                        (this.rotors = this.objectArt.rotors.map((e) => {
-                            var t = i.getSection(e.name);
-                            if (!t)
-                                throw new Error(`Vehicle "${this.objectRules.name}" VXL section "${e.name}" not found`);
-                            return t;
-                        }));
+                        (() => {
+                            const rotorSections = this.objectArt.rotors.map((rotor) => i.getSection(rotor.name));
+                            if (rotorSections.every(Boolean)) {
+                                this.rotors = rotorSections as THREE.Object3D[];
+                            }
+                            else {
+                                console.warn(`Vehicle "${this.objectRules.name}" has an incomplete rotor definition; smooth rotor animation disabled.`);
+                            }
+                        })();
             }
             else
                 console.warn(`VXL missing for vehicle ${this.objectRules.name}. Vxl file ${t} not found. `),
                     n.add(this.createPlaceholder());
+            // NPatch #169 F18: authored alternate VXL body. Missing or
+            // conflicting resources must leave the normal body selected.
+            const waterArt = this.mainVxl && resolveNpatchWaterBodyArt(this.rules, this.artCatalog, this.objectRules, this.objectArt);
+            if (waterArt) {
+                const name = waterArt.imageName.toLowerCase();
+                const data = this.voxels.get(name + ".vxl");
+                if (data) {
+                    const animation = waterArt.noHva ? undefined : this.voxelAnims.get(name + ".hva");
+                    const builder = this.vxlBuilderFactory.create(data, animation, this.paletteRemaps, this.palette);
+                    this.vxlBuilders.push(builder);
+                    this.waterAltVxl = builder.build();
+                    n.add(this.waterAltVxl);
+                    this.updateBodyVxl();
+                }
+            }
             if (this.objectRules.spawns &&
                 this.objectRules.noSpawnAlt) {
                 let i = e + "wo.vxl";
@@ -894,9 +1021,11 @@ export class Vehicle {
                 r.HarvesterStatus.PreparingToUnload,
                 r.HarvesterStatus.Unloading,
             ].includes(this.gameObject.harvesterTrait.status);
+        const water = !!this.waterAltVxl && !e && !t && isNpatchOnWaterSurface(this.gameObject);
+        if (this.waterAltVxl) this.waterAltVxl.visible = water;
         this.noSpawnAltVxl && (this.noSpawnAltVxl.visible = e),
             this.harvesterAltVxl && (this.harvesterAltVxl.visible = t),
-            this.mainVxl && (this.mainVxl.visible = !e && !t);
+            this.mainVxl && (this.mainVxl.visible = !e && !t && !water);
     }
     isSinker() {
         return (this.gameObject.zone === M.ZoneType.Water &&
@@ -958,7 +1087,9 @@ export class Vehicle {
     }
     dispose() {
         this.plugins.forEach((e) => e.dispose()),
-            this.pipOverlay?.dispose(),
+        this.alphaRenderable?.dispose(),
+        this.pipOverlay?.dispose(),
+
             this.shpRenderable?.dispose(),
             this.vxlBuilders.forEach((e) => e.dispose()),
             this.sinkWakeAnims?.forEach((e) => e.dispose()),

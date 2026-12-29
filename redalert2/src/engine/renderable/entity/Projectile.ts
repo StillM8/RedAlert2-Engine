@@ -15,10 +15,22 @@ import { BatchedMesh } from "@/engine/gfx/batch/BatchedMesh";
 import { ObjectRules } from "@/game/rules/ObjectRules";
 import { quaternionFromVec3 } from "@/game/math/geometry";
 import { PaletteType } from "@/engine/type/PaletteType";
+import { resolveAresProjectileAnimationFrame } from "@/extensions/ares/AresProjectileExtensions";
+import {
+    advanceAresWave,
+    createAresWaveState,
+    resolveAresWaveKind,
+    type AresWaveState,
+} from "@/extensions/ares/AresWaveLifecycle";
+import {
+    DEFAULT_ARES_LASER_THICKNESS,
+    MAX_ARES_LASER_THICKNESS,
+    resolveAresLaserThickness,
+} from "@/extensions/ares/AresWeaponVisuals";
+import { AlphaRenderable } from "@/engine/renderable/AlphaRenderable";
 import * as THREE from "three";
 export class Projectile {
-    private static sonicWaveGeometry?: THREE.PlaneGeometry;
-    private static sonicWaveMaterial?: THREE.MeshBasicMaterial;
+    private static waveGeometries = new Map<number, THREE.PlaneGeometry>();
     public gameObject: any;
     public rules: any;
     public imageFinder: any;
@@ -46,10 +58,14 @@ export class Projectile {
     public lastDirection?: number;
     public shpRenderable?: ShpRenderable;
     public sonicWaveMesh?: THREE.Mesh | BatchedMesh;
+    /** The native Ares wave lifecycle state, when this projectile is a wave. */
+    private waveState?: AresWaveState;
     public lastState?: any;
     public renderableManager?: any;
     public vxlBuilder?: any;
+    public alphaRenderable?: AlphaRenderable;
     public lineTrailFx?: LineTrailFx;
+    private waveReversed = false;
     constructor(gameObject: any, rules: any, imageFinder: any, voxels: any, voxelAnims: any, theater: any, palette: any, specialPalette: any, camera: any, gameSpeed: any, lighting: any, lightingDirector: any, vxlBuilderFactory: any, useSpriteBatching: boolean, useMeshInstancing: boolean) {
         this.gameObject = gameObject;
         this.rules = rules;
@@ -107,6 +123,28 @@ export class Projectile {
     get3DObject(): THREE.Object3D | undefined {
         return this.target;
     }
+    private createAlphaImage(parent: THREE.Object3D): void {
+        const imageName = this.gameObject.rules.alphaImage;
+        if (!imageName) return;
+        const image = this.imageFinder.tryFind?.(imageName, false);
+        if (!image) {
+            console.warn(`<${this.gameObject.name}>: Alpha image "${imageName}" not found`);
+            return;
+        }
+        this.alphaRenderable = new AlphaRenderable(image, this.camera, new THREE.Vector2(0, (Coords.ISO_TILE_SIZE + 1) / 2));
+        this.alphaRenderable.create3DObject();
+        const object = this.alphaRenderable.get3DObject();
+        if (object) parent.add(object);
+        this.updateAlphaImage();
+    }
+    private updateAlphaImage(): void {
+        this.alphaRenderable?.setFacing(this.gameObject.direction);
+        this.alphaRenderable?.setVisible(
+            !this.gameObject.isDestroyed &&
+            !this.gameObject.deactivated &&
+            (this.gameObject.tileElevation ?? 0) >= 0,
+        );
+    }
     create3DObject(): void {
         let obj = this.get3DObject();
         if (!obj) {
@@ -117,6 +155,7 @@ export class Projectile {
             this.withPosition.matrixUpdate = true;
             this.withPosition.applyTo(this);
             this.createObjects(obj);
+            this.createAlphaImage(obj);
         }
     }
     setPosition(position: {
@@ -131,6 +170,7 @@ export class Projectile {
     }
     update(time: number, deltaTime: number): void {
         this.plugins.forEach((plugin) => plugin.update(time));
+        this.updateAlphaImage();
         if (deltaTime > 0 && !this.gameObject.isDestroyed) {
             const velocity = this.gameObject.velocity.clone();
             const movement = velocity.multiplyScalar(deltaTime);
@@ -139,7 +179,11 @@ export class Projectile {
         }
         this.blobShadow?.update(time, deltaTime);
         const direction = this.gameObject.direction;
+        const animatedRotatingShape = !!this.shpRenderable &&
+            this.objectArt.rotates &&
+            (this.gameObject.rules.animLength ?? 1) > 1;
         if (!this.vxlRotWrapper &&
+            !animatedRotatingShape &&
             this.lastDirection !== undefined &&
             this.lastDirection === direction) {
         }
@@ -157,7 +201,18 @@ export class Projectile {
                 this.vxlRotWrapper.updateMatrix();
             }
             else if (this.sonicWaveMesh) {
-                this.sonicWaveMesh.rotation.y = THREE.MathUtils.degToRad(direction);
+                this.sonicWaveMesh.rotation.y = THREE.MathUtils.degToRad(direction + (this.waveReversed ? 180 : 0));
+                this.sonicWaveMesh.updateMatrix();
+                // Native wave lifecycle: the wave runs on its own energy
+                // counter and dies when the counter runs out, rather than
+                // when the projectile reaches its target.
+                this.waveState = this.waveState ? advanceAresWave(this.waveState) : undefined;
+                const waveAgeFrames = this.waveState?.ageFrames ?? 0;
+                // The sonic wave expands as it travels. Scale the mesh
+                // outward over the wave's lifetime, matching the original
+                // expanding-ring behavior.
+                const expansion = 1 + Math.min(2.5, waveAgeFrames * 0.02);
+                this.sonicWaveMesh.scale.setScalar(expansion);
                 this.sonicWaveMesh.updateMatrix();
             }
         }
@@ -167,6 +222,9 @@ export class Projectile {
                 this.target!.visible = false;
                 this.renderableManager.createTransientAnim(this.gameObject.impactAnim, (anim: any) => {
                     anim.setPosition(this.withPosition.getPosition());
+                    if (this.gameObject.preImpactAnimName) {
+                        anim.forceOneShot = true;
+                    }
                 });
                 if (this.gameObject.isNuke) {
                     this.lightingDirector.addEffect(new NukeLightingFx());
@@ -175,35 +233,62 @@ export class Projectile {
         }
     }
     updateShapeFrame(direction: number): void {
-        let frame = 0;
-        if (this.objectArt.rotates) {
-            frame = Math.round((((direction - 45 + 360) % 360) / 360) * 32) % 32;
-        }
+        const frame = resolveAresProjectileAnimationFrame({
+            direction,
+            rotates: !!this.objectArt.rotates,
+            animLength: this.gameObject.rules.animLength ?? 1,
+            animRate: this.gameObject.rules.animRate ?? 1,
+            ageTicks: this.gameObject.ageTicks ?? 0,
+            frameCount: this.shpRenderable!.frameCount,
+        });
         this.shpRenderable!.setFrame(frame);
     }
     createObjects(parent: THREE.Object3D): void {
-        if (this.gameObject.fromWeapon.rules.isSonic) {
-            if (!Projectile.sonicWaveGeometry) {
-                Projectile.sonicWaveGeometry = this.createSonicWaveGeometry();
+        const weaponRules = this.gameObject.fromWeapon.rules;
+        const weaponVisuals = weaponRules.aresWeaponVisuals;
+        const isWave = weaponRules.isSonic ||
+            weaponRules.isMagBeam ||
+            weaponVisuals?.waveIsLaser ||
+            weaponVisuals?.waveIsBigLaser;
+        if (isWave) {
+            // The wave has its own lifecycle: a laser wave dies on a
+            // countdown, and every other wave dies when its energy runs out.
+            this.waveState = createAresWaveState(resolveAresWaveKind(weaponRules));
+            // Ares deliberately preserves the old engine's counter-intuitive
+            // naming: Wave.IsLaser is the wider mesh, while Wave.IsBigLaser is
+            // the narrower one (see Antares' WaveType mapping).
+            const isWaveLaser = weaponVisuals?.waveIsLaser || weaponVisuals?.waveIsBigLaser;
+            const laserTypeScale = weaponVisuals?.waveIsLaser
+                ? 1.35
+                : weaponVisuals?.waveIsBigLaser
+                    ? 0.72
+                    : 1;
+            const widthScale = laserTypeScale * (isWaveLaser
+                ? resolveAresLaserThickness(weaponRules.laserThickness) / DEFAULT_ARES_LASER_THICKNESS
+                : 1);
+            const geometryKey = Math.round(widthScale * 100);
+            this.waveReversed = this.shouldReverseWave(weaponRules);
+            let geometry = Projectile.waveGeometries.get(geometryKey);
+            if (!geometry) {
+                geometry = this.createSonicWaveGeometry(widthScale);
+                Projectile.waveGeometries.set(geometryKey, geometry);
             }
-            if (!Projectile.sonicWaveMaterial) {
-                Projectile.sonicWaveMaterial = new THREE.MeshBasicMaterial({
-                    color: 0xbcbc,
-                    blending: THREE.CustomBlending,
-                    blendEquation: THREE.AddEquation,
-                    blendSrc: THREE.DstColorFactor,
-                    blendDst: THREE.OneFactor,
-                    transparent: true,
-                    opacity: 0.25,
-                    alphaTest: 0.01,
-                    depthTest: false,
-                    depthWrite: false,
-                });
-            }
-            const mesh = new (this.useMeshInstancing ? BatchedMesh : THREE.Mesh)(Projectile.sonicWaveGeometry, Projectile.sonicWaveMaterial);
+            const material = new THREE.MeshBasicMaterial({
+                color: this.getWaveColor(weaponRules),
+                blending: THREE.CustomBlending,
+                blendEquation: THREE.AddEquation,
+                blendSrc: THREE.DstColorFactor,
+                blendDst: THREE.OneFactor,
+                transparent: true,
+                opacity: weaponRules.isSonic ? 0.25 : 0.45,
+                alphaTest: 0.01,
+                depthTest: false,
+                depthWrite: false,
+            });
+            const mesh = new (this.useMeshInstancing ? BatchedMesh : THREE.Mesh)(geometry, material);
             mesh.rotation.order = "YXZ";
             mesh.rotation.x = -Math.PI / 2;
-            mesh.rotation.y = THREE.MathUtils.degToRad(this.gameObject.direction);
+            mesh.rotation.y = THREE.MathUtils.degToRad(this.gameObject.direction + (this.waveReversed ? 180 : 0));
             mesh.updateMatrix();
             mesh.matrixAutoUpdate = false;
             parent.add(mesh);
@@ -256,8 +341,8 @@ export class Projectile {
             }
         }
     }
-    createSonicWaveGeometry(): THREE.PlaneGeometry {
-        const geometry = new THREE.PlaneGeometry(Coords.LEPTONS_PER_TILE, Coords.LEPTONS_PER_TILE / 3, 10, 10);
+    createSonicWaveGeometry(widthScale = 1): THREE.PlaneGeometry {
+        const geometry = new THREE.PlaneGeometry(Coords.LEPTONS_PER_TILE, (Coords.LEPTONS_PER_TILE / 3) * widthScale, 10, 10);
         const positionAttribute = geometry.getAttribute("position") as THREE.BufferAttribute;
         for (let i = 0; i < positionAttribute.count; i++) {
             const x = positionAttribute.getX(i);
@@ -266,6 +351,39 @@ export class Projectile {
             positionAttribute.setY(i, newY);
         }
         return geometry;
+    }
+    private getWaveColor(weaponRules: any): THREE.Color {
+        const visuals = weaponRules.aresWeaponVisuals;
+        const ownerColor = this.gameObject.fromPlayer?.color?.asHex?.();
+        let color: THREE.Color;
+        if (visuals?.waveIsHouseColor && ownerColor !== undefined) {
+            color = new THREE.Color(ownerColor);
+        }
+        else if (visuals?.waveColor) {
+            const [r, g, b] = visuals.waveColor;
+            color = new THREE.Color(r / 255, g / 255, b / 255);
+        }
+        else {
+            // This retains the existing YR sonic tint. Ares' enabled laser waves
+            // use the documented purple default when no Wave.Color is authored.
+            color = new THREE.Color(weaponRules.isSonic || weaponRules.isMagBeam ? 0xbcbc : 0x400060);
+        }
+        // Antares `Wave.Intensity`: the per-channel brightness of the wave.
+        const intensity = visuals?.waveIntensity;
+        if (intensity) {
+            const [r, g, b] = intensity;
+            color.multiply(new THREE.Color(r / 255, g / 255, b / 255));
+        }
+        return color;
+    }
+    private shouldReverseWave(weaponRules: any): boolean {
+        const visuals = weaponRules.aresWeaponVisuals;
+        const target = this.gameObject.target?.obj;
+        if (target?.isVehicle?.()) return !!visuals?.waveReverseAgainstVehicles;
+        if (target?.isAircraft?.()) return !!visuals?.waveReverseAgainstAircraft;
+        if (target?.isBuilding?.()) return !!visuals?.waveReverseAgainstBuildings;
+        if (target?.isInfantry?.()) return !!visuals?.waveReverseAgainstInfantry;
+        return !!visuals?.waveReverseAgainstOthers;
     }
     onCreate(renderableManager: any): void {
         this.renderableManager = renderableManager;
@@ -332,10 +450,25 @@ export class Projectile {
             const color = new THREE.Color(weaponRules.isHouseColor
                 ? this.gameObject.fromPlayer.color.asHex()
                 : 0xff0000);
+            // #169 B22: the directly emitted, single-color laser should
+            // display its authored inner RGB instead of unconditional red.
+            // Retain house-color priority and existing defaults. Native
+            // outer layers/spreads and compound beam styles are unqualified.
+            const inner = weaponRules.laserInnerColor;
+            if (this.rules.npatchEdition === "extended-169" &&
+                !weaponRules.isHouseColor && inner && !weaponRules.laserOuterColor &&
+                weaponRules.laserOuterSpread === 0 &&
+                !weaponRules.isElectricBolt && !weaponRules.isRadBeam &&
+                !weaponRules.isSonic && !weaponRules.isMagBeam &&
+                !weaponRules.aresWeaponVisuals?.waveIsLaser &&
+                !weaponRules.aresWeaponVisuals?.waveIsBigLaser) {
+                color.setRGB(inner[0] / 255, inner[1] / 255, inner[2] / 255);
+            }
             const duration = weaponRules.laserDuration /
                 GameSpeed.BASE_TICKS_PER_SECOND /
                 this.gameSpeed.value;
-            const thickness = 2 * (this.gameObject.baseDamageMultiplier > 1 ? 2 : 1);
+            const baseThickness = resolveAresLaserThickness(weaponRules.laserThickness);
+            const thickness = Math.min(MAX_ARES_LASER_THICKNESS, Math.max(0, baseThickness + (this.gameObject.prismBeamThicknessOffset ?? 0)));
             const laserFx = new LaserFx(this.camera, startPos, endPos, color, duration, thickness);
             renderableManager.addEffect(laserFx);
         }
@@ -346,20 +479,44 @@ export class Projectile {
             }
             const endPos = this.gameObject.target.getWorldCoords();
             const palette = this.specialPalette;
-            const innerColor = new THREE.Color(palette.getColorAsHex(weaponRules.isAlternateColor ? 5 : 10));
-            const outerColor = new THREE.Color(palette.getColorAsHex(15));
+            const defaultColors = [
+                new THREE.Color(palette.getColorAsHex(weaponRules.isAlternateColor ? 5 : 10)),
+                new THREE.Color(palette.getColorAsHex(weaponRules.isAlternateColor ? 5 : 10)),
+                new THREE.Color(palette.getColorAsHex(15)),
+            ];
+            const boltColors = (weaponRules.aresWeaponVisuals?.boltColors ?? []).map((color: any, index: number) => {
+                if (!color) return defaultColors[index];
+                const [r, g, b] = color;
+                return new THREE.Color(r / 255, g / 255, b / 255);
+            });
+            const innerColor = boltColors[0] ?? defaultColors[0];
+            const outerColor = boltColors[2] ?? defaultColors[2];
             const duration = 1 / this.gameSpeed.value;
-            const teslaFx = new TeslaFx(startPos, endPos, innerColor, outerColor, duration);
+            const teslaFx = new TeslaFx(startPos, endPos, innerColor, outerColor, duration, boltColors);
             renderableManager.addEffect(teslaFx);
         }
         if (weaponRules.isRadBeam) {
             const startPos = this.gameObject.position.worldPosition.clone();
             const endPos = this.gameObject.target.getWorldCoords().clone();
-            const color = this.gameObject.fromWeapon.warhead.rules.temporal
+            const visuals = weaponRules.aresWeaponVisuals;
+            const vanillaColor = this.gameObject.fromWeapon.warhead.rules.temporal
                 ? new THREE.Color(...this.rules.audioVisual.chronoBeamColor.map((c: number) => c / 255))
                 : new THREE.Color(...this.rules.radiation.radColor.map((c: number) => c / 255));
-            const duration = 1 / this.gameSpeed.value;
-            const radBeamFx = new RadBeamFx(this.camera, startPos, endPos, color, duration, 1);
+            const ownerColor = this.gameObject.fromPlayer?.color?.asHex?.();
+            let color = vanillaColor;
+            if (visuals?.beamIsHouseColor && ownerColor !== undefined) {
+                color = new THREE.Color(ownerColor);
+            }
+            else if (visuals?.beamColor) {
+                const [r, g, b] = visuals.beamColor;
+                color = new THREE.Color(r / 255, g / 255, b / 255);
+            }
+            const durationFrames = Math.max(1, visuals?.beamDuration ?? 15);
+            const duration = durationFrames /
+                GameSpeed.BASE_TICKS_PER_SECOND /
+                this.gameSpeed.value;
+            const amplitude = Math.max(0, visuals?.beamAmplitude ?? Coords.LEPTONS_PER_TILE / 6);
+            const radBeamFx = new RadBeamFx(this.camera, startPos, endPos, color, duration, 1, amplitude);
             renderableManager.addEffect(radBeamFx);
         }
         if (this.objectArt.useLineTrail) {
@@ -386,6 +543,7 @@ export class Projectile {
     }
     dispose(): void {
         this.plugins.forEach((plugin) => plugin.dispose());
+        this.alphaRenderable?.dispose();
         this.shpRenderable?.dispose();
         this.vxlBuilder?.dispose();
         this.blobShadow?.dispose();

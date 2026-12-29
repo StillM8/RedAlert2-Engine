@@ -1,0 +1,26 @@
+# Ares repair pause and engineer entry runtime
+
+## Pinned reference
+
+* [Ares 3.0 manual, Repair and Insufficient Funds / Buildings not repairable by Engineers](https://github.com/Ares-Developers/Ares-Docs/blob/84147a4f224d106f3b1ab503a4a07bf8fed3d6ab/_sources/new/buildings/repair.txt), gh-pages commit `84147a4f224d106f3b1ab503a4a07bf8fed3d6ab`.
+  General RepairStopOnInsufficientFunds defaults to yes, and no retains the human player's repair mode when broke; newly available funds resume repair. The AI is unaffected. EngineerRepairable overrides Repairable only for engineers; ordinary click repair is independent.
+* Antares reference commit `9ae89e3296ac726b48863c634ea331e19eccf405`: [BuildingClass_UpdateRepair_Funds](https://github.com/Phobos-developers/Antares/blob/9ae89e3296ac726b48863c634ea331e19eccf405/src/Ext/Building/Hooks.cpp#L23-L34) branches only for human control and the explicit false value; [Rules/Body.cpp](https://github.com/Phobos-developers/Antares/blob/9ae89e3296ac726b48863c634ea331e19eccf405/src/Ext/Rules/Body.cpp#L134) reads the flag from General, and [Rules/Body.h](https://github.com/Phobos-developers/Antares/blob/9ae89e3296ac726b48863c634ea331e19eccf405/src/Ext/Rules/Body.h#L169) defaults it to true. Reference semantics, not native code copied.
+
+## Implementation
+
+The real repair clock consumes the parsed option when the owner has no affordable repair payment. The human building's existing enabled-mode state (also the live wrench overlay's source of truth) stays on for an explicit no; zero-fund attempts heal and charge nothing, and the ordinary clock retries without a second action. Stock/default/explicit yes, AI, and nonhuman owners still cancel. A second genuine wrench click can cancel a paused repair. A normal capture still cancels the former owner's wrench; new owner's funds are not spent until their own repair action.
+
+Prior EngineerRepairable support checked the cursor and order but the actual EnterBuildingTask still used the base Repairable flag. A shared predicate now controls order and real final entry (rechecked after EnterObjectEvent, before consuming the engineer), while rubble/bridge paths retain their special eligibility and ordinary click repair is unchanged.
+
+Repair enabled/disabled mode, cooldown, fractional heal remainder, and their deterministic hash are versioned in the existing object trait checkpoint context. Validation rejects malformed payloads before mutation. The untouched default trait retains the previous zero hash contribution. Fractional repair rates and partial-payment HP use the current engine's arithmetic, not a guessed native rounding implementation. Old replay-backed checkpoints can reconstruct the prior state, but an older snapshot that lacks this trait's fields is not guaranteed to resume the same partial repair in arbitrary materialization.
+
+## Qualification
+
+On exact qualified twelfth commit `667b437a1dd23a7746372e1f9989bacd09617222`. Independent scenarios use author-created map content through GameFactory, the shipped RepairMode click event to real ActionsApi.ToggleRepair, SoloPlayTurnManager, real engineer repair and capture orders, and actual ProduceCash income. A registered dummy AI house executes the same ordinary repair action for the AI-only control; this is owner-type behavior, not a claim about bot strategy.
+
+* Human starts at 50HP/$0, wrench remains enabled across empty ticks without charge or healing. Ordinary neutral income source capture grants $12 then recurring $4, and the one wrench action repairs to 100HP/$16 with mode off at full health. Default or explicit yes and AI stop; they remain 50HP/$36 after the same income. Human explicit click cancel and enemy capture both stop the paused mode with no automatic restart.
+* Explicit EngineerRepairable=yes, Repairable=no: ordinary click is unavailable but real engineer walks in, is consumed and heals to 100HP at no credit cost. Explicit EngineerRepairable=no keeps engineer alive/50HP, while a real paid wrench heals to 100HP for $20. Omitted flag retains ordinary engineer behavior.
+* Independently recreate the actual paused wrench action at the same tick, advance the destination seven ticks to displace repair cooldown from 11 to 4, verify the hash changed, then strict world and extension restore reinstates exactly the saved state/hash. Actual capture produces income and identical per-tick HP/credits/repair-mode traces to full repair. A separate actual partial payment starts with $1, leaves 52HP/$0 and fractional HP/clock state, and the same fresh strict procedure restores the fractional remainder and subsequent trace exactly.
+* 10 new tests (69 assertions); prior exact base 3 pass / 7 fail, confirming stock and AI controls pre-existed. 110 focused tests / 875 assertions across 14 files, including earlier engineer/rubble, capture, returnable, income/upgrade and world state tests. Entry TS passed; eleven Chromium authored scenarios passed via `scripts/qualify-ares-repair.ts`.
+
+No native wrench art/layout or exact native retry/payment tick rounding, full AI policy, in-progress engineer approach checkpoint codec, proprietary data, native save migration or stock-client interoperability claim. This is the actual rule/lifecycle/engine checkpoint slice.

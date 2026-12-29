@@ -11,16 +11,23 @@ interface GeneratedUnit {
     count: number;
 }
 export class StartingUnitsGenerator {
-    static generate(multiplier: number, preferredUnits: string[], availableUnits: Unit[], owner: any): GeneratedUnit[] {
-        const totalCost = (availableUnits.reduce((sum, unit) => sum + unit.cost, 0) / availableUnits.length) * multiplier;
+    static generate(multiplier: number, preferredUnits: string[], availableUnits: Unit[], owner: any,
+        options?: { roster?: Unit[]; averageCost?: number }): GeneratedUnit[] {
+        const average = options?.averageCost ?? (availableUnits.length
+            ? Math.round(availableUnits.reduce((sum, unit) => sum + unit.cost, 0) / availableUnits.length) : 0);
+        const totalCost = average * multiplier;
+        if (!Number.isFinite(totalCost) || totalCost <= 0) return [];
         const generatedUnits: GeneratedUnit[] = [];
         let remainingCost = totalCost;
-        const filteredUnits = availableUnits.filter(unit => unit.isAvailableTo(owner) && unit.hasOwner(owner));
+        // An explicit Ares roster replaces the ordinary owner/technology pool.
+        const filteredUnits = (options?.roster ?? availableUnits.filter(unit => unit.isAvailableTo(owner) && unit.hasOwner(owner)))
+            .filter(unit => Number.isFinite(unit.cost) && unit.cost > 0);
         const preferredUnitList = filteredUnits.filter(unit => preferredUnits.includes(unit.name));
+        const vehiclesOnly = preferredUnitList.length === filteredUnits.length;
         for (const unit of preferredUnitList) {
             if (remainingCost <= 0)
                 break;
-            const costPerUnit = (2 / 3) / preferredUnitList.length;
+            const costPerUnit = (vehiclesOnly ? 1 : 2 / 3) / preferredUnitList.length;
             const unitCount = Math.ceil((costPerUnit * totalCost) / unit.cost);
             remainingCost -= unitCount * unit.cost;
             generatedUnits.push({

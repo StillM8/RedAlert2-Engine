@@ -3,17 +3,28 @@ import { VirtualFile } from "./vfs/VirtualFile";
 import { gamePathKey } from "../engine/GamePath";
 import type { IdxFile } from "./IdxFile";
 import type { IdxEntry } from "./IdxEntry";
+interface AudioBagMember {
+    source: DataStream;
+    entry: IdxEntry;
+}
 export class AudioBagFile {
-    private fileData: Map<string, DataStream>;
-    constructor() {
-        this.fileData = new Map<string, DataStream>();
-    }
+    // Keep the existing archive bytes and index, not a second copy of every
+    // sound as a WAV container. The normal audio resource cache owns any WAV
+    // actually opened for playback.
+    private fileData = new Map<string, AudioBagMember>();
     public async fromVirtualFile(bagFile: VirtualFile, idx: IdxFile): Promise<this> {
+        const staged = new Map<string, AudioBagMember>();
         for (const [filename, entry] of idx.entries) {
-            const wavDataStream = this.buildWavData(bagFile.stream, entry);
-            wavDataStream.dynamicSize = false;
-            this.fileData.set(gamePathKey(filename), wavDataStream);
+            // Preserve mount-time validation rather than failing only when a
+            // malformed entry happens to be played. No payload bytes are read.
+            if (!Number.isSafeInteger(entry.offset) || !Number.isSafeInteger(entry.length) ||
+                entry.offset < 0 || entry.length < 0 || entry.offset + entry.length > bagFile.stream.byteLength) {
+                throw new RangeError("Audio BAG index references data outside the archive");
+            }
+            this.wavByteLength(entry);
+            staged.set(gamePathKey(filename), { source: bagFile.stream, entry: { ...entry } });
         }
+        staged.forEach((member, key) => this.fileData.set(key, member));
         return this;
     }
     public getFileList(): string[] {
@@ -31,12 +42,28 @@ export class AudioBagFile {
         if (!this.containsFile(filename)) {
             throw new Error(`File "${filename}" not found in AudioBagFile`);
         }
-        const dataStream = this.fileData.get(gamePathKey(filename))!;
-        dataStream.seek(0);
+        const { source, entry } = this.fileData.get(gamePathKey(filename))!;
+        const dataStream = this.buildWavData(source, entry);
+        dataStream.dynamicSize = false;
         return new VirtualFile(dataStream, filename);
     }
+    private wavByteLength(entry: IdxEntry): number {
+        let length = entry.length;
+        if ((entry.flags & 0x02) > 0) length += 44;
+        else if ((entry.flags & 0x08) > 0) {
+            if (!Number.isSafeInteger(entry.chunkSize) || entry.chunkSize <= 0) {
+                throw new RangeError("Audio BAG ADPCM entry has invalid block alignment");
+            }
+            length = 60 + Math.max(2, Math.ceil(entry.length / entry.chunkSize)) * entry.chunkSize;
+        }
+        if (!Number.isSafeInteger(length) || length > 0xffffffff) {
+            throw new RangeError("Audio BAG WAV container length exceeds supported range");
+        }
+        return length;
+    }
     private buildWavData(sourceStream: DataStream, idxEntry: IdxEntry): DataStream {
-        const outStream = new DataStream();
+        // Allocate only the requested container, at its exact final length.
+        const outStream = new DataStream(this.wavByteLength(idxEntry));
         outStream.littleEndian();
         const channels = (idxEntry.flags & 0x01) > 0 ? 2 : 1;
         let paddingBytes = 0;
@@ -84,9 +111,10 @@ export class AudioBagFile {
         else {
             console.warn(`AudioBagFile: Unknown flags ${idxEntry.flags} for WAV header generation for entry referencing offset ${idxEntry.offset}.`);
         }
-        sourceStream.seek(idxEntry.offset);
-        const audioData = sourceStream.readUint8Array(idxEntry.length);
-        outStream.writeUint8Array(audioData);
+        // Copy directly from the bounded member view into its new WAV
+        // storage. No temporary full payload copy or shared cursor mutation.
+        const view = sourceStream.archiveView(idxEntry.offset, idxEntry.length);
+        outStream.writeUint8Array(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
         for (let i = 0; i < paddingBytes; i++) {
             outStream.writeUint8(0);
         }

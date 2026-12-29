@@ -18,6 +18,7 @@ import {
 } from '@/game/gameopts/constants';
 import { LobbyType, SlotOccupation, PlayerStatus, SlotType as UiSlotType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { SlotType as NetSlotType, SlotInfo } from '@/network/gameopt/SlotInfo';
+import { GameModeType } from '@/game/ini/GameModeType';
 import { MapDigest } from '@/engine/MapDigest';
 import { findIndexReverse } from '@/util/array';
 import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts';
@@ -25,7 +26,10 @@ import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
 
+import { canChooseMultiEngineer, resolveMultiEngineerMode, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
+
 interface Rules {
+    multiEngineerPolicy?: MultiEngineerPolicy;
     getMultiplayerCountries(): any[];
     getMultiplayerColors(): Map<number, any>;
     mpDialogSettings: any;
@@ -33,6 +37,7 @@ interface Rules {
 }
 
 interface GameMode {
+    type?: GameModeType;
     id: number;
     label: string;
     mpDialogSettings: any;
@@ -44,6 +49,7 @@ interface GameModes {
 }
 
 interface MapListEntry {
+    gameModes?: readonly { id: number }[];
     fileName: string;
     maxSlots: number;
     official?: boolean;
@@ -220,6 +226,44 @@ export class PregameController {
         return this.currentMapFile;
     }
 
+    /**
+     * Configure a deterministic AI count for browser qualification. This is
+     * intentionally a narrow lobby seam: it reuses the same slot mutation
+     * path as the UI and does not alter the game once the lobby has started.
+     */
+    configureDebugAiCount(count: number): void {
+        if (!Number.isSafeInteger(count) || count < 1 || count > 5) {
+            throw new Error(`Debug AI count must be an integer from 1 to 5, got ${count}`);
+        }
+        const gameOpts = this.requireGameOpts();
+        const slotsInfo = this.requireSlotsInfo();
+        const maxAi = Math.max(0, gameOpts.maxSlots - 1);
+        if (count > maxAi) {
+            throw new Error(`The selected map supports ${maxAi} AI slot(s), but qualification requested ${count}`);
+        }
+
+        for (let slotIndex = 1; slotIndex < slotsInfo.length; slotIndex += 1) {
+            const slot = slotsInfo[slotIndex];
+            if (!slot) {
+                continue;
+            }
+            const shouldBeAi = slotIndex <= count;
+            if (shouldBeAi) {
+                if (slot.type !== NetSlotType.Ai) {
+                    this.changeSlotType(SlotOccupation.Occupied, slotIndex, AiDifficulty.Medium);
+                }
+                const ai = gameOpts.aiPlayers[slotIndex];
+                if (ai) {
+                    ai.difficulty = AiDifficulty.Medium;
+                }
+                slotsInfo[slotIndex].difficulty = AiDifficulty.Medium;
+            }
+            else if (slot.type === NetSlotType.Ai) {
+                this.changeSlotType(SlotOccupation.Open, slotIndex);
+            }
+        }
+    }
+
     getUsedSlots(): number {
         return 1 + findIndexReverse(this.requireSlotsInfo(), (slot) => slot.type === NetSlotType.Ai || slot.type === NetSlotType.Player);
     }
@@ -263,12 +307,15 @@ export class PregameController {
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const modeChanged = params.gameMode.id !== gameOpts.gameMode;
-        gameOpts.gameMode = params.gameMode.id;
         const mapEntry = this.mapList.getByName(params.mapName);
         if (!mapEntry) {
             throw new Error(`Map ${params.mapName} not found`);
         }
+        if (mapEntry.fileName !== gameOpts.mapName && !params.changedMapFile) {
+            throw new Error("Missing selected map file: " + mapEntry.fileName);
+        }
         const mapFile = params.changedMapFile ?? this.currentMapFile;
+        gameOpts.gameMode = params.gameMode.id;
         this.currentMapFile = mapFile;
         const lastUsedSlotIndex = findIndexReverse(slotsInfo, (slot) => slot.type === NetSlotType.Ai ||
             slot.type === NetSlotType.Player ||
@@ -325,6 +372,9 @@ export class PregameController {
     }
 
     createLobbyFormProps(options: PregameLobbyFormOptions): any {
+        const engineerPolicy = this.rules.multiEngineerPolicy ?? "legacy";
+        const session = options.lobbyType === LobbyType.Singleplayer ? "skirmish" : "network";
+        const showMultiEngineer = canChooseMultiEngineer(engineerPolicy, session);
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const mpDialogSettings = this.getEffectiveMpDialogSettings(gameOpts.gameMode);
@@ -369,9 +419,13 @@ export class PregameController {
             buildOffAlly: gameOpts.buildOffAlly,
             hostTeams: gameOpts.hostTeams ?? false,
             destroyableBridges: gameOpts.destroyableBridges,
-            multiEngineer: gameOpts.multiEngineer,
-            multiEngineerCount: Math.ceil((1 - ((this.rules as any).general?.engineerCaptureLevel || 0.5)) /
-                ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
+            showMultiEngineer,
+            multiEngineer: resolveMultiEngineerMode(engineerPolicy, session, gameOpts.multiEngineer),
+            // Ares damage/count depends on target HP and on the selected map or mode.
+            // A fixed count in the tooltip is particularly misleading for zero damage.
+            multiEngineerCount: engineerPolicy === "legacy"
+                ? Math.ceil((1 - (this.rules.general?.engineerCaptureLevel || 0.5)) /
+                    (this.rules.general?.engineerDamage || 0.25)) + 1 : undefined,
             noDogEngiKills: gameOpts.noDogEngiKills,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
@@ -430,6 +484,7 @@ export class PregameController {
                 onStateChange();
             },
             onToggleMultiEngineer: (value: boolean) => {
+                if (!showMultiEngineer || options.lobbyType === LobbyType.MultiplayerGuest) return;
                 this.applyGameOption((opts) => (opts.multiEngineer = value));
                 onStateChange();
             },
@@ -511,23 +566,31 @@ export class PregameController {
         const savedMode = this.localPrefs.getItem(StorageKey.LastMode);
         const savedBots = this.localPrefs.getItem(StorageKey.LastBots);
 
+        // The picker uses actual mode IDs. Stock installations normally open
+        // in mode 1, but mod catalogs may omit it or have no maps for it.
+        const modes = this.gameModes.getAll()
+            .filter(mode => mode.type !== GameModeType.Cooperative)
+            .sort((a, b) => Number(b.id === 1) - Number(a.id === 1) || a.id - b.id);
+        const supports = (entry: MapListEntry | undefined, mode: GameMode) =>
+            !!entry && entry.maxSlots >= 2 && entry.gameModes?.some(candidate => candidate.id === mode.id);
         let selectedMap = savedMap ? this.mapList.getByName(savedMap) : undefined;
-        let selectedModeId = selectedMap && savedMode && this.gameModes.getAll().find((mode) => mode.id === Number(savedMode))
-            ? Number(savedMode)
-            : 1;
-        let selectedMode = this.gameModes.getById(selectedModeId);
-
-        if (!selectedMap || !(selectedMap as any)?.gameModes?.find((mode: any) => mode.mapFilter === (selectedMode as any).mapFilter)) {
-            selectedModeId = 1;
-            selectedMode = this.gameModes.getById(selectedModeId);
-            selectedMap = this.mapList
-                .getAll()
-                .find((map) => (map as any).gameModes?.find((mode: any) => (selectedMode as any).mapFilter === mode.mapFilter));
+        let selectedMode = modes.find(mode => savedMode !== undefined && mode.id === Number(savedMode) &&
+            supports(selectedMap, mode));
+        if (!selectedMode) {
+            const maps = this.mapList.getAll();
+            for (const mode of modes) {
+                const entry = supports(selectedMap, mode) ? selectedMap : maps.find(map => supports(map, mode));
+                if (entry) {
+                    selectedMode = mode;
+                    selectedMap = entry;
+                    break;
+                }
+            }
         }
-
-        if (!selectedMap) {
+        if (!selectedMode || !selectedMap) {
             throw new Error('Unable to resolve an initial map for pregame setup');
         }
+        const selectedModeId = selectedMode.id;
 
         this.currentMapFile = await this.mapFileLoader.load(selectedMap.fileName);
         const preferredOpts = (this.preferredHostOpts = new PreferredHostOpts());

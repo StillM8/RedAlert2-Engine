@@ -1,0 +1,88 @@
+{
+  "baseline_page_statuses": {
+    "confirmed-unsupported": 3,
+    "n/a": 24,
+    "unclassified": 365,
+    "verified-partial": 12
+  },
+  "baseline_scoped_statuses": {
+    "confirmed-unsupported": 3,
+    "unclassified": 897,
+    "verified-partial": 44
+  },
+  "candidate_page_statuses": {
+    "n/a": 24,
+    "unclassified": 346,
+    "verified-partial": 34
+  },
+  "candidate_scoped_statuses": {
+    "unclassified": 857,
+    "verified-partial": 87
+  },
+  "catalog_paths": 133,
+  "docs_commit": "84147a4f224d106f3b1ab503a4a07bf8fed3d6ab",
+  "engine_baseline_commit": "c0e100cd4f3922b27348174d78614f36c27c3faa",
+  "evidence_ids": [
+    "ARES-BOARDING",
+    "ARES-CARRYALL",
+    "ARES-AIR-RELOAD",
+    "ARES-GROUND-RELOAD",
+    "ARES-GROUND-RELOAD-BUGFIX",
+    "ARES-WEAPON-AMMO",
+    "ARES-THEATER-ART",
+    "ARES-INITIAL-PAYLOAD",
+    "ARES-PREREQS",
+    "ARES-GATTLING",
+    "ARES-DAMAGE-AIR",
+    "ARES-RADAR",
+    "ARES-ACADEMY",
+    "ARES-SOLID-BUILDINGS",
+    "ARES-PRISM",
+    "ARES-GROUND-FALLBACK",
+    "ARES-COUNTRY-START",
+    "ARES-BUILDCONST",
+    "ARES-DOCK-SALES",
+    "ARES-DOCK-SALES-BUGFIX",
+    "ARES-KEEPALIVE",
+    "ARES-PASSIVE-GUARD",
+    "ARES-BUILD-TIME",
+    "ARES-FACTORY-PLANT",
+    "ARES-BUILT-AT",
+    "ARES-PRODUCE-CASH",
+    "ARES-PRODUCE-CASH-BUGFIX",
+    "ARES-SABOTEUR",
+    "ARES-UPGRADE-PREREQUISITES",
+    "ARES-UPGRADE-CASH",
+    "ARES-UPGRADE-FACTORY-PLANS",
+    "ARES-SELF-HEAL",
+    "ARES-ATTACHED-REGENERATION",
+    "ARES-CAMPAIGN-SCORE-BACKGROUND",
+    "ARES-GROUNDED-TECHNICIAN-PILOT",
+    "ARES-CAMPAIGN-SCORE-PALETTE",
+    "ARES-GRAPHICAL-TEXT-OUTCOMES",
+    "ARES-EMP-SPARKLES"
+  ],
+  "exact_matches_including_catalog_roots": 116,
+  "exact_path_matches": 109,
+  "manual_categories": {
+    "bugfixes": 147,
+    "new": 219,
+    "other": 7,
+    "restored": 10,
+    "ui-features": 21
+  },
+  "manual_kinds": {
+    "bugfix": 143,
+    "feature": 237,
+    "index/reference": 24
+  },
+  "manual_pages_not_exactly_named_by_catalog": 295,
+  "pages": 404,
+  "scoped_candidate_kinds": {
+    "declaration candidate": 918,
+    "reference/example candidate": 26
+  },
+  "scoped_candidate_occurrences": 944,
+  "separately_listed_catalog_roots": 9,
+  "unique_casefolded_scope_key_candidates": 846
+}

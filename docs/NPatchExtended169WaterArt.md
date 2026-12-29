@@ -1,0 +1,18 @@
+# NPatch Extended #169 F18: alternate vehicle art on the water surface
+
+This is a scoped implementation on the exact Batch 32 tree `dc3ad10`. The [English #169 manual, feature 18](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) describes alternate imagery for vehicles physically on water, not hovering above it, and an unresolved collision with simple deployment. The English translation does not specify the asset identifier. The [adjacent Chinese #171 manual, feature 18](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=866) explicitly identifies `UnloadingClass` as the referenced art vehicle. That is corroborating later-edition evidence for this implementation, not native #169 verification.
+
+Under exact `extended-169` only, a VehicleType with `AlternateOnWaterArt=yes` can use the VXL body of the VehicleType identified by `UnloadingClass`. The existing Art registry resolves the referenced type's rules image. The loader prewarms that VXL if present; the ordinary Vehicle renderer builds the alternate using its own art's NoHVA policy and uses the existing palette/light/clipping/disposal machinery. The selected alternate is visible only when the actual tile is water, tile elevation is zero, the actor is not on a bridge and its zone is not air. The standard body returns immediately when any of those conditions changes. No gameplay rules, movement or entity identity are changed.
+
+The manuals do not resolve simultaneous deployment and water art. This engine conservatively leaves the existing appearance untouched for deployers, harvesters and NoSpawnAlt body swaps, rather than overloading their shared art reference. An invalid reference, SHP/voxel mismatch or missing alternate VXL also leaves the base body. Stock and other edition profiles do not enable this feature. Scope is a VXL body, not new turrets, barrels, rotors, SHP sequences, native resource fallback, underwater/shoreline behavior, or exact combined-feature priority.
+
+## Reproduction
+
+- `bun test ./src/test/game/NpatchWaterArt.test.ts`
+- `RA2_CHROMIUM=/path/to/chromium bun run scripts/qualify-npatch-water-art.ts`
+
+The fixture creates a real authored skirmish vehicle and uses the production Vehicle.createMainObject / updateBodyVxl with distinct generated red and green procedural three.js meshes in place of game voxel files. It changes the real vehicle's tile medium and position elevation to probe land, water, above/below water, air zone, bridge and return to land. A distinct genuine Hover-locomotor vehicle advances its own HoverBobTrait for five simulation ticks and is shown over water with positive actual elevation; the landed check is a controlled elevation change, not a claim of shipyard repair support. Neither native vehicles nor licensed artwork is required. Tests pin the render visibility, unchanged world hash per presentation sample, id/type continuity and enabled/disabled/absent flag, conflicting deployer, absent art and type, and SHP mismatch. The browser renders each selected body and reads a center pixel from a WebGL target to check the visible result; the generated meshes are not VXL decoder proof.
+
+On the unmodified Batch 32 source, the identical final test fixture passes 14 and fails two (the enabled ordinary vehicle and enabled genuine hover vehicle fail to obtain alternate art). On the implementation all 16 tests pass, including 86 assertions. All 16 offline Chromium scenes pass with matching pixels and no unexpected page errors, external requests or sockets.
+
+No licensed asset or native on-water comparison was performed. Shore traversal, actual shipyard contact/repair, full native combined-deploy equivalence, and exact #169 resource naming remain unqualified.

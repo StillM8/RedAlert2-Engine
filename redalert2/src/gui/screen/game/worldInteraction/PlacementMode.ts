@@ -1,3 +1,4 @@
+import { getNpatchSensorPlacementRadius } from '@/extensions/npatch/SensorPlacementRadius';
 import { PlacementGrid } from '@/gui/screen/game/worldInteraction/placementMode/PlacementGrid';
 import { circleIntersect } from '@/util/geometry';
 import { EventDispatcher } from '@/util/event';
@@ -86,7 +87,7 @@ export class PlacementMode {
             this.placementGridModel.visible = false;
             return;
         }
-        const preview = this.constructionWorker.getPlacementPreview(buildingName, tile);
+        const preview = this.constructionWorker.getPlacementPreview(buildingName, tile, { paidPlacement: true });
         this.placementGridModel.tiles = preview;
         this.placementGridModel.visible = true;
         if (this.defenseMode) {
@@ -107,7 +108,7 @@ export class PlacementMode {
             return false;
         }
         if (this.player.production.isAvailableForProduction(this.currentBuilding)) {
-            if (!this.constructionWorker.canPlaceAt(this.currentBuilding.name, tile)) {
+            if (!this.constructionWorker.canPlaceAt(this.currentBuilding.name, tile, { paidPlacement: true })) {
                 this.eva.play('EVA_CannotDeployHere');
                 return false;
             }
@@ -162,7 +163,11 @@ export class PlacementMode {
     }
     private prepareBuildingRanges(buildingRules: any): void {
         const matchingBuildings = [...this.player.buildings].filter((building: any) => building.name === buildingRules.name);
-        if (buildingRules.psychicDetectionRadius) {
+        const sensorRadius = getNpatchSensorPlacementRadius(this.game.rules.npatchEdition, buildingRules);
+        if (sensorRadius !== undefined) {
+            this.currentRangeCircleRadius = sensorRadius;
+        }
+        else if (buildingRules.psychicDetectionRadius) {
             this.currentRangeCircleRadius = buildingRules.psychicDetectionRadius;
         }
         else if (buildingRules.gapGenerator) {
@@ -179,7 +184,8 @@ export class PlacementMode {
                 x: tile.rx + foundation.width / 2,
                 y: tile.ry + foundation.height / 2,
             };
-            const radius = building.psychicDetectorTrait?.radiusTiles ??
+            const radius = getNpatchSensorPlacementRadius(this.game.rules.npatchEdition, building.rules) ??
+                building.psychicDetectorTrait?.radiusTiles ??
                 building.gapGeneratorTrait?.radiusTiles ??
                 building.primaryWeapon?.range;
             if (radius) {

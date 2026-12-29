@@ -4,6 +4,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { ArmorRegistry } from "@/extensions/ares/AresArmor";
 import { AgentTrait } from "@/game/gameobject/trait/AgentTrait";
 import { EnterRecyclerTask } from "@/game/gameobject/task/EnterRecyclerTask";
+import { EventType } from "@/game/event/EventType";
 import { Production } from "@/game/player/production/Production";
 import { TechnoRules } from "@/game/rules/TechnoRules";
 
@@ -72,20 +73,69 @@ describe("Ares Reverse Engineer", () => {
             isVehicle: () => false,
         };
         const sold: any[] = [];
+        const dispatched: any[] = [];
         const game = {
             sellTrait: {
                 computeRefundValue: () => 0,
                 sell: (object: any) => sold.push(object),
             },
-            events: { dispatch: () => undefined },
+            events: { dispatch: (event: any) => dispatched.push(event) },
         };
 
         const task = new EnterRecyclerTask(game, facility);
         expect(task.isAllowed(victim)).toBe(true);
+        expect(task.isAllowed({
+            ...victim,
+            owner: { production: production() },
+        })).toBe(false);
+        task.onEnter(victim);
+        // A different victim category that resolves to the same output plan
+        // is still not a second unlock for this house.
+        victim.rules.reversedAs = "arch";
+        victim.isInfantry = () => false;
+        victim.isVehicle = () => true;
         task.onEnter(victim);
 
         expect(owner.production.hasReverseEngineeredPlan("arch")).toBe(true);
-        expect(sold).toEqual([victim]);
+        expect(sold).toEqual([victim, victim]);
+        expect(dispatched.filter((event) => event.soundId).map((event) => [event.soundIds, event.owner, event.queue])).toEqual([
+            [["EVA_ReverseEngineeredInfantry", "EVA_NewTechnologyAcquired"], owner, true],
+        ]);
+        expect(dispatched.filter((event) => event.type === EventType.AresReverseEngineering)
+            .map((event) => [event.kind, event.owner, event.target, event.source])).toEqual([
+                ["type", owner, facility, victim],
+                ["anything", owner, facility, victim],
+            ]);
+
+        const secondOwner = { production: production() };
+        const secondOwnerEvents: any[] = [];
+        const secondFacility = {
+            owner: secondOwner,
+            rules: { grinding: true, cloning: false, reverseEngineersVictims: true },
+            isDestroyed: false,
+            buildStatus: 1,
+        };
+        const secondVictim = {
+            owner: secondOwner,
+            rules: {
+                movementZone: 0,
+                locomotor: 0,
+                engineer: false,
+                canBeReversed: true,
+                reversedAs: "ARCH",
+                name: "VEHICLE_B",
+            },
+            isInfantry: () => false,
+            isVehicle: () => true,
+        };
+        new EnterRecyclerTask({
+            sellTrait: game.sellTrait,
+            events: { dispatch: (event: any) => secondOwnerEvents.push(event) },
+        }, secondFacility).onEnter(secondVictim);
+        expect(secondOwner.production.hasReverseEngineeredPlan("ARCH")).toBe(true);
+        expect(secondOwnerEvents.filter((event) => event.soundId).map((event) => [event.soundIds, event.owner])).toEqual([
+            [["EVA_ReverseEngineeredVehicle", "EVA_NewTechnologyAcquired"], secondOwner],
+        ]);
     });
 
     test("keeps ordinary grinding behavior when reverse engineering is not configured", () => {
@@ -132,6 +182,7 @@ describe("Ares Reverse Engineer", () => {
             country: { name: "Alpha" },
             buildings: new Set(),
             isAi: false,
+            getBuildLimitCount: () => 0,
         };
         state.maxTechLevel = 1;
         state.gameOpts = { superWeapons: true };
@@ -153,6 +204,18 @@ describe("Ares Reverse Engineer", () => {
         };
         expect(state.isAvailableForProduction(object)).toBe(true);
 
+        object.requiredTheaters = ["SNOW"];
+        state.theater = "TEMPERATE";
+        expect(state.isAvailableForProduction(object)).toBe(false);
+        state.theater = "SNOW";
+        state.hasFactoryFor = () => false;
+        expect(state.isAvailableForProduction(object)).toBe(false);
+        state.hasFactoryFor = () => true;
+        state.player.getBuildLimitCount = () => 1;
+        expect(state.isAvailableForProduction(object)).toBe(false);
+
+        state.player.getBuildLimitCount = () => 0;
+        object.requiredTheaters = [];
         object.negativePrerequisite = ["YACOMD"];
         state.meetsReverseEngineeredPrerequisites = () => false;
         expect(state.isAvailableForProduction(object)).toBe(false);
@@ -160,8 +223,8 @@ describe("Ares Reverse Engineer", () => {
 
     test("serializes and restores reverse plans deterministically", () => {
         const source = production();
-        source.addReverseEngineeredPlan(" arch ");
-        source.addReverseEngineeredPlan("ARCH");
+        expect(source.addReverseEngineeredPlan(" arch ")).toBe(true);
+        expect(source.addReverseEngineeredPlan("ARCH")).toBe(false);
         const serialized = source.serializeState();
 
         expect(serialized.reverseEngineeredPlans).toEqual(["arch"]);
@@ -171,8 +234,9 @@ describe("Ares Reverse Engineer", () => {
         expect(restored.hasReverseEngineeredPlan("ARCH")).toBe(true);
         expect(restored.serializeState()).toEqual(serialized);
 
-        restored.clearReverseEngineeredPlans();
+        expect(restored.clearReverseEngineeredPlans()).toBe(true);
         expect(restored.hasReverseEngineeredPlan("ARCH")).toBe(false);
+        expect(restored.clearReverseEngineeredPlans()).toBe(false);
     });
 
     test("custom spy infiltration clears the infiltrated player's reverse plans", () => {
@@ -183,7 +247,9 @@ describe("Ares Reverse Engineer", () => {
             buildings: new Set(),
             credits: 0,
         };
-        const agentOwner = { credits: 0 };
+        const agentProduction = production();
+        agentProduction.addReverseEngineeredPlan("ATTACKER_TECH");
+        const agentOwner = { credits: 0, production: agentProduction };
         const target = {
             owner: targetOwner,
             name: "NAPRIS",
@@ -196,10 +262,24 @@ describe("Ares Reverse Engineer", () => {
             },
         };
 
-        new AgentTrait().infiltrate({ owner: agentOwner }, target, {
+        const dispatched: any[] = [];
+        const game = {
             rules: { ai: { buildTech: [] }, general: { spyPowerBlackout: 0, spyMoneyStealPercent: 0 } },
-        });
+            events: { dispatch: (event: any) => dispatched.push(event) },
+        };
+        const agentTrait = new AgentTrait();
+        agentTrait.infiltrate({ owner: agentOwner }, target, game);
 
         expect(productionState.hasReverseEngineeredPlan("ARCH")).toBe(false);
+        expect(dispatched.map((event) => [event.soundId, event.owner, event.queue])).toEqual([
+            ["EVA_TechnologyStolen", targetOwner, true],
+        ]);
+        expect(agentProduction.hasReverseEngineeredPlan("ATTACKER_TECH")).toBe(true);
+
+        agentTrait.infiltrate({ owner: agentOwner }, target, game);
+        expect(dispatched.filter((event) => event.soundId).map((event) => event.soundId)).toEqual([
+            "EVA_TechnologyStolen",
+            "EVA_TechnologyStolen",
+        ]);
     });
 });

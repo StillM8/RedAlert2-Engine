@@ -1,5 +1,6 @@
 import { ModManager } from "@/gui/screen/mainMenu/modSel/ModManager";
 import type { GameProfileId } from "@/engine/GameProfile";
+import type { PackageProfileIssue } from "@/content/PackageProfile";
 
 interface IniSection {
     getString(key: string): string | undefined;
@@ -28,6 +29,7 @@ export class ModMeta {
     /** Runtime profile selected after the package is mounted. */
     public runtimeProfile?: GameProfileId;
     public extensions?: readonly string[];
+    public metadataIssue?: PackageProfileIssue;
 
     fromIniFile(iniFile: IniFile): this {
         const generalSection = iniFile.getSection("General");
@@ -91,6 +93,7 @@ export class ModMeta {
         cloned.baseProfile = this.baseProfile;
         cloned.runtimeProfile = this.runtimeProfile;
         cloned.extensions = this.extensions?.slice();
+        cloned.metadataIssue = this.metadataIssue;
         return cloned;
     }
 }

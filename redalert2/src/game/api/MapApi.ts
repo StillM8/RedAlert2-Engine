@@ -2,6 +2,7 @@ import { SpeedType } from '@/game/type/SpeedType';
 import { TiberiumTrait } from '@/game/gameobject/trait/TiberiumTrait';
 import { TiberiumType } from '@/engine/type/TiberiumType';
 import { Vector2 } from '@/game/math/Vector2';
+import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 interface Game {
     map: Map;
     getPlayerByName(name: string): Player;
@@ -23,6 +24,7 @@ interface Map {
         x: number;
         y: number;
     }[];
+    getStartingLocation?(index: number): { x: number; y: number } | undefined;
     getTheaterType(): any;
     mapBounds: {
         isWithinBounds(tile: any): boolean;
@@ -32,6 +34,7 @@ interface Map {
         getBridgeOnTile(tile: any): {
             isHighBridge(): boolean;
         };
+        getTileZone(tile: any): ZoneType;
     };
     terrain: {
         getPassableSpeed(tile: any, speedType: SpeedType, isFoot: boolean, options: any): number;
@@ -77,13 +80,17 @@ export class MapApi {
     getRealMapSize() {
         return this.map.tiles.getMapSize();
     }
-    getStartingLocations() {
+     getStartingLocations() {
         // Starting locations are immutable for the match; getPlayerData calls
         // this on every invocation, so allocate the vectors once.
         if (!this.cachedStartingLocations) {
             this.cachedStartingLocations = this.map.startingLocations.map(loc => new Vector2(loc.x, loc.y));
         }
         return this.cachedStartingLocations;
+    }
+    getStartingLocation(index: number): Vector2 | undefined {
+        const location = this.map.getStartingLocation?.(index);
+        return location ? new Vector2(location.x, location.y) : undefined;
     }
     getTheaterType() {
         return this.map.getTheaterType();
@@ -102,6 +109,14 @@ export class MapApi {
     }
     getObjectsOnTile(tile: Tile) {
         return this.map.getObjectsOnTile(tile).map(obj => obj.id);
+    }
+    /**
+     * Return the effective land/water zone used by the simulation for a
+     * target cell. Ares superweapon AI masks are cell masks, not unit-flight
+     * zone masks, so expose the same TileOccupation decision to the bot.
+     */
+    getTileZone(tile: any): ZoneType {
+        return this.map.tileOccupation.getTileZone(tile);
     }
     hasBridgeOnTile(tile: Tile) {
         return !!tile.onBridgeLandType;

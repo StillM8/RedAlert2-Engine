@@ -1,3 +1,8 @@
+import { mayFireForCredits } from "@/extensions/phobos/ImpactMoney";
+import {retiredBuildingRecord,retiredWeaponRecord,readRetiredWeapon} from "./PostShotCheckpoint";
+import { hasManagedGroundAmmo, weaponHasAmmo } from "@/extensions/ares/AresWeaponAmmo";
+import {registerTaskStateFactory,type TaskStateContext} from "./TaskStateRegistry";
+import {cellRef,readCell,readObject,positionRef,readPosition,targetRef,readTarget,weaponRef,readWeapon,readAttackOptions,requireBool,requireInt} from "./AttackTaskRefs";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
 import { WaitMinutesTask } from "@/game/gameobject/task/system/WaitMinutesTask";
@@ -12,7 +17,6 @@ import { LosHelper } from "@/game/gameobject/unit/LosHelper";
 import { MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { GameSpeed } from "@/game/GameSpeed";
 import { Coords } from "@/game/Coords";
-import { ObjectType } from "@/engine/type/ObjectType";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { MovePositionHelper } from "@/game/gameobject/unit/MovePositionHelper";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -21,6 +25,7 @@ import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { Vector3 } from "@/game/math/Vector3";
 import { Vector2 } from "@/game/math/Vector2";
+import { PrismSupportTrait } from "@/game/gameobject/trait/PrismSupportTrait";
 const MAX_MOVE_ATTEMPTS = 3;
 const FACING_TOLERANCE = 11.25;
 const FACING_TOLERANCE_PROJECTILE = 4 * FACING_TOLERANCE;
@@ -48,10 +53,12 @@ interface Position {
 export const IS_ATTACK_TASK = Symbol.for("ra2.isAttackTask");
 
 export class AttackTask extends Task {
+    public readonly deterministicType = "attack";
     [IS_ATTACK_TASK] = true;
     public game: any;
     private target: any;
     private weapon: any;
+    private originalWeaponSlot: ReturnType<typeof weaponRef>;
     public options: AttackOptions;
     private moveExecuted: boolean = false;
     private moveAttempts: number = 0;
@@ -75,11 +82,63 @@ export class AttackTask extends Task {
         this.game = game;
         this.target = target;
         this.weapon = weapon;
+        this.originalWeaponSlot = weaponRef(weapon);
         this.options = options;
         this.rangeHelper = new RangeHelper(game.map.tileOccupation);
         this.losHelper = new LosHelper(game.map.tiles, game.map.tileOccupation);
         this.targetLinesConfig = { pathNodes: [] };
         this.updateTargetLines(this.target, true);
+    }
+    getDeterministicState():Record<string,unknown> {
+        const common=super.getDeterministicState();
+        if(this.constructor!==AttackTask) return {...common,type:"unclassified-attack-subtype"};
+        const postShot=this.weapon?.gameObject?.attackTrait?.attackState===AttackState.JustFired &&
+            this.children.length===0 && !this.needsTargetUpdate && !!retiredBuildingRecord(this.target?.obj);
+        const weapon=weaponRef(this.weapon) ?? (postShot ? retiredWeaponRecord(this.weapon,this.originalWeaponSlot) : undefined);
+        if(!weapon) return {...common,type:"unclassified-attack-weapon"};
+        // Keep key order stable, including after round-tripping JSON.
+        return {...common,version:1,target:targetRef(this.target,postShot),weapon,options:readAttackOptions(this.options),
+            pending:targetRef(this.needsTargetUpdate),initialOwner:this.initialTargetOwner?.playerListIndex??null,
+            initialSelf:positionRef(this.initialSelfPosition),lastTarget:positionRef(this.lastValidTargetPosition),
+            moveExecuted:this.moveExecuted,moveAttempts:this.moveAttempts,rangeCooldown:this.rangeCheckCooldown,
+            lastRangeSelf:this.lastInRangeSelfPosition.toArray(),lastRangeTarget:this.lastInRangeTargetPosition.toArray(),
+            indirect:this.initialIndirectTarget,drop:this.forceDropTarget,lastTeleport:this.lastTargetTpCheck??null,
+            beforeMove:cellRef(this.lastSelfTileBeforeMove),moveDestination:cellRef(this.lastSelfMoveTargetTile),
+            lines:{target:this.targetLinesConfig.target?.id??null,path:this.targetLinesConfig.pathNodes.map(positionRef),
+                attack:this.targetLinesConfig.isAttack===true}};
+    }
+    static fromState(p:any,ctx:TaskStateContext):AttackTask {
+        if(p?.version!==1 || !p.target || !ctx.game?.map?.tileOccupation || !Array.isArray(p.lines?.path)) throw new Error("Invalid attack checkpoint");
+        const postShot=!!p.target?.retired && !p.children?.length && !p.pending &&
+            p.lines?.target===p.target.object && p.lines.path.length===0;
+        const target=readTarget(p.target,ctx,"target",postShot),weapon=postShot && p.weapon?.retired
+            ? readRetiredWeapon(p.weapon,ctx) : readWeapon(p.weapon,ctx);
+        const task=new AttackTask(ctx.game,target,weapon,readAttackOptions(p.options));
+        if(postShot && p.weapon?.retired){
+            const {owner,slot,name,type}=p.weapon;task.originalWeaponSlot={owner,slot,name,type};
+        }
+        task.needsTargetUpdate=readTarget(p.pending,ctx,"pending");
+        if(p.initialOwner!==null) {
+            const i=requireInt(p.initialOwner,"initial owner");
+            const house=typeof ctx.resolvePlayerByIndex==="function"?ctx.resolvePlayerByIndex(i):ctx.game.playerList?.getAll?.()[i];
+            if(!house || house.playerListIndex!==i) throw new Error("Cannot restore attack initial owner");
+            task.initialTargetOwner=house;
+        }
+        task.initialSelfPosition=readPosition(p.initialSelf,ctx,"initial self");
+        task.lastValidTargetPosition=readPosition(p.lastTarget,ctx,"last target");
+        task.moveExecuted=requireBool(p.moveExecuted,"move flag");task.moveAttempts=requireInt(p.moveAttempts,"move attempts");
+        task.rangeCheckCooldown=requireInt(p.rangeCooldown,"range cooldown");
+        for(const [value,vector] of [[p.lastRangeSelf,task.lastInRangeSelfPosition],[p.lastRangeTarget,task.lastInRangeTargetPosition]]) {
+            if(!Array.isArray(value)||value.length!==3||!value.every(Number.isFinite)) throw new Error("Invalid attack range position");
+            vector.set(value[0],value[1],value[2]);
+        }
+        task.initialIndirectTarget=requireBool(p.indirect,"indirect target");task.forceDropTarget=requireBool(p.drop,"drop target");
+        task.lastTargetTpCheck=p.lastTeleport===null?undefined:requireInt(p.lastTeleport,"last teleport");
+        task.lastSelfTileBeforeMove=p.beforeMove===null?undefined:readCell(p.beforeMove,ctx,"last self tile");
+        task.lastSelfMoveTargetTile=p.moveDestination===null?undefined:readCell(p.moveDestination,ctx,"last destination");
+        task.targetLinesConfig={target:postShot?target.obj:readObject(p.lines.target,ctx,"target lines"),isAttack:requireBool(p.lines.attack,"attack lines"),
+            pathNodes:p.lines.path.map((x:any)=>{const pos=readPosition(x,ctx,"line position");if(!pos)throw new Error("Invalid attack line");return pos;})};
+        return task;
     }
     duplicate(): AttackTask {
         return new AttackTask(this.game, this.target, this.weapon, this.options);
@@ -89,6 +148,7 @@ export class AttackTask extends Task {
     }
     setWeapon(weapon: any): void {
         this.weapon = weapon;
+        this.originalWeaponSlot = weaponRef(weapon);
     }
     setForceAttack(force: boolean): void {
         this.options.force = force;
@@ -127,7 +187,7 @@ export class AttackTask extends Task {
         if (!obj.attackTrait) {
             throw new Error(`Object ${obj.name} has no attack trait`);
         }
-        if (obj.ammo === 0) {
+        if (obj.ammo === 0 && !hasManagedGroundAmmo(obj, this.weapon)) {
             this.cancel();
             return;
         }
@@ -212,11 +272,8 @@ export class AttackTask extends Task {
         }
         obj.attackTrait.attackState = AttackState.Idle;
         obj.attackTrait.currentTarget = undefined;
-        const prismType = this.game.rules.general.prism.type;
-        if (obj.isBuilding() &&
-            obj.name === prismType &&
-            this.weapon.type !== WeaponType.Secondary) {
-            this.countSupportBeamsAndFireDownTowers(obj, prismType);
+        if (PrismSupportTrait.isPrismAttackWeapon(obj, this.weapon)) {
+            obj.prismSupportTrait?.cancelAttack();
         }
         if (this.weapon.rules.limboLaunch) {
             obj.attackTrait.expirePassiveScanCooldown();
@@ -249,6 +306,14 @@ export class AttackTask extends Task {
         this.status = TaskStatus.Cancelled;
         return true;
     }
+    private canTargetWithEquippedWeapon(obj: any, targetObj: any): boolean {
+        if (!this.weapon.targeting.canTarget(targetObj, this.target.tile, this.game, !!this.options.force, !!this.options.passive))
+            return false;
+        // Armor may change between shots when this object's shield breaks.
+        // Restrict the additional check to shield-bearing targets.
+        return !targetObj?.phobosShieldTrait || obj.attackTrait.canTargetArmor(this.weapon.warhead.rules,
+            targetObj, {forceFire: this.options.force, passiveAcquire: this.options.passive});
+    }
     onTick(obj: any): boolean {
         const attackTrait = obj.attackTrait;
         if ((obj.isInfantry() || obj.isVehicle()) && attackTrait.attackState !== AttackState.Firing) {
@@ -280,10 +345,25 @@ export class AttackTask extends Task {
                 return this.onTick(obj);
             }
             if (justFiredUp) {
+                // The magazine may have crossed an authored fallback threshold
+                // during a fire-up animation. Re-select before committing damage.
+                const fallback = obj.rules?.aresUnit?.reload?.noAmmoWeapon;
+                if (fallback === 0 || fallback === 1) {
+                    const selected = attackTrait.selectWeaponVersus(obj, this.target, this.game, this.options.force, this.options.passive);
+                    if (selected !== this.weapon) {
+                        if (selected) {
+                            if (this.weapon.hasBurstsLeft?.()) this.weapon.resetBursts();
+                            this.setWeapon(selected);
+                            attackTrait.attackState = AttackState.CheckRange;
+                            return this.onTick(obj);
+                        }
+                        return true;
+                    }
+                }
                 const targetOrTile = this.target.obj || this.target.tile;
                 if (!this.game.isValidTarget(this.target.obj) ||
                     this.shouldDropTarget(this.target.obj) ||
-                    !this.weapon.targeting.canTarget(this.target.obj, this.target.tile, this.game, !!this.options.force, !!this.options.passive) ||
+                    !this.canTargetWithEquippedWeapon(obj, this.target.obj) ||
                     !this.rangeHelper.isInWeaponRange(obj, targetOrTile, this.weapon, this.game.rules) ||
                     !this.losHelper.hasLineOfSight(obj, targetOrTile, this.weapon)) {
                     attackTrait.attackState = AttackState.CheckRange;
@@ -318,20 +398,40 @@ export class AttackTask extends Task {
                     return true;
                 }
             }
+            // Matching named effects can expire or be stripped and a finite
+            // capture roster can fill during wind-up/burst. Re-evaluate
+            // before changing ammo, support or HP.
+            if(this.weapon.targeting.canApplyPhobosEffectFilter?.(targetObj)===false ||
+                this.weapon.targeting.canApplyPhobosMindControlCapacity?.(targetObj,this.game)===false){
+                attackTrait.attackState=AttackState.CheckRange;
+                return this.onTick(obj);
+            }
+            // A managed ground weapon can become unaffordable during wind-up;
+            // don't complete its prism support plan or fire a projectile.
+            if (!mayFireForCredits(this.weapon.warhead.rules.impactMoney, obj.owner) ||
+                (hasManagedGroundAmmo(obj, this.weapon) && !weaponHasAmmo(obj, this.weapon))) {
+                attackTrait.attackState = AttackState.PrepareToFire;
+                return false;
+            }
             let damageMultiplier = 1;
-            const prismType = this.game.rules.general.prism.type;
-            if (obj.isBuilding() &&
-                obj.name === prismType &&
-                this.weapon.type !== WeaponType.Secondary) {
-                const supportCount = this.countSupportBeamsAndFireDownTowers(obj, prismType);
-                damageMultiplier = 1 + supportCount * this.game.rules.general.prism.supportModifier;
+            let damageBonus = 0;
+            let beamThicknessOffset = 0;
+            if (PrismSupportTrait.isPrismAttackWeapon(obj, this.weapon)) {
+                const composition = obj.prismSupportTrait?.completeAttack(this.game, this.target) ?? {
+                    damageMultiplier: 1,
+                    damageBonus: 0,
+                    beamThicknessOffset: 0,
+                };
+                damageMultiplier = composition.damageMultiplier;
+                damageBonus = composition.damageBonus;
+                beamThicknessOffset = composition.beamThicknessOffset;
             }
             if (this.weapon.rules.spawner &&
                 (obj.isVehicle() || obj.isAircraft()) &&
                 obj.parasiteableTrait?.isParalyzed()) {
                 return true;
             }
-            if (obj.ammo === 0) {
+            if (!weaponHasAmmo(obj, this.weapon)) {
                 if (obj.isAircraft() && (obj.rules.fighter || obj.rules.spawned)) {
                     moveTask?.cancel();
                 }
@@ -345,7 +445,9 @@ export class AttackTask extends Task {
                 obj.moveTrait.lastVelocity = undefined;
                 forcedMove = true;
             }
-            this.weapon.fire(this.target, this.game, damageMultiplier);
+            this.weapon.fire(this.target, this.game, damageMultiplier, damageBonus, {
+                beamThicknessOffset,
+            });
             if (forcedMove) {
                 return true;
             }
@@ -379,12 +481,18 @@ export class AttackTask extends Task {
         }
         let isValidTarget = this.game.isValidTarget(targetObj) && !this.shouldDropTarget(targetObj);
         if (isValidTarget) {
-            let canTarget = this.weapon.targeting.canTarget(targetObj, this.target.tile, this.game, !!this.options.force, !!this.options.passive);
-            if (!canTarget || !obj.armedTrait.isEquippedWithWeapon(this.weapon)) {
+            let canTarget = this.canTargetWithEquippedWeapon(obj, targetObj);
+            const fallbackIndex = obj.rules?.aresUnit?.reload?.noAmmoWeapon;
+            const fallbackConfigured = fallbackIndex === 0 || fallbackIndex === 1;
+            const namedSelection=(this.weapon.targeting.hasPhobosEffectFilter||
+                obj.primaryWeapon?.targeting?.hasPhobosEffectFilter||obj.secondaryWeapon?.targeting?.hasPhobosEffectFilter)&&targetObj?.isTechno();
+            if (fallbackConfigured || namedSelection || !canTarget || !obj.armedTrait.isEquippedWithWeapon(this.weapon)) {
                 const newWeapon = attackTrait.selectWeaponVersus(obj, this.target, this.game, this.options.force, this.options.passive);
                 if (newWeapon) {
+                    const changed = newWeapon !== this.weapon;
+                    if (changed && this.weapon.hasBurstsLeft?.()) this.weapon.resetBursts();
                     this.setWeapon(newWeapon);
-                    if (attackTrait.attackState !== AttackState.CheckRange) {
+                    if (changed && attackTrait.attackState !== AttackState.CheckRange) {
                         attackTrait.attackState = AttackState.CheckRange;
                         return this.onTick(obj);
                     }
@@ -608,6 +716,8 @@ export class AttackTask extends Task {
             attackTrait.attackState = AttackState.CheckRange;
             return this.onTick(obj);
         }
+        if (!mayFireForCredits(this.weapon.warhead.rules.impactMoney, obj.owner)) return false;
+        if (hasManagedGroundAmmo(obj, this.weapon) && !weaponHasAmmo(obj, this.weapon)) return false;
         if (attackTrait.isOnCooldown(obj)) {
             return false;
         }
@@ -624,16 +734,16 @@ export class AttackTask extends Task {
             });
             return true;
         }
-        const prismType = this.game.rules.general.prism.type;
-        if (obj.isBuilding() &&
-            obj.name === prismType &&
-            this.weapon.type !== WeaponType.Secondary) {
-            this.fireUpPrismSupportTowers(obj, prismType);
+        const prismPlan = PrismSupportTrait.isPrismAttackWeapon(obj, this.weapon)
+            ? obj.prismSupportTrait?.prepareAttack(this.game, this.target)
+            : undefined;
+        if (prismPlan && !prismPlan.ready) {
+            return false;
         }
         if (obj.isInfantry() || obj.isVehicle()) {
             obj.isFiring = true;
         }
-        if (obj.art.fireUp) {
+        if (obj.art.fireUp && !prismPlan?.handlesFireUp) {
             this.children.push(new WaitTicksTask(obj.art.fireUp).setCancellable(false));
             attackTrait.attackState = AttackState.FireUp;
             return false;
@@ -652,31 +762,9 @@ export class AttackTask extends Task {
                         !this.weapon.warhead.rules.temporal) ||
                     this.initialTargetOwner !== target.owner)));
     }
-    private fireUpPrismSupportTowers(obj: any, prismType: string): void {
-        const supportTowers = obj.owner
-            .getOwnedObjectsByType(ObjectType.Building)
-            .filter((building: any) => building.name === prismType &&
-            building.secondaryWeapon &&
-            !building.unitOrderTrait.hasTasks() &&
-            building.attackTrait &&
-            !building.attackTrait.isDisabled() &&
-            !building.attackTrait.isOnCooldown(building))
-            .filter((building: any) => this.rangeHelper.isInWeaponRange(building, obj, building.secondaryWeapon, this.game.rules))
-            .slice(0, this.game.rules.general.prism.supportMax);
-        for (const tower of supportTowers) {
-            tower.unitOrderTrait.addTask(tower.attackTrait.createAttackTask(this.game, obj, obj.centerTile, tower.secondaryWeapon, { passive: true }));
-        }
-    }
-    private countSupportBeamsAndFireDownTowers(obj: any, prismType: string): number {
-        const supportingTowers = obj.owner
-            .getOwnedObjectsByType(ObjectType.Building)
-            .filter((building: any) => building.name === prismType && building.attackTrait?.currentTarget?.obj === obj);
-        for (const tower of supportingTowers) {
-            tower.unitOrderTrait.getCurrentTask()?.cancel();
-        }
-        return Math.min(this.game.rules.general.prism.supportMax, supportingTowers.length);
-    }
     getTargetLinesConfig(): TargetLinesConfig {
         return this.targetLinesConfig;
     }
 }
+
+registerTaskStateFactory("attack",AttackTask.fromState);

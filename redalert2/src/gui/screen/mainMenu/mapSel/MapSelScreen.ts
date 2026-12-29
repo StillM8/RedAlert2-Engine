@@ -108,6 +108,9 @@ export class MapSelScreen extends MainMenuScreen {
     private form?: any;
     private mapFileUpdateTask?: Task<void>;
     private changedMapFile?: VirtualFile;
+    private initialMapName?: string;
+    private pendingSubmit?: CancellationTokenSource;
+    private selectionRevision = 0;
     constructor(strings: any, jsxRenderer: any, mapFileLoader: MapFileLoader, errorHandler: ErrorHandler, messageBoxApi: MessageBoxApi, localPrefs: LocalPrefs, mapList: MapList, gameModes: GameModes, mapDir: MapDirectory, fsAccessLib: FsAccessLib, sentry: Sentry) {
         super();
         this.strings = strings;
@@ -128,6 +131,7 @@ export class MapSelScreen extends MainMenuScreen {
             this.selectedMapName = mapName;
             this.refreshMapInfo();
             if (isNewMap) {
+                this.selectionRevision++;
                 this.updateMapDeferred({ updatePreview: !doubleClick });
                 this.initSidebar();
             }
@@ -139,6 +143,7 @@ export class MapSelScreen extends MainMenuScreen {
             }
         };
         this.handleSelectGameMode = (gameMode: GameMode) => {
+            if (gameMode.id !== this.selectedGameMode.id) this.selectionRevision++;
             this.selectedGameMode = gameMode;
             const availableMaps = this.computeAvailableMaps();
             if (!availableMaps.find((map) => map.mapName === this.selectedMapName)) {
@@ -161,7 +166,8 @@ export class MapSelScreen extends MainMenuScreen {
         await Engine.loadMapList();
         this.updateMapsAndModes();
         this.selectedGameMode = this.availableGameModes!.find((mode) => mode.id === gameOpts.gameMode)!;
-        this.selectedMapName = gameOpts.mapName;
+        this.initialMapName = this.selectedMapName = gameOpts.mapName;
+        this.changedMapFile = undefined;
         this.lobbyType = lobbyType;
         this.computeUsedSlots = usedSlots;
         this.initSidebar();
@@ -293,20 +299,22 @@ export class MapSelScreen extends MainMenuScreen {
         let mapFile: MapFile;
         let manifest: MapManifest;
         try {
-            mapFile = new MapFile(virtualFile);
+            const input = await Engine.prepareSelectedProfileMap(virtualFile);
+            mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
             const supportError = MapSupport.check(mapFile, this.strings);
             if (supportError) {
                 await this.messageBoxApi.alert(supportError, this.strings.get("GUI:Ok"));
                 return;
             }
-            manifest = new MapManifest().fromMapFile(virtualFile, this.gameModes.getAll() as any);
+            manifest = new MapManifest().fromMapFile(input, this.gameModes.getAll() as any);
         }
         catch (error) {
             console.error(error);
             await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
             return;
         }
-        if (mapFile.unknownActionTypes.size || mapFile.unknownEventTypes.size) {
+        if (mapFile.unknownActionTypes.size || mapFile.unknownEventTypes.size ||
+            mapFile.incompleteEventTriggerIds.size || mapFile.incompleteActionTriggerIds.size) {
             if (!(await this.messageBoxApi.confirm(this.strings.get("TS:MapUnsupportedTriggers"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel")))) {
                 return;
             }
@@ -344,7 +352,8 @@ export class MapSelScreen extends MainMenuScreen {
         this.errorHandler.handle(error, message, () => { });
     }
     private async handleSubmit(): Promise<void> {
-        const cancellationSource = new CancellationTokenSource();
+        if (this.pendingSubmit) return;
+        const cancellationSource = this.pendingSubmit = new CancellationTokenSource();
         const cleanup = () => cancellationSource.cancel();
         this.disposables.add(cleanup);
         try {
@@ -357,54 +366,66 @@ export class MapSelScreen extends MainMenuScreen {
         }
         finally {
             this.disposables.remove(cleanup);
+            if (this.pendingSubmit === cancellationSource) this.pendingSubmit = undefined;
         }
     }
     private async submitMap(cancellationToken: CancellationToken): Promise<void> {
-        let isFormHidden = false;
-        if (this.mapFileUpdateTask) {
-            this.form.hide();
-            this.controller?.hideSidebarButtons();
-            isFormHidden = true;
-            try {
-                await this.mapFileUpdateTask.wait();
-            }
-            catch (error) {
-            }
+        const name = this.selectedMapName, mode = this.selectedGameMode, form = this.form;
+        const revision = this.selectionRevision;
+        const stillSelected = () => this.selectionRevision === revision;
+        // The original choice already has verified bytes in the lobby. Never
+        // accept another map name without the matching read, even if a local
+        // archive failed after its title was successfully listed.
+        if (name !== this.initialMapName && !this.changedMapFile && !this.mapFileUpdateTask) {
+            this.updateMapDeferred({ updatePreview: false });
         }
-        cancellationToken.throwIfCancelled();
-        if (this.changedMapFile) {
-            try {
-                const mapFile = new MapFile(this.changedMapFile);
-                const supportError = MapSupport.check(mapFile, this.strings);
-                if (supportError) {
-                    await this.messageBoxApi.alert(supportError, this.strings.get("GUI:Ok"));
+        const read = this.mapFileUpdateTask;
+        let leaving = false;
+        if (read) {
+            form.hide();
+            this.controller?.hideSidebarButtons();
+        }
+        try {
+            let readError: unknown;
+            try { await read?.wait(); } catch (error) { readError = error; }
+            cancellationToken.throwIfCancelled();
+            if (!stillSelected()) return;
+            const file = this.changedMapFile;
+            if (!file && name !== this.initialMapName) {
+                await this.messageBoxApi.alert(this.strings.get(readError instanceof DownloadError ?
+                    "TXT_DOWNLOAD_FAILED" : "TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
+                return;
+            }
+            if (file) {
+                try {
+                    const input = await Engine.prepareSelectedProfileMap(file);
+                    cancellationToken.throwIfCancelled();
+                    if (!stillSelected()) return;
+                    const map = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
+                    const error = MapSupport.check(map, this.strings);
+                    if (error) {
+                        await this.messageBoxApi.alert(error, this.strings.get("GUI:Ok"));
+                        return;
+                    }
+                } catch (error) {
+                    if (error instanceof OperationCanceledError) throw error;
+                    console.error(error);
+                    await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
                     return;
                 }
             }
-            catch (error) {
-                console.error(error);
-                await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
-                if (isFormHidden) {
-                    this.form.show();
-                    this.controller?.showSidebarButtons();
-                }
-                return;
+            const selectedMap = this.allMaps!.find(map => map.mapName === name)!;
+            if (this.computeUsedSlots!() > selectedMap.maxSlots &&
+                !(await this.messageBoxApi.confirm(this.strings.get("GUI:EjectPlayers"), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel")))) return;
+            cancellationToken.throwIfCancelled();
+            if (!stillSelected()) return;
+            await this.controller?.popScreen({ gameMode: mode, mapName: name, changedMapFile: file });
+            leaving = true;
+        } finally {
+            if (read && !leaving && !cancellationToken.isCancelled() && this.form === form) {
+                form.show();
+                this.controller?.showSidebarButtons();
             }
-        }
-        const selectedMap = this.allMaps!.find((map) => map.mapName === this.selectedMapName)!;
-        const shouldProceed = this.computeUsedSlots!() <= selectedMap.maxSlots ||
-            (await this.messageBoxApi.confirm(this.strings.get("GUI:EjectPlayers"), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel")));
-        cancellationToken.throwIfCancelled();
-        if (shouldProceed) {
-            await (this.controller as any)?.popScreen({
-                gameMode: this.selectedGameMode,
-                mapName: this.selectedMapName,
-                changedMapFile: this.changedMapFile,
-            });
-        }
-        else if (isFormHidden) {
-            this.form.show();
-            this.controller?.showSidebarButtons();
         }
     }
     private computeAvailableMaps(): MapData[] {
@@ -426,6 +447,8 @@ export class MapSelScreen extends MainMenuScreen {
         this.form = undefined;
         this.mapFileUpdateTask?.cancel();
         this.mapFileUpdateTask = undefined;
+        this.pendingSubmit = undefined;
+        this.changedMapFile = undefined;
         this.controller.setMainComponent();
         this.disposables.dispose();
         await this.controller.hideSidebarButtons();
@@ -434,37 +457,27 @@ export class MapSelScreen extends MainMenuScreen {
         updatePreview: boolean;
     }): void {
         this.mapFileUpdateTask?.cancel();
-        this.mapFileUpdateTask = new Task(async (cancellationToken) => {
-            if (!this.controller)
-                return;
+        const name = this.selectedMapName;
+        this.changedMapFile = undefined;
+        const task = this.mapFileUpdateTask = new Task(async (token) => {
+            if (!this.controller) return;
+            if (updatePreview) this.controller.setSidebarPreview();
+            const file = await this.mapFileLoader.load(name, token);
+            // Local VFS reads cannot necessarily be interrupted. Ignore the
+            // result of a superseded selection before it mutates any state.
+            token.throwIfCancelled();
+            this.changedMapFile = file;
             if (updatePreview) {
-                this.controller.setSidebarPreview();
-            }
-            this.changedMapFile = undefined;
-            let mapFile: VirtualFile;
-            try {
-                mapFile = this.changedMapFile = await this.mapFileLoader.load(this.selectedMapName, cancellationToken);
-            }
-            catch (error) {
-                if (error instanceof DownloadError) {
-                    this.errorHandler.handle(error, this.strings.get("TXT_DOWNLOAD_FAILED"), () => {
-                        this.controller?.popScreen();
-                    });
-                    return;
-                }
-                throw error;
-            }
-            if (updatePreview && !cancellationToken.isCancelled()) {
-                const preview = new MapPreviewRenderer(this.strings).render(new MapFile(mapFile), this.lobbyType as any, this.controller.getSidebarPreviewSize());
+                const input = await Engine.prepareSelectedProfileMap(file);
+                token.throwIfCancelled();
+                const preview = new MapPreviewRenderer(this.strings).render(MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance()), this.lobbyType as any, this.controller.getSidebarPreviewSize());
                 this.controller.setSidebarPreview(preview);
             }
-            this.mapFileUpdateTask = undefined;
         });
-        this.mapFileUpdateTask.start().catch((error) => {
-            if (!(error instanceof OperationCanceledError)) {
-                console.error("Failed to render map preview");
-                console.error(error);
-            }
+        task.start().catch(error => {
+            if (!(error instanceof OperationCanceledError)) console.warn("Map preview unavailable:", name, error);
+        }).finally(() => {
+            if (this.mapFileUpdateTask === task) this.mapFileUpdateTask = undefined;
         });
     }
 }

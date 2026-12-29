@@ -5,5 +5,6 @@ export enum NavalTargeting {
     OrganicSecondary = 3,
     SealSpecial = 4,
     NavalAll = 5,
-    NavalNone = 6
+    NavalNone = 6,
+    NavalPrimary = 7
 }

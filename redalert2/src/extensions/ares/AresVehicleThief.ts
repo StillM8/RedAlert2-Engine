@@ -2,6 +2,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
 import { AresDriverTrait, canAresDriverReclaim } from "./AresKillingDrivers";
 import { fnv32aStrings } from "@/util/math";
+import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
 
 /** The two actions exposed by Antares' shared vehicle-hijack path. */
 export type AresVehicleHijackAction = "none" | "drive" | "hijack";
@@ -21,6 +22,7 @@ export interface AresVehicleThiefRules {
 }
 
 export interface AresVehicleHijackGame {
+    events?: { dispatch?(event: any): void };
     areAllied?(player1: any, player2: any): boolean;
     changeObjectOwner?(object: any, owner: any): void;
     limboObject?(object: any, data: any): void;
@@ -59,10 +61,6 @@ export interface AresVehicleHijackTarget {
     [key: string]: any;
 }
 
-function normalized(value: unknown): string {
-    return String(value ?? "").trim().toLocaleLowerCase("en-US");
-}
-
 function isNeutral(owner: any): boolean {
     return owner?.isNeutral === true || owner?.multiplayPassive === true || owner?.rules?.multiplayPassive === true;
 }
@@ -75,10 +73,6 @@ function isMindControlled(target: AresVehicleHijackTarget): boolean {
 
 function isTargetOnFloor(target: AresVehicleHijackTarget): boolean {
     return target.zone === undefined || target.zone !== ZoneType.Air;
-}
-
-function isDriverless(target: AresVehicleHijackTarget): boolean {
-    return target.aresDriverTrait?.isDriverKilled?.() === true;
 }
 
 function isFriendly(game: AresVehicleHijackGame, driver: AresVehicleHijackTarget, target: AresVehicleHijackTarget): boolean {
@@ -144,6 +138,20 @@ export function getAresVehicleHijackAction(
 }
 
 /** Stores an absorbed hijacker so it can be recovered when the stolen vehicle dies. */
+export interface AresVehicleHijackerState {
+    version: 1;
+    hijackerId: number | null;
+    hijackerHealth: number;
+    hijackerVeterancy: number;
+    oneTime: boolean;
+    killPilots: number;
+    leaveSound?: string;
+}
+
+export interface AresVehicleHijackerRestoreContext {
+    resolveObjectById(id: number): any;
+}
+
 export class AresVehicleHijackerTrait implements NotifyDestroy {
     private hijacker?: any;
     private hijackerHealth = -1;
@@ -161,8 +169,53 @@ export class AresVehicleHijackerTrait implements NotifyDestroy {
         this.leaveSound = rules.hijackerLeaveSound;
     }
 
+    captureState(): AresVehicleHijackerState {
+        return {
+            version: 1,
+            hijackerId: this.hijacker?.id ?? null,
+            hijackerHealth: this.hijackerHealth,
+            hijackerVeterancy: this.hijackerVeterancy,
+            oneTime: this.oneTime,
+            killPilots: this.killPilots,
+            ...(this.leaveSound === undefined ? {} : { leaveSound: this.leaveSound }),
+        };
+    }
+
+    serializeState(): AresVehicleHijackerState {
+        return this.captureState();
+    }
+
+    validateState(state: unknown): void {
+        const value = state as Partial<AresVehicleHijackerState>;
+        if (!value || value.version !== 1 ||
+            !(value.hijackerId === null || (Number.isSafeInteger(value.hijackerId) && value.hijackerId >= 0)) ||
+            !Number.isSafeInteger(value.hijackerHealth) ||
+            !Number.isSafeInteger(value.hijackerVeterancy) || value.hijackerVeterancy < 0 ||
+            typeof value.oneTime !== "boolean" || !Number.isSafeInteger(value.killPilots) ||
+            (value.leaveSound !== undefined && typeof value.leaveSound !== "string")) {
+            throw new Error("Invalid Ares vehicle hijacker state");
+        }
+    }
+
+    restoreState(state: unknown, context: AresVehicleHijackerRestoreContext): void {
+        this.validateState(state);
+        const value = state as AresVehicleHijackerState;
+        const hijacker = value.hijackerId === null ? undefined : context.resolveObjectById(value.hijackerId);
+        if (value.hijackerId !== null && !hijacker) throw new Error("Unresolved Ares vehicle hijacker");
+        this.hijacker = hijacker;
+        this.hijackerHealth = value.hijackerHealth;
+        this.hijackerVeterancy = value.hijackerVeterancy;
+        this.oneTime = value.oneTime;
+        this.killPilots = value.killPilots;
+        this.leaveSound = value.leaveSound;
+    }
+
     hasHijacker(): boolean {
         return !!this.hijacker;
+    }
+
+    getHijacker(): any {
+        return this.hijacker;
     }
 
     getKillPilots(): number {
@@ -387,6 +440,11 @@ export function applyAresVehicleHijack(
 
     const enterSound = driverRules.hijackerEnterSound;
     if (enterSound && target.tile) game.playSoundAt?.(enterSound, target.tile);
+
+    // Ares Trigger Events 69/70 treat completing a vehicle drive/hijack as
+    // the driver entering the tagged vehicle, even when the infantry is
+    // absorbed or destroyed rather than retained as a passenger.
+    game.events?.dispatch?.(new EnterObjectEvent(target, driver));
 
     // `oldOwner` is intentionally read before the transfer: it is useful to
     // debugger consumers and prevents a future event implementation from

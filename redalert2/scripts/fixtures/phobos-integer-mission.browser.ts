@@ -1,0 +1,24 @@
+import "@/setupThreeGlobal";
+import { randomMission } from "@/test/helpers/PhobosRandomMission";
+import { integerMission } from "@/test/helpers/PhobosIntegerMission";
+import { Replay } from "@/network/gamestate/Replay";
+let run: ReturnType<typeof integerMission> | undefined;
+const state=document.createElement("output"), save=document.createElement("textarea");
+save.setAttribute("aria-label","Campaign save");
+const button=(label:string,fn:()=>void)=>{
+    const e=document.createElement("button");e.textContent=label;e.onclick=()=>{fn();state.textContent=JSON.stringify(run?.read());};
+    document.body.append(e);
+};
+button("Start declared package",()=>{run?.dispose();run=integerMission();run.step(4);});
+button("Start unversioned package",()=>{run?.dispose();run=integerMission("phobos");run.step(4);});
+button("Select first courier",()=>{run!.select("primary");run!.step(8);});
+button("Select other courier",()=>{run!.select("alternate");run!.step(5);});
+button("Save game",()=>{save.value=run!.checkpoint();});
+button("Load saved game",()=>{const replay=new Replay();replay.unserialize(save.value);run?.dispose();run=integerMission(undefined,replay);run.step(replay.finishedTick);});
+document.body.append(state,save);
+const hud=document.createElement("output");hud.id="hud";
+let random:ReturnType<typeof randomMission>|undefined;
+button("Start dice mission",()=>{run?.dispose();random=randomMission();run=random;run.step(4);hud.textContent="[]";});
+button("Resume dice mission",()=>{const replay=new Replay();replay.unserialize(save.value);run?.dispose();random=randomMission(replay);run=random;run.step(replay.finishedTick);hud.textContent="[]";});
+button("Roll and print",()=>{random!.select("alternate");random!.step(4);hud.textContent=JSON.stringify(random!.messages());});
+document.body.append(hud);

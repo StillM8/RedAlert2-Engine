@@ -31,6 +31,9 @@ import * as AlphaRenderable from "@/engine/renderable/AlphaRenderable";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as MathUtils from "@/engine/gfx/MathUtils";
 import * as THREE from "three";
+import { getNpatchSensorPlacementRadius } from "@/extensions/npatch/SensorPlacementRadius";
+import { getLaserFenceArtFrame } from "@/extensions/ares/AresLaserFences";
+import { getAresFirestormWallFrameIndex, isAresFirestormActive } from "@/extensions/ares/AresFirestorm";
 const d = ShpBuilder;
 const p = DamageType;
 const A = AnimationType;
@@ -119,6 +122,7 @@ const l = new Map()
 ]);
 export class Building {
     static lampTextures = new Map();
+    private static readonly warnedFirestormArt = new Set<string>();
     gameObject: any;
     selectionModel: any;
     rules: any;
@@ -150,6 +154,7 @@ export class Building {
     plugins: any[];
     objectArt: any;
     objectRules: any;
+    alphaRenderable?: any;
     type: any;
     paletteRemaps: any;
     lastOwnerColor: any;
@@ -193,6 +198,8 @@ export class Building {
     lastOccupiedState: any;
     lastHealth: any;
     lastWallType: any;
+    lastLaserFenceFrame: any;
+    lastFirestormWallFrame?: number;
     lastOverpowered: any;
     renderableManager: any;
     ambientSound: any;
@@ -319,8 +326,11 @@ export class Building {
             if (e) {
                 var i = this.imageFinder.tryFind(e, false);
                 if (i) {
-                    let e = new o.AlphaRenderable(i, this.camera, new THREE.Vector2(0, (g.Coords.ISO_TILE_SIZE + 1) / 2));
-                    e.create3DObject(), t.add(e.get3DObject());
+                    const alphaRenderable = this.alphaRenderable = new o.AlphaRenderable(i, this.camera, new THREE.Vector2(0, (g.Coords.ISO_TILE_SIZE + 1) / 2));
+                    alphaRenderable.create3DObject();
+                    const alphaObject = alphaRenderable.get3DObject();
+                    if (alphaObject) t.add(alphaObject);
+                    this.updateAlphaImageVisibility();
                 }
                 else
                     console.warn(`<${this.objectRules.name}>: Alpha image "${e}" not found`);
@@ -417,7 +427,18 @@ export class Building {
         this.plugins.some((e) => e.shouldDisableHighlight?.()) ||
             this.highlightAnimRunner.animate(2);
     }
+    private updateAlphaImageVisibility(): void {
+        this.alphaRenderable?.setVisible(
+            !this.gameObject.isDestroyed &&
+            !this.gameObject.deactivated &&
+            !this.gameObject.warpedOutTrait?.isActive?.() &&
+            !this.gameObject.cloakableTrait?.isCloaked?.() &&
+            this.gameObject.poweredTrait?.isPoweredOn?.() !== false &&
+            (this.gameObject.position?.tileElevation ?? 0) >= 0,
+        );
+    }
     update(i) {
+        this.updateAlphaImageVisibility();
         if (!this.objectRules.isLightpost) {
             this.gameObject.isDestroyed ||
                 void 0 !== this.currentAnimType ||
@@ -430,8 +451,12 @@ export class Building {
                 t &&
                 ((this.lastHasC4Charge = t), this.highlight());
             var r = this.highlightAnimRunner.shouldUpdate(), s = this.gameObject.invulnerableTrait.isActive(), t = (s !== this.lastInvulnerable) as any;
+            // Antares `IronCurtain.Flash`: a warhead may suppress the visual
+            // flash of the protection it applies.
+            var flashEnabled = this.gameObject.invulnerableTrait.isFlashEnabled?.() !== false;
             (this.lastInvulnerable = s) &&
                 t &&
+                flashEnabled &&
                 this.invulnAnimRunner.animate(),
                 this.invulnAnimRunner.shouldUpdate() &&
                     this.invulnAnimRunner.tick(i),
@@ -607,8 +632,15 @@ export class Building {
                     (this.selectionModel.isSelected() &&
                         -1 !== this.gameObject.rules.techLevel)) &&
                     !n);
+            const firestormFrame = this.objectRules.firestormWall
+                ? this.getFirestormWallFrame()
+                : undefined;
+            const firestormFrameChanged = firestormFrame !== undefined &&
+                firestormFrame !== this.lastFirestormWallFrame;
             var h, u, c = (this.gameObject.wallTrait?.wallType !==
-                this.lastWallType) as any, d = void 0 === this.lastOccupiedState ||
+                this.lastWallType || (this.objectRules.laserFence &&
+                this.gameObject.laserFenceFrame !== this.lastLaserFenceFrame) ||
+                firestormFrameChanged) as any, d = void 0 === this.lastOccupiedState ||
                 this.lastOccupiedState !==
                     !!this.gameObject.garrisonTrait?.isOccupied(), g = void 0 === this.lastHealth ||
                 this.lastHealth !== this.gameObject.healthTrait.health;
@@ -619,6 +651,8 @@ export class Building {
                         !!this.gameObject.garrisonTrait?.isOccupied()),
                     (this.lastHealth = this.gameObject.healthTrait.health),
                     (this.lastWallType = this.gameObject.wallTrait?.wallType),
+                    (this.lastLaserFenceFrame = this.gameObject.laserFenceFrame),
+                    (this.lastFirestormWallFrame = firestormFrame),
                     (c || d || g) && this.updateImage(h),
                     g &&
                         h === p.DamageType.DESTROYED &&
@@ -716,9 +750,13 @@ export class Building {
                 this.rubbleObj &&
                 (this.rubbleObj.get3DObject().visible = true),
                 this.mainObj && (this.mainObj.get3DObject().visible = false))
-            : this.gameObject.wallTrait
-                ? this.updateWallImage(this.gameObject.wallTrait.wallType, o)
-                : this.updateMainObjFrame(!!this.gameObject.garrisonTrait?.isOccupied(), o),
+            : this.objectRules.laserFence
+                ? this.updateLaserFenceImage()
+                : this.objectRules.firestormWall
+                    ? this.updateFirestormWallImage()
+                : this.gameObject.wallTrait
+                    ? this.updateWallImage(this.gameObject.wallTrait.wallType, o)
+                    : this.updateMainObjFrame(!!this.gameObject.garrisonTrait?.isOccupied(), o),
             this.bib &&
                 (l && (this.bib.get3DObject().visible = false),
                     this.bib.setFrame(o !== p.DamageType.NORMAL ? 1 : 0)),
@@ -770,6 +808,37 @@ export class Building {
                     ? 1
                     : r.wallTypes.length),
                 this.mainObj.setFrame(e + t * i));
+    }
+    updateLaserFenceImage() {
+        this.mainObj && this.mainShpFile && this.mainObj.setFrame(getLaserFenceArtFrame(
+            this.gameObject.laserFenceConnectionMask ?? 0,
+            this.gameObject.laserFenceActive === true,
+            this.shpFrameInfos.get(this.mainShpFile).frameCount,
+        ));
+    }
+    private getFirestormWallFrame(): number {
+        const connectionMask = this.gameObject.firestormConnectionMask ?? 0;
+        const active = isAresFirestormActive(this.gameObject.owner);
+        return getAresFirestormWallFrameIndex(connectionMask, active);
+    }
+    private updateFirestormWallImage(): void {
+        if (!this.mainObj || !this.mainShpFile) return;
+        const requestedFrame = this.getFirestormWallFrame();
+        const frameCount = this.shpFrameInfos.get(this.mainShpFile).frameCount;
+        let frame = requestedFrame;
+        if (requestedFrame >= frameCount) {
+            const artName = this.objectArt.imageName || this.gameObject.name;
+            if (!Building.warnedFirestormArt.has(artName)) {
+                Building.warnedFirestormArt.add(artName);
+                console.warn(`Firestorm wall art "${artName}" has ${frameCount} frames; frame ${requestedFrame} is unavailable`);
+            }
+            // Ares' inactive topology frames are the safest visible fallback
+            // when a mod supplies no active frame set.
+            frame = requestedFrame & 0x0f;
+            if (frame >= frameCount) frame = 0;
+        }
+        this.mainObj.setFrame(frame);
+        this.lastFirestormWallFrame = requestedFrame;
     }
     createObjects(t) {
         var e = this.objectArt.foundation;
@@ -844,19 +913,16 @@ export class Building {
         }
         if (this.gameObject.primaryWeapon ||
             this.gameObject.rules.hasRadialIndicator) {
-            a =
-                this.gameObject.psychicDetectorTrait?.radiusTiles ??
-                    this.gameObject.gapGeneratorTrait?.radiusTiles ??
-                    this.gameObject.primaryWeapon?.range;
-            if (a) {
-                a = this.rangeCircle = this.createRangeCircle(a) as any;
+            const radius = this.getRangeCircleRadius();
+            if (radius) {
+                const circle = this.rangeCircle = this.createRangeCircle(radius);
                 let e = (this.rangeCircleWrapper = new THREE.Object3D());
                 (e.matrixAutoUpdate = false),
                     (e.position.x = s.x / 2),
                     (e.position.z = s.y / 2),
                     e.updateMatrix(),
                     (e.visible = false),
-                    e.add(a as any),
+                    e.add(circle),
                     t.add(e);
             }
         }
@@ -1069,6 +1135,17 @@ export class Building {
             r.updateMatrix(),
             { turret: r, turretRot: s });
     }
+    getRangeCircleRadius(): number | undefined {
+        // Keep explicit Antares' RadialIndicatorRadius authoritative.
+        const authoredRadius = this.gameObject.rules.aresAntaresType?.radialIndicatorRadius;
+        return (typeof authoredRadius === "number" && Number.isFinite(authoredRadius)
+            ? authoredRadius
+            : undefined) ??
+            getNpatchSensorPlacementRadius(this.rules.npatchEdition, this.gameObject.rules) ??
+            this.gameObject.psychicDetectorTrait?.radiusTiles ??
+            this.gameObject.gapGeneratorTrait?.radiusTiles ??
+            this.gameObject.primaryWeapon?.range;
+    }
     createRangeCircle(e) {
         var t = e * g.Coords.getWorldTileSize();
         let i = this.gameObject.owner.color, r = s.OverlayUtils.createGroundCircle(t, i.asHex());
@@ -1122,6 +1199,17 @@ export class Building {
                 }
             });
     }
+    /** #169 B95: before an engineer claims a passive income structure,
+     * keep the primary pump animation at its authored resting frame even if
+     * its damaged art normally permits animation without power. Other active
+     * decoration keeps its own authored power/presentation rules. */
+    private shouldHoldNeutralDerrickPump():boolean {
+        const object=this.gameObject, rules=this.objectRules;
+        return this.rules?.npatchEdition==="extended-169" &&
+            object?.owner?.isNeutral===true && !!object.oilDerrickTrait &&
+            rules?.capturable===true && rules.needsEngineer===true &&
+            rules.produceCashAmount>0 && rules.produceCashDelay>0;
+    }
     setPowered(r) {
         if (((this.powered = r),
             this.currentAnimType === A.AnimationType.IDLE &&
@@ -1142,8 +1230,8 @@ export class Building {
                 let i = this.animations.get(e);
                 i &&
                     (!r &&
-                        this.animArtProps.getByType(A.AnimationType.ACTIVE)[t]
-                            .pauseWhenUnpowered
+                        (this.animArtProps.getByType(A.AnimationType.ACTIVE)[t]
+                            .pauseWhenUnpowered || (t === 0 && this.shouldHoldNeutralDerrickPump()))
                         ? i.pause()
                         : i.unpause());
             });
@@ -1346,7 +1434,9 @@ export class Building {
     }
     dispose() {
         this.plugins.forEach((e) => e.dispose()),
-            this.pipOverlay?.dispose(),
+        this.alphaRenderable?.dispose(),
+        this.pipOverlay?.dispose(),
+
             this.placeholderObj?.dispose(),
             this.mainObj?.dispose(),
             this.rubbleObj?.dispose(),

@@ -29,7 +29,7 @@ export class LanLockstepTurnManager {
         private readonly matchSession: LanMatchSession,
         private readonly actionLogger?: { debug(message: string): void },
         private readonly lockstepLogger?: { debug?(message: string): void; warn?(message: string): void },
-        private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void }
+        private readonly replayRecorder?: { recordActions?(tick: number, actions: any[]): void; recordPreTurn?(tick: number): void }
     ) { }
 
     init(): void {
@@ -72,6 +72,8 @@ export class LanLockstepTurnManager {
             }
 
             this.updateLagState(false, tick);
+            // Capture only a committed turn, before its first action mutates the world.
+            this.replayRecorder?.recordPreTurn?.(tick);
             const processedActions = this.processResolvedTurn(tick, resolvedTurn);
             if (processedActions.length) {
                 this.replayRecorder?.recordActions?.(tick, processedActions);

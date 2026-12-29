@@ -1,8 +1,18 @@
+import { readPhobosNoSecondaryWeaponFallback } from "@/extensions/phobos/OrdinarySecondaryFallback";
+import { readPhobosAggregateBuildLimitGroup, readPhobosBuildLimitGroupFactor, type PhobosAggregateBuildLimitGroup } from "@/extensions/phobos/BuildLimitGroup";
+import { readGrinderEligibility, type GrinderEligibility } from "@/extensions/phobos/GrinderEligibility";
+import { readGroundDockRepair, type GroundDockRepair } from "@/extensions/phobos/GroundDockRepair";
+import {readOrganicProtectionEffect,type OrganicProtectionEffect} from "@/extensions/phobos/OrganicProtectionRules";
+import { parseAresSecretLabProductionRules, type AresSecretLabProductionRules } from "@/extensions/ares/AresSecretLabProduction";
+import { parseAresSpotlightRules, type AresSpotlightRules } from "@/extensions/ares/AresSpotlightRules";
+import { parseAresTypeEditingRules, type AresTypeEditingRules } from "@/extensions/ares/AresAntaresTypeRules";
+import { readMindControlRangeLimit } from "@/extensions/phobos/MindControlRange";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { parseAresOperatorRequirement } from "@/extensions/ares/AresOperator";
 import { SideType } from "@/game/SideType";
 import { SpeedType } from "@/game/type/SpeedType";
 import { PipColor } from "@/game/type/PipColor";
-import { LocomotorType } from "@/game/type/LocomotorType";
+import { LocomotorType, resolveLocomotorType } from "@/game/type/LocomotorType";
 import { MovementZone, movementZoneAliases } from "@/game/type/MovementZone";
 import { ArmorType } from "@/game/type/ArmorType";
 import { LandTargeting } from "@/game/type/LandTargeting";
@@ -24,6 +34,8 @@ import { parseAresAttachEffectDefinition } from "@/extensions/ares/AresAttachEff
 import type { AresAttachEffectDefinition } from "@/extensions/ares/AresAttachEffect";
 import { parseAresChronoshiftRules } from "@/extensions/ares/AresChronoshift";
 import type { AresChronoshiftRules } from "@/extensions/ares/AresChronoshift";
+import { hasAresCustomMissileFields, parseAresCustomMissileRules } from "@/extensions/ares/AresCustomMissiles";
+import type { AresCustomMissileRules } from "@/extensions/ares/AresCustomMissiles";
 import { resolveAresDamageParticleSelection } from "@/extensions/ares/AresDamageParticles";
 import type { AresDamageParticleSelection } from "@/extensions/ares/AresDamageParticles";
 import { getAresSuperWeaponProviderNames, hasAresSuperWeaponProvider } from "@/extensions/ares/AresSuperWeaponProviders";
@@ -33,12 +45,50 @@ import { parseAresBountyTechnoRules } from "@/extensions/ares/AresBounty";
 import type { AresBountyTechnoRules } from "@/extensions/ares/AresBounty";
 import { parseAresVeterancyRules } from "@/extensions/ares/AresVeterancy";
 import type { AresVeterancyRules } from "@/extensions/ares/AresVeterancy";
+import { parseAresChronoPrisonTechno } from "@/extensions/ares/AresChronoPrisons";
+import type { AresChronoPrisonTechnoRules } from "@/extensions/ares/AresChronoPrisons";
+import { createDefaultAresSpyEffectRules, parseAresSpyEffectRules } from "@/extensions/ares/AresSpyBehavior";
+import type { AresSpyEffectRules } from "@/extensions/ares/AresSpyBehavior";
+import { resolveAresParticleSystems } from "@/extensions/ares/AresParticleSystems";
+import type { AresParticleSystemRules } from "@/extensions/ares/AresParticleSystems";
+import {
+    parsePrismForwardingRules,
+    type PrismForwardingRules,
+} from "@/extensions/ares/AresPrismForwarding";
+import {
+    parseAresBuildingExtensions,
+    parseAresDesolatorRadDependant,
+    type AresAcademyRules,
+    type AresBuildingExtensions,
+    type AresDegradeRules,
+    type AresDockUnloadCell,
+} from "@/extensions/ares/AresBuildingExtensions";
+import {
+    hasAresTechnoUnitFields,
+    parseAresTechnoUnitRules,
+    type AresTechnoUnitRules,
+} from "@/extensions/ares/AresTechnoUnitRules";
+import {
+    parseAresSelfHealGrantRules,
+    type AresSelfHealGrantRules,
+} from "@/extensions/ares/AresSelfHeal";
+import {
+    parseAresDrainRules,
+    parseAresHarvesterExtensionRules,
+    parseAresPromotionTypeRules,
+    parseAresSurvivorRules,
+    type AresDrainRules,
+    type AresHarvesterExtensionRules,
+    type AresPromotionTypeRules,
+    type AresSurvivorRules,
+} from "@/extensions/ares/AresTechnoTypeExtensions";
 interface House {
     name: string;
 }
 function normalizeHouseName(name: string): string {
     return name.trim().toLocaleLowerCase("en-US");
 }
+import { readPowerPlantEnhancer } from "@/extensions/phobos/PowerPlantEnhancer";
 export enum BuildCat {
     Combat = 0,
     Tech = 1,
@@ -55,6 +105,8 @@ export enum FactoryType {
 }
 export class TechnoRules extends ObjectRules {
     static readonly MAX_SIGHT = 11;
+    /** The spotlight's configuration, and the cone it projects when it is enabled. */
+    declare aresSpotlight: AresSpotlightRules;
     declare owner: string[];
     /** Legacy numeric adapter retained for vanilla UI/AI ordering. */
     declare aiBasePlanningSide?: number;
@@ -66,13 +118,22 @@ export class TechnoRules extends ObjectRules {
     declare requiresStolenSovietTech: boolean;
     declare requiresStolenThirdTech: boolean;
     declare techLevel: number;
+    declare cameoPriority: number;
     declare cost: number;
+    /**
+     * The price the game treats this type as having.
+     *
+     * Antares' `FakeOf` names another type whose price stands in for this
+     * one, so a decoy does not reveal itself through the price-driven
+     * commands. Equal to `cost` unless the type authors the key.
+     */
+    declare effectiveCost: number;
     declare points: number;
     declare power: number;
     declare powered: boolean;
     declare poweredUnit: boolean;
     declare powersUnit?: string;
-    /** Ares Operator= accepts specific InfantryTypes or the _ANY_ sentinel. */
+    /** Ares Operator= accepts specific InfantryTypes/VehicleTypes, _ANY_, or none. */
     declare operator?: string[];
     declare operatorAny: boolean;
     /** Ares Killing Drivers: this vehicle/aircraft cannot lose its driver. */
@@ -103,6 +164,33 @@ export class TechnoRules extends ObjectRules {
     declare hijackerKillPilots: number;
     declare hijackerEnterSound?: string;
     declare hijackerLeaveSound?: string;
+    /** Ares promotion: per-type sound overriding [AudioVisual] UpgradeVeteranSound. */
+    declare promoteVeteranSound?: string;
+    /** Ares promotion: per-type sound overriding [AudioVisual] UpgradeEliteSound. */
+    declare promoteEliteSound?: string;
+    /** Ares promotion: flash frames overriding [AudioVisual] VeteranFlashTimer. */
+    declare promoteVeteranFlash?: number;
+    /** Ares promotion: flash frames overriding [AudioVisual] EliteFlashTimer. */
+    declare promoteEliteFlash?: number;
+    /** Ares promotion: EVA override, default EVA_UnitPromoted. */
+    declare evaVeteranPromoted?: string;
+    /** Ares promotion: EVA override, default EVA_UnitPromoted. */
+    declare evaElitePromoted?: string;
+    /**
+     * Antares `Promote.VeteranType`/`Promote.EliteType` and the matching
+     * experience grants. Undefined when the type authors none of them.
+     */
+    declare aresPromotionType?: AresPromotionTypeRules;
+    /**
+     * Antares `Insignia.%s`/`InsigniaFrame.%s` with the `Promotable` base
+     * key. Undefined when the type authors none of them.
+     */
+    /** Antares `Drain.Amount`: the power this type drains from its house. */
+    declare aresDrain?: AresDrainRules;
+    /** Antares `Harvester.KickDelay`/`Harvester.ScanCorrection`. */
+    declare aresHarvesterExtension?: AresHarvesterExtensionRules;
+    /** Antares `Survivor.*` keys of this TechnoType. */
+    declare aresSurvivor?: AresSurvivorRules;
     declare prerequisite: string[];
     /** Ares alternative prerequisite lists; list entries are ANDed. */
     declare prerequisiteLists: string[][];
@@ -115,21 +203,56 @@ export class TechnoRules extends ObjectRules {
     declare factoryOwnersHasAllPlans: boolean;
     /** BuildingType: captured plans remain available after the building is lost. */
     declare factoryOwnersPermanent: boolean;
+    /** Ares Secret Lab production provider. */
+    declare secretLab: boolean;
+    declare secretLabProduction: AresSecretLabProductionRules;
     /** Ares BuildingType: enables reverse-engineering in a Grinding facility. */
     declare reverseEngineersVictims: boolean;
     /** Ares InfantryType/VehicleType: permits this unit to be reversed. */
     declare canBeReversed: boolean;
+    /** Ares trigger events 87/88 keep this techno alive for victory checks. */
+    declare keepAlive: boolean;
     /** Ares reverse-engineering output override; undefined means the unit itself. */
     declare reversedAs?: string;
-    /** Ares custom spy effect that clears the target player's reverse plans. */
+    declare spyEffect: AresSpyEffectRules;
     declare spyEffectCustom: boolean;
+    declare spyEffectResetRadar: boolean;
+    declare spyEffectRevealRadar: boolean;
+    declare spyEffectPowerOutageDuration: number;
+    declare spyEffectStolenMoneyAmount: number;
+    declare spyEffectStolenMoneyPercentage: number;
+    declare spyEffectResetSuperweapons: boolean;
+    declare spyEffectStolenTechIndex: number;
+    declare spyEffectStolenTechIndexSet: boolean;
+    declare spyEffectUnitVeterancy: boolean;
+    declare spyEffectRevealProduction: boolean;
     declare spyEffectUndoReverseEngineer: boolean;
     declare soylent: number;
     declare crateGoodie: boolean;
     declare buildCat: BuildCat;
+    /** Stock building upgrade slots and authored attachment target/level. */
+    declare upgradeSlots: number;
+    declare powersUpBuilding: string;
+    declare powersUpToLevel: number;
+    /** FactoryPlant is a stock building flag; Ares alters its category cost bonuses per produced type. */
+    /** Optional Phobos per-provider restrictions; resolved IDs after all techno definitions load. */
+    declare phobosFactoryPlantTypes?: { allow: string[]; deny: string[] };
+    declare factoryPlantBonuses?: { Infantry: number; Units: number; Aircraft: number; Buildings: number; Defenses: number };
+    declare phobosShieldType?: string;
+    declare phobosMindControlRangeLimit:number;
+    /** Phobos finite multi-capture full-roster replacement opt-in. */
+    declare phobosMultiMindControlReleaseVictim:boolean;
     declare adjacent: number;
+    declare adjacentAllowed: string[];
+    declare adjacentDisallowed: string[];
+    declare noBuildAreaOnBuildup: boolean;
+    /** Phobos building factory contribution to MultipleFactory rate only. */
+    declare phobosExcludeFromMultipleFactoryBonus: boolean;
+    declare phobosPowerPlantEnhancer?: import("@/extensions/phobos/PowerPlantEnhancer").PowerPlantEnhancer;
     declare baseNormal: boolean;
     declare buildLimit: number;
+    declare phobosBuildLimitGroup?: PhobosAggregateBuildLimitGroup;
+    declare phobosBuildLimitGroupFactor?: number;
     declare airRangeBonus: number;
     declare guardRange: number;
     declare defaultToGuardArea: boolean;
@@ -143,6 +266,7 @@ export class TechnoRules extends ObjectRules {
     declare slavesNumber: number;
     declare slaved: boolean;
     declare unitRepair: boolean;
+    declare phobosGroundDockRepair?: GroundDockRepair;
     declare unitReload: boolean;
     declare unitSell: boolean;
     declare isBaseDefense: boolean;
@@ -158,11 +282,18 @@ export class TechnoRules extends ObjectRules {
     declare orePurifier: boolean;
     declare cloning: boolean;
     declare grinding: boolean;
+    declare phobosGrinderEligibility?: GrinderEligibility;
     declare nukeSilo: boolean;
+    /**
+     * The building is a Silo: it converts the house's stored tiberium into
+     * credits. Antares `Refinery.UseStorage=yes` fills that storage.
+     */
+    declare silos: boolean;
     declare repairable: boolean;
     declare clickRepairable: boolean;
     declare unsellable: boolean;
     declare returnable: boolean;
+    declare npatchReturnOnDefeat: boolean;
     declare gdiBarracks: boolean;
     declare nodBarracks: boolean;
     declare numberOfDocks: number;
@@ -202,8 +333,65 @@ export class TechnoRules extends ObjectRules {
     declare aresAttachEffect?: AresAttachEffectDefinition;
     /** Optional Ares Chronoshift eligibility data authored on this TechnoType. */
     declare aresChronoshift?: AresChronoshiftRules;
+    /** Ares per-Aircraft custom missile and missile-presentation settings. */
+    declare aresCustomMissile?: AresCustomMissileRules;
+    /** Generic Ares Chrono Prison eligibility and turret behavior. */
+    declare aresChronoPrison?: AresChronoPrisonTechnoRules;
     /** Optional Ares damage-particle precedence resolved from this TechnoType. */
     declare aresDamageParticles?: AresDamageParticleSelection;
+    /** Antares BuildingType extension rules; absent for non-building types. */
+    declare aresBuilding?: AresBuildingExtensions;
+    /** Antares BuildingType academy training rules. */
+    declare aresAcademy?: AresAcademyRules;
+    /** Antares BuildingType low-power degradation rules. */
+    declare aresDegrade?: AresDegradeRules;
+    /** Antares `PrerequisiteOverride` list replacing the normal prerequisites. */
+    declare prerequisiteOverride?: string[];
+    /**
+     * Antares 3.0p1 TechnoType extension rules (self-healing, cloak, fall
+     * rates, tiberium, carryall, cloning, crash/air, passive acquisition,
+     * reload/ammo, crush, berserk, assaulter level and the misc group).
+     * Absent when the section authors none of those keys, so ordinary retail
+     * types keep the vanilla path.
+     */
+    declare aresUnit?: AresTechnoUnitRules;
+    /**
+     * Antares per-TechnoType editing keys: cursor overrides, build-time
+     * overrides, type conversion, harvester tuning, deploy direction, decoys
+     * and radius overrides. Absent when the section authors none of them, so
+     * ordinary retail types keep the vanilla path.
+     */
+    declare aresAntaresType?: AresTypeEditingRules;
+    /** Antares `BuiltAt`: factory BuildingType IDs this type may be built at. */
+    declare builtAt: string[];
+    /** Antares `Cloneable`: whether a cloning facility may clone this type. */
+    declare cloneable: boolean;
+    /** Antares `ClonedAt`: cloning facility BuildingType IDs that clone this type. */
+    declare clonedAt: string[];
+    /** Antares `ClonedAs`: the type a clone becomes; undefined means itself. */
+    declare clonedAs?: string;
+    /** Antares `Saboteur`: this infantry sabotages the building it infiltrates. */
+    declare saboteur: boolean;
+    /**
+     * Antares `GlobalVeteranRatio`: the global veterancy ratio that
+     * overrides the `[General] VeteranRatio`. Undefined when the content
+     * does not author it.
+     */
+    declare aresGeneralVeteranRatio?: number;
+    /**
+     * Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: this building
+     * heals the units garrisoned in it. Absent when the building grants no
+     * self-heal.
+     */
+    declare aresSelfHealGrant?: AresSelfHealGrantRules;
+    /** Resolved vanilla DamageParticleSystems with their Ares definitions. */
+    declare damageParticleSystemDefinitions: AresParticleSystemRules[];
+    /** Smoke candidates after the retail/Ares BehavesLike filter. */
+    declare damageSmokeParticleSystemDefinitions: AresParticleSystemRules[];
+    /** Spark candidates after the retail/Ares BehavesLike filter. */
+    declare damageSparksParticleSystemDefinitions: AresParticleSystemRules[];
+    /** Effective DamageSparks flag, including the infantry/Cyborg default. */
+    declare damageSparksEnabled: boolean;
     declare turret: boolean;
     declare turretCount: number;
     declare turretAnim: string;
@@ -213,6 +401,7 @@ export class TechnoRules extends ObjectRules {
     declare turretAnimZAdjust: number;
     declare isChargeTurret: boolean;
     declare overpowerable: boolean;
+    declare prismForwarding: PrismForwardingRules;
     declare freeUnit: string;
     declare primary?: string;
     declare secondary?: string;
@@ -231,21 +420,40 @@ export class TechnoRules extends ObjectRules {
     declare eliteAbilities: Set<VeteranAbility>;
     declare selfHealing: boolean;
     declare wall: boolean;
+    declare laserFencePost: boolean;
+    declare laserFence: boolean;
     /** Ares Firestorm.Wall; separate from ordinary wall terrain/connection rules. */
     declare firestormWall: boolean;
+    /** Ares BuildingType lightning-storm attraction flag. */
+    declare lightningRod: boolean;
+    /** Damage multiplier applied only to the rod itself for weather-storm hits. */
+    declare lightningRodModifier: number;
     declare gate: boolean;
     declare armor: ArmorType;
     declare strength: number;
     declare immune: boolean;
     declare immuneToRadiation: boolean;
     declare immuneToPsionics: boolean;
+    /** Require a valid explicitly false immunity value for #169 temporary building mind control. */
+    declare npatchMindControlBuilding: boolean;
     /** Antares Firestorm contact immunity for FootClass objects. */
     declare ignoresFirestorm: boolean;
     /** Ares EMP immunity and target-specific duration modifier. */
     declare immuneToEMP: boolean;
     declare empModifier: number;
+    declare ironCurtainModifier: number;
+    /**
+     * Antares `ForceShield.Modifier`: scales how long a Force Shield protects
+     * this unit. Defaults to 1.
+     */
+    declare forceShieldModifier: number;
     /** Ares EMP.Threshold; destruction handling is integrated separately. */
     declare empThreshold: number;
+    /**
+     * Antares `EMP.Sparkles`: the animation played over a unit while it is
+     * under the effects of an EMP.
+     */
+    declare empSparkles?: string;
     /** Ares BuildingType flag for the default EMPulse launch-site path. */
     declare empulseCannon: boolean;
     declare typeImmune: boolean;
@@ -259,6 +467,8 @@ export class TechnoRules extends ObjectRules {
     declare crashable: boolean;
     declare landable: boolean;
     declare airportBound: boolean;
+    declare carryall: boolean;
+    declare nonVehicle: boolean;
     declare balloonHover: boolean;
     declare hoverAttack: boolean;
     declare omniFire: boolean;
@@ -267,6 +477,14 @@ export class TechnoRules extends ObjectRules {
     declare locomotor: LocomotorType;
     /** Authored CLSID, retained when the generic runtime does not support it. */
     declare locomotorClsId?: string;
+    /** Ares Tunnel locomotor dig-in presentation override. */
+    declare digIn?: string;
+    /** Ares Tunnel locomotor dig-out presentation override. */
+    declare digOut?: string;
+    /** Ares Tunnel locomotor dig-in sound override. */
+    declare digInSound?: string;
+    /** Ares Tunnel locomotor dig-out sound override. */
+    declare digOutSound?: string;
     declare speedType?: SpeedType;
     declare speed: number;
     declare movementZone: MovementZone;
@@ -276,9 +494,15 @@ export class TechnoRules extends ObjectRules {
     declare deployFireWeapon: number;
     declare undeployDelay: number;
     declare fraidycat: boolean;
+    declare isCow: boolean;
+    declare isDesolator: boolean;
+    /** Antares `IsDesolator.RadDependant`; defaults to the IsDesolator value. */
+    declare isDesolatorRadDependant: boolean;
     declare isHuman: boolean;
+    declare deathAnims: string[];
     declare organic: boolean;
     declare occupier: boolean;
+    declare assaulter: boolean;
     declare engineer: boolean;
     declare ivan: boolean;
     declare civilian: boolean;
@@ -307,11 +531,44 @@ export class TechnoRules extends ObjectRules {
     declare canDisguise: boolean;
     declare disguiseWhenStill: boolean;
     declare permaDisguise: boolean;
+    /** Phobos manual move-command opt-out; does not change locomotor speed. */
+    declare phobosNoManualMove: boolean;
+    /** Authored Phobos infantry-only creation-time disguise reference. */
+    declare phobosDefaultDisguise: string;
+    /** Phobos logical disguise-dependent movement speed. */
+    declare phobosUseDisguiseMovementSpeed: boolean;
+    /** Phobos ordinary weapon slot override for a logically disguised target. */
+    declare phobosForceWeaponDisguised?: 0 | 1;
+    /** Phobos selected ordinary primary armor fallback opt-out. */
+    declare phobosNoSecondaryWeaponFallback: boolean;
+    /** Keep all authored forced slot selectors on their existing paths. */
+    declare phobosHasForcedWeaponSelection: boolean;
+    /** Phobos ordinary TechnoType starting HP; distinct from maximum Strength. */
+    declare phobosInitialStrength?: number;
+    declare phobosIronCurtainEffect?: OrganicProtectionEffect;
+    declare phobosForceShieldEffect?: OrganicProtectionEffect;
+    declare phobosIronCurtainKillWarhead: string;
+    declare phobosForceShieldKillWarhead: string;
     declare detectDisguise: boolean;
     declare detectDisguiseRange: number;
     declare cloakable: boolean;
     declare sensors: boolean;
     declare sensorArray: boolean;
+    /**
+     * Antares `SensorArray.Warn`: whether the sensor array announces the
+     * units it detects.
+     */
+    declare sensorArrayWarn: boolean;
+    /**
+     * Antares `VoiceAirstrikeAttack`: the voice an aircraft plays when it
+     * calls in an air strike.
+     */
+    declare voiceAirstrikeAttack?: string;
+    /**
+     * Antares `VoiceAirstrikeAbort`: the voice an aircraft plays when the
+     * strike it called in is called off.
+     */
+    declare voiceAirstrikeAbort?: string;
     declare sensorsSight: number;
     declare burstDelay: (number | undefined)[];
     declare vhpScan: VhpScan;
@@ -319,8 +576,15 @@ export class TechnoRules extends ObjectRules {
     declare passengers: number;
     declare gunner: boolean;
     declare openTopped: boolean;
+    declare openToppedRangeBonus?: number;
+    declare openToppedDamageMultiplier?: number;
+    declare trainPassengers: boolean;
+    /** Explicit secondary weapon selection for firing as transport cargo. */
+    declare openTransportWeapon: number;
     declare ammo: number;
     declare initialAmmo: number;
+    /** Authored frame-based automatic reload, distinct from aircraft dock ReloadRate (minutes). */
+    declare groundAmmoReload?: { frames: number; emptyFrames: number; amount: number; emptyAmount: number };
     declare manualReload: boolean;
     declare storage: number;
     declare spawned: boolean;
@@ -343,6 +607,10 @@ export class TechnoRules extends ObjectRules {
     declare size: number;
     declare sizeLimit: number;
     declare sight: number;
+    /** Ares SW.Designators range; defaults to Sight. */
+    declare designatorRange: number;
+    /** Ares SW.Inhibitors range; defaults to Sight. */
+    declare inhibitorRange: number;
     declare spySat: boolean;
     declare gapGenerator: boolean;
     declare gapRadiusInCells: number;
@@ -350,6 +618,7 @@ export class TechnoRules extends ObjectRules {
     declare hasRadialIndicator: boolean;
     declare harvester: boolean;
     declare unloadingClass: string;
+    declare alternateOnWaterArt: boolean;
     declare dock: string[];
     declare radar: boolean;
     declare radarInvisible: boolean;
@@ -395,6 +664,8 @@ export class TechnoRules extends ObjectRules {
     declare voiceSelect?: string;
     declare voiceMove?: string;
     declare voiceAttack?: string;
+    declare voiceSecondaryWeaponAttack?: string;
+    declare voiceSecondaryEliteWeaponAttack?: string;
     declare voiceFeedback?: string;
     declare voiceSpecialAttack?: string;
     declare voiceEnter?: string;
@@ -405,6 +676,11 @@ export class TechnoRules extends ObjectRules {
     declare auxSound1?: string;
     declare auxSound2?: string;
     declare dieSound?: string;
+    /**
+     * Ares `EVA.Lost`: the voice this type plays when it is lost, instead
+     * of the retail "unit lost" line.
+     */
+    declare evaLost?: string;
     declare moveSound?: string;
     declare enterWaterSound?: string;
     declare leaveWaterSound?: string;
@@ -422,6 +698,7 @@ export class TechnoRules extends ObjectRules {
     private sideRegistry?: AresSideRegistry;
     parse(): void {
         super.parse();
+        this.aresSpotlight = parseAresSpotlightRules(this.ini);
         this.owner = this.ini.getArray("Owner");
         this.aresInsignia = parseAresInsigniaRules(
             this.ini,
@@ -454,16 +731,20 @@ export class TechnoRules extends ObjectRules {
         this.requiresStolenSovietTech = this.ini.getBool("RequiresStolenSovietTech");
         this.requiresStolenThirdTech = this.ini.getBool("RequiresStolenThirdTech");
         this.techLevel = this.ini.getNumber("TechLevel", -1);
+        this.cameoPriority = Math.trunc(this.ini.getNumber("CameoPriority", 0));
         this.cost = this.ini.getNumber("Cost");
+        // Antares FakeOf substitutes another type's price; until the rules
+        // registry resolves the cross-reference, the type keeps its own.
+        this.effectiveCost = this.cost;
         this.points = this.ini.getNumber("Points");
         this.power = this.ini.getNumber("Power");
         this.powered = this.ini.getBool("Powered");
         // Retail YR: [ROBO] PoweredUnit=yes, [GAROBO] PowersUnit=ROBO.
         this.poweredUnit = this.ini.getBool("PoweredUnit");
         this.powersUnit = this.ini.getString("PowersUnit") || undefined;
-        const operatorTypes = this.ini.getArray("Operator");
-        this.operatorAny = operatorTypes.some((value) => value.trim().toLocaleLowerCase("en-US") === "_any_");
-        this.operator = operatorTypes.filter((value) => value.trim() && value.trim().toLocaleLowerCase("en-US") !== "_any_");
+        const operatorRequirement = parseAresOperatorRequirement(this.ini.getArray("Operator"));
+        this.operatorAny = operatorRequirement.any;
+        this.operator = [...operatorRequirement.operators];
         this.protectedDriver = this.ini.getBool("ProtectedDriver");
         this.protectedDriverMinHealth = this.ini.has("ProtectedDriver.MinHealth")
             ? this.ini.getNumber("ProtectedDriver.MinHealth")
@@ -477,8 +758,26 @@ export class TechnoRules extends ObjectRules {
         this.hijackerKillPilots = this.ini.getNumber("VehicleThief.KillPilots", 0);
         this.hijackerEnterSound = this.ini.getString("VehicleThief.EnterSound") || undefined;
         this.hijackerLeaveSound = this.ini.getString("VehicleThief.LeaveSound") || undefined;
+        // Ares promotion presentation. Sounds/EVA fall back to the global
+        // [AudioVisual] defaults at consumption time; flash frames fall back
+        // to VeteranFlashTimer/EliteFlashTimer the same way.
+        this.promoteVeteranSound = this.ini.getString("Promote.VeteranSound") || undefined;
+        this.promoteEliteSound = this.ini.getString("Promote.EliteSound") || undefined;
+        this.promoteVeteranFlash = this.ini.has("Promote.VeteranFlash")
+            ? this.ini.getNumber("Promote.VeteranFlash")
+            : undefined;
+        this.promoteEliteFlash = this.ini.has("Promote.EliteFlash")
+            ? this.ini.getNumber("Promote.EliteFlash")
+            : undefined;
+        this.evaVeteranPromoted = this.ini.getString("EVA.VeteranPromoted") || undefined;
+        this.evaElitePromoted = this.ini.getString("EVA.ElitePromoted") || undefined;
+        this.aresPromotionType = parseAresPromotionTypeRules(this.ini);
+        this.aresDrain = parseAresDrainRules(this.ini);
+        this.aresHarvesterExtension = parseAresHarvesterExtensionRules(this.ini);
+        this.aresSurvivor = parseAresSurvivorRules(this.ini);
         this.aresBounty = parseAresBountyTechnoRules(this.ini);
         this.aresVeterancy = parseAresVeterancyRules(this.ini);
+        this.aresChronoPrison = parseAresChronoPrisonTechno(this.ini);
         const prerequisiteRules = parseAresPrerequisiteRules(this.ini);
         this.prerequisiteLists = prerequisiteRules.alternativeLists;
         this.prerequisite = this.prerequisiteLists[0] ?? [];
@@ -488,26 +787,70 @@ export class TechnoRules extends ObjectRules {
         this.factoryOwners = prerequisiteRules.factoryOwners;
         this.factoryOwnersForbidden = prerequisiteRules.factoryOwnersForbidden;
         this.factoryOwnersHasAllPlans = this.ini.getBool("FactoryOwners.HasAllPlans");
-        this.factoryOwnersPermanent = this.ini.getBool("FactoryOwners.Permanent");
+        this.factoryOwnersPermanent = this.ini.getBool("FactoryOwners.Permanent", this.ini.getBool("FactoryOwners.HaveAllPlans"));
+        this.secretLab = this.ini.getBool("SecretLab", false);
+        this.secretLabProduction = parseAresSecretLabProductionRules(this.ini);
         this.reverseEngineersVictims = this.type === ObjectType.Building &&
             this.ini.getBool("ReverseEngineersVictims");
         this.canBeReversed = [ObjectType.Infantry, ObjectType.Vehicle].includes(this.type)
             ? this.ini.getBool("CanBeReversed", true)
             : false;
+        // Ares 3.0 default is type/score-dependent. Both the short-game
+        // defeat check and events 87/88 consume this resolved value.
+        this.keepAlive = this.ini.getBool("KeepAlive",
+            this.type === ObjectType.Building && !this.insignificant && !this.dontScore);
         const reversedAs = this.ini.getString("ReversedAs").trim();
         this.reversedAs = reversedAs && reversedAs.toLocaleLowerCase("en-US") !== "none"
             ? reversedAs
             : undefined;
-        this.spyEffectCustom = this.type === ObjectType.Building &&
-            this.ini.getBool("SpyEffect.Custom");
-        this.spyEffectUndoReverseEngineer = this.type === ObjectType.Building &&
-            this.ini.getBool("SpyEffect.UndoReverseEngineer");
+        this.spyEffect = this.type === ObjectType.Building
+            ? parseAresSpyEffectRules(this.ini)
+            : createDefaultAresSpyEffectRules();
+        this.spyEffectCustom = this.spyEffect.custom;
+        this.spyEffectResetRadar = this.spyEffect.resetRadar;
+        this.spyEffectRevealRadar = this.spyEffect.revealRadar;
+        this.spyEffectPowerOutageDuration = this.spyEffect.powerOutageDuration;
+        this.spyEffectStolenMoneyAmount = this.spyEffect.stolenMoneyAmount;
+        this.spyEffectStolenMoneyPercentage = this.spyEffect.stolenMoneyPercentage;
+        this.spyEffectResetSuperweapons = this.spyEffect.resetSuperweapons;
+        this.spyEffectStolenTechIndex = this.spyEffect.stolenTechIndex;
+        this.spyEffectStolenTechIndexSet = this.spyEffect.stolenTechIndexSet;
+        this.spyEffectUnitVeterancy = this.spyEffect.unitVeterancy;
+        this.spyEffectRevealProduction = this.spyEffect.revealProduction;
+        this.spyEffectUndoReverseEngineer = this.spyEffect.undoReverseEngineer;
         this.soylent = this.ini.getNumber("Soylent");
         this.crateGoodie = this.ini.getBool("CrateGoodie");
         this.buildCat = this.ini.getEnum("BuildCat", BuildCat, BuildCat.Combat);
+        this.upgradeSlots = this.type === ObjectType.Building ? this.ini.getNumber("Upgrades", 0) : 0;
+        const parent = this.type === ObjectType.Building ? this.ini.getString("PowersUpBuilding").trim() : "";
+        this.powersUpBuilding = ["<none>","none"].includes(parent.toLowerCase()) ? "" : parent;
+        this.powersUpToLevel = this.ini.getNumber("PowersUpToLevel", -1);
+        this.factoryPlantBonuses = undefined;
+        this.phobosFactoryPlantTypes = undefined;
+        if (this.type === ObjectType.Building && this.ini.getBool("FactoryPlant")) {
+            const names=(key:string)=>[...new Set<string>(this.ini.getArray(key).map((name:string)=>name.trim().toUpperCase()).filter(Boolean))];
+            const allow=names("FactoryPlant.AllowTypes"),deny=names("FactoryPlant.DisallowTypes");
+            if(allow.length||deny.length)this.phobosFactoryPlantTypes={allow,deny};
+            const bonus = (key: string) => {
+                const value = this.ini.getNumber(key + "CostBonus", 1);
+                return Number.isFinite(value) ? Math.max(0, value) : 1;
+            };
+            this.factoryPlantBonuses = {
+                Infantry: bonus("Infantry"), Units: bonus("Units"), Aircraft: bonus("Aircraft"),
+                Buildings: bonus("Buildings"), Defenses: bonus("Defenses"),
+            };
+        }
         this.adjacent = this.ini.getNumber("Adjacent", 1);
+        // Phobos uses these names on the building being placed, not the source.
+        this.adjacentAllowed = this.ini.getArray("Adjacent.Allowed").map(name => name.trim().toLowerCase()).filter(Boolean);
+        this.adjacentDisallowed = this.ini.getArray("Adjacent.Disallowed").map(name => name.trim().toLowerCase()).filter(Boolean);
+        this.noBuildAreaOnBuildup = this.ini.getBool("NoBuildAreaOnBuildup");
+        this.phobosExcludeFromMultipleFactoryBonus = this.type === ObjectType.Building && this.ini.getBool("ExcludeFromMultipleFactoryBonus");
+        this.phobosPowerPlantEnhancer = this.type === ObjectType.Building ? readPowerPlantEnhancer(this.ini) : undefined;
         this.baseNormal = this.ini.getBool("BaseNormal", true);
         this.buildLimit = this.ini.getNumber("BuildLimit", Number.POSITIVE_INFINITY);
+        this.phobosBuildLimitGroup = this.type === ObjectType.Vehicle ? readPhobosAggregateBuildLimitGroup(this.ini) : undefined;
+        this.phobosBuildLimitGroupFactor = this.type === ObjectType.Vehicle ? readPhobosBuildLimitGroupFactor(this.ini) : undefined;
         this.airRangeBonus = this.ini.getNumber("AirRangeBonus");
         this.guardRange = this.ini.getNumber("GuardRange");
         this.defaultToGuardArea = this.ini.getBool("DefaultToGuardArea");
@@ -518,7 +861,7 @@ export class TechnoRules extends ObjectRules {
         this.refinery = this.ini.getBool("Refinery");
         this.unitRepair = this.ini.getBool("UnitRepair");
         this.unitReload = this.ini.getBool("UnitReload");
-        this.unitSell = this.ini.getBool("UnitSell");
+        this.unitSell = this.ini.getBool("UnitSell", this.unitRepair);
         this.isBaseDefense = this.ini.getBool("IsBaseDefense");
         this.superWeapon = this.parseWeaponName(this.ini.getString("SuperWeapon"));
         this.superWeapon2 = this.parseWeaponName(this.ini.getString("SuperWeapon2"));
@@ -533,7 +876,9 @@ export class TechnoRules extends ObjectRules {
         this.orePurifier = this.ini.getBool("OrePurifier");
         this.cloning = this.ini.getBool("Cloning");
         this.grinding = this.ini.getBool("Grinding");
+        this.phobosGrinderEligibility=this.type===ObjectType.Building&&this.grinding?readGrinderEligibility(this.ini):undefined;
         this.nukeSilo = this.ini.getBool("NukeSilo");
+        this.silos = this.ini.getBool("Silos");
         this.repairable = this.ini.getBool("Repairable", this.type === ObjectType.Building);
         this.clickRepairable = this.ini.getBool("ClickRepairable", this.type === ObjectType.Building);
         this.unsellable = this.ini.getBool("Unsellable", this.type !== ObjectType.Building && this.generalRules.unitsUnsellable);
@@ -551,6 +896,8 @@ export class TechnoRules extends ObjectRules {
         this.weaponsFactory = this.ini.getBool("WeaponsFactory");
         this.helipad = this.ini.getBool("Helipad");
         this.hospital = this.ini.getBool("Hospital");
+        this.phobosGroundDockRepair = this.type===ObjectType.Building&&this.unitRepair&&!this.unitReload&&!this.hospital
+            ? readGroundDockRepair(this.ini) : undefined;
         this.landTargeting = this.ini.getEnumNumeric("LandTargeting", LandTargeting, LandTargeting.LandOk);
         this.navalTargeting = this.ini.getEnumNumeric("NavalTargeting", NavalTargeting, NavalTargeting.UnderwaterNever);
         this.tooBigToFitUnderBridge = this.ini.getBool("TooBigToFitUnderBridge", this.type === ObjectType.Building);
@@ -575,6 +922,9 @@ export class TechnoRules extends ObjectRules {
         this.capturable = this.ini.getBool("Capturable");
         this.spyable = this.ini.getBool("Spyable");
         this.needsEngineer = this.ini.getBool("NeedsEngineer");
+        this.npatchReturnOnDefeat = this.type === ObjectType.Building &&
+            this.generalRules.npatchReturnTechOnDefeat === true && !this.ini.has("Returnable") &&
+            ((this.capturable && this.needsEngineer) || this.canBeOccupied);
         this.c4 = this.ini.getBool("C4");
         this.canC4 = this.ini.getBool("CanC4", true);
         this.eligibleForDelayKill = this.ini.getBool("EligibleForDelayKill");
@@ -588,13 +938,20 @@ export class TechnoRules extends ObjectRules {
         const hasAresTechnoFields = [...this.ini.entries.keys()].some((key: string) => {
             const normalized = key.trim().toLocaleLowerCase("en-US");
             return normalized === "poweredby" ||
+                normalized === "ifvmode" ||
                 normalized === "voiceifvrepair" ||
+                normalized === "parachute.anim" ||
+                normalized === "nomanualfire" ||
+                normalized === "noselfguardarea" ||
                 /^weaponturretindex\d+$/.test(normalized) ||
                 /^weaponuiname\d+$/.test(normalized);
         });
         this.ares = hasAresTechnoFields ? parseAresTechnoExtensions(this.ini) : undefined;
         const normalizedAresKeys = [...this.ini.entries.keys()].map((key: string) =>
             key.trim().toLocaleLowerCase("en-US"));
+        this.aresCustomMissile = this.type === ObjectType.Aircraft && hasAresCustomMissileFields(this.ini)
+            ? parseAresCustomMissileRules(this.ini)
+            : undefined;
         const findAresEntryKey = (key: string): string | undefined => {
             const expected = key.trim().toLocaleLowerCase("en-US");
             let matched: string | undefined;
@@ -639,6 +996,51 @@ export class TechnoRules extends ObjectRules {
         this.aresChronoshift = hasAresChronoshiftFields
             ? parseAresChronoshiftRules(this.ini)
             : undefined;
+        // Antares BuildingType extension keys. They are inert when the content
+        // does not author them, so a vanilla ruleset keeps the Antares
+        // defaults without gaining any behaviour.
+        if (this.type === ObjectType.Building) {
+            this.aresBuilding = parseAresBuildingExtensions(this.ini);
+            this.aresAcademy = this.aresBuilding.academy;
+            this.aresDegrade = this.aresBuilding.degrade;
+        }
+        // Antares `PrerequisiteOverride` replaces the normal prerequisite list
+        // of a type with an alternative one.
+        const prerequisiteOverrideEntry = findAresEntryKey("PrerequisiteOverride");
+        this.prerequisiteOverride = prerequisiteOverrideEntry === undefined
+            ? undefined
+            : this.ini.getArray(prerequisiteOverrideEntry);
+        // Antares 3.0p1 TechnoType extension keys. They are inert when the
+        // content does not author them, so a vanilla ruleset keeps the
+        // Antares defaults without gaining any behaviour.
+        this.aresUnit = hasAresTechnoUnitFields(this.ini)
+            ? parseAresTechnoUnitRules(this.ini)
+            : undefined;
+        // Antares `BuiltAt` lists the factories that may build this type.
+        const builtAtEntry = findAresEntryKey("BuiltAt");
+        this.builtAt = builtAtEntry === undefined ? [] : this.ini.getArray(builtAtEntry);
+        // Antares `Cloneable` defaults to yes; `ClonedAt` lists the cloning
+        // facilities that clone this type and `ClonedAs` overrides the type
+        // a clone becomes.
+        this.cloneable = this.aresUnit?.clone.cloneable ?? true;
+        this.clonedAt = this.aresUnit?.clone.clonedAt ?? [];
+        this.clonedAs = this.aresUnit?.clone.clonedAs;
+        // Antares `Saboteur` marks an infantry that sabotages the building
+        // it infiltrates.
+        this.saboteur = this.aresUnit?.other.saboteur ?? false;
+        // Ares `InfantryGainSelfHeal` / `UnitsGainSelfHeal`: a building
+        // that grants self-heal to the units garrisoned in it.
+        this.aresSelfHealGrant = this.type === ObjectType.Building
+            ? parseAresSelfHealGrantRules(this.ini)
+            : undefined;
+        // Antares `GlobalVeteranRatio` overrides the global veterancy ratio.
+        this.aresGeneralVeteranRatio = this.generalRules?.aresGeneral?.globalVeteranRatio;
+        // <AresTypeEditingInsertionPoint>
+        // Antares per-TechnoType editing keys: cursor overrides, build-time
+        // overrides, type conversion, harvester tuning, deploy direction,
+        // decoys and radius overrides. Inert when the type authors none of
+        // them, so a vanilla ruleset keeps exactly the behaviour it has.
+        this.aresAntaresType = parseAresTypeEditingRules(this.ini);
         this.turret = this.ini.getBool("Turret");
         this.turretCount = this.ini.getNumber("TurretCount", this.turret ? 1 : 0);
         this.turretAnim = this.ini.getString("TurretAnim");
@@ -653,6 +1055,18 @@ export class TechnoRules extends ObjectRules {
         this.secondary = this.parseWeaponName(this.ini.getString("Secondary"));
         this.elitePrimary = this.parseWeaponName(this.ini.getString("ElitePrimary"));
         this.eliteSecondary = this.parseWeaponName(this.ini.getString("EliteSecondary"));
+        this.prismForwarding = parsePrismForwardingRules(
+            this.ini,
+            this.type === ObjectType.Building ? this.name : undefined,
+            this.generalRules?.prism ?? {
+                type: "",
+                supportMax: 0,
+                supportModifier: 1,
+                supportHeight: 0,
+                supportDelay: 0,
+                supportDuration: 0,
+            },
+        );
         this.weaponCount = this.ini.getNumber("WeaponCount");
         // Gattling weapons (YTNK, YAGGUN): WeaponCount slots split into
         // WeaponStages pairs — odd slots anti-ground, even slots anti-air —
@@ -672,13 +1086,29 @@ export class TechnoRules extends ObjectRules {
         ]);
         this.selfHealing = this.ini.getBool("SelfHealing");
         this.wall = this.ini.getBool("Wall");
+        this.laserFencePost = this.ini.getBool("LaserFencePost");
+        this.laserFence = this.ini.getBool("LaserFence");
         this.firestormWall = this.ini.getBool("Firestorm.Wall");
+        this.lightningRod = this.type === ObjectType.Building && this.ini.getBool("LightningRod");
+        this.lightningRodModifier = this.ini.getFixed("LightningRod.Modifier", 1);
         this.gate = this.ini.getBool("Gate");
         this.armor = this.armorRegistry.resolve(this.ini.getString("Armor"), ArmorType.None);
+        this.phobosMindControlRangeLimit=readMindControlRangeLimit(this.ini.getString("MindControlRangeLimit"));
+        this.phobosMultiMindControlReleaseVictim=this.ini.getBool("MultiMindControl.ReleaseVictim");
+        this.phobosShieldType = this.ini.getString("ShieldType").trim().toLowerCase() || undefined;
         this.strength = Math.floor(this.ini.getNumber("Strength"));
+        const initialStrengthRaw=this.ini.getString("InitialStrength").trim();
+        const initialStrength=Number(initialStrengthRaw);
+        // Nullable signed native integer. Missing and malformed values retain
+        // normal creation health; clamp against the actual maximum at creation.
+        this.phobosInitialStrength=/^[+-]?\d+$/.test(initialStrengthRaw) &&
+            Number.isInteger(initialStrength) && initialStrength>=-2147483648 && initialStrength<=2147483647
+            ? initialStrength : undefined;
         this.immune = this.ini.getBool("Immune");
         this.immuneToRadiation = this.ini.getBool("ImmuneToRadiation");
         this.immuneToPsionics = this.ini.getBool("ImmuneToPsionics");
+        this.npatchMindControlBuilding = this.type === ObjectType.Building &&
+            !this.ini.getBool("ImmuneToPsionics", true);
         this.ignoresFirestorm = this.ini.getBool("IgnoresFirestorm");
         this.typeImmune = this.ini.getBool("TypeImmune");
         this.warpable = this.ini.getBool("Warpable", true);
@@ -692,6 +1122,8 @@ export class TechnoRules extends ObjectRules {
         const landable = this.ini.getBool("Landable");
         this.landable = landable;
         this.airportBound = this.ini.getBool("AirportBound");
+        this.carryall = this.type === ObjectType.Aircraft && this.ini.getBool("Carryall");
+        this.nonVehicle = this.ini.getBool("NonVehicle");
         this.balloonHover = this.ini.getBool("BalloonHover");
         this.hoverAttack = this.ini.getBool("HoverAttack");
         this.omniFire = this.ini.getBool("OmniFire");
@@ -701,7 +1133,7 @@ export class TechnoRules extends ObjectRules {
         let defaultLocomotor = this.type === ObjectType.Building ? LocomotorType.Statue : LocomotorType.Chrono;
         if (locomotorString) {
             this.locomotorClsId = locomotorString;
-            const locomotorType = (LocomotorType as any).locomotorTypesByClsId?.get(locomotorString);
+            const locomotorType = resolveLocomotorType(locomotorString);
             if (locomotorType) {
                 this.locomotor = locomotorType;
             }
@@ -731,10 +1163,16 @@ export class TechnoRules extends ObjectRules {
         const speedMultiplier = [
             LocomotorType.Ship,
             LocomotorType.Vehicle,
-            LocomotorType.Chrono
+            LocomotorType.Chrono,
+            LocomotorType.Tunnel,
+            LocomotorType.Mech,
         ].includes(this.locomotor) ? 65 : 100;
         this.speed = ObjectRules.iniSpeedToLeptonsPerTick(this.ini.getNumber("Speed"), speedMultiplier);
         this.movementZone = this.ini.getEnum("MovementZone", MovementZone, MovementZone.Normal, false, movementZoneAliases);
+        this.digIn = this.ini.getString("DigIn") || undefined;
+        this.digOut = this.ini.getString("DigOut") || undefined;
+        this.digInSound = this.ini.getString("DigInSound") || undefined;
+        this.digOutSound = this.ini.getString("DigOutSound") || undefined;
         this.fearless = this.ini.getBool("Fearless");
         // YR introduced IsSimpleDeployer (Siege Chopper) alongside RA2's
         // Deployer key; both mark a unit that toggles deployed state.
@@ -743,9 +1181,25 @@ export class TechnoRules extends ObjectRules {
         this.deployFireWeapon = this.ini.getNumber("DeployFireWeapon", WeaponType.Secondary);
         this.undeployDelay = this.ini.getNumber("UndeployDelay");
         this.fraidycat = this.ini.getBool("Fraidycat", false);
+        const infantryId = this.name.toLocaleLowerCase("en-US");
+        this.isCow = this.type === ObjectType.Infantry &&
+            this.ini.getBool("IsCow", infantryId === "cow");
+        this.isDesolator = this.type === ObjectType.Infantry &&
+            this.ini.getBool("IsDesolator", infantryId === "deso");
+        // Antares `IsDesolator.RadDependant` decides whether a Desolator's
+        // radiation field depends on the tile it stands on. It defaults to the
+        // type's own IsDesolator value, exactly like Antares does.
+        this.isDesolatorRadDependant = this.type === ObjectType.Infantry &&
+            parseAresDesolatorRadDependant(this.ini, this.isDesolator);
         this.isHuman = !this.ini.getBool("NotHuman");
+        this.deathAnims = this.ini.getArray("DeathAnims");
         this.organic = this.type === ObjectType.Infantry || this.ini.getBool("Organic");
+        this.phobosIronCurtainEffect=readOrganicProtectionEffect(this.ini.getString("IronCurtain.Effect"));
+        this.phobosForceShieldEffect=readOrganicProtectionEffect(this.ini.getString("ForceShield.Effect"));
+        this.phobosIronCurtainKillWarhead=this.ini.getString("IronCurtain.KillWarhead").trim();
+        this.phobosForceShieldKillWarhead=this.ini.getString("ForceShield.KillWarhead").trim();
         this.occupier = this.ini.getBool("Occupier");
+        this.assaulter = this.type === ObjectType.Infantry && this.ini.getBool("Assaulter");
         this.engineer = this.ini.getBool("Engineer");
         this.ivan = this.ini.getBool("Ivan");
         this.civilian = this.ini.getBool("Civilian");
@@ -774,11 +1228,24 @@ export class TechnoRules extends ObjectRules {
         this.canDisguise = this.ini.getBool("CanDisguise");
         this.disguiseWhenStill = this.ini.getBool("DisguiseWhenStill");
         this.permaDisguise = this.ini.getBool("PermaDisguise");
+        this.phobosNoManualMove = this.ini.getBool("NoManualMove");
+        this.phobosDefaultDisguise = this.type === ObjectType.Infantry ? this.ini.getString("DefaultDisguise").trim() : "";
+        this.phobosUseDisguiseMovementSpeed = this.ini.getBool("UseDisguiseMovementSpeed");
+        const forceDisguisedRaw=this.ini.getString("ForceWeapon.Disguised").trim();
+        const forceDisguised=/^[+-]?\d+$/.test(forceDisguisedRaw)?Number(forceDisguisedRaw):NaN;
+        this.phobosForceWeaponDisguised=forceDisguised===0||forceDisguised===1?forceDisguised:undefined;
+        this.phobosNoSecondaryWeaponFallback=readPhobosNoSecondaryWeaponFallback(this.ini.getString("NoSecondaryWeaponFallback"));
+        this.phobosHasForcedWeaponSelection=this.phobosNoSecondaryWeaponFallback &&
+            [...this.ini.entries.keys()].some((key:string)=>key.toLowerCase().startsWith("forceweapon."));
         this.detectDisguise = this.ini.getBool("DetectDisguise");
         this.detectDisguiseRange = this.ini.getNumber("DetectDisguiseRange");
         this.cloakable = this.ini.getBool("Cloakable");
         this.sensors = this.ini.getBool("Sensors");
         this.sensorArray = this.ini.getBool("SensorArray");
+        // The announcement is on unless the content turns it off.
+        this.sensorArrayWarn = this.ini.getBool("SensorArray.Warn", true);
+        this.voiceAirstrikeAttack = this.ini.getString("VoiceAirstrikeAttack");
+        this.voiceAirstrikeAbort = this.ini.getString("VoiceAirstrikeAbort");
         this.sensorsSight = this.ini.getNumber("SensorsSight");
         this.burstDelay = this.parseBurstDelay();
         this.vhpScan = this.ini.getEnum("VHPScan", VhpScan, VhpScan.None, true);
@@ -786,9 +1253,31 @@ export class TechnoRules extends ObjectRules {
         this.passengers = this.ini.getNumber("Passengers");
         this.gunner = this.ini.getBool("Gunner");
         this.openTopped = this.ini.getBool("OpenTopped");
+        const transportRange = this.ini.getNumber("OpenTopped.RangeBonus", NaN);
+        this.openToppedRangeBonus = Number.isInteger(transportRange) ? transportRange : undefined;
+        const transportDamage = this.ini.getNumber("OpenTopped.DamageMultiplier", NaN);
+        this.openToppedDamageMultiplier = Number.isFinite(transportDamage) ? transportDamage : undefined;
+        this.trainPassengers = this.type === ObjectType.Vehicle && this.openTopped && this.ini.getBool("TrainPassengers", false);
+        this.openTransportWeapon = this.ini.getNumber("OpenTransportWeapon", 0);
         this.ammo = this.ini.getNumber("Ammo", -1);
         this.initialAmmo = this.ini.getNumber("InitialAmmo", -1);
         this.manualReload = this.ini.getBool("ManualReload", this.type === ObjectType.Aircraft);
+        // Fixed Ares ground self-reload is distinct from manual/aircraft pad service.
+        // Hospitals and Armories consume a finite stock; they must not replenish here.
+        const reload = Math.trunc(this.ini.getNumber("Reload", 0));
+        const emptyReload = Math.trunc(this.ini.getNumber("EmptyReload", -1));
+        if (this.ammo > 0 && !this.manualReload && this.type !== ObjectType.Aircraft &&
+            !(this.type === ObjectType.Building && (this.hospital || this.ini.getBool("Armory"))) &&
+            (reload > 0 || emptyReload > 0)) {
+            const amounts = this.aresUnit?.reload;
+            const amount = Math.trunc(amounts?.reloadAmount ?? 1);
+            this.groundAmmoReload = {
+                frames: reload,
+                emptyFrames: emptyReload === -1 ? reload : emptyReload,
+                amount,
+                emptyAmount: Math.trunc(amounts?.emptyReloadAmount ?? amount),
+            };
+        }
         this.storage = this.ini.getNumber("Storage");
         this.spawned = this.ini.getBool("Spawned");
         this.spawns = this.ini.getString("Spawns");
@@ -809,6 +1298,8 @@ export class TechnoRules extends ObjectRules {
         this.size = this.ini.getNumber("Size", 1);
         this.sizeLimit = this.ini.getNumber("SizeLimit");
         this.sight = Math.min(TechnoRules.MAX_SIGHT, this.needsEngineer ? 6 : this.ini.getNumber("Sight", 1));
+        this.designatorRange = Math.min(TechnoRules.MAX_SIGHT, Math.max(0, this.ini.getNumber("DesignatorRange", this.sight)));
+        this.inhibitorRange = Math.min(TechnoRules.MAX_SIGHT, Math.max(0, this.ini.getNumber("InhibitorRange", this.sight)));
         this.spySat = this.ini.getBool("SpySat");
         this.gapGenerator = this.ini.getBool("GapGenerator");
         this.gapRadiusInCells = this.ini.getNumber("GapRadiusInCells");
@@ -816,6 +1307,7 @@ export class TechnoRules extends ObjectRules {
         this.hasRadialIndicator = this.ini.getBool("HasRadialIndicator");
         this.harvester = this.ini.getBool("Harvester");
         this.unloadingClass = this.ini.getString("UnloadingClass");
+        this.alternateOnWaterArt = this.type === ObjectType.Vehicle && this.ini.getBool("AlternateOnWaterArt");
         this.dock = this.ini.getArray("Dock");
         this.radar = this.ini.getBool("Radar");
         this.radarInvisible = this.ini.getBool("RadarInvisible");
@@ -825,7 +1317,10 @@ export class TechnoRules extends ObjectRules {
             ? this.ini.getBool("ImmuneToEMP")
             : defaultImmuneToEMP;
         this.empModifier = this.ini.getFixed("EMP.Modifier", 1);
+        this.ironCurtainModifier = this.ini.getFixed("IronCurtain.Modifier", 1);
+        this.forceShieldModifier = this.ini.getFixed("ForceShield.Modifier", 1);
         this.empThreshold = parseAresEmpThreshold(this.ini.getString("EMP.Threshold"));
+        this.empSparkles = this.ini.getString("EMP.Sparkles");
         this.empulseCannon = this.ini.getBool("EMPulseCannon");
         this.selectable = !(this.type === ObjectType.Aircraft && !landable) && this.ini.getBool("Selectable", true);
         this.isSelectableCombatant = this.ini.getBool("IsSelectableCombatant");
@@ -849,19 +1344,27 @@ export class TechnoRules extends ObjectRules {
         this.pitchSpeed = this.ini.getNumber("PitchSpeed", 0.25);
         this.pitchAngle = this.pitchSpeed >= 1 ? 0 : 20;
         this.damageParticleSystems = this.ini.getArray("DamageParticleSystems");
+        this.damageParticleSystemDefinitions = resolveAresParticleSystems(
+            this.damageParticleSystems,
+            this.generalRules?.aresParticleSystemRules,
+        );
+        const resolvedDamageParticleSelection = resolveAresDamageParticleSelection({
+            isInfantry: this.type === ObjectType.Infantry,
+            cyborg: this.ini.getBool("Cyborg"),
+            damageParticleSystems: this.damageParticleSystemDefinitions,
+            damageSmokeParticleSystems: getAresArray("DamageSmokeParticleSystems"),
+            damageSparksParticleSystems: getAresArray("DamageSparksParticleSystems"),
+            damageSparks: getAresBool("DamageSparks"),
+        });
+        this.damageSmokeParticleSystemDefinitions = resolvedDamageParticleSelection.damageSmokeParticleSystems;
+        this.damageSparksParticleSystemDefinitions = resolvedDamageParticleSelection.damageSparksParticleSystems;
+        this.damageSparksEnabled = resolvedDamageParticleSelection.damageSparksEnabled;
         const hasAresDamageParticleFields = normalizedAresKeys.some((key: string) =>
             key === "damagesparks" ||
             key === "damagesmokeparticlesystems" ||
             key === "damagesparksparticlesystems");
         this.aresDamageParticles = hasAresDamageParticleFields
-            ? resolveAresDamageParticleSelection({
-                isInfantry: this.type === ObjectType.Infantry,
-                cyborg: this.ini.getBool("Cyborg"),
-                damageParticleSystems: this.damageParticleSystems,
-                damageSmokeParticleSystems: getAresArray("DamageSmokeParticleSystems"),
-                damageSparksParticleSystems: getAresArray("DamageSparksParticleSystems"),
-                damageSparks: getAresBool("DamageSparks"),
-            })
+            ? resolvedDamageParticleSelection
             : undefined;
         const damageSmokeOffsetArray = this.ini.getNumberArray("DamageSmokeOffset", undefined, [0, 0, 0]);
         this.damageSmokeOffset = new Vector3(damageSmokeOffsetArray[0], damageSmokeOffsetArray[2] / Math.SQRT2, damageSmokeOffsetArray[1]);
@@ -888,6 +1391,8 @@ export class TechnoRules extends ObjectRules {
         this.voiceSelect = this.ini.getString("VoiceSelect") || undefined;
         this.voiceMove = this.ini.getString("VoiceMove") || undefined;
         this.voiceAttack = this.ini.getString("VoiceAttack") || undefined;
+        this.voiceSecondaryWeaponAttack = this.ini.getString("VoiceSecondaryWeaponAttack") || undefined;
+        this.voiceSecondaryEliteWeaponAttack = this.ini.getString("VoiceSecondaryEliteWeaponAttack") || undefined;
         this.voiceFeedback = this.ini.getString("VoiceFeedback") || undefined;
         this.voiceSpecialAttack = this.ini.getString("VoiceSpecialAttack") || undefined;
         this.voiceEnter = this.ini.getString("VoiceEnter") || undefined;
@@ -898,6 +1403,7 @@ export class TechnoRules extends ObjectRules {
         this.auxSound1 = this.ini.getString("AuxSound1") || undefined;
         this.auxSound2 = this.ini.getString("AuxSound2") || undefined;
         this.dieSound = this.ini.getString("DieSound") || undefined;
+        this.evaLost = this.ini.getString("EVA.Lost") || undefined;
         this.moveSound = this.ini.getString("MoveSound") || undefined;
         this.enterWaterSound = this.ini.getString("EnterWaterSound") || undefined;
         this.leaveWaterSound = this.ini.getString("LeaveWaterSound") || undefined;
@@ -948,7 +1454,7 @@ export class TechnoRules extends ObjectRules {
             gapGenerator: this.gapGenerator,
             sensors: this.sensors,
             sensorArray: this.sensorArray,
-            laserFencePost: this.ini.getBool("LaserFencePost"),
+            laserFencePost: this.laserFencePost,
             cyborg: this.ini.getBool("Cyborg"),
             organic: this.organic,
         });

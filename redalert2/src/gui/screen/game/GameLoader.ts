@@ -1,3 +1,5 @@
+import { resolveNpatchWaterBodyArt } from "@/extensions/npatch/WaterArt";
+import { IniFile } from '@/data/IniFile';
 import { DataStream } from '@/data/DataStream';
 import { Palette } from '@/data/Palette';
 import { PcxFile } from '@/data/PcxFile';
@@ -5,7 +7,7 @@ import { OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { ResourceType, theaterSpecificResources } from '@/engine/resourceConfigs';
 import { Engine } from '@/engine/Engine';
 import { TheaterType } from '@/engine/TheaterType';
-import { ObjectArt } from '@/game/art/ObjectArt';
+import { ObjectArt, usesVoxelPresentation } from '@/game/art/ObjectArt';
 import { sleep } from '@/util/time';
 import { SideType, isYuriCountry } from '@/game/SideType';
 import { Coords } from '@/game/Coords';
@@ -28,16 +30,30 @@ import { GameOptRandomGen } from '@/game/gameopts/GameOptRandomGen';
 import { DebugRenderable } from '@/engine/renderable/DebugRenderable';
 import { MixinRules } from '@/game/ini/MixinRules';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
-import { resolveSideMixSelection, resolveSidePresentation, type SideDescriptor, type SidePresentation } from '@/extensions/ares/AresSides';
+import { resolveLoadingTheme, resolveSideMixSelection, resolveSidePresentation, type SideDescriptor, type SidePresentation } from '@/extensions/ares/AresSides';
 import { createAresPcxCameoAssetManifest, isAresPcxCameoSize, normalizeAresPcxCameos, type AresPcxCameoAssetManifest, type AresPcxCameoDefinition } from '@/extensions/ares/AresPcxCameos';
 import { TextureUtils } from '@/engine/gfx/TextureUtils';
 import { Rules } from '@/game/rules/Rules';
+import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
+import { resolveCampaignLoadingBriefing } from '@/campaign/CampaignLoadingBriefing';
+import { CampaignCatalogService } from '@/campaign/CampaignService';
+// Bound speculative catalog-wide work; on-demand SHP builders already
+// provide the same rendering path used when mobile skips this warm-up.
+export const MAX_EAGER_MATCH_ART_TYPES = 1024;
+export function shouldWarmMatchTextures(isMobile: boolean, buildingTypes: number, animationTypes: number): boolean {
+    return !isMobile && buildingTypes + animationTypes <= MAX_EAGER_MATCH_ART_TYPES;
+}
 export class GameLoader {
     constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         await Engine.prepareMatchContent();
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
-        loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
+        const missionBriefing = resolveCampaignLoadingBriefing(gameOptions, mapFile, isSinglePlayer,
+            scenario => new CampaignCatalogService(Engine.vfs, Engine.getActiveProfile()).getLoadingMission(scenario));
+        if (missionBriefing !== undefined)
+            loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName, missionBriefing);
+        else
+            loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
         try {
             this.workerHostApi?.warmUpPool?.();
             return await this.doLoad(gameId, timestamp, gameOptions, mapFile, playerName, isSinglePlayer, loadingScreenApi, cancellationToken);
@@ -93,7 +109,7 @@ export class GameLoader {
         let useYuriArt = false;
         let localPlayer: any;
         if (playerName) {
-            localPlayer = game.getPlayerByName(playerName);
+            localPlayer = game.resolveLocalPlayerForSession(playerName);
             if (!localPlayer.isObserver) {
                 const yuri = isYuriCountry(localPlayer.country);
                 sideDescriptor = game.rules.sideRegistry?.resolve(localPlayer.country.sideId ?? localPlayer.country.name);
@@ -101,6 +117,10 @@ export class GameLoader {
                     ? game.rules.sideRegistry.toLegacySide(sideDescriptor.id)
                     : localPlayer.country.side === SideType.GDI ? SideType.GDI : SideType.Nod;
                 sidePresentation = resolveSidePresentation(sideDescriptor, hudSide, yuri);
+                sidePresentation = {
+                    ...sidePresentation,
+                    loadingTheme: resolveLoadingTheme(sideDescriptor, localPlayer.country),
+                };
                 useYuriArt = sidePresentation.useYuriFileNames;
                 console.info('[GameLoader] Local presentation', {
                     country: localPlayer.country?.name,
@@ -155,12 +175,17 @@ export class GameLoader {
         }
         loadingScreenApi.onLoadProgress(60);
         await sleep(1);
-        if (!isMobile) {
+        const buildingTypes = game.rules.buildingRules.size;
+        const animationTypes = game.rules.animationNames.size;
+        if (shouldWarmMatchTextures(isMobile, buildingTypes, animationTypes)) {
             const images = Engine.getImages();
             const imageFinder = new ImageFinder(images as any, theater);
             console.time('Load textures');
             await this.prepareTextures(game.rules, game.art, mapFile, imageFinder, cancellationToken, (percent) => loadingScreenApi.onLoadProgress(60 + (percent / 100) * 10));
             console.timeEnd('Load textures');
+        }
+        else if (!isMobile) {
+            console.info("[GameLoader] Deferring texture warm-up for large match art catalog", { buildingTypes, animationTypes });
         }
         loadingScreenApi.onLoadProgress(70);
         await sleep(1);
@@ -177,7 +202,32 @@ export class GameLoader {
         cancellationToken?.throwIfCancelled();
         loadingScreenApi.onLoadProgress(95);
         await sleep(1);
-        return { game, theater, hudSide, sideDescriptor, sidePresentation, useYuriArt, cameoFilenames };
+        const campaignSession = getCampaignSession(gameOptions);
+        const campaign = isCampaignGameOpts(gameOptions) || Boolean(mapFile.isCampaign)
+            ? {
+                session: campaignSession,
+                theme: String(mapFile.theme ?? "").trim(),
+                nextScenario: String(mapFile.nextScenario ?? "").trim() || campaignSession?.nextScenario || "",
+                altNextScenario: String(mapFile.altNextScenario ?? "").trim() || campaignSession?.altNextScenario || "",
+                endOfGame: Boolean(mapFile.endOfGame || campaignSession?.endOfGame),
+                skipScore: Boolean(mapFile.skipScore || campaignSession?.skipScore),
+                oneTimeOnly: Boolean(mapFile.oneTimeOnly || campaignSession?.oneTimeOnly),
+                ignoreGlobalAITriggers: Boolean(mapFile.ignoreGlobalAITriggers || campaignSession?.ignoreGlobalAITriggers),
+                fixedAlliance: Boolean(mapFile.specialFlags?.fixedAlliance || campaignSession?.fixedAlliance),
+                globalVariables: campaignSession?.globalVariables,
+            }
+            : undefined;
+        return {
+            game,
+            theater,
+            hudSide,
+            sideDescriptor,
+            sidePresentation,
+            useYuriArt,
+            cameoFilenames,
+            campaign,
+            campaignState: campaign,
+        };
     }
     private collectCameoFileNames(game: any): AresPcxCameoAssetManifest {
         const filenames: string[] = [];
@@ -226,6 +276,11 @@ export class GameLoader {
         );
     }
     private async prepareSounds(cancellationToken?: any, onProgress?: (percent: number) => void): Promise<void> {
+        // No decoder pool means there is no work to schedule. In particular,
+        // don't open and retain every listed WAV before noticing this.
+        if (!this.workerHostApi?.concurrency) {
+            return;
+        }
         const soundFiles = new Set<any>();
         for (const soundSpec of this.sound.soundSpecs.getAll()) {
             for (const soundName of soundSpec.sounds) {
@@ -238,9 +293,6 @@ export class GameLoader {
         let processed = 0;
         const total = soundFiles.size;
         if (total > 0) {
-            if (!this.workerHostApi || !this.workerHostApi.concurrency) {
-                return;
-            }
             const sortedFiles = [...soundFiles].sort((a, b) => a.getRawData().length - b.getRawData().length);
             const concurrency = this.workerHostApi.concurrency;
             try {
@@ -295,19 +347,26 @@ export class GameLoader {
         game: any;
         theater: any;
     }> {
-        const rulesIni = Engine.getIni(this.gameModes.getById(gameOptions.gameMode).rulesOverride);
-        const mixinRulesInis = MixinRules.getTypes(gameOptions)
+        // Campaigns use the profile rules plus scenario overrides, never a multiplayer playlist.
+        const campaign = isCampaignGameOpts(gameOptions) || Boolean(mapFile.isCampaign);
+        const rulesIni = campaign ? new IniFile() : Engine.getIni(this.gameModes.getById(gameOptions.gameMode).rulesOverride);
+        const mixinRulesInis = (campaign ? [] : MixinRules.getTypes(gameOptions))
             .map(type => Engine.mixinRulesFileNames.get(type))
             .filter(isNotNullOrUndefined)
             .map(fileName => Engine.getIni(fileName));
         const theater = await Engine.loadTheater(mapFile.theaterType);
         ObjectArt.inSnowTheater = mapFile.theaterType === TheaterType.Snow;
+        ObjectArt.alternateTheaterSuffix = theater.settings.newTheaterChar;
         const activeEngine = Engine.getActiveEngine();
         const theaterSettings = Engine.getTheaterSettings(activeEngine, mapFile.theaterType);
         const theaterIni = Engine.getTheaterIni(activeEngine, mapFile.theaterType);
         const tileSets = new TileSets(theaterIni);
         tileSets.loadTileData(Engine.getTileData(), theaterSettings.extension);
-        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger);
+        // A mounted installation can contain a stale spawn.ini from another
+        // native launch. Ordinary solo, campaign, LAN and replay loads must
+        // use only this match's caller-provided options. Explicit recorded
+        // CnCNet metadata remains intact; the read-only inspector is separate.
+        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition(), filename => Engine.vfs.fileExists(filename));
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {
@@ -478,11 +537,13 @@ export class GameLoader {
         const vxlFiles = new Map<string, any>();
         for (const obj of objectsToLoad) {
             const artObj = art.getObject(obj.name, obj.type);
-            if (artObj.isVoxel || (obj.type === ObjectType.Building && obj.turretAnimIsVoxel)) {
+            if (usesVoxelPresentation(artObj) || (obj.type === ObjectType.Building && obj.turretAnimIsVoxel)) {
                 const imageName = artObj.imageName.toLowerCase();
                 const filesToAdd: string[] = [];
                 if (obj.type !== ObjectType.Building) {
                     filesToAdd.push(`${imageName}.vxl`);
+                    const waterArt = resolveNpatchWaterBodyArt(rules, art, obj, artObj);
+                    if (waterArt) filesToAdd.push(`${waterArt.imageName.toLowerCase()}.vxl`);
                     if (obj.spawns && obj.noSpawnAlt) {
                         filesToAdd.push(`${imageName}wo.vxl`);
                     }
@@ -572,12 +633,22 @@ export class GameLoader {
             festiveResource = ResourceType.XmasMix;
         }
         if (festiveResource !== undefined) {
+            // The festive mixes are retail game files: they live in the game
+            // installation, not among the engine's own resources. The
+            // installation is read through the file system layer, so the
+            // mix is opened from there and added to the virtual file system.
             const fileName = this.appResourceLoader.getResourceFileName(festiveResource);
             if (!Engine.vfs.hasArchive(fileName)) {
-                const resources = await this.appResourceLoader.loadResources([festiveResource], cancellationToken);
-                const resourceData = resources.pop(festiveResource);
-                const mixFile = new MixFile(new DataStream(resourceData));
-                Engine.vfs.addArchive(mixFile, fileName);
+                const file = await Engine.vfs.openFileWithRfs(fileName);
+                if (file) {
+                    const mixFile = new MixFile(new DataStream(file.getBytes()));
+                    Engine.vfs.addArchive(mixFile, fileName);
+                }
+                else {
+                    // A content that does not ship the festive mix simply
+                    // has none, which is not a fault.
+                    console.log(`The installation has no ${fileName}; the festive content is skipped.`);
+                }
             }
         }
     }

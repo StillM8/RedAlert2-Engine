@@ -13,6 +13,7 @@ import { AresDriverTrait } from "@/extensions/ares/AresKillingDrivers";
 import { CaptureOrder } from "@/game/order/CaptureOrder";
 import { HijackVehicleTask } from "@/game/gameobject/task/HijackVehicleTask";
 import { NotifyDestroy } from "@/game/gameobject/trait/interface/NotifyDestroy";
+import { EnterObjectEvent } from "@/game/event/EnterObjectEvent";
 
 function player(name: string, neutral = false): any {
     return {
@@ -133,6 +134,8 @@ describe("Ares Vehicle Thief", () => {
         const target = vehicle(civilian, { operatorAny: true });
         target.aresDriverTrait.markDriverKilled();
         const game = gameFor(target);
+        const emitted: any[] = [];
+        game.events = { dispatch: (event: any) => emitted.push(event) };
 
         expect(getAresVehicleHijackAction(infantry, target, game)).toBe("drive");
         expect(applyAresVehicleHijack(infantry, target, game)).toBe(true);
@@ -140,6 +143,10 @@ describe("Ares Vehicle Thief", () => {
         expect(target.aresDriverTrait.isDriverKilled()).toBe(false);
         expect(target.transportTrait.units).toEqual([infantry]);
         expect(infantry.isDestroyed).toBe(false);
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]).toBeInstanceOf(EnterObjectEvent);
+        expect(emitted[0].target).toBe(target);
+        expect(emitted[0].source).toBe(infantry);
     });
 
     test("CanBeDriven opt-outs reject TechnoType and country-level neutral targets", () => {
@@ -186,6 +193,22 @@ describe("Ares Vehicle Thief", () => {
         recoverTrait[NotifyDestroy.onDestroy](recoverTarget, gameFor(recoverTarget, recovered));
         expect(recovered).toEqual([recoverer]);
         expect(recoverer.healthTrait.health).toBe(40);
+    });
+
+    test("serializes and restores the absorbed hijacker identity", () => {
+        const owner = player("Thief");
+        const hijacker = driver(owner, { vehicleThief: true, hijackerOneTime: true, hijackerKillPilots: 2, hijackerLeaveSound: "Leave" });
+        hijacker.id = 42;
+        const target = vehicle(player("Enemy"));
+        const trait = new AresVehicleHijackerTrait();
+        trait.remember(hijacker, hijacker.rules);
+        const snapshot = trait.captureState();
+        const restored = new AresVehicleHijackerTrait();
+        restored.restoreState(snapshot, { resolveObjectById: id => id === 42 ? hijacker : undefined });
+        expect(restored.captureState()).toEqual(snapshot);
+        expect(restored.getHijacker()).toBe(hijacker);
+        expect(() => restored.restoreState(snapshot, { resolveObjectById: () => undefined })).toThrow();
+        void target;
     });
 
     test("KillPilots applies Antares survivor-count semantics", () => {

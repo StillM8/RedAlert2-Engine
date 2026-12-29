@@ -2,9 +2,11 @@ import { IniFile } from "@/data/IniFile";
 import { RouteHelper } from "@/RouteHelper";
 import { Mod } from "@/gui/screen/mainMenu/modSel/Mod";
 import { ModMeta } from "@/gui/screen/mainMenu/modSel/ModMeta";
-import { INSTALLED_CONTENT_METADATA_FILE, type InstalledContentMetadata } from "@/content/ContentIdentity";
+import { INSTALLED_CONTENT_METADATA_FILE, isContentImportTransactionName, type InstalledContentMetadata } from "@/content/ContentIdentity";
 import { persistContentSelection, parseContentSelectionId } from "@/content/ContentRegistry";
-interface Directory {
+import { scanModDirectory, unavailableModScan, type ModCompatibilityScan, type ModScanDirectory } from "./ModCompatibilityInventory";
+export type { ModCompatibilityScan } from "./ModCompatibilityInventory";
+interface Directory extends ModScanDirectory {
     getEntries(): AsyncIterable<string>;
     containsEntry(name: string): Promise<boolean>;
     getDirectory(name: string, create: boolean): Promise<Directory>;
@@ -21,6 +23,7 @@ interface AppResourceLoader {
 interface Location {
     href: string;
 }
+
 export class ModManager {
     public static readonly remoteListFileName = "mods.ini";
     public static readonly modMetaFileName = "modcd.ini";
@@ -85,6 +88,7 @@ export class ModManager {
         const mods: ModMeta[] = [];
         if (this.modDir) {
             for await (const modId of this.modDir.getEntries()) {
+                if (isContentImportTransactionName(modId)) continue;
                 const modMeta = await this.loadModMeta(modId);
                 mods.push(modMeta);
             }
@@ -125,19 +129,9 @@ export class ModManager {
                     if (typeof generated.version === "string" && generated.version.trim()) {
                         modMeta.version = generated.version.trim();
                     }
-                    if (generated.baseProfile === "ra2" || generated.baseProfile === "yr") {
-                        modMeta.baseProfile = generated.baseProfile;
-                    }
-                    if (typeof generated.runtimeProfile === "string") {
-                        modMeta.runtimeProfile = generated.runtimeProfile as ModMeta["runtimeProfile"];
-                    }
-                    if (Array.isArray(generated.extensions)) {
-                        modMeta.extensions = generated.extensions.filter((extension): extension is string => typeof extension === "string");
-                    }
-                    // Generated metadata is created by our importer and does
-                    // not mean the mod is vanilla; it only makes an otherwise
-                    // manifest-less installation visible in the library.
-                    modMeta.supported = true;
+                    // Only ContentRegistry validates completion metadata and
+                    // assigns the runtime/base/support status. Here we read
+                    // display identity, never trust a stale runtime cast.
                 }
                 catch (error) {
                     console.warn(`Couldn't parse generated content metadata in mod folder "${modId}"`, error);
@@ -154,6 +148,19 @@ export class ModManager {
             await this.modDir!.deleteDirectory(modId, true);
         }
     }
+
+    /** Inspect the installed package without mounting archives or running binaries. */
+    async scanModCompatibility(modId: string, signal?: AbortSignal): Promise<ModCompatibilityScan> {
+        if (signal?.aborted || !ModManager.modIdRegex.test(modId)) return unavailableModScan();
+        try {
+            const modDirectory = await this.modDir?.getDirectory(modId, false);
+            return modDirectory ? await scanModDirectory(modDirectory, signal) : unavailableModScan();
+        }
+        catch {
+            return unavailableModScan();
+        }
+    }
+
     loadMod(modId?: string): void {
         this.loadContent(modId ? `mod:${modId}` : undefined);
     }

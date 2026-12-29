@@ -1,5 +1,6 @@
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwnerChange";
+import { fnv32aStrings } from "@/util/math";
 import { GameSpeed } from "@/game/GameSpeed";
 interface GameObject {
     healthTrait: {
@@ -12,6 +13,9 @@ interface GameObject {
     isBuilding(): boolean;
     owner: {
         credits: number;
+        isAi?: boolean;
+        isNeutral?: boolean;
+        isObserver?: boolean;
     };
     purchaseValue: number;
 }
@@ -59,7 +63,14 @@ export class AutoRepairTrait implements NotifyTick, NotifyOwnerChange {
                 }
                 else {
                     healAmount = 0;
-                    this.setDisabled(true);
+                    // Ares: only human-owned structures can retain the
+                    // wrench when funds run out, and only with explicit no.
+                    // Retry on the existing repair clock, do not accrue free
+                    // healing or charge anyone until funds are available.
+                    const pause = gameObject.isBuilding() &&
+                        !gameObject.owner.isAi && !gameObject.owner.isNeutral && !gameObject.owner.isObserver &&
+                        repairRules.repairStopOnInsufficientFunds === false;
+                    if (!pause) this.setDisabled(true);
                 }
             }
             else {
@@ -80,6 +91,31 @@ export class AutoRepairTrait implements NotifyTick, NotifyOwnerChange {
         else {
             this.cooldownTicks--;
         }
+    }
+    readonly deterministicStateKey = "AutoRepairTrait";
+    captureState(): { version: 1; disabled: boolean; cooldownTicks: number; healLeftover: number } {
+        return {version:1,disabled:this.disabled,cooldownTicks:this.cooldownTicks,healLeftover:this.healLeftover};
+    }
+    validateState(state:unknown): ReturnType<AutoRepairTrait["captureState"]> {
+        const value=state as ReturnType<AutoRepairTrait["captureState"]>;
+        // The existing repair-rate clock is fractional when a minute value
+        // is not an integral tick count. Preserve that exact remainder.
+        if(value?.version!==1 || typeof value.disabled!=="boolean" ||
+            !Number.isFinite(value.cooldownTicks) || value.cooldownTicks < -1 ||
+            !Number.isFinite(value.healLeftover) || value.healLeftover<0 || value.healLeftover>=1) {
+            throw new Error("Invalid auto repair state");
+        }
+        return value;
+    }
+    restoreState(state:unknown):void {
+        const value=this.validateState(state);
+        this.disabled=value.disabled;
+        this.cooldownTicks=value.cooldownTicks;
+        this.healLeftover=value.healLeftover;
+    }
+    getHash():number {
+        if(this.disabled && this.cooldownTicks===0 && this.healLeftover===0)return 0;
+        return fnv32aStrings([this.deterministicStateKey,this.disabled?1:0,this.cooldownTicks,this.healLeftover]);
     }
     [NotifyOwnerChange.onChange](): void {
         this.setDisabled(true);

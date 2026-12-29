@@ -3,5 +3,6 @@ export enum GameModeType {
     ManBattle = 1,
     FreeForAll = 2,
     Unholy = 3,
-    Cooperative = 4
+    Cooperative = 4,
+    Campaign = 5
 }

@@ -1,0 +1,11 @@
+# NPatch Extended #169: direct repair on a factory ramp (B35)
+
+The [maintainer’s build 169 manual, section 3, item 35](https://ppmforums.com/topic-29537/npatch-extended-finally-released/) describes two damaged objects on one cell: a Repair IFV should heal the parked vehicle, not its underlying building.
+
+The test starts a seeded authored skirmish with a 150/300 HP factory and a 50/100 HP ground vehicle. It pays for the repair host (160 credits) and engineer (100), produces them, boards normally, then moves the wounded vehicle from open ground to the passable edge of the 3×2 factory. The map's occupation index contains both distinct objects on the chosen cell. An ordinary player repair order fires two actual zero-spread impacts, for 25 HP each. The tests observe both health changes, rather than inferring repair from the cursor or weapon name.
+
+At Batch 34, the same zero-spread impact enumerated the multi-cell building even when another object was targeted. Both ordinary and forced repair, and the strict continuation case, raised the factory to 175 then 200. With the fix, only the vehicle reaches 75 then 100; the factory stays at 150. The profile-specific guard suppresses negative body/shield damage on an overlapping building at a direct grounded vehicle impact by the passenger-equipped repair host. It does not remove buildings from processing independently authored effects. No new tick, roll, action, or serialization field is introduced.
+
+Controls preserve off-ramp behavior, ordinary non-Gunner repair, the unprofiled simulation, and explicitly authored positive CellSpread healing. A strict extension-state rebind into a second same-seed parked world compares the outcomes and all 90 subsequent per-tick hashes. This is a stable reconstructed-match checkpoint, not an independent native save. Scope: direct instantaneous repair, a parked ground vehicle on a factory's passable footprint, and this exact edition. Other original structures, delayed impacts or mid-flight mode changes, shield-specific or mixed-effect combinations, actual native art, gameplay with owned content, other NPatch editions and live crossplay remain unqualified.
+
+Bun: `bun test src/test/game/NpatchRepairBib.test.ts src/test/game/NpatchOrganicRepair.test.ts`. Browser: `bun scripts/qualify-npatch-repair-bib.ts` (set `RA2_CHROMIUM` if required).

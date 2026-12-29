@@ -1,4 +1,8 @@
+import { npatchSpecialWeight } from "@/extensions/npatch/AiSpecialTargetValue";
 import { PowerLevel } from "@/game/player/trait/PowerTrait";
+import { getAresPreferredTargetingCell } from "@/extensions/ares/AresSuperWeaponTargetingCell";
+import { setAresPlannedTarget } from "@/extensions/ares/AresSuperWeaponPlannedTarget";
+import { readAresAbductionHoldState } from "@/extensions/ares/AresChronoPrisonHold";
 import { MapApi } from "@/game/api/MapApi";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { GameSpeed } from "@/game/GameSpeed";
@@ -84,6 +88,21 @@ export class GameApi {
             .getNonNeutralPlayers()
             .map((player: any) => player.name);
     }
+    /**
+     * Grant a house auxiliary power.
+     *
+     * Antares team script action 65 adds its argument to the house's
+     * auxiliary power when the team is launched, and the house keeps it
+     * until the power is recalculated.
+     */
+    grantAresAuxiliaryPower(playerName: string, amount: number): number {
+        const player = this.game.getPlayerByName(playerName);
+        if (!player || !Number.isFinite(amount)) {
+            return 0;
+        }
+        player.powerTrait?.applyAresAuxiliaryPower?.(Math.trunc(amount));
+        return player.powerTrait?.power ?? 0;
+    }
     getPlayerData(playerName: string): PlayerData {
         const player = this.game.getPlayerByName(playerName);
         if (!player)
@@ -91,18 +110,28 @@ export class GameApi {
         return {
             name: player.name,
             country: player.country,
-            startLocation: this.mapApi.getStartingLocations()[player.startLocation ?? 0],
+            startLocation: this.mapApi.getStartingLocation?.(player.startLocation ?? 0) ??
+                this.mapApi.getStartingLocations()[player.startLocation ?? 0],
             isObserver: player.isObserver,
             isAi: player.isAi,
             isCombatant: player.isCombatant(),
             credits: player.credits,
+            aiTriggersEnabled: player.aiTriggersEnabled ?? true,
             power: {
                 total: player.powerTrait?.power ?? 0,
                 drain: player.powerTrait?.drain ?? 0,
                 isLowPower: player.powerTrait?.level === PowerLevel.Low,
             },
             radarDisabled: !!player.radarTrait?.isDisabled(),
+            // Ares Firestorm handler state; absent for a vanilla ruleset.
+            aresFirestormActive: player.aresFirestormActive === true,
         };
+    }
+    shouldIgnoreGlobalAITriggers(): boolean {
+        return Boolean(
+            this.game.ignoreGlobalAITriggers ||
+            this.game.map?.ignoreGlobalAITriggers,
+        );
     }
     getAllTerrainObjects(): any[] {
         return this.game
@@ -260,6 +289,29 @@ export class GameApi {
                 garrisonUnitsMax: unit.isBuilding() ? unit.garrisonTrait?.maxOccupants : undefined,
                 passengerSlotCount: unit.isVehicle() ? unit.transportTrait?.getOccupiedCapacity() : undefined,
                 passengerSlotMax: unit.isVehicle() ? unit.transportTrait?.getMaxCapacity() : undefined,
+                // The Ares Chrono Prison hold, in passenger-size units. The AI
+                // needs the room left in an abducting transport's hold to tell
+                // a capture from a kill.
+                ...(() => {
+                    if (!unit.isVehicle() || !unit.transportTrait) {
+                        return {};
+                    }
+                    const hold = readAresAbductionHoldState({
+                        transportTrait: unit.transportTrait as any,
+                        rules: unit.rules,
+                    });
+                    if (hold.capacity <= 0) {
+                        return {};
+                    }
+                    return {
+                        abductionHold: {
+                            capacity: hold.capacity,
+                            occupied: hold.occupied,
+                            available: hold.available,
+                            sizeLimit: hold.sizeLimit,
+                        },
+                    };
+                })(),
                 isIdle: !unit.unitOrderTrait.hasTasks(),
                 canMove: unit.isUnit() ? !unit.moveTrait.isDisabled() : undefined,
                 velocity: unit.isUnit() ? unit.moveTrait.velocity.clone() : undefined,
@@ -271,6 +323,41 @@ export class GameApi {
                 isCloaked: unit.cloakableTrait?.isCloaked?.() ?? false,
                 mindControlledBy: unit.mindControllableTrait?.getController()?.id,
                 tntTimer: unit.tntChargeTrait?.getTicksLeft(),
+                // Ares Ivan bomb state: only present when the object actually
+                // carries a TntChargeTrait, so a vanilla ruleset never sees
+                // the field and the AI's bomb handling stays inert.
+                tntCharge: unit.tntChargeTrait
+                    ? {
+                        hasCharge: unit.tntChargeTrait.hasCharge(),
+                        ticksLeft: unit.tntChargeTrait.getTicksLeft(),
+                        deathBomb: unit.tntChargeTrait.isDeathBomb(),
+                        canBeDisarmed: unit.tntChargeTrait.canBeDisarmed(),
+                        warhead: unit.tntChargeTrait.getBombWarhead?.(),
+                    }
+                    : undefined,
+                // Ares PoweredBy state: only present when the TechnoType
+                // authors a `PoweredBy` list.
+                aresPoweredBy: unit.rules?.ares?.poweredBy?.providers?.length
+                    ? {
+                        powered: unit.aresPoweredByTrait?.isPowered?.() === true,
+                        offline: unit.aresPoweredByTrait?.isOffline?.() === true,
+                        providers: [...(unit.rules.ares.poweredBy.providers ?? [])],
+                    }
+                    : undefined,
+                // Ares AttachEffect state: only present when the TechnoType
+                // authors AttachEffect fields.
+                aresAttachEffect: unit.rules?.aresAttachEffect
+                    ? (() => {
+                        const trait = unit.aresAttachEffectTrait;
+                        const aggregate = trait?.getAggregateMultipliers?.();
+                        return {
+                            weakened: trait?.isWeakened?.() === true,
+                            armorMultiplier: aggregate?.armor ?? 1,
+                            firepowerMultiplier: aggregate?.firepower ?? 1,
+                            rofMultiplier: aggregate?.rof ?? 1,
+                        };
+                    })()
+                    : undefined,
             };
         }
     }
@@ -290,8 +377,64 @@ export class GameApi {
         })))
             .flat();
     }
+    /**
+     * Ares preferred AI targeting cell established by map trigger actions
+     * 135/140. Consumed by the built-in bot for the documented
+     * Offensive_Cell_Set/Defensive_Cell_Set constraints and preference
+     * overrides; undefined while no preferred cell is known.
+     */
+    getAresSuperWeaponTargetingCell(
+        playerName: string,
+        kind: "offensive" | "defensive",
+    ): { x: number; y: number } | undefined {
+        const player = this.game.getPlayerByName(playerName);
+        return player ? getAresPreferredTargetingCell(player, kind) : undefined;
+    }
+    /**
+     * Record the cell the built-in AI has picked for its next superweapon
+     * strike, so the presentation layer can show it on the map.
+     *
+     * The stored preference and the planned cell are usually the same and
+     * sometimes not; the plan is what the weapon will land on, so it is the
+     * one the player needs to see.
+     */
+    setAresSuperWeaponPlannedTarget(
+        playerName: string,
+        kind: "offensive" | "defensive",
+        cell: { x: number; y: number } | undefined,
+    ): void {
+        const player = this.game.getPlayerByName(playerName);
+        if (!player) return;
+        setAresPlannedTarget(player, cell ? { kind, cell } : undefined);
+    }
+    /** Whether any combatant currently has a running effect of this SW type. */
+    isSuperWeaponEffectActive(type: any): boolean {
+        return this.game
+            .getCombatants()
+            .some((player: any) => player.superWeaponsTrait?.hasActiveEffect?.(type) === true);
+    }
+    getNpatchSpecialBuildingWeight(building: string, difficulty: string): number | undefined {
+        return npatchSpecialWeight(this.game.rules.npatchSpecialWeights?.get(building), difficulty);
+    }
     getGeneralRules(): any {
         return this.game.rules.general;
+    }
+    /**
+     * Raise a unit to a rank without granting it experience.
+     *
+     * The retail AI creates the members of a team authored with
+     * `TeamType.VeteranLevel=1` at veteran rank, so the bot needs a way to
+     * set the rank directly. The rank is clamped to the unit's own cap, and
+     * a unit that cannot be promoted is left alone.
+     */
+    promoteUnitToRank(objectId: any, level: number): boolean {
+        const object = this.game.getObjectById?.(objectId);
+        const trait = object?.veteranTrait;
+        if (!object || !trait || typeof trait.promoteToRank !== "function") {
+            return false;
+        }
+        trait.promoteToRank(level);
+        return true;
     }
     getRulesIni(): string {
         return this.game.rules.getIni();

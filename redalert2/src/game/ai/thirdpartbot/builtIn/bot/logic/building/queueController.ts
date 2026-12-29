@@ -1,3 +1,5 @@
+import { isNpatchPlanRequestFilled } from "@/extensions/npatch/BasePlanningCount";
+import { aresBuildCountReached } from "@/extensions/ares/AresAiBuildCounts";
 import {
     ActionsApi,
     GameApi,
@@ -18,6 +20,7 @@ import { ArtilleryUnit } from "./artilleryUnit";
 import { SupabotContext } from "../common/context";
 import { UnitRequest } from "../mission/missionController";
 import { EffectiveBotConfig } from "../../../botProfiles";
+import { canAiRepair } from "../common/aresAiRules";
 
 export const QUEUES = [
     QueueType.Structures,
@@ -91,6 +94,7 @@ export class QueueController {
     private lastRepairCheckAt = 0;
     private placementFailures: Map<string, number> = new Map();
     private config?: EffectiveBotConfig;
+    private authoredBuildingCounts: ReadonlyMap<string, number> = new Map();
     private lastCensusAt = -CENSUS_INTERVAL_TICKS;
     private counterMultipliers: { aa: number; antiArmor: number; antiInfantry: number; ownAir: number } = {
         aa: 1,
@@ -108,8 +112,9 @@ export class QueueController {
 
     constructor() {}
 
-    public setConfig(config: EffectiveBotConfig): void {
+    public setConfig(config: EffectiveBotConfig, counts: ReadonlyMap<string, number> = new Map()): void {
         this.config = config;
+        this.authoredBuildingCounts = counts;
     }
 
     /**
@@ -230,9 +235,12 @@ export class QueueController {
         this.updateBackgroundProduction(context, threatCache, logger);
 
         // Repair with retail economics: $100 floor (conyard exempt) and a
-        // per-difficulty cadence.
+        // per-difficulty cadence. Antares' AICanRepair gates the AI's
+        // building repair; without the flag the AI leaves its buildings
+        // damaged, which is the behaviour vanilla ships.
         const repairInterval = REPAIR_CHECK_INTERVAL_BY_DIFFICULTY[this.config?.difficultyId ?? "normal"] ?? 30;
-        if (playerData.credits > 0 && game.getCurrentTick() > this.lastRepairCheckAt + repairInterval) {
+        const aiCanRepair = canAiRepair(game);
+        if (aiCanRepair && playerData.credits > 0 && game.getCurrentTick() > this.lastRepairCheckAt + repairInterval) {
             game.getVisibleUnits(playerData.name, "self", (r) => r.repairable).forEach((unitId) => {
                 const unit = game.getUnitData(unitId);
                 if (!unit || !unit.hitPoints || !unit.maxHitPoints || unit.hasWrenchRepair) {
@@ -375,7 +383,9 @@ export class QueueController {
         const queueData = productionApi.getQueueData(queueType);
         if (queueData.status == QueueStatus.Idle) {
             // Start building the decided item.
-            if (decision !== undefined) {
+            if (decision !== undefined && (!isBuildingQueue(queueType) ||
+                (!aresBuildCountReached(this.authoredBuildingCounts, decision.unit.name, game, playerData.name) &&
+                 !isNpatchPlanRequestFilled(unitTypeRequests.get(decision.unit.name)?.planTarget,decision.unit.name,playerData.name,game)))) {
                 logger(`Decision (${queueTypeToName(queueType)}): ${decision.unit.name}`);
                 actionsApi.queueForProduction(queueType, decision.unit.name, decision.unit.type, 1);
             }
@@ -383,7 +393,7 @@ export class QueueController {
             if (isBuildingQueue(queueType)) {
                 const readyUnit = queueData.items[0].rules;
                 const currentRequest = unitTypeRequests.get(readyUnit.name);
-                if (!currentRequest) {
+                if (!currentRequest || isNpatchPlanRequestFilled(currentRequest.planTarget,readyUnit.name,playerData.name,game) || aresBuildCountReached(this.authoredBuildingCounts, readyUnit.name, game, playerData.name)) {
                     // No one is requesting this anymore, cancel
                     logger(`Cancelling ready ${readyUnit.name} because no one is requesting anymore`);
                     actionsApi.unqueueFromProduction(queueType, readyUnit.name, readyUnit.type, 1);

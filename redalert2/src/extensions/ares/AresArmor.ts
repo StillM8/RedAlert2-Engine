@@ -174,7 +174,12 @@ export function canUseArmorVersus(
     if (mode.passiveAcquire && !armorBehavior.passiveAcquire) {
         return false;
     }
-    return multiplier > 0 || armorBehavior.forceFire;
+    // A named armor may explicitly allow one autonomous mode at zero
+    // efficiency even when force-fire is forbidden. The requested flags
+    // were all checked above; do not additionally demand ForceFire for it.
+    // Keep the ordinary/no-mode and negative multiplier behavior unchanged.
+    return multiplier > 0 || armorBehavior.forceFire ||
+        (multiplier === 0 && (mode.retaliate === true || mode.passiveAcquire === true));
 }
 
 export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegistry): ParsedWarheadVerses {
@@ -199,27 +204,40 @@ export function parseAresWarheadVerses(section: IniSection, registry: ArmorRegis
         }
     }
 
+    // Explicit targeting flags are independent of the multiplier. Read the
+    // named multipliers in their existing order, then apply only authored
+    // flag overrides; otherwise a later Versus.name value resets them.
+    const authoredFlags: {armorId:ArmorId;property:keyof ArmorVersusBehavior;value:boolean}[] = [];
     for (const [entryKey, rawValue] of section.entries) {
         const match = entryKey.match(/^Versus\.([^.]+)(?:\.(ForceFire|Retaliate|PassiveAcquire))?$/i);
         if (!match) continue;
+        // A Versus entry that names an armour the content never declared must
+        // not be applied to some other armour. Resolving it to ArmorType.None
+        // would overwrite the real "none" verse with the unrelated value.
+        if (!registry.has(match[1])) {
+            console.warn(
+                `[AresArmor] Warhead "${section.name}" names an unknown armour "${match[1]}" in "${entryKey}"; ignoring it.`,
+            );
+            continue;
+        }
         const armorId = registry.resolve(match[1]);
         if (match[2]) {
-            const current = behavior.get(armorId) ?? defaultBehavior(verses.get(armorId) ?? 0);
             const property = match[2].toLowerCase() === "passiveacquire"
                 ? "passiveAcquire"
                 : match[2].toLowerCase() === "forcefire"
                     ? "forceFire"
                     : "retaliate";
-            behavior.set(armorId, {
-                ...current,
-                [property]: parseBool(rawValue, true),
-            });
+            authoredFlags.push({armorId,property,value:parseBool(rawValue,true)});
         }
         else {
             const value = parseScalar(rawValue, verses.get(armorId) ?? 0);
             verses.set(armorId, value);
             behavior.set(armorId, defaultBehavior(value));
         }
+    }
+    for (const {armorId,property,value} of authoredFlags) {
+        const current = behavior.get(armorId) ?? defaultBehavior(verses.get(armorId) ?? 0);
+        behavior.set(armorId, {...current,[property]:value});
     }
     return { verses, behavior };
 }

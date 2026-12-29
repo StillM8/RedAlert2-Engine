@@ -1,3 +1,7 @@
+import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import { penetratesShield, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
+import type { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { LandTargeting } from "@/game/type/LandTargeting";
@@ -5,7 +9,9 @@ import { LandType } from "@/game/type/LandType";
 import { NavalTargeting } from "@/game/type/NavalTargeting";
 import { SpeedType } from "@/game/type/SpeedType";
 import { WeaponType } from "@/game/WeaponType";
+import type { InnateEffectTrait } from "@/extensions/phobos/InnateEffects";
 interface GameObject {
+    phobosInnateEffectTrait?: InnateEffectTrait;
     name: string;
     owner: any;
     rules: {
@@ -14,6 +20,10 @@ interface GameObject {
         natural?: boolean;
         unnatural?: boolean;
         spawned?: boolean;
+        missileSpawn?: boolean;
+        airportBound?: boolean;
+        fighter?: boolean;
+        landable?: boolean;
         organic?: boolean;
         naval?: boolean;
         speedType?: SpeedType;
@@ -23,6 +33,8 @@ interface GameObject {
     zone?: ZoneType;
     stance?: StanceType;
     tileElevation?: number;
+    phobosShieldTrait?: PhobosShieldTrait;
+    traits?: { find<T>(trait: new (...args: any[]) => T): T | undefined };
     healthTrait?: {
         health: number;
     };
@@ -32,11 +44,16 @@ interface GameObject {
     };
     tntChargeTrait?: {
         hasCharge(): boolean;
+        canBeDisarmed?(): boolean;
     };
     parasiteableTrait?: {
         isInfested(): boolean;
     };
+    gunnerTrait?: { getIfvMode?(): {mode:number} | undefined };
+    primaryWeapon?: {rules?:WeaponRules};
+    transportTrait?: { units: readonly unknown[] };
     mindControllableTrait?: any;
+    mindControllerTrait?: { canCapturePhobos?(target: any, edition: string | undefined): boolean };
     warpedOutTrait?: {
         isInvulnerable(): boolean;
     };
@@ -58,10 +75,13 @@ interface WeaponRules {
     damage: number;
     limboLaunch?: boolean;
 }
-interface WarheadRules {
+interface WarheadRules extends ShieldWarheadFilter {
+    npatchDisallowsEnemyTarget?: boolean;
     electricAssault?: boolean;
     bombDisarm?: boolean;
+    ivanBomb?: boolean;
     mindControl?: boolean;
+    mindControlPermanent?: boolean;
     parasite?: boolean;
     temporal?: boolean;
 }
@@ -74,6 +94,7 @@ interface GameContext {
     landType: LandType;
 }
 interface AllianceSystem {
+    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition };
     areFriendly(unit1: GameObject, unit2: GameObject): boolean;
     alliances: {
         haveSharedIntel(owner1: any, owner2: any): boolean;
@@ -82,31 +103,48 @@ interface AllianceSystem {
 type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean) => boolean;
 export class WeaponTargeting {
     private targetChecks: TargetCheckFunction[] = [];
-    constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, private generalRules: GeneralRules) {
+    constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, _generalRules: GeneralRules,
+        private readonly phobosEffectFilter?: (target:GameObject)=>boolean) {
         this.initConditions();
     }
     private initConditions(): void {
+        if (this.warheadRules.npatchDisallowsEnemyTarget) {
+            // Do not reserve this weapon for a hostile unit. Other weapon
+            // slots may still qualify, and an explicit ground shot has no
+            // object to reject; its area effects use the warhead house mask.
+            this.targetChecks.push((target, _tile, game) =>
+                !target?.isTechno() || game?.areFriendly(target, this.gameObject) === true);
+        }
         if (!this.projectileRules.isAntiGround) {
             this.targetChecks.push((target) => !!target);
         }
-        const prismType = this.generalRules.prism.type;
-        if (this.gameObject.name === prismType && this.weaponType === WeaponType.Secondary) {
-            this.targetChecks.push((target, context, alliances, forcefire, shift) => !(!shift || !target?.isBuilding() || target.name !== prismType || target.owner !== this.gameObject.owner));
-        }
-        else if (this.warheadRules.electricAssault) {
+        if (this.warheadRules.electricAssault) {
             this.targetChecks.push((target, context, alliances, forcefire, shift) => !((!forcefire && !shift) || !target?.isBuilding() || !target.overpoweredTrait || target.owner !== this.gameObject.owner));
         }
         else if (this.weaponRules.damage < 0) {
+            // NPatch Extended #169 B37: a passenger-configured repair IFV
+            // cannot select an organic vehicle. Keep the rule on the real
+            // direct-target path so force orders and active tasks agree, and
+            // do not change ordinary healing weapons or other profiles.
+            this.targetChecks.push((target, _context, game) => !(
+                game?.rules?.npatchEdition === "extended-169" &&
+                this.gameObject.isVehicle() && this.gameObject.gunnerTrait &&
+                this.gameObject.transportTrait?.units.length &&
+                target?.isVehicle() && target.rules.organic
+            ));
             this.targetChecks.push((target, context, alliances) => !!(target !== this.gameObject &&
                 target?.isUnit() &&
                 alliances?.areFriendly(target, this.gameObject) &&
-                target.healthTrait && target.healthTrait.health < 100 &&
-                this.gameObject.isAircraft() === target.isAircraft()));
+                target.healthTrait && (target.healthTrait.health < 100 || (target.phobosShieldTrait?.needsRepair() &&
+                    !penetratesShield(this.warheadRules, target.phobosShieldTrait.definition))) &&
+                (this.gameObject.isAircraft() === target.isAircraft() ||
+                    this.canRepairNpatchDockedFighter(target, alliances))));
         }
         else {
             if (this.gameObject.rules.attackCursorOnFriendlies || this.warheadRules.bombDisarm) {
                 this.targetChecks.push((target, context, alliances, forcefire, shift) => !shift && !!(!this.warheadRules.bombDisarm ||
-                    (target?.isTechno() && target.tntChargeTrait?.hasCharge())));
+                    (target?.isTechno() && target.tntChargeTrait?.hasCharge() &&
+                        target.tntChargeTrait?.canBeDisarmed?.() !== false)));
             }
             else {
                 this.targetChecks.push((target, context, alliances, forcefire) => !((!forcefire || this.warheadRules.mindControl) &&
@@ -121,7 +159,11 @@ export class WeaponTargeting {
                     (target.isVehicle() || target.isAircraft()) &&
                     target.parasiteableTrait?.isInfested()));
             }
-            if (this.gameObject.rules.ivan) {
+            // Ares permits any TechnoType to fire an Ivan-bomb warhead. The
+            // retail Ivan flag is still honored for vanilla behavior, but it
+            // must not be the gate that prevents a weapon-authored bomb from
+            // attaching to its target.
+            if (this.gameObject.rules.ivan || this.warheadRules.ivanBomb) {
                 this.targetChecks.push((target) => !(!target?.isTechno() || !target.tntChargeTrait || target.tntChargeTrait.hasCharge()));
             }
             if (this.warheadRules.parasite) {
@@ -131,6 +173,7 @@ export class WeaponTargeting {
             }
             if (this.warheadRules.mindControl) {
                 this.targetChecks.push((target) => !(!target?.isTechno() || !target.mindControllableTrait));
+                this.targetChecks.push((target, _context, game) => this.canApplyPhobosMindControlCapacity(target, game));
             }
             if (!this.warheadRules.temporal) {
                 this.targetChecks.push((target, context, alliances, forcefire, shift) => !(shift && target?.isTechno() && target.warpedOutTrait?.isInvulnerable()));
@@ -140,6 +183,36 @@ export class WeaponTargeting {
             }
         }
         this.targetChecks.push((target, context) => this.canTargetZone(target, context));
+        if(this.phobosEffectFilter)this.targetChecks.push(target=>this.canApplyPhobosEffectFilter(target));
+    }
+    /** #169 B36: occupied repair IFVs may service a real fighter at its
+     * airfield. Merely being on the ground or reserving a pad is insufficient;
+     * all ordinary negative-damage, eligibility and projectile checks remain. */
+    private canRepairNpatchDockedFighter(target: GameObject, game?: AllianceSystem): boolean {
+        if (game?.rules?.npatchEdition !== "extended-169" ||
+            !this.gameObject.isVehicle() || !this.gameObject.gunnerTrait ||
+            !this.gameObject.transportTrait?.units.length ||
+            !target.isAircraft() || target.zone !== ZoneType.Ground ||
+            !target.rules.fighter || !target.rules.airportBound || !target.rules.landable ||
+            target.rules.missileSpawn || target.rules.spawned) return false;
+        const passenger = this.gameObject.transportTrait.units[0] as
+            {rules?:{engineer?:boolean;ifvMode?:number}} | undefined;
+        if (!passenger?.rules?.engineer || !Number.isInteger(passenger.rules.ifvMode) ||
+            this.gameObject.gunnerTrait.getIfvMode?.()?.mode !== passenger.rules.ifvMode ||
+            this.gameObject.primaryWeapon?.rules !== this.weaponRules) return false;
+        const dock = target.traits?.find(DockableTrait)?.dock;
+        return !!dock?.helipadTrait && dock.isSpawned && !dock.isDestroyed && !dock.isDisposed &&
+            dock.owner === target.owner && dock.dockTrait?.occupiesDockTile(target) === true;
+    }
+    canApplyPhobosMindControlCapacity(target?: GameObject, game?: {rules?: {phobosEdition?: string}}): boolean {
+        return !this.warheadRules.mindControl || !!this.warheadRules.mindControlPermanent ||
+            this.gameObject.mindControllerTrait?.canCapturePhobos?.(target, game?.rules?.phobosEdition) !== false;
+    }
+    get hasPhobosEffectFilter():boolean{return !!this.phobosEffectFilter;}
+    canApplyPhobosEffectFilter(target?:GameObject):boolean{
+        // This slice qualifies direct techno targets, not cell force-fire or
+        // projectile interception, where the native hooks differ.
+        return !this.phobosEffectFilter||!target?.isTechno()||this.phobosEffectFilter(target);
     }
     public canTarget(target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean): boolean {
         return this.targetChecks.every(check => check(target, context, alliances, forcefire, shift));
@@ -204,6 +277,9 @@ export class WeaponTargeting {
                     ? weaponType === WeaponType.Secondary
                     : weaponType === WeaponType.Primary;
             case NavalTargeting.NavalAll:
+            // YR value 7 follows the same naval targeting branch as 5;
+            // land weapon selection remains governed by LandTargeting.
+            case NavalTargeting.NavalPrimary:
                 return true;
             case NavalTargeting.NavalNone:
                 return false;

@@ -32,7 +32,7 @@ export class SellObjectAction extends Action {
                 object.isSpawned) {
                 const canSell = object.isBuilding()
                     ? object.buildStatus === BuildStatus.Ready && !object.warpedOutTrait.isActive()
-                    : object.traits.find(DockableTrait)?.dock?.rules.unitSell;
+                    : object.traits.find(DockableTrait)?.canSellAtDock(object);
                 if (canSell) {
                     this.game.sellTrait.sell(object);
                 }

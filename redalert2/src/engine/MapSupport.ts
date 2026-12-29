@@ -1,3 +1,4 @@
+import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { MapFile } from "@/data/MapFile";
 import { Strings } from "@/data/Strings";
 import { Rules } from "@/game/rules/Rules";
@@ -5,6 +6,7 @@ import { Engine } from "@/engine/Engine";
 import { TileSets } from "@/game/theater/TileSets";
 import { TheaterType } from "@/engine/TheaterType";
 import { ObjectType } from "@/engine/type/ObjectType";
+import { getCampaignSession, isCampaignGameOpts } from "@/game/gameopts/GameOpts";
 interface BuildingRule {
     undeploysInto?: string;
 }
@@ -13,13 +15,18 @@ interface TechnoRule {
     deploysInto?: string;
 }
 export class MapSupport {
-    static check(map: MapFile, translator: Strings): string | undefined {
+    static check(map: MapFile, translator: Strings, gameOpts?: unknown): string | undefined {
         const hasReference = (value: string | undefined): value is string =>
             !!value && value.toLowerCase() !== "none";
+        const campaign = Boolean(map.isCampaign || isCampaignGameOpts(gameOpts));
+        const campaignError = campaign ? validateCampaignMapSupport(map, translator, getCampaignSession(gameOpts)) : undefined;
+        if (campaignError) {
+            return campaignError;
+        }
         if (map.iniFormat < 4) {
             return translator.get("TS:MapUnsupportedGame");
         }
-        if (map.startingLocations.length < 2) {
+        if (!campaign && map.startingLocations.length < 2) {
             return translator.get("TXT_SCENARIO_TOO_SMALL", map.startingLocations.length);
         }
         if (!Engine.supportsTheater(map.theaterType)) {
@@ -103,4 +110,14 @@ export class MapSupport {
         }
         return undefined;
     }
+}
+export function validateCampaignMapSupport(map: MapFile, translator: Strings, session?: { playerHouse?: string }): string | undefined {
+    if (!resolveCampaignPlayerHouse(map.houses ?? [], map.player, session?.playerHouse)) {
+        return translator.get("TS:MapCampaignRequiresOneHuman");
+    }
+    const home = map.getHomeLocation(false) ?? map.getHomeLocation(true);
+    if (!home) {
+        return translator.get("TXT_SCENARIO_TOO_SMALL", 0);
+    }
+    return undefined;
 }

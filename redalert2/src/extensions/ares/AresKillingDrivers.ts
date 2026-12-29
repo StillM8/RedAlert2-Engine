@@ -1,4 +1,6 @@
 import { fnv32aStrings } from "@/util/math";
+import { AresDriverKilledEvent } from "@/game/event/AresDriverKilledEvent";
+import { aresOperatorPassengerTypeName } from "@/extensions/ares/AresOperator";
 
 /**
  * The owner selectors accepted by Antares' KillDriver.Owner extension.  The
@@ -56,6 +58,7 @@ export interface AresDriverTarget {
 }
 
 export interface AresKillingDriverGame {
+    events?: { dispatch?(event: any): void };
     changeObjectOwner?(object: any, owner: any): void;
     getCivilianPlayer?(): any;
     getAllPlayers?(): any[];
@@ -176,10 +179,6 @@ function driverTrait(target: AresDriverTarget): AresDriverTrait {
     return target.aresDriverTrait;
 }
 
-function passengerName(passenger: any): string {
-    return normalize(passenger?.name ?? passenger?.rules?.name);
-}
-
 function operatorPassengers(target: AresDriverTarget): any[] {
     const passengers = target.transportTrait?.units ?? [];
     const rules = target.rules ?? {};
@@ -191,7 +190,10 @@ function operatorPassengers(target: AresDriverTarget): any[] {
     const required = new Set((rules.operator ?? []).map((value: unknown) => normalize(value)).filter(Boolean));
     // With no Operator list the first passenger is the physical driver.
     if (!required.size) return [passengers[0]];
-    const driver = passengers.find((passenger) => required.has(passengerName(passenger)));
+    // A specific operator is matched by InfantryType identity, which the
+    // engine resolves through the authored type name.
+    const driver = passengers.find((passenger) =>
+        required.has(aresOperatorPassengerTypeName(passenger)));
     return driver ? [driver] : [];
 }
 
@@ -337,6 +339,7 @@ export function applyAresKillDriver(
         }
     }
     state.markDriverKilled();
+    game.events?.dispatch?.(new AresDriverKilledEvent(target, source.owner));
     disableDriverlessTarget(target);
     return true;
 }

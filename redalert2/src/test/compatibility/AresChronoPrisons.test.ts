@@ -33,18 +33,35 @@ describe("Ares Chrono Prison / Abductor normalization", () => {
         });
     });
 
-    test("uses Ares documented defaults when settings are absent", () => {
-        expect(parseAresChronoPrisonWeapon(new IniSection("PlainWeapon"))).toEqual({
-            abductor: false,
+    test("carries no Chrono Prison payload when the settings are absent", () => {
+        // Content that authors none of the Chrono Prison keys must not carry
+        // a Chrono Prison payload at all. Vanilla RA2/YR rules have no such
+        // keys, and a payload full of default-false flags would make vanilla
+        // content indistinguishable from Ares content that merely left the
+        // flags unset.
+        expect(parseAresChronoPrisonWeapon(new IniSection("PlainWeapon"))).toBeUndefined();
+        expect(parseAresChronoPrisonTechno(new IniSection("PlainTechno"))).toBeUndefined();
+    });
+
+    test("uses Ares documented defaults when a related key is present", () => {
+        // Once the feature is authored, the documented defaults apply to the
+        // keys the author left out.
+        const weapon = new IniSection("PartialWeapon");
+        weapon.set("Abductor", "yes");
+        expect(parseAresChronoPrisonWeapon(weapon)).toEqual({
+            abductor: true,
             temporal: false,
             animation: undefined,
             changeOwner: false,
             abductBelowPercent: 1,
             maxHealth: 0,
         });
-        expect(parseAresChronoPrisonTechno(new IniSection("PlainTechno"))).toEqual({
+
+        const techno = new IniSection("PartialTechno");
+        techno.set("ImmuneToAbduction", "yes");
+        expect(parseAresChronoPrisonTechno(techno)).toEqual({
             passengerTurret: false,
-            immuneToAbduction: false,
+            immuneToAbduction: true,
         });
     });
 

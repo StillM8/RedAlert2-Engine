@@ -1,5 +1,9 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 import { VeteranLevel } from "@/game/gameobject/unit/VeteranLevel";
+import {
+    resolveAresBountyVictimHouse,
+    resolveAresBountyVictimLevel,
+} from "@/extensions/ares/AresBountyPresentation";
 
 export interface AresBountyTechnoRules {
     enabled: boolean;
@@ -79,31 +83,74 @@ export function selectAresBountyValue(rules: AresBountyTechnoRules, level: Veter
     return rules.rookieValue;
 }
 
-interface BountyPlayer {
+export interface AresBountyPlayer {
     country?: { givesBounty?: boolean };
     credits: number;
     getOwnedObjectsByType?(type: ObjectType, includeLimbo?: boolean): Array<{ name?: string; rules?: { name?: string } }>;
+    getOwnedObjectById?(id: any): unknown;
+    /** The house's allies, by house index. */
+    allies?: number[];
+    /** The house's own index, used to look the victim up in the ally list. */
+    arrayIndex?: number;
 }
 
-interface BountyObject {
-    owner?: BountyPlayer;
+export interface AresBountyObject {
+    id?: number;
+    owner?: AresBountyPlayer;
+    isSpawned?: boolean;
+    isDestroyed?: boolean;
+    isDisposed?: boolean;
     rules?: {
         aresBounty?: AresBountyTechnoRules;
         name?: string;
+        /** Ares MissileSpawn: a missile shows its carrier's bounty instead. */
+        missileSpawn?: boolean;
     };
     veteranLevel?: VeteranLevel | number;
     isTechno?(): boolean;
-    mindControllableTrait?: { getOriginalOwner?(): BountyPlayer | undefined };
+    mindControllableTrait?: { getOriginalOwner?(): AresBountyPlayer | undefined };
+    /** The unit that spawned this one, used for the missile-spawn display. */
+    spawnOwner?: AresBountyObject;
+    /** The world position, used to place the bounty string. */
+    position?: { worldPosition?: any; clone?(): any };
 }
 
 interface BountyGame {
+    world?: {
+        hasObjectId?(id: number): boolean;
+        getObjectById?(id: number): unknown;
+    };
     rules?: {
         general?: { bountyEnablers?: string[] };
+        audioVisual?: { bountyDisplay?: boolean };
     };
-    areFriendly?(source: BountyObject, target: BountyObject): boolean;
+    areFriendly?(source: AresBountyObject, target: AresBountyObject): boolean;
 }
 
-function hasBountyEnabler(player: BountyPlayer, game: BountyGame): boolean {
+export interface AresBountyAward {
+    player: AresBountyPlayer;
+    source: AresBountyObject;
+    target: AresBountyObject;
+    amount: number;
+    display: boolean;
+    /**
+     * The object that shows the amount. Ares redirects the display to the
+     * spawn owner when the killer is a missile, because a missile is not
+     * around long enough to show anything.
+     */
+    displayRecipient: AresBountyObject;
+}
+
+export interface AresBountyTransaction extends AresBountyAward {
+    /** Credits held before the deterministic transaction. */
+    creditsBefore: number;
+    /** Credits held after the deterministic transaction. */
+    creditsAfter: number;
+    /** The signed amount actually applied after the zero-credit floor. */
+    appliedAmount: number;
+}
+
+function hasBountyEnabler(player: AresBountyPlayer, game: BountyGame): boolean {
     const enablers = game.rules?.general?.bountyEnablers ?? [];
     if (enablers.length === 0) {
         return true;
@@ -116,29 +163,50 @@ function hasBountyEnabler(player: BountyPlayer, game: BountyGame): boolean {
     });
 }
 
+/** At destruction Ares reads the actual attacker's current Owner. A
+ * delayed impact still carries its launch-side player for ordinary scoring,
+ * damage and replay; only the bounty transaction follows a verified live
+ * source. Retain the existing credited player for stale/unresolved sources. */
+function resolveAresBountyPayee(game: BountyGame, source: AresBountyObject,
+    creditedPlayer: AresBountyPlayer): AresBountyPlayer {
+    const id = source.id;
+    const owner = source.owner;
+    return typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && source.isTechno?.() === true &&
+        source.isSpawned === true && !source.isDestroyed && !source.isDisposed &&
+        game.world?.hasObjectId?.(id) === true && game.world?.getObjectById?.(id) === source &&
+        owner?.getOwnedObjectById?.(id) === source
+        ? owner : creditedPlayer;
+}
+
 /**
- * Award bounty for the same source shape used by Game.destroyObject(). This
- * handles weapon kills and crush kills because both provide killer.obj.
- * Returns the signed amount applied, or zero when the kill is not eligible.
+ * Resolve an eligible bounty without mutating credits. Keeping resolution
+ * separate lets the simulation apply the award and publish the presentation
+ * event from the same deterministic decision.
+ *
+ * The victim house is the victim's *current* owner, which is what Antares
+ * reads. A mind-controlled victim therefore belongs to the house that
+ * controls it: that house's `GivesBounty` decides whether the kill is worth
+ * anything, and it is the house the killer has to be hostile to.
  */
-export function awardAresBounty(game: BountyGame, killer: any, target: BountyObject): number {
-    const source = killer?.obj as BountyObject | undefined;
-    const player = killer?.player as BountyPlayer | undefined;
-    if (!source || !player || !target?.isTechno?.()) {
-        return 0;
+export function resolveAresBountyAward(game: BountyGame, killer: any, target: AresBountyObject): AresBountyAward | undefined {
+    const source = killer?.obj as AresBountyObject | undefined;
+    const creditedPlayer = killer?.player as AresBountyPlayer | undefined;
+    if (!source || !creditedPlayer || !target?.isTechno?.()) {
+        return undefined;
     }
 
+    const player = resolveAresBountyPayee(game, source, creditedPlayer);
     const hunterRules = source.rules?.aresBounty;
     if (!hunterRules?.enabled || !hasBountyEnabler(player, game)) {
-        return 0;
+        return undefined;
     }
 
-    const victimOwner = target.mindControllableTrait?.getOriginalOwner?.() ?? target.owner;
+    const victimOwner = resolveAresBountyVictimHouse(target);
     if (!victimOwner || victimOwner === player || victimOwner.country?.givesBounty === false) {
-        return 0;
+        return undefined;
     }
-    if (game.areFriendly?.(source, { owner: victimOwner }) ?? false) {
-        return 0;
+    if (game.areFriendly?.({ owner: player }, { owner: victimOwner }) ?? false) {
+        return undefined;
     }
 
     const value = selectAresBountyValue(target.rules?.aresBounty ?? {
@@ -147,7 +215,49 @@ export function awardAresBounty(game: BountyGame, killer: any, target: BountyObj
         rookieValue: 0,
         veteranValue: 0,
         eliteValue: 0,
-    }, target.veteranLevel ?? VeteranLevel.None);
-    player.credits = Math.max(0, player.credits + value);
-    return value;
+    }, resolveAresBountyVictimLevel(target));
+    return {
+        player,
+        source,
+        target,
+        amount: value,
+        display: hunterRules.display ?? game.rules?.audioVisual?.bountyDisplay ?? false,
+        displayRecipient: resolveAresBountyDisplayRecipient(source),
+    };
+}
+
+/**
+ * The object that shows the bounty amount.
+ *
+ * Ares shows the amount on the killer, unless the killer is a missile: a
+ * missile is not around long enough to show anything, so its carrier shows
+ * the amount instead.
+ */
+export function resolveAresBountyDisplayRecipient(source: AresBountyObject): AresBountyObject {
+    if (source?.rules?.missileSpawn === true && source.spawnOwner) {
+        return source.spawnOwner;
+    }
+    return source;
+}
+
+export function applyAresBountyAward(award: AresBountyAward): AresBountyTransaction {
+    const { player, amount } = award;
+    const creditsBefore = player.credits;
+    const creditsAfter = Math.max(0, creditsBefore + amount);
+    player.credits = creditsAfter;
+    return {
+        ...award,
+        creditsBefore,
+        creditsAfter,
+        appliedAmount: creditsAfter - creditsBefore,
+    };
+}
+
+/**
+ * Award bounty through the same source shape used by Game.destroyObject().
+ * Returns the signed amount applied, or zero when the kill is not eligible.
+ */
+export function awardAresBounty(game: BountyGame, killer: any, target: AresBountyObject): number {
+    const award = resolveAresBountyAward(game, killer, target);
+    return award ? applyAresBountyAward(award).appliedAmount : 0;
 }

@@ -50,6 +50,7 @@ export class Techno extends GameObject {
             }
         }
         else {
+            this.mindControllableTrait?.checkPhobosRange?.(delta);
             super.update(delta);
         }
     }

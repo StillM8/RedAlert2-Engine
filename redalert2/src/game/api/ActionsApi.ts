@@ -30,6 +30,10 @@ interface Game {
         getSuperWeaponByIndex(index: number): { type?: SuperWeaponType } | undefined;
     };
     getPlayerByName(name: string): Player;
+    campaignMode?: boolean;
+    soloCampaignSelection?: boolean;
+    localPlayer?: Player;
+    resolveLocalPlayerForSession?(name: string): Player;
     map: {
         tiles: {
             getByMapCoords(x: number, y: number): any;
@@ -77,6 +81,11 @@ export class ActionsApi {
     }
     sellBuilding(buildingId: number): void {
         this.sellObject(buildingId);
+    }
+    detonateIvanBombs(objectId: number): void {
+        this.createAndPushAction(ActionType.DetonateIvanBombs, action => {
+            action.setObjectId(objectId);
+        });
     }
     toggleRepairWrench(buildingId: any): void {
         this.createAndPushAction(ActionType.ToggleRepair, (action) => {
@@ -177,6 +186,17 @@ export class ActionsApi {
             action.tile2 = secondaryTile ? { x: secondaryTile.rx, y: secondaryTile.ry } : undefined;
         });
     }
+    deactivateSuperWeapon(superWeaponType: any): void {
+        const activationId = this.game.rules.getSuperWeaponActivationId(superWeaponType);
+        if (activationId === undefined) {
+            console.warn(`[ActionsApi] Unknown superweapon selector "${String(superWeaponType)}"; ignored`);
+            return;
+        }
+        this.createAndPushAction(ActionType.DeactivateSuperWeapon, (action) => {
+            action.superWeaponType = activationId;
+        });
+    }
+
     orderUnits(unitIds: any[], orderType: any, targetX?: any, targetY?: any, useBridge?: boolean): void {
         this.createAndPushAction(ActionType.SelectUnits, (action) => {
             action.unitIds = unitIds;
@@ -237,9 +257,25 @@ export class ActionsApi {
     quitGame(): void {
         this.createAndPushAction(ActionType.ResignGame);
     }
+    private resolveActionPlayer(): Player {
+        if (this.game.campaignMode === true && this.game.soloCampaignSelection === true) {
+            // GameScreen provides the actual initialized local Player, not
+            // a nickname or bot wrapper. Use the same narrow authored
+            // solo-session identity contract as Loader/Screen.
+            if (this.localPlayer !== this.game.localPlayer)
+                throw Error("Solo campaign actions require the actual local player");
+            const player=this.game.resolveLocalPlayerForSession?.(this.localPlayer.name);
+            if (!player || player !== this.localPlayer)
+                throw Error("Solo campaign action actor does not match the local session");
+            return player;
+        }
+        // Bots and other sessions still use the existing strict display-name
+        // lookup. Never reinterpret a multiplayer nickname as a map house.
+        return this.game.getPlayerByName(this.localPlayer.name);
+    }
     private createAndPushAction(actionType: ActionType, configureAction?: (action: any) => void): void {
         const action = this.actionFactory.create(actionType);
-        action.player = this.game.getPlayerByName(this.localPlayer.name);
+        action.player = this.resolveActionPlayer();
         configureAction?.(action);
         this.actionQueue.push(action);
     }

@@ -4,6 +4,7 @@ import { QueueType, QueueStatus } from '../player/production/ProductionQueue';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { ActionType } from './ActionType';
 import { Game } from '../Game';
+import { resolveAresFactoryPlantCost } from '@/extensions/ares/AresFactoryPlant';
 export enum UpdateType {
     Add = 0,
     Cancel = 1,
@@ -87,25 +88,35 @@ export class UpdateQueueAction extends Action {
                 (queue.status === QueueStatus.Ready && item.type !== ObjectType.Building)) {
                 let buildLimit: number;
                 const queuedQuantity = existingItems.reduce((sum, item) => sum + item.quantity, 0);
-                if (Number.isFinite(item.buildLimit)) {
+                const selectedBudget = player.production.getNpatchAiOrdinaryBuildLimitBudget?.(item, queuedQuantity);
+                if (selectedBudget !== undefined) {
+                    buildLimit = selectedBudget;
+                }
+                else if (Number.isFinite(item.buildLimit)) {
                     const builtCount = item.buildLimit >= 0
-                        ? player.getOwnedObjectsByType(item.type, true)
-                            .filter(obj => obj.name === item.name).length
+                        ? player.getBuildLimitCount?.(item) ??
+                            player.getOwnedObjectsByType(item.type, true)
+                                .filter(obj => obj.name === item.name).length
                         : player.getLimitedUnitsBuilt(item.name);
                     buildLimit = Math.max(0, Math.abs(item.buildLimit) - (builtCount + queuedQuantity));
                 }
                 else {
                     buildLimit = Number.POSITIVE_INFINITY;
                 }
+                // Selected Phobos aggregate admission is an independent cap,
+                // conjunctive with the ordinary signed own-type history/limit.
+                const groupBudget = player.production.getPhobosBuildLimitGroupBudget?.(item, true);
+                if (groupBudget !== undefined) buildLimit = Math.min(buildLimit, groupBudget);
                 if (buildLimit && player.production.isAvailableForProduction(item)) {
                     const maxQuantity = Math.min(queue.maxSize - queue.currentSize, queue.maxItemQuantity - queuedQuantity, buildLimit);
                     const quantity = Math.min(this.quantity!, maxQuantity);
                     if (quantity > 0) {
+                        const unitCost = resolveAresFactoryPlantCost(item, player, this.game?.rules?.npatchEdition, this.game?.rules?.phobosEdition);
                         if (this.updateType === UpdateType.AddNext) {
-                            queue.insertAfterFirst(item, quantity, item.cost);
+                            queue.insertAfterFirst(item, quantity, unitCost);
                         }
                         else {
-                            queue.push(item, quantity, item.cost);
+                            queue.push(item, quantity, unitCost);
                         }
                     }
                 }

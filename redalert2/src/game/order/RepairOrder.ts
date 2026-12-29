@@ -1,3 +1,4 @@
+import {isAresEngineerRepairable} from "@/extensions/ares/AresBuildingExtensions";
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
@@ -8,7 +9,7 @@ export class RepairOrder extends Order {
     private game: any;
     public targetOptional: boolean = false;
     public terminal: boolean = true;
-    public feedbackType: OrderFeedbackType = OrderFeedbackType.Capture;
+    public feedbackType: OrderFeedbackType = OrderFeedbackType.Repair;
     constructor(game: any) {
         super(OrderType.Repair);
         this.game = game;
@@ -24,25 +25,38 @@ export class RepairOrder extends Order {
             : PointerType.NoRepair;
     }
     isValid(): boolean {
-        return (!!this.target.obj?.isBuilding() &&
-            !this.target.obj.isDestroyed &&
+        const target = this.target.obj;
+        if (!(target?.isBuilding() &&
+            !target.isDestroyed &&
             this.sourceObject.isInfantry() &&
-            this.sourceObject.rules.engineer &&
-            ((!this.target.obj.owner.isCombatant() &&
-                (!!this.target.obj.garrisonTrait ||
-                    !!this.target.obj.cabHutTrait)) ||
-                this.game.areFriendly(this.target.obj, this.sourceObject)));
+            this.sourceObject.rules.engineer)) {
+            return false;
+        }
+        // Ares Advanced Rubble is repaired by an engineer entering it and is
+        // intentionally independent from normal Repairable/ownership rules.
+        if (target.aresAdvancedRubbleTrait?.canRepairWithEngineer?.(target)) {
+            return true;
+        }
+        return ((!target.owner.isCombatant() &&
+            (!!target.garrisonTrait || !!target.cabHutTrait)) ||
+            this.game.areFriendly(target, this.sourceObject));
     }
     isAllowed(): boolean {
         const target = this.target.obj;
+        if (target.aresAdvancedRubbleTrait?.canRepairWithEngineer?.(target)) {
+            return true;
+        }
         if (target.cabHutTrait) {
             return target.cabHutTrait.canRepairBridge();
         }
-        return !!(target.rules.repairable && target.healthTrait.health < 100);
+        // Antares `EngineerRepairable` overrides the building's `Repairable`
+        // flag for engineers: an explicit no keeps an engineer away even from
+        // a building that would otherwise be repairable.
+        return isAresEngineerRepairable(target.rules) && target.healthTrait.health < 100;
     }
     process() {
         const target = this.target.obj;
-        return [new RepairBuildingTask(this.game, target)];
+        return [RepairBuildingTask.forPlayerOrder(this.game,target)];
     }
     onAdd(tasks: any[], isQueued: boolean): boolean {
         if (!isQueued) {

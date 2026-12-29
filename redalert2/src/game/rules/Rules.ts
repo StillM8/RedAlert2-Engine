@@ -1,3 +1,8 @@
+import type { TechnoRules } from "@/game/rules/TechnoRules";
+import { parseAresTunnelTypes, type AresTunnelType } from "@/extensions/ares/AresTunnelTypes";
+import { readNpatchBasePlanningCounts } from "@/extensions/npatch/BasePlanningCount";
+import { readNpatchSpecialWeights } from "@/extensions/npatch/AiSpecialTargetValue";
+import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { Color } from "@/util/Color";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { CountryRules } from "@/game/rules/CountryRules";
@@ -5,6 +10,7 @@ import { SideType } from "@/game/SideType";
 import { WeaponRules } from "@/game/rules/WeaponRules";
 import { AudioVisualRules } from "@/game/rules/AudioVisualRules";
 import { GeneralRules } from "@/game/rules/GeneralRules";
+import type { MultiEngineerPolicy } from "./MultiEngineerPolicy";
 import { MpDialogSettings } from "@/game/rules/MpDialogSettings";
 import { LandType } from "@/game/type/LandType";
 import { LandRules } from "@/game/rules/LandRules";
@@ -24,24 +30,43 @@ import { PowerupsRules } from "@/game/rules/PowerupsRules";
 import { mpAllowedColors } from "@/game/rules/mpAllowedColors";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
 import { Weapon } from "@/game/Weapon";
+import { readPhobosAITargetTypes } from "@/extensions/phobos/AITargetTypes";
+import { readPhobosShields, type ShieldDefinition } from "@/extensions/phobos/ShieldRules";
 import { ArmorRegistry } from "@/extensions/ares/AresArmor";
 import { AresCountryRegistry, AresSideRegistry } from "@/extensions/ares/AresSides";
+import {
+    parseAresParticleSystemRules,
+    parseAresParticleTypeRules,
+    type AresParticleSystemRules,
+    type AresParticleTypeRules,
+} from "@/extensions/ares/AresParticleSystems";
+import { parseAresParaDropRules } from "@/extensions/ares/AresTechnoTypeExtensions";
+import { parseAresWeaponTypeNames } from "@/extensions/ares/AresWeaponVisuals";
+import { fnv32aStrings } from "@/util/math";
 interface IniFile {
     getSection(name: string): IniSection | undefined;
     getOrCreateSection(name: string): IniSection;
 }
 interface IniSection {
+    getString(key: string): string;
     entries: Map<string, any>;
+    has(key: string): boolean;
+    set(key: string, value: string | string[]): void;
 }
 interface Logger {
     debug(message: string): void;
 }
 interface ObjectRules {
+    waterBound?: boolean;
     deathWeapon?: string;
     primary?: string;
     secondary?: string;
     elitePrimary?: string;
     eliteSecondary?: string;
+    prismForwarding?: {
+        supportWeapon?: string;
+        eliteSupportWeapon?: string;
+    };
     occupyWeapon?: string;
     eliteOccupyWeapon?: string;
     weaponCount?: number;
@@ -51,7 +76,87 @@ interface ObjectRules {
 interface SpecialFlags {
     initialVeteran?: boolean;
 }
+
+export const OBJECT_TECH_LEVEL_OVERRIDE_STATE_VERSION = 1 as const;
+
+export interface ObjectTechLevelOverrideStateEntry {
+    readonly objectType: ObjectType;
+    readonly technoTypeName: string;
+    readonly techLevel: number;
+}
+
+export interface ObjectTechLevelOverrideState {
+    readonly version: typeof OBJECT_TECH_LEVEL_OVERRIDE_STATE_VERSION;
+    readonly overrides: readonly ObjectTechLevelOverrideStateEntry[];
+}
+
+const OBJECT_TECH_LEVEL_TYPES: readonly ObjectType[] = [
+    ObjectType.Building,
+    ObjectType.Infantry,
+    ObjectType.Vehicle,
+    ObjectType.Aircraft,
+];
+
+function isObjectTechLevelType(value: unknown): value is ObjectType {
+    return OBJECT_TECH_LEVEL_TYPES.includes(value as ObjectType);
+}
+
+function objectTechLevelKey(objectType: ObjectType, technoTypeName: string): string {
+    return `${objectType}:${technoTypeName}`;
+}
+
+function normalizeObjectTechLevel(value: unknown): number {
+    if (!Number.isSafeInteger(value) || (value as number) < -1) {
+        throw new Error(`Invalid object tech level: ${String(value)}`);
+    }
+    return value as number;
+}
+
+export function normalizeObjectTechLevelOverrideState(state: unknown): ObjectTechLevelOverrideState {
+    if (!state || typeof state !== "object" || Array.isArray(state)) {
+        throw new Error("Invalid object tech level override state: expected an object");
+    }
+    const candidate = state as Record<string, unknown>;
+    if (candidate.version !== OBJECT_TECH_LEVEL_OVERRIDE_STATE_VERSION) {
+        throw new Error(`Unsupported object tech level override state version: ${String(candidate.version)}`);
+    }
+    if (!Array.isArray(candidate.overrides)) {
+        throw new Error("Invalid object tech level override state: overrides must be an array");
+    }
+    const identities = new Set<string>();
+    const overrides = candidate.overrides.map((value, index): ObjectTechLevelOverrideStateEntry => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw new Error(`Invalid object tech level override state: overrides[${index}]`);
+        }
+        const entry = value as Record<string, unknown>;
+        if (!isObjectTechLevelType(entry.objectType)) {
+            throw new Error(`Invalid object tech level override state: overrides[${index}].objectType`);
+        }
+        if (typeof entry.technoTypeName !== "string" || !entry.technoTypeName.trim()) {
+            throw new Error(`Invalid object tech level override state: overrides[${index}].technoTypeName`);
+        }
+        const technoTypeName = entry.technoTypeName.trim();
+        const key = objectTechLevelKey(entry.objectType, technoTypeName);
+        if (identities.has(key)) {
+            throw new Error(`Duplicate object tech level identity: ${ObjectType[entry.objectType]}:${technoTypeName}`);
+        }
+        identities.add(key);
+        return {
+            objectType: entry.objectType,
+            technoTypeName,
+            techLevel: normalizeObjectTechLevel(entry.techLevel),
+        };
+    });
+    return {
+        version: OBJECT_TECH_LEVEL_OVERRIDE_STATE_VERSION,
+        overrides: overrides.slice().sort((left, right) =>
+            left.objectType - right.objectType ||
+            (left.technoTypeName < right.technoTypeName ? -1 : left.technoTypeName > right.technoTypeName ? 1 : 0)),
+    };
+}
+
 export class Rules {
+    phobosInnateEffects?:import("@/extensions/phobos/InnateEffects").PhobosInnateEffects;
     private ini: IniFile;
     private logger?: Logger;
     private buildingTypes = new Map<number, string>();
@@ -72,6 +177,7 @@ export class Rules {
     private countryNetworkIndices = new Map<string, number>();
     readonly weaponTypes = new Map<number, string>();
     private allObjectRules = new Map<ObjectType, Map<string, ObjectRules>>();
+    private objectTechLevelOverrides = new Map<string, ObjectTechLevelOverrideStateEntry>();
     readonly buildingRules = new Map<string, ObjectRules>();
     readonly infantryRules = new Map<string, ObjectRules>();
     readonly vehicleRules = new Map<string, ObjectRules>();
@@ -93,20 +199,62 @@ export class Rules {
     public combatDamage = new CombatDamageRules();
     public radiation = new RadiationRules();
     public readonly armorRegistry: ArmorRegistry;
+    public readonly npatchBasePlanningCounts: ReturnType<typeof readNpatchBasePlanningCounts>;
+    public readonly npatchSpecialWeights: ReturnType<typeof readNpatchSpecialWeights>;
+    public readonly phobosAITargetTypes: readonly (readonly string[])[];
+    public readonly phobosShieldTypes: ReadonlyMap<string,ShieldDefinition>;
     public readonly sideRegistry: AresSideRegistry;
     public readonly countryRegistry: AresCountryRegistry;
+    public readonly aresTunnelTypes: ReadonlyMap<string,AresTunnelType>;
     private landRules = new Map<LandType, LandRules>();
     private tiberiumRules = new Map<string, TiberiumRules>();
     private superWeaponRules = new Map<string, SuperWeaponRules>();
     private cachedWeaponRules = new Map<string, WeaponRules>();
     private cachedProjectileRules = new Map<string, ProjectileRules>();
-    constructor(ini: IniFile, logger?: Logger) {
+    /** Parsed Ares ParticleSystem definitions, shared by all TechnoTypes. */
+    public readonly aresParticleSystemRules: ReadonlyMap<string, AresParticleSystemRules>;
+    /** Parsed Ares Particle definitions referenced by ParticleSystems. */
+    public readonly aresParticleTypeRules: ReadonlyMap<string, AresParticleTypeRules>;
+    /** Ordered [General] BaseUnit references for vehicle lookup only. The raw INI is preserved. */
+    public readonly baseUnitCandidates: readonly string[];
+    public readonly baseUnitDiagnostics: readonly {
+        code: "UNDEFINED_BASE_UNIT" | "UNREGISTERED_BASE_UNIT" | "MISSING_BASE_UNIT_SECTION"; section: "General"; key: "BaseUnit"; id: string;
+    }[];
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none") {
         this.ini = ini;
         this.logger = logger;
         this.armorRegistry = ArmorRegistry.fromIni(ini);
+        this.phobosShieldTypes = readPhobosShields(ini,this.armorRegistry);
         this.sideRegistry = AresSideRegistry.fromIni(ini);
+        this.aresTunnelTypes = parseAresTunnelTypes(ini);
         this.countryRegistry = AresCountryRegistry.fromIni(ini, this.sideRegistry);
+        this.aresParticleTypeRules = parseAresParticleTypeRules(ini);
+        this.aresParticleSystemRules = parseAresParticleSystemRules(ini, this.aresParticleTypeRules);
         this.init();
+        this.npatchBasePlanningCounts = readNpatchBasePlanningCounts(npatchEdition,ini,this.buildingTypes.values(),this.sideRegistry);
+        this.npatchSpecialWeights = readNpatchSpecialWeights(npatchEdition, ini, this.buildingTypes.values());
+        this.phobosAITargetTypes = readPhobosAITargetTypes(ini.getSection("AITargetTypes")?.entries.values(), [
+            ...this.infantryTypes.values(), ...this.vehicleTypes.values(),
+            ...this.aircraftTypes.values(), ...this.buildingTypes.values(),
+        ]);
+        const diagnostics: Array<(typeof this.baseUnitDiagnostics)[number]> = [];
+        const registered = new Set(this.vehicleTypes.values());
+        this.baseUnitCandidates = this.general.baseUnit.filter((id) => {
+            if (this.hasObject(id, ObjectType.Vehicle)) return true;
+            const defined = !!ini.getSection(id);
+            diagnostics.push({code: registered.has(id) ? "MISSING_BASE_UNIT_SECTION" : defined ? "UNREGISTERED_BASE_UNIT" : "UNDEFINED_BASE_UNIT", section: "General", key: "BaseUnit", id});
+            // A wholly undefined list entry cannot denote a selectable vehicle. A section
+            // declared but not registered is ambiguous: leave it in order for strict lookup.
+            return defined || registered.has(id);
+        });
+        this.baseUnitDiagnostics = diagnostics;
+        for (const diagnostic of diagnostics) {
+            const detail = diagnostic.code === "UNDEFINED_BASE_UNIT" ? "undefined; skipping candidate" :
+                diagnostic.code === "MISSING_BASE_UNIT_SECTION" ? "registered in [VehicleTypes] but missing a section; cannot select it" :
+                    "section present but missing from [VehicleTypes]; cannot select it";
+            const warning = `[General] BaseUnit: "${diagnostic.id}" ${detail}`;
+            if (logger) logger.debug(warning); else console.warn(warning);
+        }
     }
     hasObject(name: string, type: ObjectType): boolean {
         return this.allObjectRules.get(type)?.has(name) ?? false;
@@ -140,6 +288,164 @@ export class Rules {
         }
         return this.getObject(typeName, type);
     }
+    /**
+     * Resolves the global TechnoTypeClass::Array index used by Ares/RA2 trigger
+     * parameters. This differs from ObjectRules.index, which is local to one
+     * of BuildingTypes, InfantryTypes, VehicleTypes, or AircraftTypes.
+     */
+    getTechnoByIndex(id: number): ObjectRules {
+        if (!Number.isSafeInteger(id) || id < 0) {
+            throw new Error(`Invalid techno type ID "${id}"`);
+        }
+        const registries: Array<[ObjectType, Map<number, string>]> = [
+            [ObjectType.Building, this.buildingTypes],
+            [ObjectType.Infantry, this.infantryTypes],
+            [ObjectType.Vehicle, this.vehicleTypes],
+            [ObjectType.Aircraft, this.aircraftTypes],
+        ];
+        let offset = id;
+        for (const [type, types] of registries) {
+            if (offset < types.size) {
+                const name = types.get(offset);
+                if (name === undefined) {
+                    throw new Error(`Techno type ID "${id}" not found`);
+                }
+                return this.getObject(name, type);
+            }
+            offset -= types.size;
+        }
+        throw new Error(`Techno type ID "${id}" not found`);
+    }
+    private getObjectTechLevelRegistries(): Array<[ObjectType, Map<string, ObjectRules>]> {
+        return [
+            [ObjectType.Building, this.buildingRules],
+            [ObjectType.Infantry, this.infantryRules],
+            [ObjectType.Vehicle, this.vehicleRules],
+            [ObjectType.Aircraft, this.aircraftRules],
+        ];
+    }
+
+    private resolveObjectTechLevelIdentity(
+        identifier: unknown,
+        expectedObjectType?: ObjectType,
+    ): {
+        objectType: ObjectType;
+        technoTypeName: string;
+    } {
+        if (typeof identifier !== "string" || !identifier.trim()) {
+            throw new Error("Invalid object type identifier");
+        }
+        const technoTypeName = identifier.trim();
+        const matches = this.getObjectTechLevelRegistries()
+            .filter(([objectType, registry]) =>
+                registry.has(technoTypeName) &&
+                (expectedObjectType === undefined || objectType === expectedObjectType))
+            .map(([objectType]) => objectType);
+        if (matches.length === 0) {
+            if (expectedObjectType !== undefined) {
+                throw new Error(
+                    `Unresolved object tech level identity: ${ObjectType[expectedObjectType]}:${technoTypeName}`,
+                );
+            }
+            throw new Error(`Unknown object type identifier: ${technoTypeName}`);
+        }
+        if (matches.length > 1) {
+            throw new Error(`Ambiguous object type identifier: ${technoTypeName}`);
+        }
+        return { objectType: matches[0], technoTypeName };
+    }
+
+    setObjectTechLevelOverride(identifier: unknown, techLevel: unknown): ObjectTechLevelOverrideStateEntry {
+        const identity = this.resolveObjectTechLevelIdentity(identifier);
+        const normalizedTechLevel = normalizeObjectTechLevel(techLevel);
+        const entry: ObjectTechLevelOverrideStateEntry = {
+            ...identity,
+            techLevel: normalizedTechLevel,
+        };
+        this.objectTechLevelOverrides ??= new Map();
+        this.objectTechLevelOverrides.set(objectTechLevelKey(identity.objectType, identity.technoTypeName), entry);
+        return entry;
+    }
+
+    getObjectTechLevelOverride(objectOrName: any, objectType?: ObjectType): number | undefined {
+        const technoTypeName = typeof objectOrName === "string"
+            ? objectOrName.trim()
+            : String(objectOrName?.name ?? objectOrName?.rules?.name ?? "").trim();
+        const resolvedType = objectType ?? objectOrName?.type ?? objectOrName?.rules?.type;
+        if (!technoTypeName || !isObjectTechLevelType(resolvedType)) {
+            return undefined;
+        }
+        return this.objectTechLevelOverrides?.get(objectTechLevelKey(resolvedType, technoTypeName))?.techLevel;
+    }
+
+    getEffectiveObjectTechLevel(objectOrName: any, objectType?: ObjectType): number | undefined {
+        return this.getObjectTechLevelOverride(objectOrName, objectType) ?? objectOrName?.techLevel;
+    }
+
+    captureObjectTechLevelOverrideState(): ObjectTechLevelOverrideState {
+        return {
+            version: OBJECT_TECH_LEVEL_OVERRIDE_STATE_VERSION,
+            overrides: [...(this.objectTechLevelOverrides?.values() ?? [])]
+                .map(entry => ({ ...entry }))
+                .sort((left, right) =>
+                    left.objectType - right.objectType ||
+                    (left.technoTypeName < right.technoTypeName ? -1 : left.technoTypeName > right.technoTypeName ? 1 : 0)),
+        };
+    }
+
+    validateObjectTechLevelOverrideState(state: unknown, strict: boolean = true): void {
+        this.prepareObjectTechLevelOverrideRestore(state, strict);
+    }
+
+    restoreObjectTechLevelOverrideState(state: unknown, strict: boolean = true): void {
+        const prepared = this.prepareObjectTechLevelOverrideRestore(state, strict);
+        this.objectTechLevelOverrides = prepared;
+    }
+
+    getObjectTechLevelOverrideHash(): number {
+        const state = this.captureObjectTechLevelOverrideState();
+        return fnv32aStrings([
+            "object-tech-level-overrides",
+            state.version,
+            state.overrides.length,
+            ...state.overrides.flatMap(entry => [entry.objectType, entry.technoTypeName, entry.techLevel]),
+        ]);
+    }
+
+    private prepareObjectTechLevelOverrideRestore(
+        state: unknown,
+        strict: boolean,
+    ): Map<string, ObjectTechLevelOverrideStateEntry> {
+        const normalized = normalizeObjectTechLevelOverrideState(state);
+        const prepared = new Map<string, ObjectTechLevelOverrideStateEntry>();
+        for (const entry of normalized.overrides) {
+            let identity: { objectType: ObjectType; technoTypeName: string };
+            try {
+                identity = this.resolveObjectTechLevelIdentity(entry.technoTypeName, entry.objectType);
+            }
+            catch (error) {
+                if (strict) {
+                    throw error;
+                }
+                continue;
+            }
+            if (identity.objectType !== entry.objectType) {
+                const error = new Error(
+                    `Object tech level identity changed: ${ObjectType[entry.objectType]}:${entry.technoTypeName}`,
+                );
+                if (strict) {
+                    throw error;
+                }
+                continue;
+            }
+            prepared.set(objectTechLevelKey(identity.objectType, identity.technoTypeName), {
+                ...identity,
+                techLevel: entry.techLevel,
+            });
+        }
+        return prepared;
+    }
+
     getBuilding(name: string): ObjectRules {
         const rules = this.buildingRules.get(name);
         if (!rules) {
@@ -154,7 +460,7 @@ export class Rules {
             if (!section) {
                 throw new Error(`Weapon ${name} is missing ini section`);
             }
-            rules = new WeaponRules(section);
+            rules = new WeaponRules(section, this.combatDamage);
             this.cachedWeaponRules.set(name, rules);
         }
         return rules;
@@ -171,7 +477,7 @@ export class Rules {
         if (!rules) {
             const section = this.ini.getSection(name);
             if (section) {
-                rules = new WarheadRules(section, this.armorRegistry);
+                rules = new WarheadRules(section, this.armorRegistry, this.npatchEdition, this.phobosEdition);
                 this.warheadRules.set(name.toLowerCase(), rules);
             }
         }
@@ -359,13 +665,70 @@ export class Rules {
         this.readTiberiums();
         this.readSuperWeapons();
         this.buildWeaponsList();
+        this.resolveAresFakeOf();
+        if(this.phobosEdition==="0.4.0.2")this.resolvePhobosFactoryPlantTypes();
+        if(this.phobosEdition==="0.4.0.2")this.resolvePhobosGrinderEligibility();
     }
+    private resolvePhobosGrinderEligibility():void {
+        const names=new Set([...this.infantryRules.keys(),...this.vehicleRules.keys()].map(name=>name.toUpperCase()));
+        for(const building of this.buildingRules.values()){
+            const rules=building as TechnoRules,filter=rules.phobosGrinderEligibility;
+            if(!filter)continue;
+            filter.allow=filter.allow.filter(name=>names.has(name));
+            filter.deny=filter.deny.filter(name=>names.has(name));
+            if(filter.allowOwner&&!filter.allow.length&&!filter.deny.length)rules.phobosGrinderEligibility=undefined;
+        }
+    }
+    private resolvePhobosFactoryPlantTypes(): void {
+        const names = new Set([...this.buildingRules.keys(),...this.infantryRules.keys(),
+            ...this.vehicleRules.keys(),...this.aircraftRules.keys()].map(name=>name.toUpperCase()));
+        for(const building of this.buildingRules.values()){
+            const filter=(building as TechnoRules).phobosFactoryPlantTypes;
+            if(!filter)continue;
+            filter.allow=filter.allow.filter(name=>names.has(name));
+            filter.deny=filter.deny.filter(name=>names.has(name));
+            if(!filter.allow.length&&!filter.deny.length)(building as TechnoRules).phobosFactoryPlantTypes=undefined;
+        }
+    }
+    /**
+     * Antares' `FakeOf`: a type that names another type whose price stands
+     * in for its own, so a decoy does not reveal itself through the
+     * price-driven commands.
+     *
+     * The substitution is resolved here, after every type is known, and
+     * stored as the type's `effectiveCost`. Types without the key keep
+     * their own price.
+     */
+    private resolveAresFakeOf(): void {
+        const allObjectRules = [
+            ...this.buildingRules.values(),
+            ...this.infantryRules.values(),
+            ...this.vehicleRules.values(),
+            ...this.aircraftRules.values(),
+        ];
+        const byName = new Map<string, any>();
+        for (const rules of allObjectRules) {
+            byName.set((rules as any).name, rules);
+        }
+        for (const rules of allObjectRules) {
+            const fakeOf = (rules as any).aresAntaresType?.fakeOf;
+            if (typeof fakeOf !== "string" || !fakeOf) {
+                continue;
+            }
+            const fake = byName.get(fakeOf);
+            if (!fake || typeof fake.cost !== "number") {
+                continue;
+            }
+            (rules as any).effectiveCost = fake.cost;
+        }
+    }
+
     private readAudioVisual(): void {
         const section = this.ini.getSection("AudioVisual");
         if (!section) {
             throw new Error("Missing [AudioVisual] section");
         }
-        this.audioVisual.readIni(section, this.ini.getSection("General"));
+        this.audioVisual.readIni(section, this.ini.getSection("General"), this.npatchEdition);
     }
     private readCombatDamage(): void {
         const section = this.ini.getSection("CombatDamage");
@@ -386,7 +749,7 @@ export class Rules {
         if (!section) {
             throw new Error("Missing [General] section");
         }
-        this.general.readIni(section as any, this.sideRegistry, this.ini);
+        this.general.readIni(section as any, this.sideRegistry, this.ini, this.multiEngineerPolicy, this.npatchEdition);
         this.general.readAresSpecialWeapons(this.ini.getSection("SpecialWeapons") as any);
     }
     private readAi(): void {
@@ -457,7 +820,17 @@ export class Rules {
         typeMap.forEach((typeName, id) => {
             const section = this.ini.getSection(typeName);
             if (section) {
-                const rules = new ObjectRulesFactory().create(objectType, section, this.general, id as any, this.armorRegistry, this.sideRegistry);
+                const rules = new ObjectRulesFactory().create(
+                    objectType,
+                    section,
+                    this.general,
+                    id as any,
+                    this.armorRegistry,
+                    this.sideRegistry,
+                    this.aresParticleSystemRules,
+                    this.aresParticleTypeRules,
+                    this.phobosEdition,
+                );
                 rulesMap.set(typeName, rules as any);
             }
             else {
@@ -494,7 +867,17 @@ export class Rules {
         if (!section.has("Insignificant")) {
             section.set("Insignificant", "yes");
         }
-        const rules = new ObjectRulesFactory().create(type, section, this.general, entry[0] as any, this.armorRegistry, this.sideRegistry);
+        const rules = new ObjectRulesFactory().create(
+            type,
+            section,
+            this.general,
+            entry[0] as any,
+            this.armorRegistry,
+            this.sideRegistry,
+            this.aresParticleSystemRules,
+            this.aresParticleTypeRules,
+            this.phobosEdition,
+        );
         this.allObjectRules.get(type)?.set(name, rules as any);
         return true;
     }
@@ -528,13 +911,24 @@ export class Rules {
                 networkIndex: this.countryNetworkIndices.get(name.toLocaleLowerCase("en-US")) ?? descriptor.order ?? -1,
             });
             this.countryRules.set(name.toLocaleLowerCase("en-US"), rules);
+            // Antares `ParaDrop.Types`/`ParaDrop.Num`/`ParaDrop.Aircraft`:
+            // the country's own paradrop squad and its delivery aircraft.
+            const paraDrop = parseAresParaDropRules(section as any);
+            if (paraDrop) {
+                this.general.paradrop.registerCountryParaDrop(
+                    name,
+                    paraDrop.types,
+                    paraDrop.num,
+                    paraDrop.aircraft,
+                );
+            }
         }
     }
     private readWarheads(): void {
         this.warheadTypes.forEach(name => {
             const section = this.ini.getSection(name);
             if (section) {
-                const rules = new WarheadRules(section, this.armorRegistry);
+                const rules = new WarheadRules(section, this.armorRegistry, this.npatchEdition, this.phobosEdition);
                 this.warheadRules.set(name.toLowerCase(), rules);
             }
             else {
@@ -564,18 +958,39 @@ export class Rules {
             if (!section) {
                 throw new Error("Missing rules section for superweapon type " + name);
             }
-            this.superWeaponRules.set(name, new SuperWeaponRules(id).readIni(section));
+            this.superWeaponRules.set(name, new SuperWeaponRules(id).readIni(section, this.general, this.combatDamage, this.phobosEdition));
         });
     }
     private buildWeaponsList(): void {
         const weaponNames = new Set<string>();
-        weaponNames.add(this.general.dropPodWeapon);
+        const addWeaponName = (weaponName: string | undefined): void => {
+            const normalized = weaponName?.trim();
+            if (!normalized) return;
+
+            // "None" is the normal empty reference. Ares/Antares content
+            // also commonly uses "NotAWeapon" for optional settings such as
+            // General.DropPodWeapon. Neither sentinel is a real weapon
+            // section and registering it makes map validation reject valid
+            // maps before the match can start.
+            const compact = normalized.toLocaleLowerCase("en-US").replace(/[^a-z0-9]/g, "");
+            if (compact === "none" || compact === "notaweapon") return;
+
+            weaponNames.add(normalized);
+        };
+        for (const weaponName of parseAresWeaponTypeNames(this.ini)) {
+            addWeaponName(weaponName);
+        }
+        addWeaponName(this.general.dropPodWeapon);
         for (const superWeapon of this.superWeaponRules.values()) {
             if (superWeapon.weaponType) {
-                weaponNames.add(superWeapon.weaponType);
+                addWeaponName(superWeapon.weaponType);
+            }
+            const nukePayload = superWeapon.nukePayload ?? superWeapon.ares?.nukePayload;
+            if (nukePayload) {
+                addWeaponName(nukePayload);
             }
         }
-        weaponNames.add(Weapon.NUKE_PAYLOAD_NAME);
+        addWeaponName(Weapon.NUKE_PAYLOAD_NAME);
         const allObjectRules = [
             ...this.buildingRules.values(),
             ...this.aircraftRules.values(),
@@ -589,6 +1004,8 @@ export class Rules {
                 rules.secondary,
                 rules.elitePrimary,
                 rules.eliteSecondary,
+                rules.prismForwarding?.supportWeapon,
+                rules.prismForwarding?.eliteSupportWeapon,
                 rules.occupyWeapon,
                 rules.eliteOccupyWeapon,
                 ...(rules.weaponCount
@@ -604,7 +1021,7 @@ export class Rules {
                 .filter(isNotNullOrUndefined)
                 .filter(weapon => weapon !== "");
             for (const weapon of weapons) {
-                weaponNames.add(weapon);
+                addWeaponName(weapon);
             }
         }
         let weaponIndex = 0;
