@@ -10,7 +10,7 @@ import { EnterBuildingTask } from "@/game/gameobject/task/EnterBuildingTask";
 export class GarrisonBuildingTask extends EnterBuildingTask {
     private checkpointActor?:any;
     private neutralStartedTick?:number;
-    constructor(game:any,target:any,private readonly playerOrder=false,private readonly neutralBinding?:NeutralGarrisonBinding){super(game,target);}
+    constructor(game:any,target:any,private readonly playerOrder=false,private neutralBinding?:NeutralGarrisonBinding){super(game,target);}
     static forPlayerOrder(game:any,target:any,neutralBinding?:NeutralGarrisonBinding):GarrisonBuildingTask{
         return new GarrisonBuildingTask(game,target,true,neutralBinding);
     }
@@ -19,7 +19,10 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
     hasPlayerNeutralGarrisonOrigin():boolean{return !!this.neutralBinding;}
     onStart(actor:any):void{
         if(this.playerOrder)this.checkpointActor=actor;
-        if(this.neutralBinding)this.neutralStartedTick=startPlayerNeutralGarrisonBinding(this.game,this.neutralBinding,actor,this.target);
+        if(this.neutralBinding){
+            this.neutralStartedTick=startPlayerNeutralGarrisonBinding(this.game,this.neutralBinding,actor,this.target);
+            if(this.neutralStartedTick===undefined&&actor.owner===this.target.owner)this.neutralBinding=undefined;
+        }
     }
     /** Exact ordinary, explicit, single, already-started empty-host approach. */
     capturePlayerGroundGarrisonCheckpoint():Record<string,unknown>|undefined{

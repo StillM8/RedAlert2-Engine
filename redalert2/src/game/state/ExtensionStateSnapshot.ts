@@ -1,5 +1,5 @@
 import {preflightOrdinaryPaidBuildingBuildupProduction} from "./OrdinaryPaidBuildingBuildupPreflight";
-import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonExtension} from "./PlayerNeutralGroundGarrisonPreflight";
+import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonExtension,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "./OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "./OrdinaryPaidOreUnloadPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
@@ -682,6 +682,7 @@ export function restoreExtensionState(
     options: ExtensionStateRestoreOptions = {},
 ): void {
     const neutralGarrison=options.strict===true?requirePlayerNeutralGarrisonWitness(game,undefined):undefined;
+    if(neutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
     const parsed = parseSnapshot(snapshot);
     validatePlayerNeutralGarrisonExtension(parsed,neutralGarrison,()=>captureExtensionState(game));
     preflightCampaignRedeploy(game?.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,options.strict===true);

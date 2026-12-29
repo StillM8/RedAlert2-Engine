@@ -24,12 +24,19 @@ export function rememberNeutralGarrisonOrder(game:any,order:any,origin:NeutralGa
         admitted.set(order,origin);
     }catch{/* Unsupported origin stays unclassified. */}
 }
-export function takeNeutralGarrisonOrder(game:any,order:any,actor:any,host:any):NeutralGarrisonBinding|undefined{
+export function takeNeutralGarrisonOrder(game:any,order:any,actor:any,host:any,
+    eligible:(game:any,actor:any,host:any)=>boolean):NeutralGarrisonBinding|undefined{
     const origin=admitted.get(order);
     if(!origin)return;
     admitted.delete(order);
-    if(origin.actor!==actor||origin.host!==host||order?.sourceObject!==actor||order.target?.obj!==host||
-        !actor.unitOrderTrait?.hasActualNeutralGarrisonOrder?.(order,true)||!Number.isSafeInteger(game.currentTick)||
-        game.currentTick<origin.admissionTick)return;
-    return Object.freeze({...origin,creationTick:game.currentTick});
+    // The order may have waited under a previous movement task. Recheck
+    // actual original neutral and human owner/eligibility at consumption.
+    // A target that has become same-owner keeps the old ordinary route.
+    try{
+        if(origin.actor!==actor||origin.host!==host||origin.owner!==actor.owner||origin.neutralOwner!==host.owner||
+            order?.sourceObject!==actor||order.target?.obj!==host||
+            !actor.unitOrderTrait?.hasActualNeutralGarrisonOrder?.(order,true)||!Number.isSafeInteger(game.currentTick)||
+            game.currentTick<origin.admissionTick||!eligible(game,actor,host))return;
+        return Object.freeze({...origin,creationTick:game.currentTick});
+    }catch{return undefined;}
 }

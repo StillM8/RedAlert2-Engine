@@ -1,5 +1,5 @@
 import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildupPreflight";
-import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonWorld} from "./PlayerNeutralGroundGarrisonPreflight";
+import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
 import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
 import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
@@ -1121,6 +1121,7 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const strict = options.strict === true;
     const neutralGarrison=strict?requirePlayerNeutralGarrisonWitness(game,state):undefined;
+    if(neutralGarrison)assertPlayerNeutralGarrisonWire(state);
     const parsed = parseWorldState(state);
     validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
     const redeploy=preflightCampaignRedeploy(game.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,strict);

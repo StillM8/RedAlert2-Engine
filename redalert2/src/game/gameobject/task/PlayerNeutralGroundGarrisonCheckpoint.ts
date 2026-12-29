@@ -1,4 +1,6 @@
 import {TaskStatus} from "./system/TaskStatus";
+import {GameModeType} from "@/game/ini/GameModeType";
+import {samePlayerNeutralGarrisonWire} from "@/game/state/PlayerNeutralGarrisonWireEquality";
 import {ZoneType} from "../unit/ZoneType";
 import {BuildStatus} from "../BuildStatus";
 import {LocomotorType} from "@/game/type/LocomotorType";
@@ -22,28 +24,30 @@ export interface PlayerNeutralGarrisonOrigin {
     readonly startedTick:number;
 }
 const natural=(n:unknown):n is number=>Number.isSafeInteger(n)&&(n as number)>=0;
-const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const same=samePlayerNeutralGarrisonWire;
 
 /** Initial proven stock two-human normal session, not campaign, AI,
  * observer/custom roster, or mixed-profile admission. */
 export function isPlayerNeutralGarrisonHuman(game:any,owner:any):boolean{
     const players=game?.playerList?.getAll?.(),human=game?.gameOpts?.humanPlayers,ai=game?.gameOpts?.aiPlayers;
-    if(game?.campaignMode!==false||game.rules?.multiEngineerPolicy!=="legacy"||game.rules?.npatchEdition!=="none"||
+    if(game?.campaignMode!==false||game.gameModeType!==GameModeType.Battle||game.rules?.multiEngineerPolicy!=="legacy"||game.rules?.npatchEdition!=="none"||
         game.rules?.phobosEdition!=="none"||!Array.isArray(players)||!Array.isArray(human)||!Array.isArray(ai)||
         ai.some(x=>x!=null)||game.botManager?.isPlayerNeutralGarrisonHumanOnly?.(game)!==true||
         owner?.isAi!==false||owner.isNeutral||owner.isObserver||owner.defeated!==false||owner.resigned||owner.dropped||
         !natural(owner.playerListIndex)||players[owner.playerListIndex]!==owner)return false;
-    const occupied=human.filter(row=>row!=null);
-    const ordinary=players.filter((p:any)=>!p.isNeutral&&!p.isObserver);
-    if(occupied.length!==2||ordinary.length!==2||players.some((p:any)=>p.isAi===true))return false;
+    const occupied=human.filter(row=>row!=null),neutral=game.getCivilianPlayer?.();
+    // Exactly the two active real human slots and default civilian house,
+    // not a filtered subset hiding another observer/passive/AI identity.
+    if(occupied.length!==2||players.length!==3||players[2]!==neutral||neutral?.name!=="@@NEUTRAL@@"||
+        neutral.playerListIndex!==2||neutral.isNeutral!==true||neutral.isObserver||neutral.isAi!==false)return false;
     const names=new Set<string>();
-    for(const h of occupied){
-        if(typeof h?.name!=="string"||names.has(h.name))return false;
+    for(let i=0;i<occupied.length;i++){
+        const h=occupied[i],p=players[i];
+        if(typeof h?.name!=="string"||names.has(h.name)||p?.name!==h.name||p.playerListIndex!==i||
+            p.isAi!==false||p.isNeutral||p.isObserver||p.defeated!==false||p.resigned||p.dropped)return false;
         names.add(h.name);
-        const found=ordinary.filter((p:any)=>p.name===h.name);
-        if(found.length!==1||found[0].isAi!==false||!natural(found[0].playerListIndex)||players[found[0].playerListIndex]!==found[0])return false;
     }
-    return ordinary.includes(owner)&&names.has(owner.name);
+    return (players[0]===owner||players[1]===owner)&&names.has(owner.name);
 }
 
 /** Ordinary empty exactly three-slot neutral host, separate from the old

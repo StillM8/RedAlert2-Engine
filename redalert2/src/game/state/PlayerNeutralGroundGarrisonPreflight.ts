@@ -5,48 +5,68 @@ import {ActionType} from "@/game/action/ActionType";
 import {OrderType} from "@/game/order/OrderType";
 import type {WorldStateSnapshot,WorldObjectState,WorldTraitState} from "./WorldStateSnapshot";
 import type {ExtensionStateSnapshot} from "./ExtensionStateSnapshot";
+import {assertPlayerNeutralGarrisonWire,samePlayerNeutralGarrisonWire} from "./PlayerNeutralGarrisonWireEquality";
 
-const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const same=samePlayerNeutralGarrisonWire;
+export {assertPlayerNeutralGarrisonWire};
 const typed=(t:any)=>t?.type===PLAYER_NEUTRAL_GARRISON_TASK||t?.type===PLAYER_NEUTRAL_GARRISON_INSIDE_TASK;
 const natural=(n:unknown):n is number=>Number.isSafeInteger(n)&&(n as number)>=0;
 const object=(v:any):v is Record<string,any>=>!!v&&typeof v==="object";
 /** Only traverse known task-bearing collections; tolerate malformed singleton
  * or record-shaped collections so a marker cannot escape early recognition.
  * No arbitrary string search or unrestricted recursive object walk. */
-function collection(v:any):any[]{
-    if(Array.isArray(v))return v;
-    if(object(v))return [v,...Object.values(v)];
-    return [];
-}
 export function offersPlayerNeutralGarrison(snapshot:unknown):boolean{
     if(!object(snapshot))return false;
-    const state=snapshot as any,rows=new WeakSet<object>(),traits=new WeakSet<object>(),tasks=new WeakSet<object>();
-    const taskStack:any[]=[],rowStack=collection(state.objects).concat(collection(state.limboObjects)),traitStack:any[]=[];
-    const push=(stack:any[],values:any[])=>{for(const value of values)stack.push(value);};
-    while(rowStack.length){
-        const row=rowStack.pop();
-        if(!object(row)||rows.has(row))continue;rows.add(row);
-        if("traits" in row||"attachedTraits" in row){
-            push(traitStack,collection(row.traits));push(traitStack,collection(row.attachedTraits));
-        }else if(!("id" in row))push(rowStack,Object.values(row)); // malformed row collection
+    let unsafe=false;
+    const seen=[new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>(),new WeakSet<object>()];
+    const get=(o:object,k:string):any=>{
+        const d=Object.getOwnPropertyDescriptor(o,k);
+        if(d&&!("value" in d)){unsafe=true;return undefined;}
+        return d?.value;
+    };
+    const has=(o:object,k:string)=>Object.getOwnPropertyDescriptor(o,k)!==undefined;
+    const values=(o:object):any[]=>{
+        const result:any[]=[];
+        for(const k of Reflect.ownKeys(o)){
+            if(k==="length"&&Array.isArray(o))continue;
+            const d=Object.getOwnPropertyDescriptor(o,k);
+            if(d&&!("value" in d))unsafe=true;
+            else if(d?.enumerable)result.push(d.value);
+        }
+        return result;
+    };
+    const stack:{v:any;scope:0|1|2|3}[]=[];
+    const add=(v:any,scope:0|1|2|3)=>{if(object(v))stack.push({v,scope});};
+    const descend=(v:object,scope:0|1|2|3)=>{for(const item of values(v))add(item,scope);};
+    add(get(snapshot,"objects"),0);add(get(snapshot,"limboObjects"),0);
+    while(stack.length){
+        const {v,scope}=stack.pop()!;
+        if(seen[scope].has(v))continue;seen[scope].add(v);
+        if(scope===0){
+            if(has(v,"traits")||has(v,"attachedTraits")){
+                add(get(v,"traits"),1);add(get(v,"attachedTraits"),1);
+            }else if(!has(v,"id"))descend(v,0); // malformed row collection
+        }else if(scope===1){
+            if(has(v,"state"))add(get(v,"state"),2);
+            else if(!has(v,"key"))descend(v,1); // malformed trait collection
+        }else if(scope===2){
+            // State may be a malformed array or wrapper around a known task
+            // field. Inspect descriptors only; never invoke a getter.
+            const type=get(v,"type");
+            if(type===PLAYER_NEUTRAL_GARRISON_TASK||type===PLAYER_NEUTRAL_GARRISON_INSIDE_TASK)return true;
+            if(has(v,"tasks")||has(v,"opportunity")){
+                add(get(v,"tasks"),3);add(get(v,"opportunity"),3);
+            }else descend(v,2);
+        }else{
+            const type=get(v,"type");
+            if(type===PLAYER_NEUTRAL_GARRISON_TASK||type===PLAYER_NEUTRAL_GARRISON_INSIDE_TASK)return true;
+            if(has(v,"children"))add(get(v,"children"),3);
+            else if(!has(v,"type"))descend(v,3);
+        }
     }
-    while(traitStack.length){
-        const trait=traitStack.pop();
-        if(!object(trait)||traits.has(trait))continue;traits.add(trait);
-        if("state" in trait){
-            const s=trait.state;
-            if(object(s)){push(taskStack,collection(s.tasks));push(taskStack,collection(s.opportunity));}
-        }else if(!("key" in trait))push(traitStack,Object.values(trait)); // malformed trait collection
-    }
-    while(taskStack.length){
-        const task=taskStack.pop();
-        if(!object(task)||tasks.has(task))continue;
-        tasks.add(task);
-        if(typed(task))return true;
-        if("children" in task)push(taskStack,collection(task.children));
-        else if(!("type" in task))push(taskStack,Object.values(task)); // malformed task collection
-    }
-    return false;
+    // A getter concealed in a task-bearing raw scope is suspicious, not
+    // evidence of authority. Refuse it without executing it.
+    return unsafe;
 }
 interface Witness {actor:any;task:GarrisonBuildingTask;descriptor:any;}
 /** Read-only actual pending accepted authority check. Merely emitted bot
@@ -177,6 +197,7 @@ export function preflightPlayerNeutralGarrisonResume(game:any,world:unknown,exte
     const witness=requirePlayerNeutralGarrisonWitness(game,world);
     if(!witness)return;
     if(world===undefined||extension===undefined)throw Error("Missing player neutral garrison checkpoint envelope");
+    assertPlayerNeutralGarrisonWire(world);assertPlayerNeutralGarrisonWire(extension);
     const parsedWorld=validateWorld(world),parsedExtension=validateExtension(extension);
     validatePlayerNeutralGarrisonHistory(game,game.currentTick,records,witness);
     validatePlayerNeutralGarrisonWorld(parsedWorld,witness,captureWorld);

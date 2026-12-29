@@ -5,6 +5,7 @@ import { OrderType } from "@/game/order/OrderType";
 import { PointerType } from "@/engine/type/PointerType";
 import { GarrisonBuildingTask } from "@/game/gameobject/task/GarrisonBuildingTask";
 import {takeNeutralGarrisonOrder} from "@/game/gameobject/task/PlayerNeutralGarrisonOrderOrigin";
+import {supportsPlayerNeutralGroundGarrison} from "@/game/gameobject/task/PlayerNeutralGroundGarrisonCheckpoint";
 import { AssaultGarrisonTask } from "@/game/gameobject/task/AssaultGarrisonTask";
 import { EnterBuildingTransportTask } from "@/game/gameobject/task/EnterBuildingTransportTask";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
@@ -207,7 +208,7 @@ export class OccupyOrder extends Order {
         if (building.garrisonTrait) {
             return building.garrisonTrait.canAssaultOccupants?.(unit, this.game)
                 ? [new AssaultGarrisonTask(this.game, building)]
-                : [GarrisonBuildingTask.forPlayerOrder(this.game,building,takeNeutralGarrisonOrder(this.game,this,unit,building))];
+                : [GarrisonBuildingTask.forPlayerOrder(this.game,building,takeNeutralGarrisonOrder(this.game,this,unit,building,supportsPlayerNeutralGroundGarrison))];
         }
         return [new InfiltrateBuildingTask(this.game, building)];
     }
