@@ -9,7 +9,8 @@ The source server and relay bind only 127.0.0.1. It disables the dev GameMusic
 module/source and actual media playback, excludes theme archives, and rejects
 all unexpected off-origin HTTP and WebSocket connections. No native game or
 physical two-device LAN is exercised. This is not a packaged folder-picker
-qualification, campaign, complete versus outcome, or compatibility claim.
+qualification, campaign, competitive combat equivalence, or compatibility claim. A
+separate voluntary surrender scope tests only the ordinary result/teardown route.
 
 ## Memory and coordination first
 
@@ -91,6 +92,31 @@ cap and normal `timeout --kill-after=20s 17m ...` outer cap above. If the phase
 times out, the earlier actual movement/checkpoint
 receipt remains valid and the optional plant is explicitly incomplete; no
 simulation failure is inferred from wall-clock time alone.
+
+## Short voluntary surrender and normal outcome route
+
+Set `PLAYTEST_LAN_SCOPE=move-deploy-surrender` for the bounded real stock
+two-client outcome test. As in the movement scope, both humans move their
+original MCVs, return them, and deploy normally into their own ready
+construction yards. It requires a later common normal replay checkpoint
+matching both deployments. The guest then opens the actual in-game
+Options/Abort Mission confirmation and chooses the visible **Observe**
+option, the ordinary multiplayer surrender which leaves both clients in
+the simulation until the result. Ordinary Quit/Resign instead leaves one
+client early and cannot establish a paired local terminal outcome.
+
+Both independently observed end events must agree on the winner, defeated
+and resigned observer, surviving/removed yards, terminal tick/hash, and
+the full committed input history. The only post-deployment input must be
+the guest's actual zero-byte ObserveGame command; no disconnect, quit
+resign, debug action, forced end or synthetic state is allowed. Both
+normal multiplayer ScoreScreens must show the correct local victory or
+defeat and roster rows, then their normal Continue buttons must return
+to the inactive LAN entry with the previous game references cleared.
+This is voluntary surrender, not competitive combat, and does not make
+the separate paid construction or full unit-production qualification a
+prerequisite. It retains the same time/memory bounds, normal graphics
+option and genuine simulation.
 
 The full/default scope below remains the longer unit-production gate.
 The harness uses the actual menu router and enabled canvas sidebar callbacks,

@@ -60,7 +60,7 @@ function settings() {
     const expectedMapSha=process.env.PLAYTEST_LAN_EXPECTED_MAP_SHA256;
     if(expectedMapSha!==undefined && !/^[a-f0-9]{64}$/.test(expectedMapSha))throw Error('Expected map SHA-256 must be 64 lowercase hexadecimal characters.');
     const scope=process.env.PLAYTEST_LAN_SCOPE??'full';
-    if(scope!=='full'&&scope!=='movement'&&scope!=='movement-plant')throw Error('PLAYTEST_LAN_SCOPE must be full, movement, or movement-plant.');
+    if(scope!=='full'&&scope!=='movement'&&scope!=='movement-plant'&&scope!=='move-deploy-surrender')throw Error('PLAYTEST_LAN_SCOPE must be full, movement, movement-plant, or move-deploy-surrender.');
     const lowGfx=process.env.PLAYTEST_LAN_LOW_GFX==='1';
     return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha,scope,lowGfx};
 }
@@ -425,7 +425,7 @@ async function paidOnePlant(page:Page,yardId:number){
     },{name,before,placement,action:ActionType.PlaceBuilding,building:ObjectType.Building,readyStatus:BuildStatus.Ready},SLOW_PHASE);
     const receipt={admitted,ready,placement,placed:await placed.jsonValue()};console.log('Owned LAN optional paid plant placed',JSON.stringify(receipt));return receipt;
 }
-async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[],scope:'full'|'movement'|'plant'='full'){
+async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[],scope:'full'|'movement'|'plant'|'deployed'='full'){
     const target=Math.max(scope==='full'?600:300,300*Math.ceil((minimumTick+1)/300));
     await Promise.all(pages.map(page=>page.waitForFunction(target=>{
         const d=(window as any).__ra2debug;return d?.game?.currentTick>target&&d.gameScreen.replay.hashCheckpoints.some((r:any)=>r.tick===target);
@@ -443,8 +443,123 @@ async function compareCommittedHistory(pages:Page[],minimumTick:number,players:n
         placements:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.PlaceBuilding).length}));
     if(scope==='full')assert(counts.every(c=>c.orders>=2&&c.purchases>=3&&c.placements>=2),'Each real player must have committed deploy, move, paid queues and placements.');
     else if(scope==='plant')assert(counts.every(c=>c.orders===3&&c.purchases===1&&c.placements===1),'Each real player must commit exactly outbound move, return, deployment, one paid queue and one placement.');
+    else if(scope==='deployed')assert(counts.every(c=>c.orders===3&&c.purchases===0&&c.placements===0)&&rows[0].actions.length===12,'Each real player must commit exactly outbound move, return and deployment before the voluntary surrender.');
     else assert(counts.every(c=>c.orders>=1),'Each real player must have committed its own movement order.');
     return {matchedCheckpoints:rows[0].checkpoints,committedInputRecords:rows[0].actions.length,counts};
+}
+
+/** A real multiplayer player's visible Abort Mission -> Observe option is
+ * the ordinary surrender that keeps both worlds participating until end.
+ * Quit/ResignGame deliberately leaves one client before its local terminal
+ * simulation, so that option would not prove paired terminal outcomes. */
+async function observeSurrenderOutcome(pages:Page[],players:number[],yardIds:number[],preHistory:{matchedCheckpoints:any[],committedInputRecords:number}){
+    const before=await Promise.all(pages.map(page=>page.evaluate(({players,yardIds,started,ready})=>{
+        const w=window as any,d=w.__ra2debug,g=d.game,replay=d.gameScreen.replay,l=d.lanMatch;
+        if(g.status!==started||!l?.allPeersLoaded||l.activePeerIds.length!==2||l.suspectedDropPeerIds.length)throw Error('Voluntary stock surrender requires both actual worlds still active.');
+        const own=()=>g.getNonNeutralPlayers().map((p:any)=>({playerId:g.getPlayerNumber(p),defeated:p.defeated,resigned:p.resigned,observer:p.isObserver,
+            assets:p.getOwnedObjects(true).filter((o:any)=>o.isSpawned&&!o.isDestroyed&&!o.isDisposed).map((o:any)=>({id:o.id,name:o.name,buildStatus:o.buildStatus})).sort((a:any,b:any)=>a.id-b.id)})).sort((a:any,b:any)=>a.playerId-b.playerId);
+        const actions=()=>replay.actionRecords.map((a:any)=>({tick:a.tick,playerId:a.playerId,actionType:a.actionType,data:[...a.data]}));
+        const initial=own();
+        if(initial.length!==2||!initial.every((p:any,i:number)=>p.playerId===players[i]&&!p.defeated&&!p.resigned&&!p.observer&&p.assets.length===1&&p.assets[0].id===yardIds[i]&&p.assets[0].name==='GACNST'&&p.assets[0].buildStatus===ready))
+            throw Error('Both real players must still own exactly their ordinary ready construction yard before surrender.');
+        // Read-only end-event receipt; do not keep gameplay objects alive after
+        // teardown or invoke any game/turn method to manufacture an outcome.
+        delete w.__ra2OwnedLanTerminalReceipt;
+        g.onEnd.subscribeOnce(()=>{
+            try{
+                w.__ra2OwnedLanTerminalReceipt={eventTick:g.currentTick,status:g.status,terminalHash:g.getHash(),replayEndTick:replay.endTick,
+                    localPlayerId:g.getPlayerNumber(d.localPlayer),players:own(),checkpoints:replay.hashCheckpoints.map((c:any)=>({tick:c.tick,hash:c.hash})),actions:actions()};
+            }catch(error){w.__ra2OwnedLanTerminalReceipt={error:String(error)};}
+        });
+        return {localPlayerId:g.getPlayerNumber(d.localPlayer),players:initial,actions:actions(),tick:g.currentTick};
+    },{players,yardIds,started:GameStatus.Started,ready:BuildStatus.Ready})));
+    assert.deepEqual(before[0].players,before[1].players);assert.deepEqual(before[0].actions,before[1].actions);
+    assert.equal(before[0].actions.length,preHistory.committedInputRecords);
+    assert.deepEqual(before.map(r=>r.localPlayerId),players);
+    console.log('Owned LAN genuine ready yards and paired pre-surrender history',JSON.stringify({players:before[0].players,history:preHistory}));
+    const guest=pages[1];
+    // Actual exposed game menu controller / canvas sidebar callbacks, not
+    // a direct ObserveGame action or debug call to remove assets/end game.
+    await guest.evaluate(()=>{
+        const d=(window as any).__ra2debug,menu=d.gameScreen.menu;
+        if(menu.getCurrentScreen())throw Error('Unexpected existing in-game menu before surrender.');
+        menu.open();
+    });
+    const labels=await guest.evaluate(()=>{
+        const strings=(window as any).__ra2debug.gameScreen.strings;
+        return {abort:strings.get('GUI:AbortMission'),observe:strings.get('GUI:Observe')};
+    });
+    const clickGameMenu=async(screen:string,label:string)=>{
+        await guest.waitForFunction(({screen,label})=>{
+            const m=(window as any).__ra2debug?.gameScreen?.menu;
+            return m?.getCurrentScreen()?.constructor?.name===screen&&m.controller?.sidebarButtons?.some((b:any)=>b.label===label&&!b.disabled);
+        },{screen,label},WAIT);
+        await guest.evaluate(({screen,label})=>{
+            const m=(window as any).__ra2debug.gameScreen.menu;
+            if(m.getCurrentScreen()?.constructor?.name!==screen)throw Error('Wrong actual game menu screen.');
+            const b=m.controller.sidebarButtons?.find((x:any)=>x.label===label);
+            if(!b||b.disabled)throw Error('Normal visible surrender option is unavailable.');
+            b.onClick();
+        },{screen,label});
+    };
+    await clickGameMenu('GameMenuHomeScreen',labels.abort);
+    await clickGameMenu('QuitConfirmScreen',labels.observe);
+    // Both engines independently reach their own onEnd. The ordinary LAN
+    // teardown may close the socket after one peer ends; DropPlayer must
+    // never be what causes the other peer's terminal result.
+    await Promise.all(pages.map(page=>page.waitForFunction(()=>!!(window as any).__ra2OwnedLanTerminalReceipt,undefined,SLOW_PHASE)));
+    const rows=await Promise.all(pages.map(page=>page.evaluate(()=>{
+        const w=window as any,r=w.__ra2OwnedLanTerminalReceipt;delete w.__ra2OwnedLanTerminalReceipt;
+        if(r?.error)throw Error(r.error);return r;
+    })));
+    const {localPlayerId:_,...host}=rows[0],{localPlayerId:__,...away}=rows[1];
+    assert.deepEqual(rows.map(r=>r.localPlayerId),players);
+    console.log('Owned LAN independently observed actual terminal state',JSON.stringify(rows));
+    assert.deepEqual(host,away,'Both real terminal worlds must agree on event tick, final snapshot, replay history and checkpoint records.');
+    assert.equal(host.status,GameStatus.Ended);assert.equal(host.replayEndTick,host.eventTick);
+    const [winner,loser]=host.players;
+    assert(winner.playerId===players[0]&&!winner.defeated&&!winner.resigned&&!winner.observer&&winner.assets.length===1&&winner.assets[0].id===yardIds[0]&&winner.assets[0].buildStatus===BuildStatus.Ready);
+    assert(loser.playerId===players[1]&&loser.defeated&&loser.resigned&&loser.observer&&loser.assets.length===0,'Guest voluntarily surrendered its actual yard and became a defeated observer.');
+    assert.deepEqual(host.checkpoints.slice(0,preHistory.matchedCheckpoints.length),preHistory.matchedCheckpoints);
+    assert.deepEqual(host.actions.slice(0,before[0].actions.length),before[0].actions);
+    const final=host.actions.slice(before[0].actions.length);
+    assert.equal(final.length,1,'Only the guest ObserveGame command may follow the deployed paired history.');
+    assert.equal(final[0].playerId,players[1]);assert.equal(final[0].actionType,ActionType.ObserveGame);assert.deepEqual(final[0].data,[]);
+    assert(final[0].tick>=Math.min(before[0].tick,before[1].tick)&&final[0].tick<=host.eventTick);
+    assert(!host.actions.some((a:any)=>a.actionType===ActionType.DropPlayer||a.actionType===ActionType.ResignGame||a.actionType===ActionType.DebugCommand),'Disconnect/resign-quit/debug must not be the terminal cause.');
+    // Check the ordinary actual multiplayer ScoreScreen, including visible
+    // per-player result/defeated/local row semantics, after its normal route.
+    const scores=await Promise.all(pages.map(async(page,i)=>{
+        await waitScreen(page,'ScoreScreen');
+        const expected=await page.evaluate(victory=>{
+            const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen();
+            return {result:s.strings.get(victory?'gui:gameresultvictory':'gui:gameresultdefeat'),title:s.strings.get('GUI:MultiplayerScore')};
+        },i===0);
+        await page.waitForFunction(({result,title})=>{
+            const c=(window as any).__ra2debug?.mainMenuController;
+            return c?.getCurrentScreen()?.constructor?.name==='ScoreScreen'&&c.getCurrentScreen().title===title&&document.querySelector('.score-title .game-result')?.textContent?.trim()===result.trim()&&document.querySelectorAll('.score-table tbody tr').length===2;
+        },expected,WAIT);
+        const score=await page.evaluate(()=>{
+            const c=(window as any).__ra2debug.mainMenuController;
+            return {screen:c.getCurrentScreen().constructor.name,title:c.getCurrentScreen().title,result:document.querySelector('.score-title .game-result')?.textContent?.trim(),
+                rows:Array.from(document.querySelectorAll('.score-table tbody tr'),r=>({name:r.querySelector('.player-col')?.textContent?.trim(),defeated:r.classList.contains('defeated'),local:r.classList.contains('local-player')}))};
+        });
+        assert.deepEqual(score.rows.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name))),names.map((name,n)=>({name,defeated:n===1,local:n===i})).sort((a,b)=>a.name.localeCompare(b.name)));
+        return score;
+    }));
+    console.log('Owned LAN actual normal surrender ScoreScreens',JSON.stringify(scores));
+    const returned=await Promise.all(pages.map(async page=>{
+        const label=await page.evaluate(()=>(window as any).__ra2debug.mainMenuController.getCurrentScreen().strings.get('GUI:Continue'));
+        await sidebar(page,label);await waitScreen(page,'LanSetupScreen');
+        await page.waitForFunction(()=>{
+            const d=(window as any).__ra2debug,c=d?.mainMenuController,s=c?.getCurrentScreen();
+            if(s?.constructor?.name!=='LanSetupScreen'||d.game||d.gameScreen)return false;
+            const room=s.roomSession.getSnapshot(),mesh=s.meshSession.getSnapshot();
+            return !room.isRoomActive&&!mesh.isInRoom&&mesh.directPeerCount===0&&c.mainMenu?.sidebarButtonsRawConfigs?.some((b:any)=>b.label==='Create Room'&&!b.disabled);
+        },undefined,WAIT);
+        return {screen:'LanSetupScreen',roomActive:false,meshInRoom:false,directPeerCount:0,oldGameCleared:true};
+    }));
+    return {kind:'voluntary-observe-surrender-not-competitive-combat',preHistory,surrenderWire:final[0],terminal:host,scores,returned};
 }
 
 async function main(){
@@ -525,12 +640,18 @@ async function main(){
             const history=await compareCommittedHistory(pages,Math.max(...movement.map(m=>m.arrived)),players,'movement');
             console.log('Owned LAN genuine movement + normal common checkpoint',JSON.stringify(history));
             gameplay={movement,history,completedPaidPlant:false};
-            if(s.scope==='movement-plant'){
+            if(s.scope==='movement-plant'||s.scope==='move-deploy-surrender'){
                 const returned=await Promise.all(pages.map(async(p,i)=>{const row=await moveOwnedGroundUnit(p,live[i].mcvId,movement[i].from);console.log('Owned LAN genuine original MCV return',JSON.stringify(row));return row;}));
                 const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
-                const plants=await Promise.all(pages.map((p,i)=>paidOnePlant(p,yards[i].id)));
-                const paidHistory=await compareCommittedHistory(pages,Math.max(...plants.map(m=>m.placed.tick)),players,'plant');
-                gameplay={...gameplay,returned,yards,plants,paidHistory,completedPaidPlant:true};
+                if(s.scope==='movement-plant'){
+                    const plants=await Promise.all(pages.map((p,i)=>paidOnePlant(p,yards[i].id)));
+                    const paidHistory=await compareCommittedHistory(pages,Math.max(...plants.map(m=>m.placed.tick)),players,'plant');
+                    gameplay={...gameplay,returned,yards,plants,paidHistory,completedPaidPlant:true};
+                }else{
+                    const deployedHistory=await compareCommittedHistory(pages,Math.max(...yards.map(y=>y.tick)),players,'deployed');
+                    const outcome=await observeSurrenderOutcome(pages,players,yards.map(y=>y.id),deployedHistory);
+                    gameplay={...gameplay,returned,yards,outcome};
+                }
             }
         }else{
             const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
