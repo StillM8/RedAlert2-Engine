@@ -16,7 +16,7 @@ import {EventType} from "@/game/event/EventType";
 import {rules,art,solidOverlayPack} from "@/test/helpers/AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "@/test/helpers/AuthoredNpatchSkirmish";
 
-type Options={raw?:string; bonus:number; passThrough:boolean; lethalHost?:boolean; ordinaryHost?:boolean};
+type Options={raw?:string; bonus:number; passThrough:boolean; lethalHost?:boolean; ordinaryHost?:boolean; trainableEnemy?:boolean};
 
 /** Ordinary paid building/infantry tickets on an authored map. A real enemy
  * Attack uses the explicitly authored generic Ares UC.PassThrough route.
@@ -85,7 +85,8 @@ ROT=15
 Turret=yes
 Sight=12
 Primary=TestShot
-Trainable=no
+Trainable=${options.trainableEnemy?"yes":"no"}
+${options.trainableEnemy?"Cost=500":""}
 CanPassiveAquire=no
 CanRetaliate=no
 [TestShot]
@@ -142,13 +143,22 @@ Theater=SNOW
     const hostPower=()=> (local.powerTrait as any).powerByObject.get(get(hostName));
     const roster=()=>get(hostName)?.garrisonTrait?.getOccupantsInEntryOrder().map((u:any)=>u.id)??[];
     let host:any;
-    const paid:any[]=[],powerEvents:any[]=[],deaths:any[]=[],shots:any[]=[],hashes:number[]=[];
+    const paid:any[]=[],powerEvents:any[]=[],deaths:any[]=[],shots:any[]=[],hashes:number[]=[],killProofs:any[]=[];
+    let lastFiringWeapon:any;
     game.events.subscribe(EventType.FactoryProduceUnit,(e:any)=>{if(e.target.owner===local&&e.target.name==="SCOUT")paid.push({id:e.target.id,price:e.target.purchaseValue,tick:game.currentTick});});
     game.events.subscribe(EventType.PowerChange,(e:any)=>{if(e.target===local)powerEvents.push({power:e.power,roster:roster(),tick:game.currentTick});});
-    game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(game.currentTick);});
+    game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter){shots.push(game.currentTick);lastFiringWeapon=e.weapon;}});
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{
         if(e.target.name==="SCOUT"&&e.target.owner===local)deaths.push({id:e.target.id,tick:game.currentTick,attributed:e.attackerInfo?.obj===shooter,
             roster:roster(),power:power(),hostPower:hostPower(),hostHp:host?.healthTrait.getHitPoints()});
+        if(options.trainableEnemy&&e.target.owner===local&&(e.target.name==="SCOUT"||e.target===host)){
+            const weapon=e.attackerInfo?.weapon;
+            killProofs.push({id:e.target.id,tick:game.currentTick,enemySource:e.attackerInfo?.obj===shooter,
+                enemyHouse:e.attackerInfo?.player===amber,ownVictim:e.target.owner===local,
+                concreteFiredWeapon:!!lastFiringWeapon&&weapon===lastFiringWeapon&&weapon===shooter.primaryWeapon,
+                weaponName:weapon?.rules?.name,concreteWarhead:!!weapon?.warhead&&weapon.warhead===lastFiringWeapon?.warhead,
+                veteran:shooter.veteranTrait?.captureState()});
+        }
     });
     const step=(enemy=false)=>{
         const manager=enemy?amberTurns:turns;
@@ -194,7 +204,7 @@ Theater=SNOW
         const attack=()=>{enemyActions.orderUnits([shooter.id],OrderType.Attack,host.id);step(true);};
         const stop=()=>{enemyActions.orderUnits([shooter.id],OrderType.Stop);step(true);};
         const evacuate=()=>{actions.orderUnits([host.id],OrderType.DeploySelected);step();};
-        return {game,host,local,paid,units,roster,power,hostPower,basePower,powerEvents,beforeEvents,deaths,shots,hashes,attack,stop,evacuate,until,step,
+        return {game,host,local,shooter,paid,units,roster,power,hostPower,basePower,powerEvents,beforeEvents,deaths,shots,hashes,killProofs,attack,stop,evacuate,until,step,
             dispose(){turns.dispose();amberTurns.dispose();game.dispose();}};
     }catch(error){turns.dispose();amberTurns.dispose();game.dispose();throw error;}
 }
@@ -274,4 +284,51 @@ test("unchanged lethal ordinary host damage removes the reactor's contribution o
 
 test("authored +50 reactor removes each real paid fatal casualty contribution exactly once",()=>{
     const first=deathCycle("50",50);expect(deathCycle("50",50)).toEqual(first);
+},60_000);
+
+
+/** The kill hook must receive the same concrete fired Weapon object, not
+ * its rules declaration, even on the separately resolved UC occupant hit. */
+function trainableCasualty(ordinaryHost:boolean){
+    const bonus=ordinaryHost?0:50;
+    const s=scenario({raw:ordinaryHost?undefined:"50",bonus,passThrough:true,ordinaryHost,trainableEnemy:true});
+    try{
+        expect(s.shooter.rules.trainable).toBe(true);expect(s.shooter.veteranTrait.captureState()).toEqual({level:0,xp:0});
+        for(let i=0;i<2;i++){
+            s.attack();s.until(()=>s.deaths.length===i+1);
+            expect(s.killProofs).toHaveLength(i+1);
+            expect(s.killProofs[i]).toMatchObject({id:s.deaths[i].id,enemySource:true,enemyHouse:true,ownVictim:true,
+                concreteFiredWeapon:true,weaponName:"TestShot",concreteWarhead:true,veteran:{level:0,xp:75*(i+1)}});
+            expect(s.host.healthTrait.getHitPoints()).toBe(750);expect(s.host.isDestroyed).toBe(false);
+            expect(s.roster()).toHaveLength(1-i);expect(s.power()).toBe(s.basePower+(1-i)*bonus);
+            expect(s.units().some(u=>u.id===s.deaths[i].id)).toBe(false);
+            s.stop();for(let j=0;j<70;j++)s.step();
+            expect(s.killProofs).toHaveLength(i+1);expect(s.shooter.veteranTrait.captureState()).toEqual({level:0,xp:75*(i+1)});
+        }
+        expect(s.shots).toHaveLength(2);expect(s.local.getUnitsBuilt(ObjectType.Infantry)).toBe(2);
+        return {state:projection(s),killProofs:s.killProofs};
+    }finally{s.dispose();}
+}
+
+test("trainable enemy's two ordinary Ares UC hits award paid battery casualties to the actual fired Weapon",()=>{
+    const a=trainableCasualty(false);expect(trainableCasualty(false)).toEqual(a);
+},60_000);
+
+test("trainable enemy's ordinary Ares UC hits award nonbattery occupants to the actual fired Weapon",()=>{
+    const a=trainableCasualty(true);expect(trainableCasualty(true)).toEqual(a);
+},60_000);
+
+test("ordinary lethal direct host attack without pass-through preserves concrete weapon and correct ordinary XP",()=>{
+    const s=scenario({bonus:100,passThrough:false,lethalHost:true,trainableEnemy:true});
+    try{
+        s.evacuate();s.until(()=>s.roster().length===0&&s.units().every(u=>u.isSpawned&&u.unitOrderTrait.isIdle()));
+        expect(s.shooter.veteranTrait.captureState()).toEqual({level:0,xp:0});
+        s.attack();s.until(()=>s.host.isDestroyed&&!s.host.isSpawned);
+        expect(s.killProofs).toHaveLength(1);
+        expect(s.killProofs[0]).toMatchObject({id:s.host.id,enemySource:true,enemyHouse:true,ownVictim:true,
+            concreteFiredWeapon:true,weaponName:"TestShot",concreteWarhead:true,veteran:{level:0,xp:200}});
+        expect(s.deaths).toEqual([]);expect(s.units()).toHaveLength(2);expect(s.power()).toBe(1000);
+        s.stop();for(let i=0;i<70;i++)s.step();expect(s.killProofs).toHaveLength(1);expect(s.shooter.veteranTrait.captureState()).toEqual({level:0,xp:200});
+        expect(trace({state:projection(s),killProofs:s.killProofs})).toBe("c996bc7fe5a2a2663980dcd43b56c66d6c3c3d221494a0f3013ccfe3fb4fe2cd");
+    }finally{s.dispose();}
 },60_000);

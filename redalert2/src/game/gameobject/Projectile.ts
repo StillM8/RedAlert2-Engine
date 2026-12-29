@@ -982,7 +982,9 @@ export class Projectile extends GameObject {
             rules: weapon.rules,
             projectileRules: weapon.projectileRules,
             warhead,
-            weapon: weapon.rules,
+            // Kill/target-destroy hooks consume the concrete fired Weapon,
+            // as on ordinary impacts; the separate rules field remains above.
+            weapon,
             player: this.fromPlayer,
             obj: this.fromObject,
             ...(this.npatchGarrisonFiring ? {npatchGarrisonFiring:this.npatchGarrisonFiring} : {}),
