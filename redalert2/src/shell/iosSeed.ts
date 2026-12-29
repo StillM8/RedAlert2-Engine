@@ -557,6 +557,14 @@ export interface NativeModImportResult {
     version: string;
 }
 
+/** Native picker/staging errors already contain a local, actionable reason. */
+export class NativeModImportError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'NativeModImportError';
+    }
+}
+
 interface TauriModImportResult {
     token: string;
     sourceName: string;
@@ -708,7 +716,7 @@ async function pickNativeModSource(
     if (!result.success || !result.token) {
         nativeApi.finishModImport?.();
         if (result.error)
-            throw new Error(result.error);
+            throw new NativeModImportError(result.error);
         return undefined;
     }
 
@@ -727,15 +735,16 @@ async function pickNativeModSource(
     if (!manifestResponse.ok) {
         nativeApi.deleteNativeModImport?.(token);
         nativeApi.finishModImport?.();
-        throw new Error(`Native mod manifest could not be read (${manifestResponse.status})`);
+        throw new NativeModImportError(`Native mod manifest could not be read (${manifestResponse.status})`);
     }
-    let manifest: { files?: NativeModImportFile[]; sourceName?: string };
+    let manifest: { files?: NativeModImportFile[]; sourceName?: string; archiveRootsNormalized?: boolean };
     let files: NativeModImportFile[];
     const originalPathByKey = new Map<string, string>();
     try {
         manifest = await manifestResponse.json() as {
             files?: NativeModImportFile[];
             sourceName?: string;
+            archiveRootsNormalized?: boolean;
         };
         const manifestFiles = Array.isArray(manifest.files) ? manifest.files : [];
         if (!manifestFiles.length) {
@@ -746,7 +755,11 @@ async function pickNativeModSource(
         // staging directory. Apply the same common-wrapper policy as browser
         // archive imports while still fetching bytes from the original path.
         // A selected, already extracted folder remains rooted as chosen.
-        const importPaths = kind === 'archives' ? stripCommonArchiveRoot(nativePaths) : nativePaths;
+        // New Android builds have already normalized each ZIP independently
+        // before overlay. Never strip a second authored path from that tree;
+        // old native bridges retain the single-wrapper fallback.
+        const importPaths = kind === 'archives' && manifest.archiveRootsNormalized !== true
+            ? stripCommonArchiveRoot(nativePaths) : nativePaths;
         files = manifestFiles.map((file, index) => {
             const normalizedPath = importPaths[index]!;
             const key = gamePathKey(normalizedPath);
@@ -760,7 +773,7 @@ async function pickNativeModSource(
     catch (error) {
         nativeApi.deleteNativeModImport?.(token);
         nativeApi.finishModImport?.();
-        throw error;
+        throw new NativeModImportError(error instanceof Error ? error.message : String(error));
     }
     // Keep the temporary native directory until the OPFS import finishes so
     // a killed WebView can be retried from the same handoff.
@@ -779,7 +792,7 @@ async function pickNativeModSource(
                 { cache: 'no-store' },
             );
             if (!response.ok || !response.body) {
-                throw new Error(`Native mod file could not be read (${sourcePath})`);
+                throw new NativeModImportError(`Native mod file could not be read (${sourcePath})`);
             }
             return response.body;
         },

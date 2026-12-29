@@ -22,7 +22,7 @@ import { ModStatus } from "@/gui/screen/mainMenu/modSel/ModStatus";
 import { CancellationTokenSource, OperationCanceledError } from "@puzzl/core/lib/async/cancellation";
 import { ModDownloadPrompt } from "@/gui/screen/mainMenu/modSel/ModDownloadPrompt";
 import type { ArchiveSource } from "@/data/ArchiveSource";
-import { canImportModFromShell, downloadModFromShell, getNativeModImportKinds, importModFromShell } from "@/shell/nativeShell";
+import { canImportModFromShell, downloadModFromShell, getNativeModImportKinds, importModFromShell, NativeModImportError } from "@/shell/nativeShell";
 import { ContentRegistry, type ContentLibraryItem } from "@/content/ContentRegistry";
 import { EngineType } from "@/engine/EngineType";
 import { unavailableModScan, type ModCompatibilityScan } from "./ModCompatibilityInventory";
@@ -533,7 +533,12 @@ export class ModSelScreen extends MainMenuScreen {
     private handleModImportError(error: any): void {
         const strings = this.strings;
         let message = strings.get("GUI:ImportModError");
-        if (error instanceof PackageProfileError) {
+        if (error instanceof NativeModImportError) {
+            // Android's local staging reports the rejected ZIP and its reason.
+            // Show that text so a player can replace the offending package.
+            message += "\n\n" + error.message;
+        }
+        else if (error instanceof PackageProfileError) {
             message += "\n\n" + packageProfileIssueText(strings, error.issue);
         }
         else if (error instanceof BadModArchiveError) {

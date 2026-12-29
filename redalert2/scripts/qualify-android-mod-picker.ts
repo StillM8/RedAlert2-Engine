@@ -15,6 +15,9 @@ const files:Record<string,Record<string,string>>={
         'Archive/RULESMD.INI':'[General]\n; final overlay supplied by native picker\n',
         'Archive/Data/overlay #.txt':'authored patched bytes',
     },
+    'native-normalized-fixture':{
+        'Data/only-marker.txt':'already normalized native bytes',
+    },
     'native-folder-fixture':{
         'MODCD.INI':'[General]\nID=folder-fixture\nName=Folder fixture\nVersion=1\n',
         'RULES.INI':'[General]\n; authored local folder\n',
@@ -37,7 +40,7 @@ try{
             const file=p.map(decodeURIComponent).join('/'),map=files[token];
             reads.push(token+'/'+file);
             if(!map)return new Response('fixture unavailable',{status:404});
-            if(file==='manifest.json')return Response.json({sourceName:token,files:Object.entries(map).map(([path,value])=>({path,size:new TextEncoder().encode(value).length}))});
+            if(file==='manifest.json')return Response.json({sourceName:token,...(token==='native-normalized-fixture'?{archiveRootsNormalized:true}:{}),files:Object.entries(map).map(([path,value])=>({path,size:new TextEncoder().encode(value).length}))});
             if(file in map)return new Response(map[file],{headers:{'Content-Type':'application/octet-stream'}});
             return new Response('Not found',{status:404});
         }
@@ -68,7 +71,7 @@ try{
                         if(outcome==='cancel')win.__RA2_NATIVE_MOD_IMPORT_CALLBACK__({success:false});
                         else if(outcome==='error')win.__RA2_NATIVE_MOD_IMPORT_CALLBACK__({success:false,error:'Picker unavailable'});
                         else{
-                            const token=outcome==='bad-manifest'?'native-missing-fixture':kind==='archives'?'native-zip-fixture':'native-folder-fixture';
+                            const token=outcome==='bad-manifest'?'native-missing-fixture':outcome==='normalized'?'native-normalized-fixture':kind==='archives'?'native-zip-fixture':'native-folder-fixture';
                             win.__RA2_NATIVE_MOD_IMPORT_CALLBACK__({success:true,token});
                         }
                     });
@@ -106,8 +109,10 @@ try{
     assert.equal(reads.length,0);
     await tap(folder(),'error');
     assert.match((await page.locator('body').getAttribute('data-error'))??'',/Picker unavailable/);
+    assert.match((await page.locator('body').getAttribute('data-error-text'))??'',/Picker unavailable/);
     await tap(zip(),'bad-manifest');
     assert.match((await page.locator('body').getAttribute('data-error'))??'',/Native mod manifest could not be read/);
+    assert.match((await page.locator('body').getAttribute('data-error-text'))??'',/Native mod manifest could not be read/);
     assert.ok((await history()).includes('delete:native-missing-fixture'));
     await tap(zip());
     assert.equal(await page.locator('body').getAttribute('data-error'),null);
@@ -133,6 +138,16 @@ try{
         };
     });
     assert.deepEqual(stored,{zip:'authored patched bytes',folder:'authored folder bytes'});
+    await tap(zip(),'normalized');
+    assert.equal(await page.locator('body').getAttribute('data-error'),null);
+    const alreadyRooted=await page.evaluate(async()=>{
+        const root=await navigator.storage.getDirectory(),mods=await root.getDirectoryHandle('mods');
+        const m=await mods.getDirectoryHandle('native-normalized-fixture');
+        const data=await m.getDirectoryHandle('Data');
+        return (await (await data.getFileHandle('only-marker.txt')).getFile()).text();
+    });
+    assert.equal(alreadyRooted,'already normalized native bytes','new native manifest must not strip a second path');
+
     await open('archives');assert.equal(await zip().count(),1);assert.equal(await folder().count(),0);
     await open('directory');assert.equal(await folder().count(),1);assert.equal(await zip().count(),0);
     await open('browser');assert.equal(await generic().count(),1);assert.equal(await zip().count(),0);assert.equal(await folder().count(),0);

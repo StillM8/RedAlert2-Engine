@@ -11,6 +11,7 @@ export {
  downloadModFromShell,
  getPlatformContentProvider,
  getNativeModImportKinds,
+ NativeModImportError,
  importModFromShell,
  installShellDebugLog,
  installShellRepl,

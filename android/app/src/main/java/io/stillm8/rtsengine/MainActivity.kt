@@ -29,7 +29,6 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.BufferedInputStream
 import java.io.FileOutputStream
 import java.io.FileInputStream
 import java.io.IOException
@@ -38,7 +37,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.ZipInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -657,71 +655,28 @@ class MainActivity : Activity() {
                 if (!staging.mkdirs() && !staging.isDirectory) {
                     throw IOException("Could not create the mod import directory")
                 }
-                val orderedUris = uris.sortedBy { queryDisplayName(it).lowercase() }
-                val importedPaths = mutableMapOf<String, String>()
-                var extractedBytes = 0L
-                var entryCount = 0
-                for (uri in orderedUris) {
+                val orderedUris = uris.sortedBy { queryDisplayName(it).lowercase(Locale.ROOT) }
+                val archives = orderedUris.map { uri ->
                     val displayName = queryDisplayName(uri)
-                    Log.i(TAG, "Extracting mod archive $displayName")
-                    val archivePaths = mutableMapOf<String, String>()
-                    val input = contentResolver.openInputStream(uri)
-                        ?: throw IOException("Could not open selected archive $displayName")
-                    input.use { source ->
-                        ZipInputStream(BufferedInputStream(source, 1024 * 1024)).use { archive ->
-                            val buffer = ByteArray(1024 * 1024)
-                            while (true) {
-                                val entry = archive.nextEntry ?: break
-                                entryCount++
-                                if (entryCount > MAX_IMPORTED_FILE_COUNT) {
-                                    throw IOException("The selected archives contain too many entries")
-                                }
-                                val outputName = normalizeArchivePath(entry.name) ?: continue
-                                if (entry.size > MAX_IMPORTED_FILE_BYTES) {
-                                    throw IOException("Mod archive entry is too large: ${entry.name}")
-                                }
-                                val destination = File(staging, outputName).canonicalFile
-                                val root = staging.canonicalFile
-                                if (!destination.path.startsWith(root.path + File.separator)) {
-                                    throw IOException("Unsafe mod archive path: ${entry.name}")
-                                }
-                                val pathKey = outputName.lowercase(Locale.ROOT)
-                                if (archivePaths.putIfAbsent(pathKey, outputName) != null) {
-                                    throw IOException("Duplicate case-insensitive path in archive: $outputName")
-                                }
-                                importedPaths[pathKey]?.let { previousPath ->
-                                    // Multiple selected archives are an
-                                    // intentional overlay. Replace the prior
-                                    // file at the same Windows-style path,
-                                    // including case-only name differences.
-                                    File(staging, previousPath).delete()
-                                }
-                                importedPaths[pathKey] = outputName
-                                destination.parentFile?.mkdirs()
-                                var entryBytes = 0L
-                                FileOutputStream(destination).use { output ->
-                                    while (true) {
-                                        val count = archive.read(buffer)
-                                        if (count < 0) break
-                                        if (count > 0) {
-                                            entryBytes += count
-                                            extractedBytes += count
-                                            if (entryBytes > MAX_IMPORTED_FILE_BYTES || extractedBytes > MAX_IMPORTED_BYTES) {
-                                                throw IOException("The selected archives exceed the safe extraction limit")
-                                            }
-                                            output.write(buffer, 0, count)
-                                        }
-                                    }
-                                }
-                                if (entry.size >= 0 && entryBytes != entry.size) {
-                                    throw IOException("Truncated mod archive entry: ${entry.name}")
-                                }
-                                archive.closeEntry()
-                            }
-                        }
-                    }
+                    ModZipExtractor.Archive(displayName, ModZipExtractor.InputOpener {
+                        Log.i(TAG, "Reading mod archive $displayName")
+                        contentResolver.openInputStream(uri)
+                            ?: throw IOException("Could not open selected archive $displayName")
+                    })
                 }
-                val files = collectImportedFiles(staging)
+                val merged = ModZipExtractor.extract(
+                    staging,
+                    archives,
+                    ModZipExtractor.Limits(
+                        MAX_IMPORTED_FILE_COUNT,
+                        MAX_IMPORTED_PATH_DEPTH,
+                        MAX_IMPORTED_SEGMENT_LENGTH,
+                        MAX_IMPORTED_FILE_BYTES,
+                        MAX_IMPORTED_BYTES,
+                        MAX_IMPORTED_BYTES,
+                    ),
+                )
+                val files = collectImportedFiles(merged)
                     .filter { !it.path.equals("manifest.json", ignoreCase = true) }
                     .sortedBy { it.path.lowercase() }
                 if (files.isEmpty()) {
@@ -737,9 +692,10 @@ class MainActivity : Activity() {
                             .put("size", file.size),
                     )
                 }
-                File(staging, "manifest.json").writeText(
+                File(merged, "manifest.json").writeText(
                     JSONObject()
                         .put("files", manifestFiles)
+                        .put("archiveRootsNormalized", true)
                         .put("sourceName", queryDisplayName(orderedUris.firstOrNull() ?: uris.first()))
                         .toString(),
                     Charsets.UTF_8,
@@ -749,7 +705,7 @@ class MainActivity : Activity() {
                 if (destination.exists() && !destination.deleteRecursively()) {
                     throw IOException("Could not replace the previous native mod import")
                 }
-                if (!staging.renameTo(destination)) {
+                if (!merged.renameTo(destination)) {
                     throw IOException("Could not commit the native mod import")
                 }
                 notifyNativeModImport(true, token = token)
@@ -761,6 +717,9 @@ class MainActivity : Activity() {
                 notifyNativeModImport(false, error.message ?: "Could not import the selected mod archives")
             }
             finally {
+                // Only the merged child was committed; compressed/partial
+                // scratch files never leave this private staging directory.
+                staging.deleteRecursively()
                 modArchivePickerActive = false
                 if (!handedOffToWeb) {
                     stopModImportKeepAlive()
