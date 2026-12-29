@@ -26,14 +26,15 @@ requests or uncaught page errors. The test owns all its synthetic data and does
 not make any claim about MO gameplay. The targeted suite passed 40 tests
 (239 assertions).
 
-## Owned MO 3.3.6 Knightframe acceptance gate (awaiting real installation run)
+## Owned MO 3.3.6 Knightframe acceptance gate (one actual named skirmish passed)
 Use the existing read-only owned installation source. From `redalert2`,
 start the local dev server as in [the retail gate](RETAIL_SKIRMISH_GATE.md) and
 run:
 ```sh
 PLAYTEST_URL=http://127.0.0.1:4000/ \
 PLAYTEST_CHROME=/path/to/chromium \
-PLAYTEST_RETAIL_PROFILE=mo-3.3.6 PLAYTEST_MO_UNITS=1 \
+PLAYTEST_RETAIL_PROFILE=mo-3.3.6 PLAYTEST_MO_UNITS=1 PLAYTEST_NO_AUDIO=1 \
+PLAYTEST_MO_MAP=MapsMO/Standard/burningstreets.map \
 PLAYTEST_RETAIL_DIR="/path/to/your/owned/Mental Omega" \
 bun scripts/playtest-match.ts
 ```
@@ -64,12 +65,62 @@ Knightframe to enter an actual eligible neutral building via the recorded
 Occupy order, with its authored garrison weapon. The map should provide
 appropriate reachable targets. No map-specific assets are bundled.
 
-This is a runnable opt-in acceptance gate, **not a pass on installed 3.3.6
-units**. The original-data installation was unavailable on the cloud host
-when implemented. Until an owned run completes, actual Foehn production,
-movement/fire, garrison, Nanofiber Loom to Kingsframe conversion, version
-comparisons, all other MO units, full campaign completion and native gameplay
-parity remain open. The prior Red Dawn Rising opening evidence is separate.
+### One actual owner-provided 3.3.6 acceptance run (29 December 2026)
+
+The silent local Chromium qualification completed with exit code **0** on
+`MapsMO/Standard/burningstreets.map`, ordinary Standard skirmish, Foehn Guild2
+against Pacific Front easy AI, 10,000 credits and MCV-only start. Original
+version-pinned content was mounted privately through the test-only loopback
+source; native executables and the soundtrack were not retrieved or used.
+The loaded map's exact 112,554-byte installed source matched the live lobby
+CRC and byte size before its SHA-256 identity was recorded privately. Runtime
+`rulesmo.ini` came from `expandmo99.mix`; the base YR registry does not contain
+`KNIGHT`. The run used the Deadline8 runtime source at `6723a0ed` plus the
+qualification-only provenance, scouting, diagnostic and timing changes. No
+simulation, rule, credit, damage, shroud, opponent or victory state was injected.
+
+| Actual live evidence | Observed result |
+| --- | --- |
+| Unit definition and prerequisite | `KNIGHT`: cost 450, HP 270, `KnightGun`, `UCKnightGun`, prerequisite `FABARR`; unavailable before the factory. |
+| Normal deployed Foehn base and Windtrap | Construction yard HP 2500; ordinary `FATRAP` queue Add at tick 510, paid 1200 at 1055, placed at (34,82) at tick 1082; live Windtrap HP 1100, power generated 560. |
+| Normal Foehn barracks | `FABARR` available and enabled after the Windtrap; exact ordinary queue Add tick 1239, paid 600 at 1522, placed at (35,85) tick 1536; live barracks HP 900 and InfantryType factory; Knightframe became enabled. |
+| Paid named infantry | Exact ordinary human infantry Add tick 1697; partial payment 37/450 tick 1715; actual paid factory delivery tick 1913, new `KNIGHT` object, full 450 paid, production count increased. |
+| Original art | Non-placeholder, scene-attached `knight.shp`, 412 frames, 221,843 bytes from installed `expandmo97.mix`. |
+| Ordinary movement | Produced actor reached (41,87) at tick 2251, then four actual recorded scout movements towards the known opposing start (no synthetic reveal or hidden-target guidance). |
+| Attributed actual combat | Visible eligible `E1` ground target; exact recorded local target order tick 3837, exact same `KnightGun` fire and `KnightSA` damage event tick 4083. Authored base damage 50, target authored `flak_t1` armour, effective Versus 1, integer HP 135 to 85 (50 lost). |
+| Same AI production | Pacific AI produced five buildings and 33 mobile units by tick 4227; no premature defeat or terminal event. |
+| Isolation | GameMusic module creation disabled by the explicit test-only seam; theme archives excluded, media/audio playback suppressed. Zero attempted off-origin requests or WebSocket connections and zero uncaught page errors were required by the passing runner. |
+
+The first actual run admitted the same map and paid/placed Windtrap, but timed
+out before an enabled barracks offer. The diagnostic rerun reproduced the
+same authored map and established that the actual barracks was enabled both
+before and after Windtrap placement (the latter queue was empty); the exact
+ordinary human Add and placement records then qualified both buildings and
+the paid infantry. The earlier timeout did not recur and its cause is not
+established. No runtime fix is claimed. The added focused evidence tests
+exercise project ReplayRecorder wire records and genuine projectile WeaponInfo
+attribution (2 tests, 41 assertions). The previous direct-attacker-object
+comparison could not recognize the real `WeaponInfo.obj` event; the test now
+requires the exact selected live weapon instance, actor, owner, target, order,
+fire and integer/clamped HP loss rather than unrelated damage.
+
+Observed wall-clock startup on this specific cloud/headless run was about
+225 seconds from application open to live match, including 82 seconds after
+match request. Logged sound warm-up took about 0.27 ms, voxel warm-up about
+2 ms, and the large texture catalog (1191 buildings, 2458 animations) used
+its existing deferred path. These are qualification timing observations, not
+a device performance benchmark or evidence of a voxel warm-up bottleneck.
+Private screenshot captures showed the original sidebar and cameos but the
+camera was not centered on the unit; they are not a visual showcase of the
+unit in the viewport and are not bundled.
+
+**Scope:** this is actual installed 3.3.6 gameplay for the named Foehn
+Knightframe on one map, not full Mental Omega or original-client/native
+parity. Garrison entry/fire, Nanofiber Loom to Kingsframe conversion,
+additional factions/units/abilities, later campaign progression, victories,
+cold saves, network play, physical device/browser camera interaction and
+version comparisons remain separate requirements. The prior Red Dawn Rising
+opening evidence is separate.
 
 ### Qualification evidence for official map selections
 The official catalog can omit the debug handle used for custom-map
@@ -79,7 +130,7 @@ chosen source to match the live lobby CRC and byte length before hashing
 it. Any missing or mismatched source fails the evidence check. The
 authored tests cover handle precedence and missing/mismatched results.
 
-This is a qualification-harness correction, not an engine gameplay
-result or a substitute for running the full opt-in unit gate. Private
-installation-specific manifests, map fingerprints, timings and logs
-are not included in the repository.
+This is a qualification-harness correction, not by itself an engine
+gameplay result. The separate actual named run above passed. Private
+installation manifests, exact map fingerprints, raw logs, screenshots and
+owner archive contents remain unbundled.
