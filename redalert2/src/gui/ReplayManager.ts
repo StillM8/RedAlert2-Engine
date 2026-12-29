@@ -27,11 +27,21 @@ interface ReplayStorage {
 }
 export class ReplayManager {
     private storage: ReplayStorage;
+    // A mission-start autosave can overlap another save or background cleanup.
+    // Serialize manifest mutations, but capture replay bytes at invocation.
+    private mutationQueue: Promise<void> = Promise.resolve();
+    private mutate<T>(operation: () => Promise<T>): Promise<T> {
+        const result = this.mutationQueue.then(operation, operation);
+        this.mutationQueue = result.then(() => undefined, () => undefined);
+        return result;
+    }
     constructor(storage: ReplayStorage) {
         this.storage = storage;
     }
     async loadList(forceRefresh: boolean = false): Promise<ReplayManifestEntry[]> {
-        return await this.storage.getManifest(forceRefresh);
+        // A force-refresh may rebuild and write the manifest itself.
+        return forceRefresh ? this.mutate(() => this.storage.getManifest(true))
+            : this.storage.getManifest(false);
     }
     async loadSerializedReplay(entry: ReplayManifestEntry): Promise<string | Blob> {
         return await this.storage.getReplayData(entry);
@@ -58,56 +68,62 @@ export class ReplayManager {
             keep,
             timestamp: replay.timestamp
         };
-        let counter = 1;
-        while (await this.storage.hasReplayData(entry)) {
-            if (counter > 1) {
-                entry.name = entry.name.replace(/ \(\d+\)$/, "");
+        return this.mutate(async () => {
+            let counter = 1;
+            while (await this.storage.hasReplayData(entry)) {
+                if (counter > 1) {
+                    entry.name = entry.name.replace(/ \(\d+\)$/, "");
+                }
+                entry.name += ` (${++counter})`;
             }
-            entry.name += ` (${++counter})`;
-        }
-        let manifest = await this.loadList();
-        const temporaryReplays = manifest.filter((entry) => !entry.keep);
-        if (temporaryReplays.length > 50) {
-            for (const oldReplay of temporaryReplays.slice(50)) {
-                await this.storage.deleteReplayData(oldReplay);
-                manifest.splice(manifest.indexOf(oldReplay), 1);
+            let manifest = await this.loadList();
+            const temporaryReplays = manifest.filter((entry) => !entry.keep);
+            if (temporaryReplays.length > 50) {
+                for (const oldReplay of temporaryReplays.slice(50)) {
+                    await this.storage.deleteReplayData(oldReplay);
+                    manifest.splice(manifest.indexOf(oldReplay), 1);
+                }
             }
-        }
-        manifest.unshift(entry);
-        await this.storage.saveReplayData(entry, serializedData);
-        await this.storage.saveManifest(manifest);
-        return id;
+            manifest.unshift(entry);
+            await this.storage.saveReplayData(entry, serializedData);
+            await this.storage.saveManifest(manifest);
+            return id;
+        });
     }
     async keepReplay(replayId: string, newName: string): Promise<void> {
-        const manifest = await this.loadList();
-        const existingEntry = manifest.find((entry) => entry.id === replayId);
-        if (existingEntry) {
-            const updatedEntry: ReplayManifestEntry = {
-                ...existingEntry,
-                name: Replay.sanitizeFileName(newName),
-                keep: true,
-            };
-            if (await this.storage.hasReplayData(updatedEntry)) {
-                throw new ReplayExistsError(`A replay with name "${updatedEntry.name}" already exists`);
+        return this.mutate(async () => {
+            const manifest = await this.loadList();
+            const existingEntry = manifest.find((entry) => entry.id === replayId);
+            if (existingEntry) {
+                const updatedEntry: ReplayManifestEntry = {
+                    ...existingEntry,
+                    name: Replay.sanitizeFileName(newName),
+                    keep: true,
+                };
+                if (await this.storage.hasReplayData(updatedEntry)) {
+                    throw new ReplayExistsError(`A replay with name "${updatedEntry.name}" already exists`);
+                }
+                const replayData = await this.storage.getReplayData(existingEntry);
+                const dataString = typeof replayData === "string"
+                    ? replayData
+                    : await replayData.text();
+                await this.storage.deleteReplayData(existingEntry);
+                await this.storage.saveReplayData(updatedEntry, dataString);
+                Object.assign(existingEntry, updatedEntry);
+                await this.storage.saveManifest(manifest);
             }
-            const replayData = await this.storage.getReplayData(existingEntry);
-            const dataString = typeof replayData === "string"
-                ? replayData
-                : await replayData.text();
-            await this.storage.deleteReplayData(existingEntry);
-            await this.storage.saveReplayData(updatedEntry, dataString);
-            Object.assign(existingEntry, updatedEntry);
-            await this.storage.saveManifest(manifest);
-        }
+        });
     }
     async deleteReplay(entry: ReplayManifestEntry): Promise<void> {
-        await this.storage.deleteReplayData(entry);
-        const manifest = await this.loadList();
-        const entryIndex = manifest.findIndex((manifestEntry) => manifestEntry.id === entry.id);
-        if (entryIndex !== -1) {
-            manifest.splice(entryIndex, 1);
-            await this.storage.saveManifest(manifest);
-        }
+        return this.mutate(async () => {
+            await this.storage.deleteReplayData(entry);
+            const manifest = await this.loadList();
+            const entryIndex = manifest.findIndex((manifestEntry) => manifestEntry.id === entry.id);
+            if (entryIndex !== -1) {
+                manifest.splice(entryIndex, 1);
+                await this.storage.saveManifest(manifest);
+            }
+        });
     }
     async importReplay(file: File): Promise<Replay> {
         return new Promise((resolve, reject) => {

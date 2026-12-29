@@ -469,6 +469,11 @@ export class GameScreen extends RootScreen {
         };
         if (isSinglePlayer) {
             startGameHandler();
+            if (params.saveMissionStart === true && !params.resumeReplay && campaignReplayIdentity !== undefined &&
+                !cancellationToken.isCancelled()) {
+                await this.saveCampaignMissionStart(game);
+                if (cancellationToken.isCancelled()) return;
+            }
             DevToolsApi.registerCommand('reset', async () => {
                 await this.onLeave();
                 await this.onEnter(params);
@@ -1653,6 +1658,37 @@ export class GameScreen extends RootScreen {
                 this.toastApi?.push?.(this.strings.get('GUI:SaveReplayError'));
             });
         });
+    }
+    /** A newly entered next mission is a deterministic zero-turn checkpoint,
+     * not a terminal or mid-match restore. A saved start remains available in
+     * Load Game even if the player never manually saves this new mission. */
+    private async saveCampaignMissionStart(game: any): Promise<void> {
+        const source = this.replay;
+        if (!source || !this.isSinglePlayer || this.isLanGame || !this.replayManager ||
+            game !== this.game || game.campaignMode !== true || game.soloCampaignSelection !== true ||
+            game.status !== GameStatus.Started || game.currentTick !== 0 || this.gameEndHandled ||
+            !(this.gameTurnMgr instanceof SoloPlayTurnManager) || this.gameTurnMgr.isResuming() ||
+            this.gameTurnMgr.getErrorState() || !getSavedCampaignNavigation(source.gameOpts) ||
+            !source.gameOpts.mapDigest || !source.modHash || source.actionRecords.length) return;
+        try {
+            const save = new Replay();
+            save.name = Replay.sanitizeFileName(`[SAVE] ${source.gameOpts.mapTitle || source.gameOpts.mapName} (${source.gameOpts.mapName}) - mission start`);
+            save.gameId = source.gameId;
+            save.gameTimestamp = source.gameTimestamp;
+            save.gameOpts = source.gameOpts;
+            save.engineVersion = source.engineVersion;
+            save.modHash = source.modHash;
+            save.timestamp = Date.now();
+            save.hashCheckpoints = [{ tick: 0, hash: game.getHash() }];
+            save.finish(0);
+            await this.replayManager.saveReplay(save, true);
+            if (this.game === game) this.toastApi?.push?.('Mission start saved');
+        }
+        catch (error) {
+            // Storage failure must not prevent the player entering a mission.
+            console.warn('[GameScreen] Unable to save campaign mission start', error);
+            if (this.game === game) this.toastApi?.push?.('Could not save mission start. Save the game manually.');
+        }
     }
     private async saveGame(game: any): Promise<void> {
         const mapTitle = this.replay?.gameOpts?.mapTitle ?? this.replay?.gameOpts?.mapName ?? 'Skirmish';

@@ -18,7 +18,9 @@ import { Gui } from "../../src/Gui";
 import { version } from "../../src/version";
 
 const noop = () => {}, strings = { get:(key:string) => key };
-type Scenario = { result:1|2; auto:boolean; alternate:boolean };
+const serializedDigest=async(payload:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(payload))),
+    x=>x.toString(16).padStart(2,"0")).join("");
+type Scenario = { result:1|2; auto:boolean; alternate:boolean; failStartSave?:boolean };
 const prefs = {getItem:(k:string)=>localStorage.getItem(k),removeItem:(k:string)=>localStorage.removeItem(k),
     setItem:(k:string,v:string)=>{localStorage.setItem(k,v);return true;}};
 async function mount(c:Scenario) {
@@ -34,11 +36,11 @@ async function mount(c:Scenario) {
     const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("continuation",{create:true});
     return {m,manager:new ReplayManager(new ReplayStorageFileSystem(new RealFileSystemDir(dir) as any))};
 }
-async function open(env:Awaited<ReturnType<typeof mount>>,params:any,observeEnd=false) {
+async function open(env:Awaited<ReturnType<typeof mount>>,params:any,observeEnd=false,toasts?:string[]) {
     const screen:any=Object.create(GameScreen.prototype);
     let scoreRoute:any,end:Promise<void>|undefined;
     Object.assign(screen,deferredCommon(env.m),{localPrefs:prefs,backgroundStorageQueue:Promise.resolve(),backgroundCheckpointGeneration:1,
-        replayManager:env.manager,toastApi:{push:noop},loadUi:()=>({}),gameAnimationLoop:{stop:noop},controller:{goToScreen:(_s:any,p:any)=>scoreRoute=p.route},
+        replayManager:env.manager,toastApi:{push:(s:string)=>toasts?.push(s)},loadUi:()=>({}),gameAnimationLoop:{stop:noop},controller:{goToScreen:(_s:any,p:any)=>scoreRoute=p.route},
         onGameStart:(_local:any,game:any)=>{
             if(observeEnd){const cb=()=>{end=screen.onGameEnd(game,game.localPlayer,undefined,screen.replay);};
                 game.onEnd.subscribe(cb);screen.disposables.add(()=>game.onEnd.unsubscribe(cb));}
@@ -58,7 +60,7 @@ w.saveForContinuation=async(c:Scenario)=>{
     const {screen}=await open(env,p);step(screen,3);select(screen,c.alternate?21:22);step(screen,6);
     if(c.auto)await screen.saveBackgroundGameState(screen.game,1);else await screen.saveGame(screen.game);
     const entry=(await env.manager.loadList(true))[0],data=await env.manager.loadReplay(entry);
-    const result={tick:data.finishedTick,hash:screen.game.getHash(),title:entry.name,bytes:data.serialize().length,world:!!data.worldState,extension:!!data.extensionState};
+    const result={tick:data.finishedTick,hash:screen.game.getHash(),title:entry.name,bytes:data.serialize().length,digest:await serializedDigest(data.serialize()),world:!!data.worldState,extension:!!data.extensionState};
     closeLive(screen);return result;
 };
 w.resumeAndFinish=async(c:Scenario)=>{
@@ -87,12 +89,60 @@ w.resumeAndFinish=async(c:Scenario)=>{
         const outcome=screen.game.campaignResult?.victory;closeLive(screen);
         if(!next)return {menuFallback,outcome,entered:false};
         const nextMap=next.campaignLaunch.mapFile, file=await env.m.loader.load(nextMap);
-        const {screen:following}=await open(env,next);step(following,3);select(following,22);step(following,3);
+        const startToasts:string[]=[];
+        const write=env.manager.saveReplay.bind(env.manager);
+        if(c.failStartSave)env.manager.saveReplay=async(r,keep)=>{
+            if(r.name?.includes(" - mission start"))throw Error("Fixture storage unavailable");
+            return write(r,keep);
+        };
+        const {screen:following}=await open(env,next,false,startToasts);
+        env.manager.saveReplay=write;
+        const startHash=following.game.getHash();
+        const entries=await env.manager.loadList();
+        const saveEntry=entries.find(e=>e.name.startsWith("[SAVE] ")&&e.name.includes(" - mission start"));
+        const startSave=saveEntry?await env.manager.loadReplay(saveEntry):undefined;
+        const previous=entries.find(e=>e.name.startsWith("[SAVE] ")&&e.name.includes(" - 0min"));
+        const previousSave=previous?await env.manager.loadReplay(previous):undefined;
+        const progress={entries:entries.filter(e=>e.keep).map(e=>({name:e.name,id:e.id})),startHash,
+            startSave:startSave?{id:saveEntry!.id,tick:startSave.finishedTick,hashes:startSave.hashCheckpoints,raw:startSave.gameOpts.mapDigest,
+                map:startSave.gameOpts.mapName,recordOnly:!startSave.worldState&&!startSave.extensionState,history:startSave.actionRecords.length}:null,
+            previous:previousSave?{id:previous!.id,tick:previousSave.finishedTick,map:previousSave.gameOpts.mapName,digest:await serializedDigest(previousSave.serialize())}:null};
+        step(following,3);select(following,22);step(following,3);
         const g=following.game;
         const evidence={entered:true,menuFallback,outcome,map:following.replay.gameOpts.mapName,exactMapBytes:following.replay.gameOpts.mapDigest===MapDigest.compute(file),
             tick:g.currentTick,credits:g.localPlayer.credits,armed:g.triggers.getLocalVariable("7"),difficulty:following.getCampaignLaunch().difficulty,
-            ended:g.status===2,returnTo:next.returnTo?.screenType};
+            ended:g.status===2,returnTo:next.returnTo?.screenType,progress,afterHash:g.getHash(),startToasts};
         closeLive(following);return evidence;
     };
     return {restoredHash,restoredTick,finishedTick,buttons:Array.from(aside.querySelectorAll("button"),b=>b.textContent),outcome:route.params.game.campaignResult.victory};
+};
+
+// A separate freshly mounted page uses the ordinary Load Game route, not a
+// generated continuation route. No launch parameters are inferred here.
+w.resumeMissionStart=async(c:Scenario,id:string,tamper=false)=>{
+    const env=await mount(c);
+    let entry=(await env.manager.loadList()).find(e=>e.id===id)!;
+    if(!entry)throw Error("Mission start checkpoint not found");
+    if(tamper){
+        const damaged=await env.manager.loadReplay(entry);
+        damaged.name="[SAVE] tampered mission start";
+        damaged.hashCheckpoints=[{tick:0,hash:(damaged.hashCheckpoints[0].hash^1)>>>0}];
+        const badId=await env.manager.saveReplay(damaged,true);
+        entry=(await env.manager.loadList()).find(e=>e.id===badId)!;
+    }
+    let params:any;
+    const load:any=Object.create(LoadGameScreen.prototype);
+    Object.assign(load,{strings,selectedSave:entry,replayManager:env.manager,errorHandler:{handle:(e:any)=>{throw e;}},
+        messageBoxApi:{show:(s:string)=>{throw Error(s);}},rootController:{goToScreen:(_s:any,p:any)=>params=p}});
+    await load.loadSelectedSave();
+    if(!params?.resumeReplay||params.saveMissionStart)throw Error("Expected ordinary Load Game route");
+    const {screen}=await open(env,params);
+    let refusal:string|undefined;
+    try{while(screen.gameTurnMgr.isResuming())screen.gameTurnMgr.doGameTurn(0);}catch(e){refusal=String(e);}
+    const g=screen.game, start={tick:g.currentTick,hash:g.getHash(),error:screen.gameTurnMgr.getErrorState(),refusal,
+        map:screen.replay.gameOpts.mapName};
+    if(!refusal){step(screen,3);select(screen,22);step(screen,3);}
+    const result={start,afterHash:g.getHash(),tick:g.currentTick,armed:g.triggers.getLocalVariable("7"),
+        saves:(await env.manager.loadList()).filter(e=>e.name.includes(" - mission start")).length};
+    closeLive(screen);return result;
 };

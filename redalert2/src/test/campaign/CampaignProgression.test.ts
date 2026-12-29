@@ -199,6 +199,7 @@ describe("campaign score routing", () => {
         expect(harness.rootCalls[0].screenType).toBe(ScreenType.Game);
         expect(harness.rootCalls[0].params.campaignLaunch.mapFile).toBe("two.map");
         expect(harness.rootCalls[0].params.campaignLaunch.difficulty).toBe("hard");
+        expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
     });
 
     test("does not render a score screen when SkipScore is set", async () => {
@@ -208,6 +209,7 @@ describe("campaign score routing", () => {
         await harness.screen.onEnter(params(current, { victory: true, scripted: true, nextScenario: "two.map" }, { skipScore: true }));
         expect(harness.buttons).toHaveLength(0);
         expect(harness.rootCalls[0].screenType).toBe(ScreenType.Game);
+        expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
     });
 
     test("offers retry and return on scripted defeat", async () => {
@@ -218,6 +220,7 @@ describe("campaign score routing", () => {
         expect(harness.buttons.map((button) => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
         harness.buttons[0].onClick();
         expect(harness.rootCalls[0].params.campaignLaunch).toBe(current);
+        expect(harness.rootCalls[0].params.saveMissionStart).toBeUndefined();
     });
 
     test("routes a missing next mission to campaign selection", async () => {

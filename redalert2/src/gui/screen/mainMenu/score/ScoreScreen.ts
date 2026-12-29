@@ -404,7 +404,7 @@ export class ScoreScreen extends MainMenuScreen {
         }
         this.navigationStarted = true;
         if (this.nextCampaignLaunch) {
-            this.launchCampaign(this.nextCampaignLaunch, params);
+            this.launchCampaign(this.nextCampaignLaunch, params, true);
             return;
         }
         const route = new MainMenuRoute(MainMenuScreenType.CampaignSelection, {
@@ -419,12 +419,12 @@ export class ScoreScreen extends MainMenuScreen {
         this.navigationStarted = true;
         this.launchCampaign(this.campaignLaunch, params);
     }
-    private launchCampaign(launch: CampaignLaunch, params: ScoreScreenParams): void {
+    private launchCampaign(launch: CampaignLaunch, params: ScoreScreenParams, saveMissionStart = false): void {
         const screenParams = campaignLaunchToGameScreenParams(launch, {
             returnTo: params.returnTo,
         });
         const controller: any = this.rootController ?? this.controller;
-        controller?.goToScreen?.(ScreenType.Game, screenParams);
+        controller?.goToScreen?.(ScreenType.Game, saveMissionStart ? { ...screenParams, saveMissionStart: true } : screenParams);
     }
     private returnFromScore(params: ScoreScreenParams): void {
         const returnTo = params.returnTo ?? {
