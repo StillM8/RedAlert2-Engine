@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
-import { parseLanRelayCode, formatLanRelayCode, LAN_RELAY_MAX_FRAME } from "../../../scripts/lan-relay-protocol";
-import { startLanRelay } from "../../../scripts/lan-relay";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseLanRelayCode, formatLanRelayCode, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH, isLanRelayBuildId } from "../../../scripts/lan-relay-protocol";
+import { startLanRelay, resolveRelayBuildId } from "../../../scripts/lan-relay";
 
+const source="1".repeat(40),buildId=`portable:${source}`,otherBuildId=`portable:${"2".repeat(40)}`;
 const wait=async (fn:()=>boolean) => {
     const until=Date.now()+2500;
     while(!fn()&&Date.now()<until)await new Promise(r=>setTimeout(r,5));
@@ -9,12 +14,12 @@ const wait=async (fn:()=>boolean) => {
 };
 function peer(url:string,origin="http://127.0.0.1:4000") {
     const socket=new WebSocket(url,{headers:{Origin:origin}} as any),messages:any[]=[];
-    let open=false,closed=false,failed=false,closeCode=0;
+    let open=false,closed=false,failed=false,closeCode=0,closeReason="";
     socket.onopen=()=>open=true; socket.onerror=()=>failed=true;
-    socket.onclose=e=>{closed=true;closeCode=e.code;};
+    socket.onclose=e=>{closed=true;closeCode=e.code;closeReason=e.reason;};
     socket.onmessage=e=>messages.push(JSON.parse(String(e.data)));
-    return {socket,messages,get open(){return open;},get closed(){return closed;},get failed(){return failed;},get closeCode(){return closeCode;},
-        async auth(code:string,id:string,name=id){await wait(()=>open);const c=parseLanRelayCode(code);socket.send(JSON.stringify({type:"auth",version:1,role:c.role,token:c.token,self:{id,name}}));},
+    return {socket,messages,get open(){return open;},get closed(){return closed;},get failed(){return failed;},get closeCode(){return closeCode;},get closeReason(){return closeReason;},
+        async auth(code:string,id:string,name=id,auth:Record<string,unknown>={}){await wait(()=>open);const c=parseLanRelayCode(code);socket.send(JSON.stringify({type:"auth",version:LAN_RELAY_AUTH_VERSION,buildId,role:c.role,token:c.token,self:{id,name},...auth}));},
         send(msg:any){socket.send(JSON.stringify(msg));}};
 }
 
@@ -27,11 +32,50 @@ test("local code rejects public, wildcard, ambiguous or noncanonical addresses a
         expect(parseLanRelayCode(formatLanRelayCode({role:"guest",address,port:4001,token})).address).toBe(address);
     }
     expect(()=>parseLanRelayCode("RA2-LAN-1:guest:127.0.0.1:4001:no")).toThrow();
-    expect(()=>startLanRelay({listen:"0.0.0.0",port:0})).toThrow();
-    expect(()=>startLanRelay({listen:"127.0.0.1",port:0,origins:["https://example.com"]})).toThrow();
+    expect(()=>startLanRelay({buildId,listen:"0.0.0.0",port:0})).toThrow();
+    expect(()=>startLanRelay({buildId,listen:"127.0.0.1",port:0,origins:["https://example.com"]})).toThrow();
+    for(const id of [null,undefined,"development","portable:short",`portable:${"A".repeat(40)}`]) {
+        expect(isLanRelayBuildId(id)).toBe(false);
+        expect(()=>startLanRelay({buildId:id as string,listen:"127.0.0.1",port:0})).toThrow();
+    }
 });
+test("packaged CLI uses adjacent manifest identity, never falls back to development for an invalid package",()=>{
+    const dir=mkdtempSync(join(tmpdir(),"ra2-lan-manifest-")),path=join(dir,"PROTOTYPE.json"),url=pathToFileURL(path);
+    try {
+        expect(()=>resolveRelayBuildId(url)).toThrow("Missing PROTOTYPE.json");
+        expect(()=>resolveRelayBuildId(url,"short")).toThrow();
+        expect(resolveRelayBuildId(url,source)).toBe(`development:${source}`);
+        for(const manifest of [null,{schema:0,source_sha:source,engine_only:true,lan_relay_included:true},
+            {schema:1,source_sha:source,engine_only:true,lan_relay_included:false},
+            {schema:1,source_sha:31,engine_only:true,lan_relay_included:true}]){
+            writeFileSync(path,JSON.stringify(manifest));
+            expect(()=>resolveRelayBuildId(url)).toThrow("Invalid LAN prototype manifest");
+            expect(()=>resolveRelayBuildId(url,source)).toThrow("cannot run in development mode");
+        }
+        writeFileSync(path,JSON.stringify({schema:1,source_sha:source,engine_only:true,lan_relay_included:true}));
+        expect(resolveRelayBuildId(url)).toBe(buildId);
+        expect(()=>resolveRelayBuildId(url,source)).toThrow("cannot run in development mode");
+    }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("exact build authentication rejects missing, foreign, older, and development IDs before roster admission",async()=>{
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0}),url=`ws://127.0.0.1:${relay.server.port}/lan`;
+    const all:ReturnType<typeof peer>[]=[];const add=()=>{const p=peer(url);all.push(p);return p;};
+    const variants=[{buildId:undefined},{buildId:otherBuildId},{buildId:`development:${source}`},{version:1},{buildId:null}];
+    async function reject(code:string,i:number){const p=add();await p.auth(code,`wrong-${i}`,`Wrong ${i}`,variants[i]);
+        await wait(()=>p.closed);expect(p.closeCode).toBe(1008);expect(p.closeReason).toBe(LAN_RELAY_BUILD_MISMATCH);expect(p.messages).toEqual([]);}
+    try {
+        for(let i=0;i<variants.length;i++) await reject(relay.hostCode,i);
+        const host=add();await host.auth(relay.hostCode,"host");await wait(()=>host.messages.some(m=>m.type==="welcome"));
+        expect(host.messages[0]).toMatchObject({version:LAN_RELAY_AUTH_VERSION,buildId,members:[{id:"host",name:"host"}]});
+        for(let i=0;i<variants.length;i++)await reject(relay.guestCode,i);
+        expect(host.messages).toHaveLength(1);
+        const guest=add();await guest.auth(relay.guestCode,"guest");await wait(()=>guest.messages.some(m=>m.type==="welcome")&&host.messages.some(m=>m.type==="members"));
+        expect(guest.messages[0]).toMatchObject({version:LAN_RELAY_AUTH_VERSION,buildId});
+        expect(host.messages.at(-1).members.map((x:any)=>x.id)).toEqual(["host","guest"]);
+    }finally{all.forEach(p=>p.socket.close());relay.close();}
+},10000);
 test("real relay denies foreign Origin, guest before host, invalid/duplicate tokens, host spoof and late join; authenticates and routes messages",async()=>{
-    const relay=startLanRelay({listen:"127.0.0.1",port:0});
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0});
     const url=`ws://127.0.0.1:${relay.server.port}/lan`,peers:ReturnType<typeof peer>[]=[];
     const newPeer=(origin?:string)=>{const p=peer(url,origin);peers.push(p);return p;};
     try{
@@ -61,7 +105,7 @@ test("real relay denies foreign Origin, guest before host, invalid/duplicate tok
     }finally{peers.forEach(p=>p.socket.close());relay.close();}
 },10000);
 test("relay closes oversized input and removes a disconnected guest from the authenticated roster",async()=>{
-    const relay=startLanRelay({listen:"127.0.0.1",port:0}),url=`ws://127.0.0.1:${relay.server.port}/lan`;
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0}),url=`ws://127.0.0.1:${relay.server.port}/lan`;
     const host=peer(url),g=peer(url);
     try{
         await host.auth(relay.hostCode,"host");await wait(()=>host.messages.length>0);
@@ -72,7 +116,7 @@ test("relay closes oversized input and removes a disconnected guest from the aut
     }finally{host.socket.close();g.socket.close();relay.close();}
 },10000);
 test("relay admits at most nine authenticated members and will not accept a second host",async()=>{
-    const relay=startLanRelay({listen:"127.0.0.1",port:0}),url=`ws://127.0.0.1:${relay.server.port}/lan`;
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0}),url=`ws://127.0.0.1:${relay.server.port}/lan`;
     const all:ReturnType<typeof peer>[]=[];
     const add=()=>{const p=peer(url);all.push(p);return p;};
     try{

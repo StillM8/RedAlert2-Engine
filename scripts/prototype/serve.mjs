@@ -3,7 +3,7 @@
 // Serve only the web bundle beside this script, never a personal game folder.
 import http from 'node:http';
 import fs from 'node:fs';
-import { lstat, realpath, stat } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -107,6 +107,14 @@ async function main() {
     // Resolving from the launcher location, not the working directory, lets
     // players extract it anywhere and run the script from another folder.
     const packageRoot = await realpath(path.dirname(fileURLToPath(import.meta.url)));
+    let manifest;
+    try { manifest = JSON.parse(await readFile(path.join(packageRoot, 'PROTOTYPE.json'), 'utf8')); }
+    catch { throw new Error('Missing or invalid PROTOTYPE.json. Extract the entire prototype ZIP.'); }
+    if (manifest?.schema !== 1 || manifest.engine_only !== true || typeof manifest.source_sha !== 'string' ||
+        !/^[0-9a-f]{40}$/.test(manifest.source_sha) || typeof manifest.version !== 'string' ||
+        !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version) || typeof manifest.lan_relay_included !== 'boolean') {
+        throw new Error('Invalid prototype manifest. Re-extract the entire prototype ZIP.');
+    }
     const bundle = path.join(packageRoot, 'web');
     const bundleInfo = await lstat(bundle).catch(() => { throw new Error('The packaged web folder is missing. Extract the entire prototype ZIP.'); });
     if (!bundleInfo.isDirectory() || bundleInfo.isSymbolicLink()) throw new Error('The packaged web folder must be a real directory.');
@@ -162,6 +170,7 @@ async function main() {
         livePort = server.address().port;
         const url = `http://${HOST}:${livePort}/`;
         console.log(`PROTOTYPE_URL=${url}`);
+        console.log(`Prototype ${manifest.version} — source ${manifest.source_sha}`);
         console.log(`Open RTS Engine: open ${url} in your browser. Keep this terminal open; Ctrl+C stops it.`);
         if (opts.port !== DEFAULT_PORT) console.log('Nondefault port: keep the same URL for future saves/imports and use the matching relay origin.');
         if (opts.open) openBrowser(url);

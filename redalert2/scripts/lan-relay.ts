@@ -1,8 +1,10 @@
 // Explicit, single-room, trusted-LAN relay. No web assets, persistence,
 // discovery, public signaling, authentication callbacks, or external traffic.
 import {randomBytes, timingSafeEqual} from "node:crypto";
+import {existsSync, readFileSync} from "node:fs";
 import {
-    formatLanRelayCode, isPrivateLanAddress, isLocalRelayBrowserOrigin, LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME,
+    formatLanRelayCode, isPrivateLanAddress, isLocalRelayBrowserOrigin, isLanRelayBuildId, LAN_RELAY_AUTH_VERSION,
+    LAN_RELAY_BUILD_MISMATCH, LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME,
     LAN_RELAY_MAX_MEMBERS, type RelayIdentity, type RelayServerMessage,
 } from "./lan-relay-protocol";
 
@@ -12,7 +14,7 @@ const WINDOW_MS = 10_000, MAX_WINDOW_BYTES = 64 * 1024 * 1024, MAX_WINDOW_FRAMES
 const HOST_MESSAGES = new Set(["state-sync","map-offer","map-chunk","start-game","host-handover"]);
 type SocketData = {self?: RelayIdentity; host?: boolean; timer?: ReturnType<typeof setTimeout>;
     windowAt: number; bytes: number; frames: number};
-export interface LanRelayOptions {listen: string; port: number; origins?: string[];}
+export interface LanRelayOptions {listen: string; port: number; buildId: string; origins?: string[];}
 
 function validName(v: unknown): v is string {
     return typeof v === "string" && v.length > 0 && v.length <= 24 && v.trim() === v && !/[\u0000-\u001f\u007f]/.test(v);
@@ -28,7 +30,8 @@ function parseRecord(value: unknown): Record<string, any> | undefined {
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : undefined;
 }
 
-export function startLanRelay({listen,port,origins=[]}: LanRelayOptions) {
+export function startLanRelay({listen,port,buildId,origins=[]}: LanRelayOptions) {
+    if (!isLanRelayBuildId(buildId)) throw new Error("An explicit valid local relay build identity is required.");
     if (!isPrivateLanAddress(listen)) throw new Error("Choose an explicit private LAN IPv4 address or 127.0.0.1 (not 0.0.0.0).");
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid relay port.");
     if (origins.some(o => !isLocalRelayBrowserOrigin(o))) throw new Error("Additional Origins must be exact http://localhost or http://127.0.0.1 origins.");
@@ -85,7 +88,10 @@ export function startLanRelay({listen,port,origins=[]}: LanRelayOptions) {
                 if(!d.self){
                     const identity=parseRecord(m.self);
                     const asHost=m.role==="host";
-                    const authenticated=m.type==="auth" && m.version===1 && !!identity &&
+                    if(m.type==="auth" && (m.version!==LAN_RELAY_AUTH_VERSION || m.buildId!==buildId)) {
+                        ws.close(1008,LAN_RELAY_BUILD_MISMATCH);return;
+                    }
+                    const authenticated=m.type==="auth" && !!identity &&
                         validId(identity.id) && validName(identity.name) &&
                         ((asHost&&!hostSocket&&matchesToken(m.token,hostToken)) ||
                             (m.role==="guest"&&!!hostSocket&&!locked&&matchesToken(m.token,guestToken)));
@@ -98,7 +104,7 @@ export function startLanRelay({listen,port,origins=[]}: LanRelayOptions) {
                     members.set(d.self.id,ws);
                     // Every recipient learns the authentic roster before it
                     // receives application envelopes from the joining peer.
-                    send(ws,{type:"welcome",version:1,roomId,hostId:hostSocket.data.self.id,
+                    send(ws,{type:"welcome",version:LAN_RELAY_AUTH_VERSION,buildId,roomId,hostId:hostSocket.data.self.id,
                         members:Array.from(members.values()).map(s=>s.data.self)});
                     for(const other of members.values())if(other!==ws)send(other,{type:"members",members:Array.from(members.values()).map(s=>s.data.self)});
                     return;
@@ -139,22 +145,43 @@ export function startLanRelay({listen,port,origins=[]}: LanRelayOptions) {
         close(){closeRoom();server.stop(true);}};
 }
 
+/** The normal CLI must run beside the package manifest, never infer an
+ * identity from the current working directory or silently accept an unpinned
+ * source build. Source QA uses an explicit separate development label. */
+export function resolveRelayBuildId(manifestPath: URL, developmentSha?: string): string {
+    if(existsSync(manifestPath)) {
+        if(developmentSha!==undefined) throw Error("A packaged relay cannot run in development mode.");
+        let manifest:any;
+        try {manifest=JSON.parse(readFileSync(manifestPath,"utf8"));} catch {throw Error("Invalid PROTOTYPE.json. Re-extract the complete prototype ZIP.");}
+        const buildId=`portable:${manifest?.source_sha}`;
+        if(manifest?.schema!==1 || manifest?.engine_only!==true || manifest?.lan_relay_included!==true ||
+            typeof manifest?.source_sha!=="string" || !isLanRelayBuildId(buildId)) {
+            throw Error("Invalid LAN prototype manifest. Re-extract the complete prototype ZIP.");
+        }
+        return buildId;
+    }
+    if(developmentSha!==undefined && isLanRelayBuildId(`development:${developmentSha}`)) return `development:${developmentSha}`;
+    throw Error("Missing PROTOTYPE.json. Extract the complete LAN prototype ZIP (source QA needs explicit --development <40-hex-id>).");
+}
 function readArgs(args:string[]):LanRelayOptions {
-    let listen="",port=4001; const origins:string[]=[];
+    let listen="",port=4001,developmentSha:string|undefined; const origins:string[]=[];
     for(let i=0;i<args.length;i+=2){
         const key=args[i],value=args[i+1];
         if(!value)throw Error("Missing value for "+key);
         if(key==="--listen")listen=value;
         else if(key==="--port"&&/^[1-9]\d{0,4}$/.test(value))port=Number(value);
         else if(key==="--origin")origins.push(value);
+        else if(key==="--development" && developmentSha===undefined)developmentSha=value;
         else throw Error("Unsupported argument "+key);
     }
-    return {listen,port,origins};
+    return {listen,port,buildId:resolveRelayBuildId(new URL("./PROTOTYPE.json",import.meta.url),developmentSha),origins};
 }
 if(import.meta.main){
     try{
         const options=readArgs(Bun.argv.slice(2)),relay=startLanRelay(options);
         console.log("Trusted LAN only. Do not port-forward or use public/untrusted networks.");
+        console.log("Required build identity: "+options.buildId);
+        if(options.buildId.startsWith("development:"))console.log("Development testing only; this identity is not an exact package proof.");
         console.log("Host: create a LAN room/map, then choose Local Relay and enter this private code:\n"+relay.hostCode);
         console.log("Guests: choose Local Relay in LAN entry and enter this separate code:\n"+relay.guestCode);
         console.log("Closing this terminal stops the transient room.");
@@ -162,7 +189,7 @@ if(import.meta.main){
         process.on("SIGTERM",()=>{relay.close();process.exit(0);});
     } catch(error){
         console.error((error as Error).message);
-        console.error("Usage: bun lan-relay.ts --listen <private IPv4> [--port 4001] [--origin http://127.0.0.1:4000]");
+        console.error("Usage: bun lan-relay.ts --listen <private IPv4> [--port 4001] [--origin http://127.0.0.1:4000] [--development <40-hex-id>]");
         process.exit(1);
     }
 }

@@ -133,10 +133,25 @@ const tauriBuildTarget = process.env.TAURI_ENV_PLATFORM === 'windows'
     : isTauriBuild
         ? 'safari13'
         : undefined;
+function localRelayBuildId(command: string): string | null {
+    const portable = process.env.RA2_PORTABLE_SOURCE_SHA;
+    const development = process.env.RA2_LOCAL_RELAY_DEVELOPMENT_SHA;
+    // The portable packager supplies its checked exact HEAD. Ordinary web,
+    // Tauri and native release builds have no local relay identity by default.
+    // Development is explicit and deliberately never matches a portable build.
+    if (portable && development) throw new Error("Ambiguous local relay build identity");
+    const sha = portable || development;
+    if (!sha) return null;
+    if (!/^[0-9a-f]{40}$/.test(sha) || isTauriBuild || (portable && command !== "build")) {
+        throw new Error("Invalid local relay build identity");
+    }
+    return `${portable ? "portable" : "development"}:${sha}`;
+}
 export default defineConfig(({ command }) => ({
     clearScreen: false,
     define: {
         __RA2_TAURI_BUILD__: JSON.stringify(isTauriBuild),
+        __RA2_LOCAL_RELAY_BUILD_ID__: JSON.stringify(localRelayBuildId(command)),
         __RA2_E2E_ENABLED__: JSON.stringify(command === "serve" && process.env.RA2_E2E_MODE === "1" && !isTauriBuild),
     },
     plugins: [react(), serveGameResDev(), serveGameResHttpDev(), ...(command === "serve" && !isTauriBuild && process.env.RA2_E2E_MODE === "1" ? [serveE2eAssets()] : []), syncSevenZipWasm(), syncFfmpegCore(), stripRetailStringTables(), ...(manualHttpsConfig || useHttp ? [] : [basicSsl()])],

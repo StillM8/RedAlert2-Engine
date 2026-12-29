@@ -73,7 +73,17 @@ def check_public() -> set[str]:
     return public_paths | GENERATED_PUBLIC
 
 
-def check_dist(expected_public: set[str]) -> list[Path]:
+def check_compiled_relay_identity(files: list[Path], dist: Path, sha: str) -> None:
+    expected = f"portable:{sha}".encode("ascii")
+    found = set()
+    for file in files:
+        if file.suffix == ".js" and file.relative_to(dist).as_posix().startswith("assets/"):
+            found.update(re.findall(rb"(?:portable|development):[0-9a-f]{40}", file.read_bytes()))
+    if found != {expected}:
+        raise PackageError("Compiled local relay identity does not match the exact portable source commit.")
+
+
+def check_dist(expected_public: set[str], sha: str) -> list[Path]:
     subprocess.run([sys.executable, str(ROOT / "scripts/check-release-assets.py"), str(DIST)], check=True)
     files = files_under(DIST)
     names = {p.relative_to(DIST).as_posix() for p in files}
@@ -97,6 +107,7 @@ def check_dist(expected_public: set[str]) -> list[Path]:
         matches = re.findall(rf"^{key}=(.*)$", servers, re.MULTILINE)
         if not matches or any(value.strip() not in ("", '""') for value in matches):
             raise PackageError(f"Prototype contains an unexpected nonlocal service endpoint: {key}")
+    check_compiled_relay_identity(files, DIST, sha)
     return files
 
 
@@ -125,6 +136,7 @@ def zip_text(z: zipfile.ZipFile, text: str, name: str) -> str:
 
 LAN_TEXT = """PRIVATE LAN (desktop browsers only)
 ----------------------------------
+The relay requires the same exact packaged source revision on every client.
 Every player must run the same prototype revision locally and import matching
 owned game content/profile/mod version/map. Use the same game settings.
 1. Every player leaves their own local engine launcher running.
@@ -187,7 +199,9 @@ macOS: extract the entire ZIP, then run sh Start-Prototype.sh in Terminal
 Linux: extract the entire ZIP, then run sh Start-Prototype.sh.
 If needed: from the package directory run bun serve.mjs or node serve.mjs.
 
-The launcher opens http://127.0.0.1:4000/ (or prints it for manual opening).
+The launcher opens http://127.0.0.1:4000/ (or prints it for manual opening)
+and prints its package version and exact source commit. When upgrading, stop
+the old launcher, extract the new ZIP, then open the same URL/browser profile.
 Keep that exact URL, browser profile and port between sessions: changing the
 hostname or port creates a different browser data store. If port 4000 is
 busy, close the previous server and try again; never switch ports silently.
@@ -245,11 +259,12 @@ def create_package(output: Path, offline_only: bool) -> None:
     expected_public = check_public()
     # Install dependencies yourself beforehand. A production build copies only
     # the checked tracked public tree plus pinned generated runtime helpers.
-    subprocess.run(["bun", "run", "build"], cwd=WEB, check=True)
+    subprocess.run(["bun", "run", "build"], cwd=WEB, check=True,
+                   env={**os.environ, "RA2_PORTABLE_SOURCE_SHA": sha})
     if git("rev-parse", "HEAD").strip() != sha or subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
         raise PackageError("Tracked source changed during build; refusing stale/mixed output.")
     check_public()
-    dist_files = check_dist(expected_public)
+    dist_files = check_dist(expected_public, sha)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ra2-prototype-") as temporary:
         temp = Path(temporary)

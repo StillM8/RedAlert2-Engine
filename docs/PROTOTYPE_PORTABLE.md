@@ -45,7 +45,9 @@ Alternative ports are explicit and must match any relay allowlist.
 Every player uses the normal engine Select folder…/Mods content paths. The
 local static launcher never serves the user's installation to other devices.
 Follow the exact packaged README for the explicit private-LAN host relay
-command. Relay traffic is for a trusted private network, not a public server.
+command. The relay compares its adjacent PROTOTYPE.json source SHA with every
+client's compiled identity; missing, old or mismatched builds are rejected before
+room admission. This is an accidental mismatch guard, not remote attestation. Relay traffic is for a trusted private network, not a public server.
 The installed Android/iOS/native desktop shells and stock clients are not
 claimed by this prototype's local browser acceptance.
 
@@ -56,8 +58,12 @@ python3 -m unittest discover -s scripts/tests -p test_prototype_launcher.py -v
 # Extract the ZIP to an isolated folder first.
 cd redalert2
 RA2_PROTOTYPE_DIR=/path/to/extracted/package RA2_CHROMIUM=/path/to/chromium \
-  bun scripts/qualify-prototype-launcher.ts
+  node scripts/qualify-prototype-launcher.ts
 ```
+
+Run the browser verifier with Node 24 (native TypeScript support); the launcher
+itself still supports Node 18+ and Bun. Bun's Playwright persistent-profile
+shutdown may time out even when the same verifier completes under Node 24.
 
 The browser gate starts the actual packaged launcher, uses a mobile-independent
 desktop browser, validates secure context/cross-origin isolation and the

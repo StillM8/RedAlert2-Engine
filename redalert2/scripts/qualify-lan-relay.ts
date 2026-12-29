@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import {startLanRelay} from "./lan-relay";
+import {LAN_RELAY_BUILD_MISMATCH} from "./lan-relay-protocol";
 import {authoredLanFile} from "../src/test/helpers/LanMapRoom";
 import {MapDigest} from "../src/engine/MapDigest";
-const built=await Bun.build({entrypoints:[import.meta.dir+"/fixtures/lan-relay.browser.ts"],target:"browser",
-    define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});
-if(!built.success)throw Error(built.logs.map(l=>l.message).join("\n"));
-const js=await built.outputs.find(o=>o.path.endsWith(".js"))!.text();
+const buildId=`portable:${"1".repeat(40)}`,otherBuildId=`portable:${"2".repeat(40)}`;
+async function compile(id:string){
+    const built=await Bun.build({entrypoints:[import.meta.dir+"/fixtures/lan-relay.browser.ts"],target:"browser",
+        define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false",
+            "__RA2_LOCAL_RELAY_BUILD_ID__":JSON.stringify(id)}});
+    if(!built.success)throw Error(built.logs.map(l=>l.message).join("\n"));
+    return await built.outputs.find(o=>o.path.endsWith(".js"))!.text();
+}
+const [js,wrongJs]=await Promise.all([compile(buildId),compile(otherBuildId)]);
 const web=Bun.serve({hostname:"127.0.0.1",port:0,fetch(req){
-    if(new URL(req.url).pathname==="/app.js")return new Response(js,{headers:{"content-type":"application/javascript"}});
-    return new Response('<!doctype html><main id="app"></main><aside id="sidebar"></aside><script src="/app.js" type="module"></script>',{headers:{"content-type":"text/html"}});
+    const path=new URL(req.url).pathname;
+    if(path==="/app.js" || path==="/other.js")return new Response(path==="/app.js"?js:wrongJs,{headers:{"content-type":"application/javascript"}});
+    return new Response(`<!doctype html><main id="app"></main><aside id="sidebar"></aside><script src="${path==="/other"?"/other.js":"/app.js"}" type="module"></script>`,{headers:{"content-type":"text/html"}});
 }});
-const origin=`http://127.0.0.1:${web.port}`,relay=startLanRelay({listen:"127.0.0.1",port:0,origins:[origin]});
+const origin=`http://127.0.0.1:${web.port}`,relay=startLanRelay({buildId,listen:"127.0.0.1",port:0,origins:[origin]});
 const relayOrigin=`ws://127.0.0.1:${relay.server.port}/lan`;
 const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined});
 try{
@@ -22,7 +29,7 @@ try{
             const u=new URL(route.request().url());if(u.origin!==origin){external.push(u.origin);return route.abort();}return route.continue();
         });
         const p=await ctx.newPage();p.on("pageerror",e=>errors.push(String(e)));p.on("websocket",ws=>socketUrls[i].push(ws.url()));
-        await p.goto(origin);await p.waitForFunction(()=>typeof (window as any).setupRelayFixture==="function");
+        await p.goto(i===0?origin:origin+"/other");await p.waitForFunction(()=>typeof (window as any).setupRelayFixture==="function");
         await p.evaluate(asHost=>{(window as any).setupRelayFixture(asHost);},i===0);
         return p;
     }));
@@ -42,6 +49,16 @@ try{
     await host.locator("[data-lan-input=relay-code]").fill(relay.hostCode);
     await host.locator("[data-lan-action=connect-relay]").click();
     await until(host,"window.relayFixture.snapshot().mesh.transport === 'relay'");
+    // Guest uses identical authored content but a different compiled build id.
+    // The actual modal must reject it before either client sees a guest roster.
+    await connect(guest,relay.guestCode);
+    await guest.getByRole("alert").getByText(LAN_RELAY_BUILD_MISMATCH,{exact:true}).waitFor();
+    assert.equal((await snapshot(host)).mesh.members.length,1);
+    assert.equal((await snapshot(guest)).mesh.isInRoom,false);
+    await call(guest,"dispose");
+    // Updating to the exact same compiled identity restores the normal route.
+    await guest.goto(origin);await guest.waitForFunction(()=>typeof (window as any).setupRelayFixture==="function");
+    await guest.evaluate(()=>(window as any).setupRelayFixture(false));
     await connect(guest,relay.guestCode);
     await until(host,"window.relayFixture.snapshot().canStart");
     await until(guest,"window.relayFixture.snapshot().isRoomActive");
@@ -77,9 +94,9 @@ try{
     await call(host,"leave");
     await until(guest,"!window.relayFixture.snapshot().mesh.isInRoom");
     await Promise.all(pages.map(p=>call(p,"dispose")));
-    assert(socketUrls.every(urls=>urls.length===1&&urls[0]===relayOrigin));assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+    assert.deepEqual(socketUrls.map(urls=>urls.length),[1,2]); assert(socketUrls.every(urls=>urls.every(url=>url===relayOrigin)));assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:browser.version(),separateContexts:contexts.length,transport:"actual localhost WebSocket",
         firstDigest:expectedFirst,selectedDigest:expectedSecond,launch:launched,matchedTicks:played[0].hashes.length,finalHash:played[0].hashes.at(-1),
-        positions:played[0].positions,actualSocketConnections:socketUrls.map(x=>x.length),externalRequests:external.length,pageErrors:errors.length},null,2));
-    console.log("PASS 2 independent Chromium clients, actual local relay UI, exact transferred map, real lockstep commands, host disconnect");
+        positions:played[0].positions,mismatchedBuildRejectedBeforeRoster:true,actualSocketConnections:socketUrls.map(x=>x.length),externalRequests:external.length,pageErrors:errors.length},null,2));
+    console.log("PASS 2 independent Chromium clients, different compiled build rejected, matching update joins, exact transferred map, real lockstep commands, host disconnect");
 }finally{await browser.close();relay.close();web.stop(true);}

@@ -11,19 +11,24 @@ or matchmaking services. No retail game files are part of the relay or its test.
 
 1. Both players need the **same engine build and compatible game content** on
    their own desktop. Import your legally owned game installation in your own
-   local browser. Use the portable localhost prototype launcher, or for a
-   source checkout with dependencies already installed:
+   local browser. Use the same updated portable localhost prototype ZIP; the
+   relay checks the compiled exact source commit against its package manifest
+   before admitting either host or guest. A separately opted-in source QA
+   checkout with dependencies already installed uses a development identity
+   (not a proof of the exact compiled package):
 
    ```sh
    cd redalert2
-   RA2_HTTP=1 bun run dev --host 127.0.0.1 --port 4000
+   RA2_HTTP=1 RA2_LOCAL_RELAY_DEVELOPMENT_SHA=$(git rev-parse HEAD) bun run dev --host 127.0.0.1 --port 4000
    ```
 
    Open `http://127.0.0.1:4000` in a desktop Chromium-based browser. Use this
    same local address on **each** computer, not the host computer's web page
    over an insecure LAN IP. The local origin keeps normal browser storage and
    secure-context APIs available. On Windows use the equivalent PowerShell
-   environment setting `$env:RA2_HTTP='1'` before the command.
+   environment settings `$env:RA2_HTTP='1'` and
+   `$env:RA2_LOCAL_RELAY_DEVELOPMENT_SHA=(git rev-parse HEAD)` before the command.
+   Both QA checkouts must actually be the same revision and use the same ID.
 
 2. On the host machine, determine its actual private IPv4 address on the
    shared Wi-Fi/Ethernet network (e.g. `ipconfig` on Windows or `ip -4 addr`
@@ -31,11 +36,13 @@ or matchmaking services. No retail game files are part of the relay or its test.
    run this example **replacing the address with your host's private IPv4**:
 
    ```sh
-   bun scripts/lan-relay.ts --listen 192.168.1.20 --port 4001
+   bun scripts/lan-relay.ts --listen 192.168.1.20 --port 4001 --development $(git rev-parse HEAD)
    ```
 
    In a portable bundle the equivalent is `bun lan-relay.ts --listen ...`
-   from the directory containing both relay scripts. For one-computer testing
+   from the directory containing both relay scripts and `PROTOTYPE.json`, with
+   no `--development` flag (the packaged relay derives its required source
+   commit from that manifest). Development IDs cannot join portable rooms. For one-computer testing
    only, use `--listen 127.0.0.1`. Leave the terminal running. If necessary,
    allow inbound TCP **4001 only on your trusted private LAN** in the host's
    firewall. Do not enable router port forwarding or publish the host
@@ -61,7 +68,7 @@ or matchmaking services. No retail game files are part of the relay or its test.
 The relay is one transient room, with no late join after match start and no
 host migration. The host leaving closes the room for everyone. To start a
 fresh match, leave the room, stop the relay, and start it again to generate
-new codes. If guests cannot connect, verify the host connected first, both
+new codes. If guests cannot connect, verify the host connected first, all players and the host use the same exact updated ZIP, both
 devices are on the same trusted LAN (not isolated guest Wi-Fi), the host address
 and port match the code, and the firewall allows the private connection.
 The default accepted HTTP Origins are exactly localhost/127.0.0.1 port 4000.
@@ -82,8 +89,8 @@ most nine members and stops new guest admission when the host starts.
 
 This prototype uses **plaintext local WebSocket**, not TLS. Anyone who can
 observe or modify traffic on an untrusted network might read or misuse codes;
-do not reuse/share them publicly. The relay does not read disks, execute game
-actions, or persist room data. It is not an internet multiplayer backend, a
+do not reuse/share them publicly. The relay reads only its own package manifest at CLI startup; it does not read game files, execute game
+actions, or persist room data. The build-ID handshake prevents accidental mismatched packages, not malicious clients forging their identity. It is not an internet multiplayer backend, a
 stock CnCNet compatibility claim, or authentication against malicious game
 clients.
 
@@ -103,12 +110,12 @@ RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-lan-relay.ts
 ```
 
 The socket security test uses a real loopback relay: no public/wildcard bind,
-wrong Origin, guest-before-host, invalid/duplicate authentication, guest
+wrong Origin, missing/foreign/old build identity, guest-before-host, invalid/duplicate authentication, guest
 spoofed host-state message, late join, oversized payload, member cap and host
 departure are rejected/handled. The Chromium fixture uses two independent
 browser contexts, each through the actual screen's Local Relay sidebar and
 React modal, and each with a real WebSocket to the Bun loopback relay (not
-WebRTC, MessageChannel, request mocking or simulated sockets). A host changes
+WebRTC, MessageChannel, request mocking or simulated sockets). The guest first uses a different compiled build ID and is visibly refused before room admission, then updates to the matching build and connects. A host changes
 one synthetic map to a different synthetic map; both pages verify the same
 new map, retain the guest color/seat/AI/credits, and chat. Both independently
 create a normal game world and submit ordinary serialized movement commands;

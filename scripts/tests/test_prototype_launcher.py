@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import http.client
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -23,6 +24,8 @@ class PrototypeLauncherTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copyfile(SERVER, self.root / "serve.mjs")
+        self.manifest = {"schema":1,"version":"0.1.0-beta.14","source_sha":"a"*40,"engine_only":True,"lan_relay_included":True}
+        (self.root / "PROTOTYPE.json").write_text(json.dumps(self.manifest),encoding="utf-8")
         self.web = self.root / "web"
         self.web.mkdir()
         (self.web / "index.html").write_text("<!doctype html><title>authored engine marker</title>", encoding="utf-8")
@@ -37,6 +40,7 @@ class PrototypeLauncherTest(unittest.TestCase):
         url_line = self.server.stdout.readline().strip()
         self.assertTrue(url_line.startswith("PROTOTYPE_URL=http://127.0.0.1:"), url_line)
         self.port = int(url_line.split(":")[-1].rstrip("/"))
+        self.assertIn(f"Prototype {self.manifest['version']} — source {self.manifest['source_sha']}",self.server.stdout.readline().strip())
 
     def stop(self):
         if self.server.poll() is None:
@@ -97,6 +101,18 @@ class PrototypeLauncherTest(unittest.TestCase):
         self.assertEqual(status,403)
         self.assertNotIn(b"outside private marker",body)
 
+    def test_missing_or_malformed_manifest_never_starts(self):
+        manifest_path=self.root / "PROTOTYPE.json"
+        for data in (None, "{", json.dumps({**self.manifest,"source_sha":"short"})):
+            with self.subTest(data=data):
+                if data is None: manifest_path.unlink(missing_ok=True)
+                else: manifest_path.write_text(data,encoding="utf-8")
+                denied = subprocess.run([RUNTIME,str(self.root/"serve.mjs"),"--port","0","--no-open"],
+                                        capture_output=True,text=True,timeout=10)
+                self.assertNotEqual(denied.returncode,0)
+                self.assertIn("prototype ZIP",denied.stderr)
+                self.assertNotIn("PROTOTYPE_URL",denied.stdout)
+
     def test_port_collision_does_not_change_storage_origin(self):
         duplicate = subprocess.run([RUNTIME,str(self.root/"serve.mjs"),"--port",str(self.port),"--no-open"],
                                    capture_output=True,text=True,timeout=10)
@@ -107,6 +123,18 @@ class PrototypeLauncherTest(unittest.TestCase):
 
 
 class PrototypeAssetPolicyTest(unittest.TestCase):
+    def test_compiled_identity_must_match_source_exclusively(self):
+        with TemporaryDirectory() as tmp:
+            dist=Path(tmp);assets=dist / "assets";assets.mkdir();js=assets / "engine.js"
+            sha="a"*40
+            for content in ("no build identity", "portable:"+"b"*40,"development:"+sha,
+                            f"portable:{sha} portable:"+"b"*40):
+                with self.subTest(content=content),self.assertRaises(package.PackageError):
+                    js.write_text(content,encoding="utf-8")
+                    package.check_compiled_relay_identity([js],dist,sha)
+            js.write_text(f"const id='portable:{sha}'",encoding="utf-8")
+            package.check_compiled_relay_identity([js],dist,sha)
+
     def test_private_archive_and_media_paths_rejected(self):
         for name in ("res/general.csf","mod/test.mix","audio/song.mp3","music/track.wav","video/menu.bik",
                      "local-pack/other.txt","gameres-http/content.json","mo-test/rules.ini","archive.zip"):

@@ -1,5 +1,12 @@
 // The relay is deliberately limited to explicit IPv4 addresses on a trusted LAN.
 export const LAN_RELAY_PROTOCOL = "RA2-LAN-1";
+// The invitation code syntax is unchanged. Auth v2 binds this private relay
+// route to one exact portable build (or a separately opted-in dev identity).
+export const LAN_RELAY_AUTH_VERSION = 2;
+export const LAN_RELAY_BUILD_MISMATCH = "Local relay build mismatch. Use the same updated prototype ZIP on every client and host.";
+export function isLanRelayBuildId(id: unknown): id is string {
+    return typeof id === "string" && /^(?:portable|development):[0-9a-f]{40}$/.test(id);
+}
 export const LAN_RELAY_MAX_FRAME = 1024 * 1024;
 export const LAN_RELAY_MAX_BUFFER = 16 * 1024 * 1024;
 export const LAN_RELAY_MAX_MEMBERS = 9;
@@ -30,12 +37,12 @@ export function parseLanRelayCode(input: string): LanRelayCode {
 
 export type RelayIdentity = {id: string; name: string};
 export type RelayClientMessage =
-    | {type: "auth"; version: 1; role: LanRelayRole; token: string; self: RelayIdentity}
+    | {type: "auth"; version: typeof LAN_RELAY_AUTH_VERSION; buildId: string; role: LanRelayRole; token: string; self: RelayIdentity}
     | {type: "name"; name: string}
     | {type: "app"; to?: string; except?: string; payload: unknown}
     | {type: "chat"; text: string};
 export type RelayServerMessage =
-    | {type: "welcome"; version: 1; roomId: string; hostId: string; members: RelayIdentity[]}
+    | {type: "welcome"; version: typeof LAN_RELAY_AUTH_VERSION; buildId: string; roomId: string; hostId: string; members: RelayIdentity[]}
     | {type: "members"; members: RelayIdentity[]}
     | {type: "app"; from: RelayIdentity; payload: unknown}
     | {type: "chat"; from: RelayIdentity; text: string; timestamp: number};

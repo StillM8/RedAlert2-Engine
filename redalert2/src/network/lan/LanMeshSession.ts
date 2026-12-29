@@ -1,5 +1,6 @@
 import { EventDispatcher } from '@/util/event';
-import { LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME, isLocalRelayBrowserOrigin, parseLanRelayCode,
+import { LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH,
+    isLanRelayBuildId, isLocalRelayBrowserOrigin, parseLanRelayCode,
     type LanRelayRole, type RelayClientMessage, type RelayServerMessage } from '../../../scripts/lan-relay-protocol';
 import {
     decodeLanQrPacket,
@@ -219,6 +220,8 @@ export class LanMeshSession {
         if (!isLocalRelayBrowserOrigin(globalThis.location?.origin ?? '')) {
             throw new Error('Local Relay currently requires the desktop engine served over http://localhost or http://127.0.0.1. Native and HTTPS clients are not supported by this prototype.');
         }
+        const buildId = typeof __RA2_LOCAL_RELAY_BUILD_ID__ === 'undefined' ? null : __RA2_LOCAL_RELAY_BUILD_ID__;
+        if (!isLanRelayBuildId(buildId)) throw new Error('This build has no local relay identity. Use the same updated portable prototype ZIP, or explicit development setup.');
         if (typeof WebSocket === 'undefined') throw new Error('This browser does not support the local relay.');
         if (this.relay || this.linksByKey.size || this.pendingInvite || this.members.size > 1) {
             throw new Error('A LAN connection is already active. Leave the room before switching transport.');
@@ -243,7 +246,7 @@ export class LanMeshSession {
             this.dispatchSnapshot();
             socket.onopen = () => {
                 if (this.relay !== relay) return;
-                this.sendRelay({type:'auth',version:1,role:code.role,token:code.token,self:{...this.self}});
+                this.sendRelay({type:'auth',version:LAN_RELAY_AUTH_VERSION,buildId,role:code.role,token:code.token,self:{...this.self}});
             };
             socket.onmessage = event => {
                 if (this.relay !== relay) return;
@@ -251,7 +254,12 @@ export class LanMeshSession {
                     if (typeof event.data !== 'string' || event.data.length > LAN_RELAY_MAX_FRAME) throw new Error('Invalid relay frame');
                     const message = JSON.parse(event.data) as RelayServerMessage;
                     if (!relay.connected) {
-                        if (message.type !== 'welcome' || message.version !== 1 || typeof message.roomId !== 'string' ||
+                        if (message.type !== 'welcome' || message.version !== LAN_RELAY_AUTH_VERSION || message.buildId !== buildId) {
+                            fail(LAN_RELAY_BUILD_MISMATCH);
+                            socket.close(1008,'Incompatible relay build');
+                            return;
+                        }
+                        if (typeof message.roomId !== 'string' ||
                             !Array.isArray(message.members) || !message.members.some(m=>m.id===this.self.id) ||
                             !message.members.some(m=>m.id===message.hostId) ||
                             (code.role==='host') !== (message.hostId===this.self.id)) throw new Error('Invalid relay admission');
@@ -285,7 +293,9 @@ export class LanMeshSession {
             socket.onclose = event => {
                 if (this.relay !== relay) return;
                 this.relay=undefined;
-                fail(event.reason || 'Local relay refused or closed the connection. Check the code and that the host connected first.');
+                fail(event.reason === LAN_RELAY_BUILD_MISMATCH ? event.reason :
+                    (event.reason ? `${event.reason}. Check the same updated prototype ZIP, code, and host connection.` :
+                        'Local relay refused or closed the connection. Check the same updated prototype ZIP, code, and that the host connected first.'));
                 if (relay.connected) {
                     this.roomId=undefined;
                     this.members.clear();
