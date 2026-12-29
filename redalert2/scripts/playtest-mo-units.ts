@@ -203,7 +203,7 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
         const d=(window as any).__ra2debug,g=d.game;
         const evidence={events:[] as {id:number,tick:number,price:number,paid:number,progress:number}[],stop:()=>{}};
         evidence.stop=g.events.subscribe(builtEvent,(e:any)=>{
-            if(e.target?.owner===d.localPlayer&&e.target.name===unitName) {
+            if(e.paid===true&&e.target?.owner===d.localPlayer&&e.target.name===unitName) {
                 const item=d.localPlayer.production.getQueue(queueType).getFirst();
                 // The factory emits the delivery event before clearing the
                 // ready queue. Observe the full cost at that exact boundary.
@@ -288,7 +288,11 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
 
     // Require an actual hostile/neutral visible object and positive health
     // damage attributed to this very unit; not a global damage counter or AI kill.
-    const hit=await page.evaluateHandle(({id,attack,forceAttack,damageEvent,fireEvent,air,primary})=>{
+    const hit=await page.evaluateHandle(async ({id,attack,forceAttack,damageEvent,fireEvent,air,primary,action})=>{
+        const evidencePath="/src/test/helpers/OwnedWeaponDamageEvidence.ts";
+        const {readOwnedWeaponDamageEvidence}=await import(evidencePath);
+        const enginePath="/src/engine/Engine.ts";
+        const {Engine}=await import(enginePath);
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
         const shroud=g.mapShroudTrait.getPlayerShroud(p);
         const candidates=g.world.getAllObjects().filter((o:any)=>o.isTechno?.() && o.isSpawned && !o.isDestroyed &&
@@ -297,31 +301,55 @@ export async function playMentalOmegaUnits(page: Page, pageErrors: string[]) {
             !shroud.isShrouded(o.tile,o.tileElevation) && !o.rules.insignificant);
         const distance=(o:any)=>Math.max(Math.abs(o.tile.rx-u.tile.rx),Math.abs(o.tile.ry-u.tile.ry));
         candidates.sort((a:any,b:any)=>distance(a)-distance(b)||a.id-b.id);
+        let selectedWeapon:any;
         const target=candidates.find((o:any)=>{
             const weapon=u.attackTrait?.selectWeaponVersus(u,o,g,!!o.owner?.isNeutral);
-            return weapon?.rules?.name===primary && weapon.rules.damage>0;
-        });
-        if(!target)throw Error("No visible, legitimately attackable ground target; choose a city map or scout further");
-        const evidence={target:target.id,targetName:target.name,tick:g.currentTick,weapon:"",damage:0,healthBefore:target.healthTrait.getHitPoints(),step:0,
-            stop:()=>{}};
-        const a=g.events.subscribe(fireEvent,(e:any)=>{if(e.gameObject===u&&!evidence.step){evidence.weapon=e.weapon.rules.name;}});
-        const b=g.events.subscribe(damageEvent,(e:any)=>{
-            if(!evidence.step&&e.attacker===u&&e.target===target&&e.damageHitPoints>0&&e.currentHealth<e.prevHealth) {
-                evidence.damage=e.damageHitPoints;evidence.step=g.currentTick;
+            if(weapon===u.primaryWeapon&&weapon?.rules?.name===primary&&weapon.rules.damage>0) {
+                selectedWeapon=weapon;return true;
             }
+            return false;
+        });
+        if(!target||!selectedWeapon)throw Error("No visible, legitimately attackable ground target for the authored primary; choose a city map or scout further");
+        const armorId=target.rules.armor, armor=g.rules.armorRegistry?.get(armorId), warhead=selectedWeapon.warhead?.rules;
+        const authored=Engine.getRequiredIni("rulesmo.ini");
+        const rawTarget=authored.getSection(target.name),rawWarhead=authored.getSection(warhead?.name??"");
+        const evidence={target:target.id,targetName:target.name,tick:g.currentTick,fireTick:null as number|null,
+            step:0,recordedAction:false,hit:null as any,
+            armor:{id:armorId,name:armor?.name??null,inheritedFrom:armor?.inheritedFrom??null,
+                authored:rawTarget?.getString("Armor")||null,
+                explicitVersus:armor?.name?rawWarhead?.getString("Versus."+armor.name)||null:null,
+                effectiveVersus:warhead?.verses?.get(armorId)??1},
+            baseDamage:selectedWeapon.rules.damage, stop:()=>{}};
+        const actionCount=d.gameScreen.replay.actionRecords.length;
+        const a=g.events.subscribe(fireEvent,(e:any)=>{
+            if(e.gameObject===u&&e.weapon===selectedWeapon&&e.weapon.rules.name===primary&&
+                g.currentTick>=evidence.tick&&evidence.fireTick===null) evidence.fireTick=g.currentTick;
+        });
+        const b=g.events.subscribe(damageEvent,(e:any)=>{
+            if(evidence.hit||evidence.fireTick===null||u.owner!==p)return;
+            // Actual projectile Warhead.inflictDamage dispatches WeaponInfo as
+            // the attacker, not the GameObject itself. Require the same actor,
+            // actual selected Weapon reference, expected rule and target,
+            // and a genuine positive integer/clamped HP loss at this event.
+            const observed=readOwnedWeaponDamageEvidence(e,u,target,selectedWeapon,primary);
+            if(!observed)return;
+            const actionRecorded=d.gameScreen.replay.actionRecords.slice(actionCount).some((r:any)=>r.actionType===action);
+            if(!actionRecorded)return;
+            evidence.step=g.currentTick;evidence.hit=observed;evidence.recordedAction=true;
         });
         evidence.stop=()=>{a();b();};
         d.actionsApi.orderUnits([id],target.owner?.isNeutral?forceAttack:attack,target.id);
         return evidence;
     },{id:newId,attack:OrderType.Attack,forceAttack:OrderType.ForceAttack,damageEvent:EventType.InflictDamage,
-        fireEvent:EventType.WeaponFire,air:ZoneType.Air,primary:initial.unit.primary});
+        fireEvent:EventType.WeaponFire,air:ZoneType.Air,primary:initial.unit.primary,action:ActionType.OrderUnits});
     try {
         const result=await page.waitForFunction(({e,expected})=>{
-            if(e.step<=e.tick||!e.damage)return false;
-            if(e.weapon!==expected)throw Error("Wrong live weapon emitted: "+e.weapon+" (expected "+expected+")");
-            return {target:e.target,targetName:e.targetName,tick:e.step,damage:e.damage,weapon:e.weapon,healthBefore:e.healthBefore};
+            if(e.step<=e.tick||!e.hit||!e.recordedAction||e.fireTick===null||e.fireTick>e.step)return false;
+            if(e.hit.weapon!==expected||e.hit.hpLost<=0)throw Error("Wrong live primary impact: "+JSON.stringify(e.hit));
+            return {target:e.target,targetName:e.targetName,tick:e.step,fireTick:e.fireTick,baseDamage:e.baseDamage,
+                armor:e.armor,...e.hit};
         },{e:hit,expected:initial.unit.primary},wait);
-        console.log("MO actual weapon hit attributed to the produced Knightframe:",JSON.stringify(await result.jsonValue()));
+        console.log("MO actual primary hit attributed to the produced Knightframe (armor metadata and integer HP loss):",JSON.stringify(await result.jsonValue()));
     } finally { await hit.evaluate(e=>e.stop()).catch(()=>{}); await hit.dispose(); }
 
     const opponent=await page.waitForFunction(({ai,building})=>{
