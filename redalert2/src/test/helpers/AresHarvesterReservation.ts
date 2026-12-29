@@ -31,7 +31,7 @@ function oneOverlayPack(base:number,value:number){
     }
     return uint8ArrayToBase64String(Uint8Array.from(bytes));
 }
-export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2}){
+export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2|20}){
     const chrono=mode.startsWith("chrono"),inverse=mode.includes("inverse");
     const override=mode.endsWith("high")?"Harvester.TooFarDistance=20":mode.endsWith("low")?"Harvester.TooFarDistance=3":"";
     const overlayNames=Array.from({length:26},(_,i)=>`TileOverlay${102+i}`);
@@ -191,7 +191,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
         }:undefined;
         type QueueWitness={tick:number,position:number[],stored:number,state:HarvesterStatus,credits:number,freeDock:boolean,reserved:boolean,docked:boolean,occupancy:boolean,returning:boolean,automatic:boolean,host:boolean,children:number,atQueue:boolean};
         const queueTail:QueueWitness[]=[];
-        let firstQueue:QueueWitness|undefined;
+        let firstQueue:QueueWitness|undefined, firstDeparture:QueueWitness|undefined;
         tick();tick();if(two)actions.orderUnits([service.id],OrderType.Dock,refinery.id);actions.orderUnits([miner.id],OrderType.Gather,...orePos);
         let maxCargo=0,loaded:any=null,reserved:any=null,paid:any=null,prev=read(),jump:any=null;
         const transitions:any[]=[],unloads:any[]=[];
@@ -207,6 +207,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
                     returning:returning&&current.isRunning(),automatic:returning&&raw.explicitOrder===false&&raw.forceTarget===undefined,
                     host:returning&&raw.target===refinery,children:returning?current.children.length:-1,atQueue:miner.tile===queueTile};
                 if(!firstQueue&&row.atQueue&&row.returning&&row.automatic&&row.host&&row.stored===2&&row.freeDock)firstQueue=row;
+                if(firstQueue&&!firstDeparture&&!row.atQueue&&row.returning&&row.automatic&&row.host&&row.stored===2)firstDeparture=row;
                 queueTail.push(row);if(queueTail.length>120)queueTail.shift();
             }
             if(!loaded&&now.stored===2)loaded=now;
@@ -217,6 +218,8 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
             if(now.credits>start.credits){paid=now;break;}
             prev=now;
         }
+        const postPay:ReturnType<typeof read>[]=[];
+        if(queueProbe&&paid){for(let i=0;i<20;i++){tick();postPay.push(read());}}
         let produced:null|{quote:number,committed:number,bankAtOrder:number,bankAfter:number,paid:number,id:number,owner:string,hp:number,birth:number}=null;
         if(purchase){
             if(!paid||paid.credits!==80||start.credits!==30)throw Error("Expected an actual 50 credit deposit before purchase: "+JSON.stringify({paid,start}));
@@ -230,7 +233,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}`);
             const body=units()[0];if(!body||units().length!==1||q.status!==QueueStatus.Idle)throw Error("Did not deliver one paid unit");
             produced={quote,committed,bankAtOrder:paid.credits,bankAfter:local.credits,paid:body.purchaseValue,id:body.id,owner:body.owner.name,hp:body.healthTrait.getHitPoints(),birth:game.currentTick};
         }
-        return {mode,two,...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,tail:queueTail}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
+        return {mode,two,...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
             general:[game.rules.general.harvesterTooFarDistance,game.rules.general.chronoHarvTooFarDistance],loaded,reserved,jump,paid,final:read(),maxCargo,transitions,
             unload:unloads[0]??null,dockTile:nearTile,farTile,distance:reserved?Math.hypot(reserved.position[0]-(reserved.farReserved?farTile!:nearTile)[0],reserved.position[1]-(reserved.farReserved?farTile!:nearTile)[1]):null};
     }finally{turns.dispose();game.dispose();}
