@@ -179,6 +179,9 @@ export interface CampaignLaunch {
     altNextScenario?: string;
     nextMission?: CampaignMissionIdentity;
     alternateNextScenario?: boolean;
+    /** Mission-start seeds. A victorious stock campaign can carry ordinary
+     * boolean objectives here; other extension/route seeds are unchanged. */
+    globalVariables?: Record<string, boolean | number>;
     presentation: CampaignLaunchPresentation;
     campaign: CampaignDefinition;
 }

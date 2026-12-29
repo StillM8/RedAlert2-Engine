@@ -203,6 +203,20 @@ describe("campaign score routing", () => {
         expect(harness.rootCalls[0].params.saveMissionStart).toBe(true);
     });
 
+    test("score uses copied committed objectives without consulting a disposed game", async () => {
+        const source=catalog(),current=launch(source);
+        current.globalVariables={"008":true,"0":false,"1":true};
+        const harness=screenHarness(source);
+        await harness.screen.onEnter(params(current,{victory:true,scripted:true,nextScenario:"two.map"},{
+            campaignState:{stockObjectiveGlobals:{"7":true,"8":false,"9":true}},
+            game:{id:"game",getCampaignState(){throw Error("disposed game must not be read");}}
+        }));
+        expect(harness.buttons[0].label).toBe("GUI:NextMission");
+        harness.buttons[0].onClick();
+        expect(harness.rootCalls[0].params.campaignLaunch.globalVariables).toEqual({"0":false,"1":true,"7":true,"8":false,"9":true});
+        expect(current.globalVariables).toEqual({"008":true,"0":false,"1":true});
+    });
+
     test("does not render a score screen when SkipScore is set", async () => {
         const source = catalog();
         const current = launch(source);

@@ -597,6 +597,26 @@ function cloneLaunchForMission(
     };
 }
 
+/** Transfer only a complete, bounded stock objective map from an actual
+ * completed mission. Preserve separate route/extension seeds and avoid
+ * alias keys (e.g. "007") overwriting the new canonical flag at startup. */
+function carryCompletedObjectives(next: CampaignLaunch, options: NextCampaignLaunchOptions): CampaignLaunch {
+    const state = options.campaignState;
+    const finished = firstBoolean(options.result?.victory, state?.result?.victory);
+    const globals = state?.stockObjectiveGlobals;
+    if (finished !== true || !globals || typeof globals !== "object" || Array.isArray(globals) ||
+        (Object.getPrototypeOf(globals) !== Object.prototype && Object.getPrototypeOf(globals) !== null)) return next;
+    const isOrdinarySlot = (key: string) => /^\d+$/.test(key.trim()) && Number(key) >= 2 && Number(key) < 50;
+    const entries = Object.entries(globals);
+    if (entries.some(([id, value]) => !isOrdinarySlot(id) || id !== String(Number(id)) ||
+        typeof value !== "boolean")) return next;
+    const prior = Object.entries(next.globalVariables ?? {});
+    if (!entries.length && !prior.some(([key]) => isOrdinarySlot(key))) return next;
+    const initial = Object.fromEntries(prior.filter(([key]) => !isOrdinarySlot(key)));
+    for (const [id, value] of entries) initial[id] = value as boolean;
+    return { ...next, globalVariables: initial };
+}
+
 export async function loadActiveCampaignCatalog(): Promise<CampaignCatalog | undefined> {
     try {
         const profile = Engine.getActiveProfile?.();
@@ -667,7 +687,7 @@ export function resolveNextCampaignLaunch(
     if (!scenario) {
         return undefined;
     }
-    return cloneLaunchForMission(launch, definition, scenario, alternate, session);
+    return carryCompletedObjectives(cloneLaunchForMission(launch, definition, scenario, alternate, session), options);
 }
 
 export async function loadNextCampaignLaunch(

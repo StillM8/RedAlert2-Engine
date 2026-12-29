@@ -1755,6 +1755,18 @@ export class GameScreen extends RootScreen {
                 ...(game?.getCampaignState?.() ?? {}),
                 result: campaignResult,
             } : undefined;
+            if (this.campaignState?.stockObjectiveGlobals !== undefined && this.gameTurnMgr instanceof SoloPlayTurnManager) {
+                // The end event may fire before the current authored action
+                // chain/turn finishes. Copy only the committed objective seed
+                // before the controller disposes this game and shows Score.
+                const boundary = this.campaignState;
+                this.gameTurnMgr.afterCurrentTurnCommit(() => {
+                    if (this.game !== game || this.campaignState !== boundary) return;
+                    const globals = game.getCampaignState?.()?.stockObjectiveGlobals;
+                    if (globals !== undefined)
+                        this.campaignState = { ...boundary, stockObjectiveGlobals: globals };
+                });
+            }
 
             console.log('[GameScreen] onGameEnd', {
                 singlePlayer: this.isSinglePlayer,

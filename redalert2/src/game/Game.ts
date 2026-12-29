@@ -3,6 +3,7 @@ import type {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRede
 import { ConstructionWorker } from "./ConstructionWorker";
 import { GameOpts, getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
 import type { CampaignSession } from "./gameopts/GameOpts";
+import { isOfflineSoloCampaignReplayOpts } from "./gameopts/CampaignReplayOpts";
 import { ObjectType } from "../engine/type/ObjectType";
 import { TiberiumType } from "@/engine/type/TiberiumType";
 import { EventDispatcher } from "../util/event";
@@ -1824,7 +1825,13 @@ export class Game {
         return this.campaignResult;
     }
     getCampaignState(): any {
+        const local = this.getSoloCampaignHuman();
+        const stockObjectiveGlobals = this.status === GameStatus.Ended && this.campaignResult?.victory === true &&
+            !!local && this.localPlayer === local && isOfflineSoloCampaignReplayOpts(this.gameOpts)
+            ? this.triggers.getStockCampaignObjectiveGlobals()
+            : undefined;
         return {
+            ...(stockObjectiveGlobals !== undefined ? { stockObjectiveGlobals } : {}),
             session: this.campaignSession,
             nextScenario: this.nextScenario,
             altNextScenario: this.altNextScenario,

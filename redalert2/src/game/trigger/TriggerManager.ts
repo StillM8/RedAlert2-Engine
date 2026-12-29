@@ -369,6 +369,7 @@ export function isTriggerEnabledForDifficulty(trigger: any, context: any): boole
 }
 
 export class TriggerManager {
+    private disposed = false;
     private disposables: CompositeDisposable;
     private triggerInstances: Map<string, TriggerInstance>;
     private readonly retiredTriggerIds = new Set<string>();
@@ -1683,6 +1684,20 @@ export class TriggerManager {
         }
     }
 
+    /** Copy the defined ordinary boolean objective slots in the stock
+     * 50-global namespace. Slots 0/1 have existing start/route semantics;
+     * integer extension variables and non-stock IDs are not covered here. */
+    getStockCampaignObjectiveGlobals(): Record<string, boolean> | undefined {
+        if (this.disposed || this.phobosVariables) return undefined;
+        const result: Record<string, boolean> = {};
+        for (const [id, variable] of this.globalVariables) {
+            const slot = Number(id);
+            if (Number.isInteger(slot) && slot >= 2 && slot < 50 && id === String(slot) &&
+                typeof variable.value === "boolean") result[id] = variable.value;
+        }
+        return result;
+    }
+
     getGlobalVariable(id: string | number): boolean {
         if (this.phobosVariables) return Boolean((this.phobosVariables.read(true,id) ?? 0) & 0xff);
         const key = variableKey(id);
@@ -1722,6 +1737,7 @@ export class TriggerManager {
     }
 
     dispose(): void {
+        this.disposed = true;
         this.disposables.dispose();
     }
 }
