@@ -2,6 +2,7 @@ import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,v
 import {offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory} from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import {preflightOrdinaryPaidDepotRepairProduction} from "@/game/state/OrdinaryPaidDepotRepairPreflight";
+import {offersOrdinaryPaidOreGather,preflightOrdinaryPaidOreGatherResume,validateOrdinaryPaidOreGatherHistory} from "@/game/state/OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
@@ -67,6 +68,8 @@ export class SoloPlayTurnManager {
             const offeredNeutral=guardOfferedNeutralGarrisonResume(resume,"records","untilTick");
             if(offeredNeutral)
                 validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
+            if(offersOrdinaryPaidOreGather(resume.worldState))
+                validateOrdinaryPaidOreGatherHistory(game,resume.untilTick,[resume.records]);
             if (offersOrdinaryNormalAiBuildup(game, resume.worldState))
                 validateOrdinaryNormalAiBuildupHistory(game, resume.untilTick, [resume.records]);
             this.resumeUntilTick = resume.untilTick;
@@ -303,6 +306,8 @@ export class SoloPlayTurnManager {
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
             preflightPlayerNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
+            preflightOrdinaryPaidOreGatherResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);
             preflightCampaignRedeployResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             preflightOrdinaryPaidBuildingBuildupResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,

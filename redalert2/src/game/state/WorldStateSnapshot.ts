@@ -2,6 +2,7 @@ import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildu
 import {requirePlayerNeutralGarrisonWitness,validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
 import {ORDINARY_PAID_DEPOT_REPAIR_KEY} from "@/game/gameobject/task/OrdinaryPaidDepotRepairType";
 import {prepareOrdinaryPaidDepotRepairRestore} from "./OrdinaryPaidDepotRepairPreflight";
+import {requireOrdinaryPaidOreGatherWitness,assertOrdinaryPaidGatherWire,validateOrdinaryPaidOreGatherWorld} from "./OrdinaryPaidOreGatherPreflight";
 import {preflightOrdinaryPaidOreUnload} from "./OrdinaryPaidOreUnloadPreflight";
 import {preflightSelfHealingTimers} from "./SelfHealingPreflight";
 import {parseCampaignRedeploySnapshot,preflightCampaignRedeploy,type CampaignRedeploySnapshot} from "@/extensions/phobos/CampaignRedeployState";
@@ -1121,9 +1122,12 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     const strict = options.strict === true;
     const neutralGarrison=strict?requirePlayerNeutralGarrisonWitness(game,state):undefined;
+    const paidInitialGather=strict?requireOrdinaryPaidOreGatherWitness(game,state):undefined;
     if(neutralGarrison)assertPlayerNeutralGarrisonWire(state);
+    if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
     const parsed = parseWorldState(state);
     validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
+    validateOrdinaryPaidOreGatherWorld(parsed,paidInitialGather,()=>captureWorldState(game));
     const redeploy=preflightCampaignRedeploy(game.phobosCampaignRedeploy,parsed.phobosCampaignRedeploy,strict);
     if ([...parsed.objects,...parsed.limboObjects].some(o=>o.core.npatchGarrisonFiringPending===true) ||
         game?.world?.getAllObjects?.().some((o:any)=>o.isProjectile?.() && o.npatchGarrisonFiring))

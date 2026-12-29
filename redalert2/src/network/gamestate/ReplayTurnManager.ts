@@ -1,4 +1,5 @@
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
+import {offersOrdinaryPaidOreGather,preflightOrdinaryPaidOreGatherResume,validateOrdinaryPaidOreGatherHistory} from "@/game/state/OrdinaryPaidOreGatherPreflight";
 import { offersOrdinaryNormalAiBuildup, preflightOrdinaryPaidBuildingBuildupResume,
     validateOrdinaryNormalAiBuildupHistory } from "@/game/state/OrdinaryPaidBuildingBuildupPreflight";
 import { parsePendingSoloCampaignSelections } from "@/game/state/PendingSoloCampaignSelections";
@@ -43,6 +44,8 @@ export class ReplayTurnManager {
         const offeredNeutral=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick");
         if(offeredNeutral)
             validatePlayerNeutralGarrisonHistory(game,offeredNeutral.frontier,[offeredNeutral.records]);
+        if(offersOrdinaryPaidOreGather(replay.worldState))
+            validateOrdinaryPaidOreGatherHistory(game,replay.finishedTick,[replay.actionRecords??[]]);
         if (offersOrdinaryNormalAiBuildup(game, replay.worldState))
             validateOrdinaryNormalAiBuildupHistory(game, replay.finishedTick, [replay.actionRecords ?? []]);
         // A viewer may inspect a saved future move, never execute it as history.
@@ -110,6 +113,8 @@ export class ReplayTurnManager {
         const finishedTick = this.replay.finishedTick;
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
             preflightPlayerNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
+                ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
+            preflightOrdinaryPaidOreGatherResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
             preflightOrdinaryPaidBuildingBuildupResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());

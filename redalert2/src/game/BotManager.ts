@@ -134,6 +134,10 @@ export class BotManager {
     isPlayerNeutralGarrisonHumanOnly(game:any):boolean{
         return game===this.initializedGame&&game?.botManager===this&&!!this.gameApi&&this.bots.size===0;
     }
+    /** The first-load ordinary paid gather proof has no autonomous state. */
+    isOrdinaryPaidGatherHumanOnly(game:any):boolean{
+        return game===this.initializedGame&&game?.botManager===this&&!!this.gameApi&&this.bots.size===0&&this.actionQueue.isEmpty();
+    }
     /** Narrow authority for the ordinary paid BuildUp codec, not a general
      * bot-state serialization API. Validate every occupied lobby AI slot and
      * actual controller, including defeated houses omitted by getCombatants.
