@@ -85,6 +85,7 @@ export interface PreparedOccupiedGarrisonWeapon {
     readonly weapon:Weapon;
 }
 export class ArmedTrait implements NotifyTick, NotifyDestroy {
+    readonly deterministicStateKey: string = "ArmedTrait";
     private gameObject: GameObject;
     private rules: GameObjectRules;
     private specialWeaponIndex: number = 0;

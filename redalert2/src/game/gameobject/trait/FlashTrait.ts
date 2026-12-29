@@ -12,6 +12,7 @@ import { NotifyTick } from "./interface/NotifyTick";
  * disagree about whether an object is flashing draw different pictures.
  */
 export class FlashTrait implements NotifyTick {
+    readonly deterministicStateKey: string = "FlashTrait";
     /** The retail flash's length, in frames. */
     public static readonly DEFAULT_DURATION = 7;
 

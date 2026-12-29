@@ -12,6 +12,7 @@ const DROP_DAMAGE_FRACTION = 0.15;
  * a chunk of falling damage.
  */
 export class MagnetizedTrait {
+    readonly deterministicStateKey: string = "MagnetizedTrait";
     private holdTicks = 0;
     private active = false;
     private gameObject: any;

@@ -32,6 +32,7 @@ export function canAresHarvestWithoutRefinery(unit: any): boolean {
 }
 
 export class HarvesterTrait {
+    readonly deterministicStateKey: string = "HarvesterTrait";
     private storage: number;
     private ore: number;
     private gems: number;

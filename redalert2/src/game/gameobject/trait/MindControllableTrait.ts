@@ -29,6 +29,7 @@ export interface MindControllableTraitRestoreContext {
 }
 
 export class MindControllableTrait {
+    readonly deterministicStateKey: string = "MindControllableTrait";
     private gameObject: GameObject;
     private controller?: GameObject;
     private prevOwner?: any;

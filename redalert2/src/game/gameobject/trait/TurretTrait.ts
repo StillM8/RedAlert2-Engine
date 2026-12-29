@@ -17,6 +17,7 @@ export interface TurretTraitState {
  * Number-to-string formatting.
  */
 export class TurretTrait implements DeterministicStateOwner<TurretTraitState> {
+    readonly deterministicStateKey: string = "TurretTrait";
     private facing: number = 0;
     private desiredFacing: number = 0;
     isRotating(): boolean {

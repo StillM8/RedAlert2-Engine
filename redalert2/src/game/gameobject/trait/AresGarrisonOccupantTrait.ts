@@ -34,6 +34,7 @@ export interface AresGarrisonOccupantRestoreContext {
  * complete Bunker.Raidable true-owner reversion when the final occupant dies.
  */
 export class AresGarrisonOccupantTrait implements NotifyDestroy {
+    readonly deterministicStateKey: string = "AresGarrisonOccupantTrait";
     private building?: any;
 
     constructor(building: any) {

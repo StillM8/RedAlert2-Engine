@@ -17,6 +17,7 @@ export interface InvulnerableTraitState {
 }
 
 export class InvulnerableTrait {
+    readonly deterministicStateKey: string = "InvulnerableTrait";
     private timer: Timer;
     private source: ProtectionSource;
     /**
@@ -169,4 +170,5 @@ export class InvulnerableTrait {
 }
 
 export class IronCurtainTrait extends InvulnerableTrait {
+    override readonly deterministicStateKey: string = "IronCurtainTrait";
 }

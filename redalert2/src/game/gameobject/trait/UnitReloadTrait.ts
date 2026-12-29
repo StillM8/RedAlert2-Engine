@@ -8,6 +8,7 @@ import { NotifyOwnerChange } from "./interface/NotifyOwnerChange";
 import { NotifyUnspawn } from "./interface/NotifyUnspawn";
 
 export class UnitReloadTrait {
+    readonly deterministicStateKey: string = "UnitReloadTrait";
     // Aircraft reload independently. Keep elapsed ticks by engine object ID,
     // not type or pad index (a different plane can occupy the same pad).
     private aircraftElapsed = new Map<number, number>();

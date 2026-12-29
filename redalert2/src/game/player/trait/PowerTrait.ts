@@ -11,6 +11,7 @@ export enum PowerLevel {
     Normal = 1
 }
 export class PowerTrait {
+    readonly deterministicStateKey: string = "PowerTrait";
     private player: any;
     private power: number;
     private drain: number;

@@ -58,6 +58,7 @@ interface WaypointPath {
     units: GameObject[];
 }
 export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTeleport {
+    readonly deterministicStateKey: string = "UnitOrderTrait";
     private gameObject: GameObject;
     private orders: Order[] = [];
     private queuedOrders = new Set<Order>();

@@ -9,6 +9,7 @@ import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { MoveTrait, MoveState } from "@/game/gameobject/trait/MoveTrait";
 export class DisguiseTrait {
+    readonly deterministicStateKey: string = "DisguiseTrait";
     private isActive: boolean;
     private cooldownTicks: number;
     private disguisedAs?: {
