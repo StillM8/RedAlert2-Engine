@@ -12,18 +12,21 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { UpdateQueueAction } from "@/game/action/UpdateQueueAction";
 import { SidebarItemTargetType } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
 import { ActionType } from "@/game/action/ActionType";
-export function mount(scale:number) {
+export function mount(scale:number,lockPointer=true) {
     const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;
     document.body.style.margin="0";document.body.append(canvas);
     canvas.style.width="1280px";canvas.style.height="720px";canvas.style.transformOrigin="0 0";
     canvas.style.transform="scale("+scale+")";
+    canvas.style.touchAction="none";
     const viewport={x:0,y:0,width:1280,height:720};
     const scene=new THREE.Scene(),camera=UiScene.createCamera(viewport);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
     const wrapper={scene,camera,viewport,get3DObject:()=>scene};
     const cd=new CanvasMetrics(canvas,window);cd.init();
     const fakeSprite:any={setVisible(){},getSize(){return {width:16,height:16}},setPosition(){},setFrame(){},getFrameCount(){return 100}};
     const pointer=new Pointer(new PointerLock(canvas,document),fakeSprite,document,canvas,cd,{value:true} as any);
-    const pe=new PointerEvents({getCanvas:()=>canvas,getScenes:()=>[wrapper]} as any,pointer.getPosition(),document,cd);pointer.pointerEvents=pe;pointer.init();pointer.lock();
+    const pe=new PointerEvents({getCanvas:()=>canvas,getScenes:()=>[wrapper]} as any,pointer.getPosition(),document,cd);pointer.pointerEvents=pe;if(lockPointer){pointer.init();pointer.lock();}
+    const gestures: {type:string;button:number;cancelled:boolean;delta:number}[]=[];
+    for (const type of ["mousedown","mouseup","wheel"]) pe.addEventListener("canvas",type,e=>gestures.push({type,button:e.button,cancelled:!!e.cancelled,delta:e.wheelDeltaY}));
     const card:any=Object.create(SidebarCard.prototype);card.slotHitboxes=[];
     const root=new THREE.Group();root.position.set(1134,228,-2);scene.add(root);
     const rules=[{name:"TESTPOWER",index:1,type:ObjectType.Building,cost:1200,buildLimit:Infinity},{name:"TESTBARR",index:2,type:ObjectType.Building,cost:600,buildLimit:Infinity}];
@@ -54,7 +57,7 @@ export function mount(scale:number) {
             return {viewportX,viewportY,...canvasLogicalToClient(canvas,viewportX,viewportY)};
         },
         resize:(next:number)=>{canvas.style.transform="scale("+next+")";cd.notifyViewportChange();},
-        read:()=>({hits:[...hits],hovers:[...hovers],wire:[...wire],virtual:{...pointer.getPosition()},lock:document.pointerLockElement===canvas,rect:(()=>{const r=canvas.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height,logicalWidth:canvas.clientWidth,logicalHeight:canvas.clientHeight};})(),queue:q.map(x=>x.captureState())}),
+        read:()=>({hits:[...hits],hovers:[...hovers],wire:[...wire],gestures:[...gestures],virtual:{...pointer.getPosition()},lock:document.pointerLockElement===canvas,rect:(()=>{const r=canvas.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height,logicalWidth:canvas.clientWidth,logicalHeight:canvas.clientHeight};})(),queue:q.map(x=>x.captureState())}),
         dispose:()=>{pe.dispose();cd.dispose();pointer.dispose();canvas.remove();}
     };
 }

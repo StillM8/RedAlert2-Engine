@@ -102,6 +102,10 @@ export class PointerEvents {
     private singleTouchDownSent = false;
     private lastSingleTouchPos?: PointerPosition;
     private twoFingerActive = false;
+    private twoFingerOrigin?: PointerPosition;
+    private twoFingerInitialDistance?: number;
+    private twoFingerDownSent = false;
+    private twoFingerSuppressClick = false;
     private lastCentroid?: PointerPosition;
     private lastPinchDist?: number;
     private pinchAccum = 0;
@@ -265,6 +269,10 @@ export class PointerEvents {
     // Aborted gestures (touchcancel, finger-count changes) release state with a
     // `cancelled` mouseup that never executes a click.
     private static readonly PINCH_STEP_PX = 40;
+    // Keep the same logical drag threshold as the world interaction, while
+    // recognizing a small but deliberate physical pinch below a zoom step.
+    private static readonly TOUCH_PAN_SLOP = 7;
+    private static readonly TOUCH_PINCH_SLOP = 10;
     private resetTouchState(): void {
         if (this.touchStartBuffer) {
             clearTimeout(this.touchStartBuffer.timeoutId);
@@ -276,6 +284,10 @@ export class PointerEvents {
         this.singleTouchDownSent = false;
         this.lastSingleTouchPos = undefined;
         this.twoFingerActive = false;
+        this.twoFingerOrigin = undefined;
+        this.twoFingerInitialDistance = undefined;
+        this.twoFingerDownSent = false;
+        this.twoFingerSuppressClick = false;
         this.lastCentroid = undefined;
         this.lastPinchDist = undefined;
         this.pinchAccum = 0;
@@ -307,6 +319,14 @@ export class PointerEvents {
     private onTouchStart = (event: TouchEvent): void => {
         event.preventDefault();
         const touches = event.touches;
+        if (touches.length > 2) {
+            // More fingers are not a supported RTS gesture. Release anything
+            // held and keep the remainder inert until every finger lifts.
+            this.onTouchCancel(event);
+            this.gestureConsumed = true;
+            return;
+        }
+        if (this.gestureConsumed) return;
         if (touches.length === 1) {
             this.resetTouchState();
             this.primaryTouchId = touches[0].identifier;
@@ -340,26 +360,50 @@ export class PointerEvents {
             this.touchFingers = 2;
             this.initialTouchEvent ||= event;
             this.lastCentroid = this.touchCentroid(touches);
+            this.twoFingerOrigin = this.lastCentroid;
             this.lastPinchDist = PointerEvents.touchDistance(touches);
+            this.twoFingerInitialDistance = this.lastPinchDist;
+            this.twoFingerDownSent = false;
+            this.twoFingerSuppressClick = false;
             this.pinchAccum = 0;
-            const fakeEvent = this.fakeMouseEventAt(this.lastCentroid, event, 2);
-            this.onMouseEvent('mousedown', fakeEvent as unknown as MouseEvent);
+            // A centered pinch is not a right click. Delay right-down until
+            // translation establishes a pan, or both fingers complete a tap.
+
         }
     };
     private onTouchMove = (event: TouchEvent): void => {
         event.preventDefault();
         if (this.twoFingerActive) {
             const touches = event.touches;
-            if (touches.length < 2) {
+            if (touches.length < 2) return;
+            if (touches.length > 2) {
+                this.onTouchCancel(event);
+                this.gestureConsumed = true;
                 return;
             }
             this.lastCentroid = this.touchCentroid(touches);
-            const moveEvent = this.fakeMouseEventAt(this.lastCentroid, event, 2);
-            this.onMouseMove(moveEvent as unknown as MouseEvent);
             const dist = PointerEvents.touchDistance(touches);
+            const origin = this.twoFingerOrigin!;
+            if (Math.abs(this.lastCentroid.x - origin.x) > PointerEvents.TOUCH_PAN_SLOP ||
+                Math.abs(this.lastCentroid.y - origin.y) > PointerEvents.TOUCH_PAN_SLOP) {
+                this.twoFingerSuppressClick = true;
+                if (!this.twoFingerDownSent) {
+                    this.twoFingerDownSent = true;
+                    const downEvent = this.fakeMouseEventAt(origin, this.initialTouchEvent ?? event, 2);
+                    this.onMouseEvent('mousedown', downEvent as unknown as MouseEvent);
+                }
+            }
+            if (this.twoFingerDownSent) {
+                const moveEvent = this.fakeMouseEventAt(this.lastCentroid, event, 2);
+                this.onMouseMove(moveEvent as unknown as MouseEvent);
+            }
+            if (Math.abs(dist - this.twoFingerInitialDistance!) > PointerEvents.TOUCH_PINCH_SLOP) {
+                this.twoFingerSuppressClick = true;
+            }
             if (this.lastPinchDist !== undefined) {
                 this.pinchAccum += dist - this.lastPinchDist;
                 while (Math.abs(this.pinchAccum) >= PointerEvents.PINCH_STEP_PX) {
+                    this.twoFingerSuppressClick = true;
                     const direction = Math.sign(this.pinchAccum);
                     this.pinchAccum -= direction * PointerEvents.PINCH_STEP_PX;
                     const wheelEvent = this.fakeMouseEventAt(this.lastCentroid, event, 0);
@@ -393,7 +437,16 @@ export class PointerEvents {
             if (event.touches.length < 2) {
                 const upEvent = this.fakeMouseEventAt(this.lastCentroid!, event, 2);
                 upEvent.touchDuration = event.timeStamp - (this.initialTouchEvent?.timeStamp ?? event.timeStamp);
-                this.onMouseEvent('mouseup', upEvent as unknown as MouseEvent);
+                if (this.twoFingerDownSent) {
+                    // A camera pan may end before the next rendered frame, or
+                    // return to its start. Never turn the release into an order.
+                    upEvent.cancelled = true;
+                    this.onMouseEvent('mouseup', upEvent as unknown as MouseEvent);
+                } else if (!this.twoFingerSuppressClick) {
+                    const downEvent = this.fakeMouseEventAt(this.twoFingerOrigin!, this.initialTouchEvent ?? event, 2);
+                    this.onMouseEvent('mousedown', downEvent as unknown as MouseEvent);
+                    this.onMouseEvent('mouseup', upEvent as unknown as MouseEvent);
+                }
                 if (event.touches.length > 0) {
                     // A finger remains; keep it inert until everything lifts.
                     this.twoFingerActive = false;
@@ -430,7 +483,7 @@ export class PointerEvents {
         this.onMouseEvent('mouseup', fakeEvent as unknown as MouseEvent);
     };
     private onTouchCancel = (event: TouchEvent): void => {
-        if (this.twoFingerActive && this.lastCentroid) {
+        if (this.twoFingerActive && this.twoFingerDownSent && this.lastCentroid) {
             const upEvent = this.fakeMouseEventAt(this.lastCentroid, event, 2);
             upEvent.cancelled = true;
             this.onMouseEvent('mouseup', upEvent as unknown as MouseEvent);
@@ -536,6 +589,10 @@ export class PointerEvents {
             else {
                 const downPath = this.clickPaths.get((event as MouseEvent).button);
                 this.clickPaths.delete((event as MouseEvent).button);
+                // Deliver the cancelled mouseup above to release held state,
+                // but do not dispatch a second, actionable click to HUD meshes
+                // (e.g. a sidebar factory or minimap) or the battlefield.
+                if ((event as unknown as FakeMouseEvent).cancelled) return;
                 let clickHandled = false;
                 for (const obj of clickPath) {
                     if (downPath?.includes(obj)) {
