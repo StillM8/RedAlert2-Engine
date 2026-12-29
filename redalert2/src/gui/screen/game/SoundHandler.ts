@@ -670,7 +670,10 @@ export class SoundHandler {
             // are not immediate-death parity; leave them unqualified. Do not
             // create an animation or mutate any game object/state here.
             const ini = target.rules.ini;
-            const ordinaryFlag = (key: string) => /^(?:|no|false|0)$/i.test(ini?.getString(key)?.trim() ?? "");
+            const ordinaryFlag = (key: string) => {
+                const raw = ini?.get(key);
+                return raw === undefined || (typeof raw === "string" && /^(?:|no|false|0)$/i.test(raw.trim()));
+            };
             const cue = ini?.getString("DestroySound")?.trim();
             if (ordinaryFlag("HasCrumblingFrames") && ordinaryFlag("IsFlammable") &&
                 cue && !/^(?:none|<none>)$/i.test(cue)) {
