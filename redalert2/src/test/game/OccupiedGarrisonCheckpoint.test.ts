@@ -145,13 +145,13 @@ test("strict garrison preflight retains stable captured trait identities when a 
         const keys=world.objects.find(o=>o.id===a.host.id)!.traits.map(t=>t.key);
         // Real constructor spellings changed, but the persisted wire keys and
         // all captured state must remain byte-equivalent to the pre-rename capture.
-        expect(actual.map(trait=>trait.constructor.name)).toEqual(expected.map(name=>"Bundled"+name+"2"));
+        expect(actual.map(trait=>trait.constructor.name)).toEqual(renamed.map(({descriptor})=>"Bundled"+descriptor.value+"2"));
         expect(actual.map(trait=>trait.deterministicStateKey)).toEqual(expected);
         for(const key of expected.slice(0,4))expect(keys).toContain(key);
         expect(keys.some(key=>key.startsWith("Bundled"))).toBe(false);
         const occupantKeys=world.limboObjects.find(o=>o.id===a.entrants[0].id)!.traits.map(t=>t.key);
         expect(occupantKeys).toContain(expected[4]);expect(occupantKeys.some(key=>key.startsWith("Bundled"))).toBe(false);
-        expect(world).toEqual(before);expect(extension).toEqual(beforeExtension);
+        expect(clone(world)).toEqual(before);expect(clone(extension)).toEqual(beforeExtension);
         save.unserialize(a.save());b=occupiedGarrisonCheckpoint(true,save);b.step(saved.tick);
         expect(b.read()).toEqual(saved);expect(captureWorldState(b.game)).toEqual(world);expect(captureExtensionState(b.game)).toEqual(extension);
         a.hit();b.hit();
