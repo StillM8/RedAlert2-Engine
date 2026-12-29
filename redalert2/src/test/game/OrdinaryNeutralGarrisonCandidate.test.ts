@@ -163,7 +163,10 @@ function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,fir
     const opposite=["ordinary-easy-neutral-ground-enter-garrison","ordinary-easy-neutral-ground-garrison-inside"];
     let unsafeInvocations=0;
     const mutations:[string,Mutation][]=[
-        ["NaN world currentWaypointIndex rather than actual null",(_r,x)=>{
+        ["NaN-only world currentWaypointIndex rather than actual null",(_r,x)=>{
+            expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;
+        }],
+        ["NaN world currentWaypointIndex plus unrelated credits",(_r,x)=>{
             expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;x.other.credits+=73;
         }],
         ["snapshot toJSON data hook",(_r,x)=>{
@@ -262,13 +265,16 @@ function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,fir
         direct.resumeFrontier();
         const expected=canonicalNoWrite(direct.read());
         expect(expected).toEqual(canonicalNoWrite(cp.actual));
-        for(const label of ["wrong host owner","missing root","invalid extension version","duplicate move row","NaN world"]){
+        for(const label of ["wrong host owner","missing root","invalid extension version","duplicate move row","NaN-only world","NaN world plus unrelated credits"]){
             const r=replayCopy(cp),x=checkpointParts(r,cp);
             if(label==="wrong host owner")x.h.ownerIndex=x.a.ownerIndex;
             if(label==="missing root")x.order.state.tasks=[];
             if(label==="invalid extension version")x.e.version=99;
             if(label==="duplicate move row")x.e.moveStates.push(clone(x.move));
-            if(label==="NaN world"){expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;x.other.credits+=73;}
+            if(label==="NaN-only world"||label==="NaN world plus unrelated credits"){
+                expect(x.order.state.currentWaypointIndex).toBeNull();x.order.state.currentWaypointIndex=NaN;
+                if(label==="NaN world plus unrelated credits")x.other.credits+=73;
+            }
             let message:string|undefined;try{
                 if(label.includes("extension")||label.includes("move"))direct.restoreDirectExtension(r.extensionState);
                 else direct.restoreDirectWorld(r.worldState);
@@ -294,23 +300,29 @@ function negativePrewrite(mode:GarrisonCase,cp:Checkpoint,settled:Checkpoint,fir
     expect(earlyReceipt.calls).toEqual({world:0,extension:0});expect(earlyReceipt.before.tick).toBe(0);
     expect(canonicalNoWrite(earlyReceipt.after)).toEqual(canonicalNoWrite(earlyReceipt.before));
     outcomes.push({label:"malformed raw wrapped offer before history",message:earlyMessage,preCallbacks:0,tick:0});
-    // Actual first currentWaypoint null, NaN must NOT compare equal to null.
+    // Actual first currentWaypoint null. NaN alone must NOT compare equal
+    // to null: an unrelated changed valid ledger must not mask the defect.
     const firstBad=replayCopy(first),fx=checkpointParts(firstBad,first);
-    expect(fx.move.state.currentWaypoint).toBeNull();fx.move.state.currentWaypoint=NaN;fx.other.credits+=73;
-    const firstCold=fixture(mode,firstBad);
-    try{
-        let message:string|undefined;try{firstCold.resumeFrontier();}catch(e){message=rejectedError(e);}
-        expect(message).toBeDefined();expect(firstCold.restoreCalls).toEqual({world:0,extension:0});
-        expect(canonicalNoWrite(firstCold.read())).toEqual(canonicalNoWrite(first.actual));
-        outcomes.push({label:"NaN extension currentWaypoint null",message,preCallbacks:0,tick:firstCold.game.currentTick});
-    }finally{firstCold.dispose();}
+    expect(fx.move.state.currentWaypoint).toBeNull();fx.move.state.currentWaypoint=NaN;
+    const firstSentinel=replayCopy(first),sx=checkpointParts(firstSentinel,first);
+    expect(sx.move.state.currentWaypoint).toBeNull();sx.move.state.currentWaypoint=NaN;sx.other.credits+=73;
+    for(const [label,bad] of [["NaN-only extension currentWaypoint null",firstBad],
+        ["NaN extension currentWaypoint null plus unrelated credits",firstSentinel]] as const){
+        const firstCold=fixture(mode,bad);
+        try{
+            let message:string|undefined;try{firstCold.resumeFrontier();}catch(e){message=rejectedError(e);}
+            expect(message,label).toBeDefined();expect(firstCold.restoreCalls).toEqual({world:0,extension:0});
+            expect(canonicalNoWrite(firstCold.read())).toEqual(canonicalNoWrite(first.actual));
+            outcomes.push({label,message,preCallbacks:0,tick:firstCold.game.currentTick});
+        }finally{firstCold.dispose();}
+    }
     const firstDirect=fixture(mode,first.decoded,true);
     try{
         firstDirect.resumeFrontier();
         const expected=canonicalNoWrite(firstDirect.read());
         let message:string|undefined;try{firstDirect.restoreDirectExtension(firstBad.extensionState);}catch(e){message=rejectedError(e);}
         expect(message).toBeDefined();expect(canonicalNoWrite(firstDirect.read())).toEqual(expected);
-        outcomes.push({label:"direct NaN extension currentWaypoint null",message,noWrite:true,tick:firstDirect.game.currentTick});
+        outcomes.push({label:"direct NaN-only extension currentWaypoint null",message,noWrite:true,tick:firstDirect.game.currentTick});
     }finally{firstDirect.dispose();}
     console.log("AUTHORED_GARRISON_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({mode,outcomes,unsafeInvocations}));
 }
