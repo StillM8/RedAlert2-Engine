@@ -1,0 +1,417 @@
+/** Explicit, private, silent owned-stock RA2 two-browser source rehearsal.
+ * See docs/OWNED_STOCK_LAN_REHEARSAL.md. Never runs by default or ships data.
+ * Ordinary GameScreen/real lockstep only; no fixture worlds, forced ticks,
+ * synthetic actors, resource/state edits, screenshots, or external services.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { startRetailSource } from './playtest-retail-source';
+import { startLanRelay } from './lan-relay';
+import { buildOwnedStructure, clickCameo } from './playtest-mo-units';
+import { MainMenuScreenType } from '../src/gui/screen/ScreenType';
+import { ObjectType } from '../src/engine/type/ObjectType';
+import { OrderType } from '../src/game/order/OrderType';
+import { ActionType } from '../src/game/action/ActionType';
+import { EventType } from '../src/game/event/EventType';
+import { GameStatus } from '../src/game/Game';
+
+const START_MIB = 6144, SECOND_MIB = 3584, MATCH_MIB = 2560, ABORT_MIB = 1536;
+const WAIT = { timeout:180_000, polling:125 } as const;
+const BOOT = { timeout:300_000, polling:250 } as const;
+const names = ['BlueQA','AmberQA'] as const;
+function availableMiB(): number {
+    // Linux cloud host MemAvailable is a conservative planning/abort signal,
+    // not a promise of renderer heap capacity or protection against spikes.
+    const m = /^MemAvailable:\s+(\d+) kB$/m.exec(readFileSync('/proc/meminfo','utf8'));
+    if (!m) throw new Error('This memory-bounded qualification requires Linux MemAvailable.');
+    return Math.floor(Number(m[1])/1024);
+}
+function requireMemory(phase:string, floor:number): number {
+    const available=availableMiB();
+    if(available<floor)throw Error(`Owned LAN memory gate stopped at ${phase}: ${available} MiB available; requires ${floor} MiB. No two-renderer result established.`);
+    console.log(`Owned LAN memory ${phase}: ${available} MiB available (floor ${floor})`);
+    return available;
+}
+function git(...args:string[]):string {return execFileSync('git',args,{cwd:resolve(import.meta.dir,'../..'),encoding:'utf8'}).trim();}
+function settings() {
+    if(process.env.PLAYTEST_RETAIL_LAN!== '1')throw Error('Opt in with PLAYTEST_RETAIL_LAN=1; see docs/OWNED_STOCK_LAN_REHEARSAL.md.');
+    if(process.env.PLAYTEST_RETAIL_PROFILE && process.env.PLAYTEST_RETAIL_PROFILE!=='ra2') throw Error('This separate two-browser qualification is stock RA2 only.');
+    const sha=git('rev-parse','HEAD');
+    if(process.env.PLAYTEST_LAN_SOURCE_SHA!==sha || !/^[a-f0-9]{40}$/.test(sha))throw Error('PLAYTEST_LAN_SOURCE_SHA must equal the exact checked-out source commit.');
+    try{git('diff','--quiet','HEAD','--');}catch{throw Error('Commit tracked source changes before exact-source LAN qualification.');}
+    const map=process.env.PLAYTEST_LAN_MAP?.trim();
+    if(!map || !/^[a-z0-9_-]+\.map$/i.test(map))throw Error('PLAYTEST_LAN_MAP must explicitly name an installed original two-slot map.');
+    const path=process.env.PLAYTEST_RETAIL_DIR;
+    if(!path || !isAbsolute(path))throw Error('Provide a private, owner-authorized absolute PLAYTEST_RETAIL_DIR outside the source checkout.');
+    let root:string;try{root=realpathSync(path);}catch{throw Error('The private owned stock directory is unavailable.');}
+    const repo=realpathSync(resolve(import.meta.dir,'../..')),rel=relative(repo,root);
+    if(rel==='' || (!rel.startsWith('..'+(process.platform==='win32'?'\\':'/')) && rel!=='..' && !isAbsolute(rel)))
+        throw Error('Owned game data must remain outside the source checkout.');
+    const url=new URL(process.env.PLAYTEST_URL??'http://127.0.0.1:4000/');
+    if(url.protocol!=='http:' || !['127.0.0.1','localhost'].includes(url.hostname) || url.pathname!=='/' || url.search || url.hash || url.username || url.password)
+        throw Error('Use an ordinary loopback HTTP Vite development origin (no content override/query).');
+    const expectedMapSha=process.env.PLAYTEST_LAN_EXPECTED_MAP_SHA256;
+    if(expectedMapSha!==undefined && !/^[a-f0-9]{64}$/.test(expectedMapSha))throw Error('Expected map SHA-256 must be 64 lowercase hexadecimal characters.');
+    return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha};
+}
+async function bounded<T>(promise:Promise<T>,ms:number,label:string):Promise<T>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{return await Promise.race([promise,new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' timed out')),ms);})]);}
+    finally{clearTimeout(timer);}
+}
+async function waitScreen(page:Page,name:string,timeout=BOOT.timeout){
+    await page.waitForFunction(name=>(window as any).__ra2debug?.mainMenuController?.getCurrentScreen?.()?.constructor?.name===name,name,{timeout,polling:200});
+}
+async function sidebar(page:Page,label:string){
+    // The real menu buttons render into canvas. Invoke the currently visible,
+    // enabled authored callback, just like the existing stock playtest router.
+    await page.waitForFunction(label=>{
+        const c=(window as any).__ra2debug?.mainMenuController;
+        return c?.mainMenu?.sidebarButtonsRawConfigs?.some((b:any)=>b.label===label&&!b.disabled);
+    },label,WAIT);
+    await page.evaluate(label=>{
+        const c=(window as any).__ra2debug.mainMenuController;
+        const b=c.mainMenu.sidebarButtonsRawConfigs.find((b:any)=>b.label===label);
+        if(!b||b.disabled)throw Error('Unavailable LAN sidebar action '+label);
+        b.onClick();
+    },label);
+}
+async function establishEntry(page:Page,name:string){
+    await waitScreen(page,'HomeScreen');
+    // Only dismiss ordinary OK dialogs; never accept a data/identity failure
+    // or overwrite/installation decision on behalf of the test.
+    if(await page.locator('.message-box').count())throw Error('Unexpected modal at stock home screen; rehearsal stopped.');
+    await page.evaluate(route=>(window as any).__ra2debug.mainMenuController.goToScreen(route),MainMenuScreenType.LanSetup);
+    await waitScreen(page,'LanSetupScreen');
+    const field=page.locator('[data-lan-input="self-name"]');
+    await field.fill(name,{timeout:BOOT.timeout});await field.press('Enter');
+    await page.waitForFunction(name=>(window as any).__ra2debug?.lan?.meshSnapshot?.self?.name===name,name,BOOT);
+}
+async function selectMap(host:Page,name:string){
+    await sidebar(host,'Create Room');await waitScreen(host,'MapSelScreen');
+    await host.waitForFunction(()=>{
+        const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen();
+        return s?.constructor?.name==='MapSelScreen'&&s.form&&s.allMaps?.length;
+    },undefined,BOOT);
+    await host.evaluate(name=>{
+        const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen();
+        const match=s.computeAvailableMaps().find((m:any)=>m.mapName.toLowerCase()===name.toLowerCase()&&m.maxSlots===2);
+        if(!match)throw Error('Requested exact two-slot map not present in the current installed stock catalog: '+name);
+        s.handleSelectMap(match.mapName,true);
+    },name);
+    await waitScreen(host,'LanSetupScreen');
+    await host.waitForFunction(name=>{
+        const r=(window as any).__ra2debug?.lan?.roomSnapshot,g=r?.roomState?.gameOpts;
+        return r?.isHost&&r.localMapFileReady&&g?.mapName.toLowerCase()===name.toLowerCase()&&g.mapOfficial===true&&g.maxSlots===2&&g.mapDigest&&g.mapSizeBytes>0;
+    },name,BOOT);
+}
+async function relayConnect(page:Page,code:string){
+    await sidebar(page,'Local Relay');
+    await page.locator('[data-lan-input="relay-code"]').fill(code);
+    await page.locator('[data-lan-action="connect-relay"]').click();
+    await page.waitForFunction(()=>{
+        const d=(window as any).__ra2debug?.lan; if(document.querySelector('.lan-dialog [role="alert"]'))throw Error('Local relay modal refused admission. Verify dev source identity, code and origin.');
+        return d?.meshSnapshot?.transport==='relay'&&d.meshSnapshot.isInRoom&&d.roomSnapshot?.isRoomActive;
+    },undefined,WAIT);
+}
+async function chooseOption(page:Page,slot:number,selector:string,label:string){
+    const row=page.locator('.player-slots > .player-slot').nth(slot+1), select=row.locator(selector+' .select');
+    assert.equal(await select.count(),1,`missing stock slot ${selector}`);
+    assert.equal(await select.evaluate(el=>el.classList.contains('disabled')),false,`stock slot ${selector} disabled`);
+    await select.locator('.select-value').click();
+    await select.locator('.select-layer .option').getByText(label,{exact:true}).click();
+}
+async function stockCountry(page:Page,slot:number){
+    const info=await page.evaluate(slot=>{
+        const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen(),p=s.pregameController;
+        const props=p.createLobbyFormProps({lobbyType:1,activeSlotIndex:slot});
+        const name=props.availablePlayerCountries.find((v:string)=>v.toLowerCase()==='americans');
+        if(!name)throw Error('Original Americans country not offered in this stock lobby.');
+        return {id:p.getCountryIdByName(name),label:s.strings.get(props.countryUiNames.get(name)||name)};
+    },slot);
+    await chooseOption(page,slot,'.player-country-select',info.label);
+    await page.waitForFunction(({slot,id})=>{
+        const s=(window as any).__ra2debug.lan.roomSnapshot.roomState,a=s.humanAssignments.find((a:any)=>a.slotIndex===slot);
+        return s.gameOpts.humanPlayers.some((h:any)=>h.name===a?.name&&h.countryId===id);
+    },{slot,id:info.id},WAIT);
+    return info.id as number;
+}
+async function setRange(page:Page,name:string,key:'Home'|'End'){
+    const slider=page.locator(`input[type=range][name="${name}"]`);
+    await slider.focus();await slider.press(key);
+}
+async function sessionOptions(host:Page,guest:Page){
+    // Same stock country with separate teams and start positions. The actual
+    // mounted LobbyForm controls submit host settings and guest requests.
+    const hostTeams=host.locator('input[name="hostTeams"]');if(await hostTeams.count())await hostTeams.setChecked(false);
+    await host.locator('input[name="cratesAppear"]').setChecked(false);
+    await host.locator('input[name="superWeapons"]').setChecked(false);
+    await setRange(host,'unitCount','Home');await setRange(host,'credits','End');
+    const speed=host.locator('input[type=range][name="gameSpeed"]');await speed.focus();await speed.press('Home');for(let i=0;i<5;i++)await speed.press('ArrowRight');
+    const country=await stockCountry(host,0);
+    await stockCountry(guest,1);
+    await chooseOption(host,0,'.player-start-pos-select','1');
+    await chooseOption(host,0,'.player-team-select','A');
+    await Promise.all([host,guest].map(page=>page.waitForFunction(()=>{
+        const h=(window as any).__ra2debug.lan.roomSnapshot.roomState.gameOpts.humanPlayers[0];return h?.startPos===0&&h.teamId===0;
+    },undefined,WAIT)));
+    await chooseOption(guest,1,'.player-start-pos-select','2');
+    await guest.waitForFunction(()=>{
+        const h=(window as any).__ra2debug.lan.roomSnapshot.roomState.gameOpts.humanPlayers[1];return h?.startPos===1;
+    },undefined,WAIT);
+    await chooseOption(guest,1,'.player-team-select','B');
+    await guest.waitForFunction(()=>{
+        const h=(window as any).__ra2debug.lan.roomSnapshot.roomState.gameOpts.humanPlayers[1];return h?.teamId===1;
+    },undefined,WAIT);
+    // Available-color dropdowns exclude the opponent's selected color. Pick
+    // through the real controls rather than editing assignment or world state.
+    for(const [i,page] of [host,guest].entries()){
+        const colorId=await page.evaluate(slot=>{
+            const s=(window as any).__ra2debug.mainMenuController.getCurrentScreen(),p=s.pregameController;
+            const props=p.createLobbyFormProps({lobbyType:slot===0?1:2,activeSlotIndex:slot});
+            const color=props.availablePlayerColors.find((v:string)=>!!v);
+            if(!color)throw Error('No ordinary selectable stock player color.');
+            return p.getColorIdByName(color);
+        },i);
+        const select=page.locator('.player-slots > .player-slot').nth(i+1).locator('.player-color-select .select');
+        await select.locator('.select-value').click();
+        await select.locator('.select-layer .option.bg-color').first().click();
+        await Promise.all([host,guest].map(p=>p.waitForFunction(({slot,colorId})=>{
+            const s=(window as any).__ra2debug.lan.roomSnapshot.roomState,a=s.humanAssignments.find((a:any)=>a.slotIndex===slot);
+            return s.gameOpts.humanPlayers.some((h:any)=>h.name===a?.name&&h.colorId===colorId&&colorId>=0);
+        },{slot:i,colorId},WAIT)));
+    }
+    await sidebar(guest,'Ready');
+    const observed=async (p:Page)=>p.evaluate(async()=>{
+        const debug=(window as any).__ra2debug,{meshSnapshot:mesh,roomSnapshot:r}=debug.lan,s=r.roomState,g=s.gameOpts;
+        const localMap=debug.mainMenuController.getCurrentScreen().roomSession.getResolvedMapFile();
+        if(!g.mapOfficial||!localMap||localMap.filename!==g.mapName||localMap.getSize()!==g.mapSizeBytes)throw Error('Original map is not independently resolved on this LAN client.');
+        const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',localMap.getBytes())),b=>b.toString(16).padStart(2,'0')).join('');
+        return {roomId:mesh.roomId,transport:mesh.transport,transportPeers:mesh.directPeerCount,ready:r.localMapFileReady,
+            content:s.contentIdentity,selection:s.mapSelectionId,map:g.mapName,official:g.mapOfficial,crc:g.mapDigest,size:g.mapSizeBytes,mapSha:sha,
+            credits:g.credits,units:g.unitCount,speed:g.gameSpeed,crates:g.cratesAppear,superWeapons:g.superWeapons,
+            humans:g.humanPlayers.map((h:any)=>({name:h.name,countryId:h.countryId,colorId:h.colorId,startPos:h.startPos,teamId:h.teamId})),
+            ai:g.aiPlayers.filter(Boolean).length,members:r.members.map((m:any)=>({name:m.name,ready:m.ready,isHost:m.isHost,mapStatus:m.mapTransfer.status})),canStart:r.canStart};
+    });
+    await Promise.all([host,guest].map((p,i)=>p.waitForFunction(isHost=>{
+        const r=(window as any).__ra2debug.lan.roomSnapshot,s=r.roomState;
+        return (!isHost||r.canStart)&&s.humanAssignments.length===2&&r.localMapFileReady&&r.members.length===2&&r.members.every((m:any)=>(m.isHost||m.ready)&&m.mapTransfer.status==='complete');
+    },i===0,WAIT)));
+    const rows=await Promise.all([host,guest].map(observed));
+    for(const r of rows){
+        assert.equal(r.transport,'relay');assert.equal(r.transportPeers,1);assert.equal(r.ready,true);
+        assert(r.official&&r.crc&&r.size>0&&r.content&&r.selection&&r.roomId);assert.equal(r.ai,0);
+        assert.equal(r.units,0);assert(r.credits>=5000);assert.equal(r.speed,5);assert.equal(r.crates,false);assert.equal(r.superWeapons,false);
+        assert.deepEqual(r.humans.map(h=>[h.name,h.countryId,h.startPos,h.teamId]),[[names[0],country,0,0],[names[1],country,1,1]]);
+        assert(r.humans.every(h=>h.colorId>=0)&&r.humans[0].colorId!==r.humans[1].colorId);
+    }
+    const {canStart:_,...first}=rows[0],{canStart:__,...second}=rows[1];
+    // Each peer's local ready/member projection can order members differently.
+    const canon=(r:typeof first)=>({...r,members:r.members.slice().sort((a,b)=>a.name.localeCompare(b.name))});
+    assert.deepEqual(canon(first),canon(second),'LAN admission differs before launch');
+    return first;
+}
+async function waitLive(page:Page,name:string){
+    await page.waitForFunction(({name,started})=>{
+        const d=(window as any).__ra2debug,g=d?.game,l=d?.lanMatch;
+        return g?.status===started&&g.currentTick>0&&d.localPlayer?.name===name&&l?.allPeersLoaded&&l.activePeerIds.length===2;
+    },{name,started:GameStatus.Started},BOOT);
+    return page.evaluate(async({name,building,vehicle})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer;
+        if(d.matchContent?.profile!=='ra2'||d.matchContent?.mod!==null||g.campaignMode||p.isAi||p.isObserver||g.getCombatants().length!==2||g.getCombatants().some((x:any)=>x.isAi||x.defeated))throw Error('Expected clean two-human stock RA2 game.');
+        const mcv=p.getOwnedObjects().find((o:any)=>o.isSpawned&&o.type===vehicle&&o.rules.deploysInto?.toUpperCase()==='GACNST');
+        if(!mcv||p.getOwnedObjects().some((o:any)=>o.type===building)||p.name!==name)throw Error('Expected clean Allied MCV-only stock start.');
+        const enginePath='/src/engine/Engine.ts';const {Engine}=await import(enginePath);
+        const evidencePath='/src/test/helpers/OwnedMapEvidence.ts';const {verifyOwnedMapEvidence}=await import(evidencePath);
+        const opts=g.gameOpts,mapEvidence=await verifyOwnedMapEvidence(opts.mapName,opts.mapDigest,opts.mapSizeBytes,d.gameScreen.debugMapFile,(filename:string)=>Engine.vfs.openFileWithRfs(filename));
+        if(!opts.mapOfficial)throw Error('Custom map transfer is not permitted in this owned stock test.');
+        return {profile:d.matchContent.profile,mod:d.matchContent.mod,map:opts.mapName,mapEvidence,gameId:d.lanMatch.gameId,local:name,
+            playerId:g.getPlayerNumber(p),mcvId:mcv.id,engineVersion:d.gameScreen.replay.engineVersion,modHash:d.gameScreen.replay.modHash};
+    },{name,building:ObjectType.Building,vehicle:ObjectType.Vehicle});
+}
+async function deploy(page:Page,mcvId:number){
+    await page.evaluate(({id,order})=>(window as any).__ra2debug.actionsApi.orderUnits([id],order),{id:mcvId,order:OrderType.DeploySelected});
+    const yard=await page.waitForFunction(()=>{
+        const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;
+        if(!g||p.defeated)throw Error('Owned MCV lost before yard.');
+        const o=p.getOwnedObjects().find((v:any)=>v.name==='GACNST'&&v.isSpawned&&!v.isDestroyed);
+        return o?{id:o.id,tick:g.currentTick}:false;
+    },undefined,WAIT);
+    return await yard.jsonValue();
+}
+async function paidInfantry(page:Page){
+    const name='E1',type=ObjectType.Infantry;
+    const offered=await page.waitForFunction(({name,type})=>{
+        const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;if(!g||p.defeated)throw Error('Stock participant lost before infantry purchase.');
+        const r=g.rules.getObject(name,type);
+        if(!p.production.isAvailableForProduction(r)||!d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t:any)=>t.items).some((i:any)=>!i.disabled&&i.target?.rules?.name===name))return false;
+        return {tick:g.currentTick,previous:p.getOwnedObjects(true).map((o:any)=>o.id),cost:r.cost,built:p.getUnitsBuilt(type),playerId:g.getPlayerNumber(p),actions:d.gameScreen.replay.actionRecords.length};
+    },{name,type},WAIT);
+    const before=await offered.jsonValue();
+    const observation=await page.evaluateHandle(({name,type,event})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,r=g.rules.getObject(name,type),box={rows:[] as any[],stop:()=>{}};
+        box.stop=g.events.subscribe(event,(e:any)=>{
+            if(e.target?.owner!==p||e.target.name!==name)return;
+            const i=p.production.getQueueForObject(r).getFirst();
+            if(i?.rules?.name===name)box.rows.push({id:e.target.id,tick:g.currentTick,price:i.creditsEach,paid:i.creditsSpent,progress:i.progress,paidDelivery:e.paid});
+        });return box;
+    },{name,type,event:EventType.FactoryProduceUnit});
+    try{
+        await clickCameo(page,name);
+        const made=await page.waitForFunction(({box,before,name,type,action})=>{
+            const d=(window as any).__ra2debug,g=d?.game,p=d?.localPlayer;if(!g||p.defeated)throw Error('Stock participant lost before infantry delivery.');
+            const e=box.rows.find((v:any)=>!before.previous.includes(v.id));if(!e)return false;
+            const u=g.getObjectById(e.id);
+            if(!u?.isSpawned||u.isDestroyed||u.owner!==p||u.name!==name||e.progress!==1||!e.paidDelivery||e.price!==e.paid||e.price!==before.cost||e.price<=0||p.getUnitsBuilt(type)<=before.built||
+               !d.gameScreen.replay.actionRecords.slice(before.actions).some((r:any)=>r.actionType===action&&r.playerId===before.playerId))throw Error('Unproven owned paid infantry delivery.');
+            return {...e,name,playerId:before.playerId,creditBalance:p.credits};
+        },{box:observation,before,name,type,action:ActionType.UpdateQueue},WAIT);
+        return await made.jsonValue();
+    }finally{await observation.evaluate(box=>box.stop()).catch(()=>{});await observation.dispose();}
+}
+async function movePaidInfantry(page:Page,id:number){
+    await page.waitForFunction(id=>{
+        const d=(window as any).__ra2debug,u=d.game.getObjectById(id);return u?.isSpawned&&!u.isDestroyed&&u.unitOrderTrait?.isIdle()&&!d.localPlayer.getOwnedObjects().some((b:any)=>b.factoryTrait?.deliveringUnit===u);
+    },id,WAIT);
+    const order=await page.evaluate(({id,move})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
+        if(!u?.isSpawned||u.isDestroyed||u.owner!==p)throw Error('Expected delivered owned infantry.');
+        const from=u.tile;
+        const shroud=g.mapShroudTrait.getPlayerShroud(p);
+        for(let ring=2;ring<=5;ring++)for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){
+            if(Math.max(Math.abs(dx),Math.abs(dy))!==ring)continue;
+            const t=g.map.tiles.getByMapCoords(from.rx+dx,from.ry+dy);
+            if(!t||!g.map.mapBounds.isWithinBounds(t)||t.z!==from.z||shroud.isShrouded(t,0)||g.map.tileOccupation.getObjectsOnTile(t).length||g.map.terrain.getPassableSpeed(t,u.rules.speedType,true,!!u.onBridge)<=0)continue;
+            const start={from:[from.rx,from.ry],to:[t.rx,t.ry],tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p)};
+            d.actionsApi.orderUnits([id],move,t.rx,t.ry);return start;
+        }
+        throw Error('No nearby visible passable ordinary infantry destination.');
+    },{id,move:OrderType.Move});
+    const moved=await page.waitForFunction(({id,order,action})=>{
+        const d=(window as any).__ra2debug,g=d.game,u=g.getObjectById(id);
+        if(!u?.isSpawned||u.isDestroyed||u.owner!==d.localPlayer)throw Error('Paid infantry lost during ordinary movement.');
+        return u.tile.rx===order.to[0]&&u.tile.ry===order.to[1]&&u.unitOrderTrait.isIdle()&&d.gameScreen.replay.actionRecords.slice(order.actions).some((r:any)=>r.actionType===action&&r.playerId===order.playerId)?{id,arrived:g.currentTick,...order}:false;
+    },{id,order,action:ActionType.OrderUnits},WAIT);
+    return await moved.jsonValue();
+}
+async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[]){
+    const target=Math.max(600,300*Math.ceil((minimumTick+1)/300));
+    await Promise.all(pages.map(page=>page.waitForFunction(target=>{
+        const d=(window as any).__ra2debug;return d?.game?.currentTick>target&&d.gameScreen.replay.hashCheckpoints.some((r:any)=>r.tick===target);
+    },target,WAIT)));
+    const rows=await Promise.all(pages.map(page=>page.evaluate(target=>{
+        const d=(window as any).__ra2debug,r=d.gameScreen.replay,l=d.lanMatch;
+        if(!l?.allPeersLoaded||l.activePeerIds.length!==2||l.suspectedDropPeerIds.length)throw Error('Lockstep no longer has both live peers.');
+        return {checkpoints:r.hashCheckpoints.filter((c:any)=>c.tick<=target),
+            actions:r.actionRecords.filter((a:any)=>a.tick<target).map((a:any)=>({tick:a.tick,playerId:a.playerId,actionType:a.actionType,data:[...a.data]}))};
+    },target)));
+    assert.deepEqual(rows[0],rows[1],'Independent real game replay checkpoints/committed input diverged.');
+    assert(rows[0].checkpoints.length>=2&&rows[0].checkpoints.at(-1).tick===target);
+    const counts=players.map(playerId=>({playerId,orders:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.OrderUnits).length,
+        purchases:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.UpdateQueue).length,
+        placements:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.PlaceBuilding).length}));
+    assert(counts.every(c=>c.orders>=2&&c.purchases>=3&&c.placements>=2),'Each real player must have committed deploy, move, paid queues and placements.');
+    return {matchedCheckpoints:rows[0].checkpoints,committedInputRecords:rows[0].actions.length,counts};
+}
+
+async function main(){
+    const s=settings();const startMemory=requireMemory('before browser launch',START_MIB);
+    let browser:Browser|undefined,retail:Awaited<ReturnType<typeof startRetailSource>>|undefined,relay:ReturnType<typeof startLanRelay>|undefined;
+    let monitor:ReturnType<typeof setInterval>|undefined;let lowest=startMemory;
+    let abort!: (reason:Error)=>void;
+    const memoryAbort=new Promise<never>((_,reject)=>{abort=reject;});
+    const errors:string[]=[],external:string[]=[],actualSockets:string[][]=[[],[]],silentHits=[0,0];
+    const run=async()=>{
+        const origin=s.url.origin;
+        const relayUrl=`ws://127.0.0.1:${relay!.server.port}/lan`,contentOrigin=new URL(retail!.url).origin;
+        async function context(i:number):Promise<BrowserContext>{
+            const ctx=await browser!.newContext({serviceWorkers:'block',viewport:{width:960,height:540}});
+            await ctx.addInitScript(()=>{
+                HTMLMediaElement.prototype.play=()=>Promise.resolve();AudioBufferSourceNode.prototype.start=()=>{};AudioBufferSourceNode.prototype.stop=()=>{};
+                OscillatorNode.prototype.start=()=>{};OscillatorNode.prototype.stop=()=>{};
+            });
+            await ctx.route('**/*',async route=>{
+                const u=new URL(route.request().url());
+                if(u.origin!==origin&&u.origin!==contentOrigin){external.push(u.origin);return route.abort();}
+                if(u.origin===origin&&u.pathname==='/src/engine/sound/GameMusic.ts'){
+                    silentHits[i]++;return route.fulfill({contentType:'text/javascript',body:'export function createGameMusic(){return undefined;}'});
+                }
+                if(u.origin===origin&&u.pathname==='/config.ini'){
+                    const reply=await route.fetch({maxRedirects:0});if(!reply.ok())return route.abort();
+                    const ini=await reply.text();if(!/^gameResHttpBaseUrl=.*$/m.test(ini))throw Error('Missing ordinary dev content source config.');
+                    return route.fulfill({status:reply.status(),contentType:'text/plain; charset=utf-8',body:ini.replace(/^gameResHttpBaseUrl=.*$/m,`gameResHttpBaseUrl=${retail!.url}`)});
+                }
+                return route.continue();
+            });
+            await ctx.routeWebSocket('**/*',socket=>{
+                const u=new URL(socket.url()),http=(u.protocol==='wss:'?'https:':'http:')+'//'+u.host;
+                if(socket.url()===relayUrl){actualSockets[i].push(relayUrl);socket.connectToServer();}
+                else if(http===origin)socket.connectToServer();
+                else{external.push(http);socket.close();}
+            });
+            return ctx;
+        }
+        async function open(i:number){
+            const p=await (await context(i)).newPage();p.on('pageerror',e=>errors.push(e.message));
+            await p.goto(s.url.href,{waitUntil:'domcontentloaded',timeout:60_000});
+            await establishEntry(p,names[i]);
+            if(!silentHits[i])throw Error('Silent stock source rehearsal requires the dev GameMusic module seam on each browser.');
+            return p;
+        }
+        // Boot sequentially before creating a 2nd renderer, then reserve
+        // capacity again before either live full-world renderer is started.
+        const host=await open(0);await selectMap(host,s.map);await relayConnect(host,relay.hostCode);
+        requireMemory('host prepared before guest renderer',SECOND_MIB);
+        const guest=await open(1);await relayConnect(guest,relay.guestCode);
+        const pages=[host,guest],admission=await sessionOptions(host,guest);
+        if(s.expectedMapSha)assert.equal(admission.mapSha,s.expectedMapSha,'Installed stock map differs from expected owned map SHA-256 before match load.');
+        console.log('Owned LAN real room',JSON.stringify(admission));
+        requireMemory('both prepared lobbies before match renderers',MATCH_MIB);
+        await sidebar(host,'Start Game');
+        const live=await Promise.all(pages.map((p,i)=>waitLive(p,names[i])));
+        assert(live.every(r=>r.map.toLowerCase()===s.map.toLowerCase()));
+        assert.equal(live[0].gameId,live[1].gameId);assert.equal(live[0].engineVersion,live[1].engineVersion);assert.equal(live[0].modHash,live[1].modHash);assert.equal(live[0].modHash,admission.content);
+        assert.equal(live[0].mapEvidence.digest,admission.mapSha);assert.equal(live[0].mapEvidence.digest,live[1].mapEvidence.digest);assert.equal(live[0].mapEvidence.crc,admission.crc);assert.equal(live[1].mapEvidence.bytes,admission.size);
+        if(s.expectedMapSha)assert.equal(live[0].mapEvidence.digest,s.expectedMapSha,'Owned installed map does not match the explicitly expected map bytes.');
+        assert.notEqual(live[0].playerId,live[1].playerId);
+        console.log('Owned LAN actual independently loaded stock worlds',JSON.stringify(live));
+        const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
+        const structures=await Promise.all(pages.map(async(p,i)=>{
+            const power=await buildOwnedStructure(p,'GAPOWR',yards[i].id);
+            const barracks=await buildOwnedStructure(p,'GAPILE',yards[i].id);return {power,barracks};
+        }));
+        const infantry=await Promise.all(pages.map(paidInfantry));
+        const movement=await Promise.all(pages.map((p,i)=>movePaidInfantry(p,infantry[i].id)));
+        const history=await compareCommittedHistory(pages,Math.max(...movement.map(m=>m.arrived)),live.map(r=>r.playerId));
+        assert.deepEqual(actualSockets.map(s=>s.length),[1,1]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+        return {sourceSha:s.sha,buildIdentity:s.buildId,qualification:'private owner-source dev renderer (not packaged folder chooser or physical LAN)',lowestAvailableMiB:lowest,
+            browser:browser.version(),admission,live,structures,infantry,movement,history,externalRequests:external.length,pageErrors:errors.length,silentMusicSourceDisabled:true};
+    };
+    try{
+        // Set up bounded, local-only resources before racing the live renderer
+        // against its memory watchdog, so an abort never leaves a late browser
+        // creation outside the finally block.
+        try{retail=await startRetailSource(s.root,s.url.origin,'ra2',{noAudio:true});}
+        catch(error){throw Error(`Private stock source could not start: ${String((error as Error).message).replaceAll(s.root,'<owned directory>')}`);}
+        relay=startLanRelay({listen:'127.0.0.1',port:0,buildId:s.buildId,origins:[s.url.origin]});
+        requireMemory('before opening Chromium',START_MIB);
+        browser=await chromium.launch({headless:true,executablePath:process.env.PLAYTEST_CHROME??'/usr/bin/chromium',timeout:30_000,
+            args:['--no-sandbox','--mute-audio','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+        monitor=setInterval(()=>{
+            try{const now=availableMiB();lowest=Math.min(lowest,now);if(now<ABORT_MIB)abort(Error(`Memory guard aborted owned LAN rehearsal at ${now} MiB available (abort floor ${ABORT_MIB}); no completed two-renderer qualification.`));}
+            catch(error){abort(error as Error);}
+        },500);
+        const receipt=await bounded(Promise.race([run(),memoryAbort]),900_000,'Owned LAN full rehearsal');
+        console.log(JSON.stringify(receipt,null,2));
+        // PASS is emitted after the bounded final cleanup below.
+    }finally{
+        clearInterval(monitor);
+        try{if(browser)await bounded(browser.close(),15_000,'Closing owned LAN Chromium');}
+        finally{try{relay?.close();}finally{if(retail)await bounded(retail.close(),5_000,'Closing private stock source');}}
+    }
+    console.log('PASS two independent real owned stock RA2 GameScreens, official identical map, paid production and movement on both clients, paired authoritative replay checkpoints; no physical-LAN/packaged import/full-match claim.');
+}
+await main();

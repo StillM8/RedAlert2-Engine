@@ -1,0 +1,89 @@
+# Opt-in private owned-stock RA2 LAN rehearsal (not a release gate by default)
+
+This test runs **two actual stock RA2 GameScreens** in independent desktop
+Chromium contexts connected to a real private loopback Bun relay. It uses only
+an explicitly supplied lawful local RA2 installation. It serves the same
+restricted stock archive inventory separately to the two contexts; no archive
+is committed, packaged, sent across devices, downloaded, or publicly exposed.
+The source server and relay bind only 127.0.0.1. It disables the dev GameMusic
+module/source and actual media playback, excludes theme archives, and rejects
+all unexpected off-origin HTTP and WebSocket connections. No native game or
+physical two-device LAN is exercised. This is not a packaged folder-picker
+qualification, campaign, complete versus outcome, or compatibility claim.
+
+## Memory and coordination first
+
+Use an idle Linux test computer with Playwright Chromium and the project's
+already-installed locked Bun dependencies. This test competes for much more
+RAM than the small authored relay fixtures. Do **not** run it alongside any
+other live owned-content renderer. A single full stock renderer has previously
+absorbed several GiB; two independent contexts may exceed a 10 GiB cloud
+computer, even at 960×540. Prefer a larger-memory test machine if available.
+The harness fails before opening Chromium below 6144 MiB MemAvailable; it
+starts the host menu first and fails before a second renderer below 3584 MiB,
+before simultaneous world loads below 2560 MiB, and aborts live at 1536 MiB.
+The 500 ms guard is not an OOM guarantee. No low-memory bypass or reduced
+simulation is used. Match startup and the final browser cleanup are bounded;
+outer `timeout` also caps the whole private session. Allow up to 15 minutes
+for source/menu loading, real-time two-player production and paired checkpoints
+(on this cloud it may be materially slower). A memory or timeout failure is
+**not** an established gameplay failure or a passed multiplayer test.
+
+## Run
+
+From a clean exact source checkout, in one terminal start the ordinary
+localhost HTTP Vite development app with its explicit source QA identity:
+
+```sh
+cd redalert2
+export RA2_HTTP=1
+export RA2_LOCAL_RELAY_DEVELOPMENT_SHA=$(git rev-parse HEAD)
+bun run dev --host 127.0.0.1 --port 4000
+```
+
+In a second terminal in the same checkout, set the private owner-approved
+stock install path outside the checkout and the requested installed original
+two-slot map. `mp21s2.map` previously passed a stock single-renderer actual
+match; this harness still independently requires its two-slot catalog entry,
+official-map flag and exact local bytes on both clients. The optional expected
+map SHA pins the already observed actual map bytes rather than substituting a
+fixture. Use a local Chromium executable appropriate to the test computer.
+
+```sh
+cd redalert2
+export PLAYTEST_RETAIL_LAN=1 PLAYTEST_RETAIL_PROFILE=ra2
+export PLAYTEST_RETAIL_DIR=/path/to/private/owned/ra2
+export PLAYTEST_URL=http://127.0.0.1:4000/
+export PLAYTEST_LAN_SOURCE_SHA=$(git rev-parse HEAD)
+export PLAYTEST_LAN_MAP=mp21s2.map
+export PLAYTEST_LAN_EXPECTED_MAP_SHA256=741b42f44a7f2019b57548b0157b7d37d5434031620b86139e26537a7c7f7d05
+export PLAYTEST_CHROME=/path/to/chromium
+# Keep stdout local and do not share game files or relay access codes.
+timeout --kill-after=20s 17m bun scripts/playtest-owned-lan.ts
+```
+
+The harness uses the actual menu router and enabled canvas sidebar callbacks,
+ordinary installed map selector, real React local relay modal, visible country,
+start/team/color and option controls, guest Ready, host Start Game, ordinary
+recorded deployment/placement and movement commands, and real paid sidebar
+clicks. Each player starts with a stock Allied MCV, deploys, builds power and
+barracks, pays for their own E1, and moves that delivered unit. It requires two
+real independent game worlds, distinct local actors, exact official map/content
+identity, no AI, active peers, and matching authoritative replay pre-turn hash
+checkpoints (300-tick spacing) plus the committed action bytes through a final
+checkpoint after both movements. Every check runs against actual engine state;
+no direct `game.update`, manual tick advancement, world/object/credits edits,
+forced visibility, spawned fixtures or synthetic outcome shortcuts. It prints
+metadata-only receipts, never map bytes, credentials, private directory paths,
+video/screenshots, music or recordings. The dev build identity is not a
+packaged-build attestation; the separate portable exact SHA gate remains the
+normal player path.
+
+If two full renderers cannot coexist safely, use the existing verified authored
+two-peer real relay mixed-force gate plus separately verified actual owned-stock
+single-renderer gameplay, and disclose that the owned two-renderer combination
+remains unverified. Sequential menu startup avoids simultaneous archive bursts;
+sequential gameplay cannot prove live lockstep. Do not substitute a fake peer,
+manual clock, simplified simulation, disabled rendering or an assertion-only
+mock and call it the same result. Retest on a suitable computer or two real
+owner-controlled machines using the identical portable package and owned data.
