@@ -18,6 +18,7 @@ import {
 } from '@/game/gameopts/constants';
 import { LobbyType, SlotOccupation, PlayerStatus, SlotType as UiSlotType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { SlotType as NetSlotType, SlotInfo } from '@/network/gameopt/SlotInfo';
+import { GameModeType } from '@/game/ini/GameModeType';
 import { MapDigest } from '@/engine/MapDigest';
 import { findIndexReverse } from '@/util/array';
 import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts';
@@ -36,6 +37,7 @@ interface Rules {
 }
 
 interface GameMode {
+    type?: GameModeType;
     id: number;
     label: string;
     mpDialogSettings: any;
@@ -47,6 +49,7 @@ interface GameModes {
 }
 
 interface MapListEntry {
+    gameModes?: readonly { id: number }[];
     fileName: string;
     maxSlots: number;
     official?: boolean;
@@ -560,23 +563,31 @@ export class PregameController {
         const savedMode = this.localPrefs.getItem(StorageKey.LastMode);
         const savedBots = this.localPrefs.getItem(StorageKey.LastBots);
 
+        // The picker uses actual mode IDs. Stock installations normally open
+        // in mode 1, but mod catalogs may omit it or have no maps for it.
+        const modes = this.gameModes.getAll()
+            .filter(mode => mode.type !== GameModeType.Cooperative)
+            .sort((a, b) => Number(b.id === 1) - Number(a.id === 1) || a.id - b.id);
+        const supports = (entry: MapListEntry | undefined, mode: GameMode) =>
+            !!entry && entry.maxSlots >= 2 && entry.gameModes?.some(candidate => candidate.id === mode.id);
         let selectedMap = savedMap ? this.mapList.getByName(savedMap) : undefined;
-        let selectedModeId = selectedMap && savedMode && this.gameModes.getAll().find((mode) => mode.id === Number(savedMode))
-            ? Number(savedMode)
-            : 1;
-        let selectedMode = this.gameModes.getById(selectedModeId);
-
-        if (!selectedMap || !(selectedMap as any)?.gameModes?.find((mode: any) => mode.mapFilter === (selectedMode as any).mapFilter)) {
-            selectedModeId = 1;
-            selectedMode = this.gameModes.getById(selectedModeId);
-            selectedMap = this.mapList
-                .getAll()
-                .find((map) => (map as any).gameModes?.find((mode: any) => (selectedMode as any).mapFilter === mode.mapFilter));
+        let selectedMode = modes.find(mode => savedMode !== undefined && mode.id === Number(savedMode) &&
+            supports(selectedMap, mode));
+        if (!selectedMode) {
+            const maps = this.mapList.getAll();
+            for (const mode of modes) {
+                const entry = supports(selectedMap, mode) ? selectedMap : maps.find(map => supports(map, mode));
+                if (entry) {
+                    selectedMode = mode;
+                    selectedMap = entry;
+                    break;
+                }
+            }
         }
-
-        if (!selectedMap) {
+        if (!selectedMode || !selectedMap) {
             throw new Error('Unable to resolve an initial map for pregame setup');
         }
+        const selectedModeId = selectedMode.id;
 
         this.currentMapFile = await this.mapFileLoader.load(selectedMap.fileName);
         const preferredOpts = (this.preferredHostOpts = new PreferredHostOpts());
