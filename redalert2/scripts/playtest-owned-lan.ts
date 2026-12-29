@@ -15,12 +15,15 @@ import { MainMenuScreenType } from '../src/gui/screen/ScreenType';
 import { ObjectType } from '../src/engine/type/ObjectType';
 import { OrderType } from '../src/game/order/OrderType';
 import { ActionType } from '../src/game/action/ActionType';
+import { UpdateType } from '../src/game/action/UpdateQueueAction';
+import { QueueStatus } from '../src/game/player/production/ProductionQueue';
 import { EventType } from '../src/game/event/EventType';
 import { GameStatus } from '../src/game/Game';
 
 const START_MIB = 6144, SECOND_MIB = 3584, MATCH_MIB = 2560, ABORT_MIB = 1536;
 const WAIT = { timeout:180_000, polling:125 } as const;
 const BOOT = { timeout:300_000, polling:250 } as const;
+const SLOW_PHASE = { timeout:420_000, polling:125 } as const;
 const names = ['BlueQA','AmberQA'] as const;
 function availableMiB(): number {
     // Linux cloud host MemAvailable is a conservative planning/abort signal,
@@ -55,7 +58,10 @@ function settings() {
         throw Error('Use an ordinary loopback HTTP Vite development origin (no content override/query).');
     const expectedMapSha=process.env.PLAYTEST_LAN_EXPECTED_MAP_SHA256;
     if(expectedMapSha!==undefined && !/^[a-f0-9]{64}$/.test(expectedMapSha))throw Error('Expected map SHA-256 must be 64 lowercase hexadecimal characters.');
-    return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha};
+    const scope=process.env.PLAYTEST_LAN_SCOPE??'full';
+    if(scope!=='full'&&scope!=='movement'&&scope!=='movement-plant')throw Error('PLAYTEST_LAN_SCOPE must be full, movement, or movement-plant.');
+    const lowGfx=process.env.PLAYTEST_LAN_LOW_GFX==='1';
+    return {sha,buildId:`development:${sha}`,map,root,url,expectedMapSha,scope,lowGfx};
 }
 async function bounded<T>(promise:Promise<T>,ms:number,label:string):Promise<T>{
     let timer:ReturnType<typeof setTimeout>|undefined;
@@ -79,11 +85,29 @@ async function sidebar(page:Page,label:string){
         b.onClick();
     },label);
 }
-async function establishEntry(page:Page,name:string){
+async function visibleLowQuality(page:Page){
+    const optionsLabel=await page.evaluate(()=>(window as any).__ra2debug.mainMenuController.getCurrentScreen().strings.get('GUI:Options'));
+    await sidebar(page,optionsLabel);await waitScreen(page,'OptionsScreen');
+    for(const [label,value] of [['Models','Low'],['Dynamic Shadows','Off'],['Frame Limit','30 FPS (Battery Saver)']]){
+        const item=page.locator('fieldset .item').filter({has:page.getByText(label,{exact:true})});
+        const select=item.locator('.select');await select.locator('.select-value').click();
+        await select.locator('.select-layer .option').getByText(value,{exact:true}).click();
+    }
+    const graphics=await page.evaluate(()=>{
+        const g=(window as any).__ra2debug.generalOptions.graphics;
+        return {models:g.models.value,shadows:g.shadows.value,frameLimit:g.frameLimit.value};
+    });
+    assert.deepEqual(graphics,{models:0,shadows:0,frameLimit:30},'Visible graphics settings did not apply');
+    console.log('Owned LAN ordinary visible graphics settings',JSON.stringify(graphics));
+    const back=await page.evaluate(()=>(window as any).__ra2debug.mainMenuController.getCurrentScreen().strings.get('GUI:Back'));
+    await sidebar(page,back);await waitScreen(page,'HomeScreen');
+}
+async function establishEntry(page:Page,name:string,lowGfx:boolean){
     await waitScreen(page,'HomeScreen');
     // Only dismiss ordinary OK dialogs; never accept a data/identity failure
     // or overwrite/installation decision on behalf of the test.
     if(await page.locator('.message-box').count())throw Error('Unexpected modal at stock home screen; rehearsal stopped.');
+    if(lowGfx)await visibleLowQuality(page);
     await page.evaluate(route=>(window as any).__ra2debug.mainMenuController.goToScreen(route),MainMenuScreenType.LanSetup);
     await waitScreen(page,'LanSetupScreen');
     const field=page.locator('[data-lan-input="self-name"]');
@@ -291,36 +315,95 @@ async function paidInfantry(page:Page){
         return await made.jsonValue();
     }finally{await observation.evaluate(box=>box.stop()).catch(()=>{});await observation.dispose();}
 }
-async function movePaidInfantry(page:Page,id:number){
+async function moveOwnedGroundUnit(page:Page,id:number,returnTo?:number[]){
     await page.waitForFunction(id=>{
         const d=(window as any).__ra2debug,u=d.game.getObjectById(id);return u?.isSpawned&&!u.isDestroyed&&u.unitOrderTrait?.isIdle()&&!d.localPlayer.getOwnedObjects().some((b:any)=>b.factoryTrait?.deliveringUnit===u);
-    },id,WAIT);
-    const order=await page.evaluate(({id,move})=>{
+    },id,SLOW_PHASE);
+    const order=await page.evaluate(({id,move,returnTo})=>{
         const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,u=g.getObjectById(id);
-        if(!u?.isSpawned||u.isDestroyed||u.owner!==p)throw Error('Expected delivered owned infantry.');
-        const from=u.tile;
-        const shroud=g.mapShroudTrait.getPlayerShroud(p);
-        for(let ring=2;ring<=5;ring++)for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){
+        if(!u?.isSpawned||u.isDestroyed||u.owner!==p)throw Error('Expected ordinary owned ground unit.');
+        const from=u.tile,shroud=g.mapShroudTrait.getPlayerShroud(p);
+        const eligible=(t:any)=>t&&g.map.mapBounds.isWithinBounds(t)&&t.z===from.z&&!shroud.isShrouded(t,0)&&!g.map.tileOccupation.getObjectsOnTile(t).length&&
+            g.map.terrain.getPassableSpeed(t,u.rules.speedType,!!u.isInfantry?.(),!!u.onBridge)>0;
+        let t:any;
+        if(returnTo)t=g.map.tiles.getByMapCoords(returnTo[0],returnTo[1]);
+        else for(let ring=2;ring<=5&&!t;ring++)for(let dy=-ring;dy<=ring&&!t;dy++)for(let dx=-ring;dx<=ring&&!t;dx++){
             if(Math.max(Math.abs(dx),Math.abs(dy))!==ring)continue;
-            const t=g.map.tiles.getByMapCoords(from.rx+dx,from.ry+dy);
-            if(!t||!g.map.mapBounds.isWithinBounds(t)||t.z!==from.z||shroud.isShrouded(t,0)||g.map.tileOccupation.getObjectsOnTile(t).length||g.map.terrain.getPassableSpeed(t,u.rules.speedType,true,!!u.onBridge)<=0)continue;
-            const start={from:[from.rx,from.ry],to:[t.rx,t.ry],tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p)};
-            d.actionsApi.orderUnits([id],move,t.rx,t.ry);return start;
+            const candidate=g.map.tiles.getByMapCoords(from.rx+dx,from.ry+dy);if(eligible(candidate))t=candidate;
         }
-        throw Error('No nearby visible passable ordinary infantry destination.');
-    },{id,move:OrderType.Move});
-    const moved=await page.waitForFunction(({id,order,action})=>{
+        if(!eligible(t))throw Error('No nearby visible passable ordinary ground destination.');
+        const start={from:[from.rx,from.ry],to:[t.rx,t.ry],tick:g.currentTick,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p)};
+        d.actionsApi.orderUnits([id],move,t.rx,t.ry);return start;
+    },{id,move:OrderType.Move,returnTo});
+    const moved=await page.waitForFunction(({id,order,action,selection,move})=>{
         const d=(window as any).__ra2debug,g=d.game,u=g.getObjectById(id);
-        if(!u?.isSpawned||u.isDestroyed||u.owner!==d.localPlayer)throw Error('Paid infantry lost during ordinary movement.');
-        return u.tile.rx===order.to[0]&&u.tile.ry===order.to[1]&&u.unitOrderTrait.isIdle()&&d.gameScreen.replay.actionRecords.slice(order.actions).some((r:any)=>r.actionType===action&&r.playerId===order.playerId)?{id,arrived:g.currentTick,...order}:false;
-    },{id,order,action:ActionType.OrderUnits},WAIT);
+        if(!u?.isSpawned||u.isDestroyed||u.owner!==d.localPlayer)throw Error('Owned ground unit lost during ordinary movement.');
+        if(u.tile.rx!==order.to[0]||u.tile.ry!==order.to[1]||!u.unitOrderTrait.isIdle())return false;
+        const rows=d.gameScreen.replay.actionRecords.slice(order.actions).filter((r:any)=>r.playerId===order.playerId);
+        const selected=rows.find((r:any)=>r.actionType===selection&&r.data.byteLength===4&&new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength).getUint32(0,true)===id);
+        const command=rows.find((r:any)=>{
+            if(r.actionType!==action||r.data.byteLength<6||r.data[0]!==move||r.data[1]<2||r.tick!==selected?.tick)return false;
+            const v=new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength);return v.getUint16(2,true)===order.to[0]&&v.getUint16(4,true)===order.to[1];
+        });
+        if(!selected||!command)throw Error('Arrival lacks its exact ordinary player selection + destination wire command.');
+        const wire=(r:any)=>({tick:r.tick,playerId:r.playerId,actionType:r.actionType,data:[...r.data]});
+        return {id,name:u.name,arrived:g.currentTick,...order,wire:[wire(selected),wire(command)]};
+    },{id,order,action:ActionType.OrderUnits,selection:ActionType.SelectUnits,move:OrderType.Move},SLOW_PHASE);
     return await moved.jsonValue();
 }
-async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[]){
-    const target=Math.max(600,300*Math.ceil((minimumTick+1)/300));
+/** Optional one-plant phase only after genuine movement/checkpoint evidence.
+ * Longer wall-clock wait for slow software renderers; no forced turns. */
+async function paidOnePlant(page:Page,yardId:number){
+    const name='GAPOWR',beforeHandle=await page.waitForFunction(({name,building})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,r=g.rules.getObject(name,building),q=p.production.getQueueForObject(r);
+        if(p.defeated)throw Error('Player lost before plant offer');
+        if(!p.production.isAvailableForProduction(r)||!d.gameScreen.playerUi.sidebarModel.tabs.flatMap((t:any)=>t.items).some((i:any)=>!i.disabled&&i.target?.rules?.name===name))return false;
+        return {tick:g.currentTick,cost:r.cost,credits:p.credits,actions:d.gameScreen.replay.actionRecords.length,playerId:g.getPlayerNumber(p),queueType:q.type,technoIndex:r.index,objectType:r.type,ids:p.getOwnedObjects().map((o:any)=>o.id)};
+    },{name,building:ObjectType.Building},WAIT),before=await beforeHandle.jsonValue();
+    await clickCameo(page,name);
+    await page.waitForFunction(({name,building,before,action})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,q=p.production.getQueueForObject(g.rules.getObject(name,building)),i=q.getFirst();
+        return i?.rules?.name===name&&d.gameScreen.replay.actionRecords.slice(before.actions).some((a:any)=>a.playerId===before.playerId&&a.actionType===action);
+    },{name,building:ObjectType.Building,before,action:ActionType.UpdateQueue},WAIT);
+    const admitted=await page.evaluate(async({name,before,building,action,add})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,q=p.production.getQueueForObject(g.rules.getObject(name,building));
+        const file='/src/test/helpers/OwnedQueueAdmissionEvidence.ts',{findOwnedQueueAdmissionTick}=await import(file);
+        const tick=findOwnedQueueAdmissionTick(d.gameScreen.replay.actionRecords.slice(before.actions),{playerId:before.playerId,minimumTick:before.tick,actionType:action,queueType:before.queueType,updateType:add,technoIndex:before.technoIndex,objectType:before.objectType,quantity:1});
+        if(tick===undefined||q.getFirst()?.rules?.name!==name)throw Error('Missing exact owned stock plant queue command.');
+        return {tick,playerId:before.playerId,price:q.getFirst().creditsEach};
+    },{name,before,building:ObjectType.Building,action:ActionType.UpdateQueue,add:UpdateType.Add});
+    console.log('Owned LAN exact optional plant queue admitted',JSON.stringify(admitted));
+    let ready;
+    try{const value=await page.waitForFunction(({name,before,building,ready})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,q=p.production.getQueueForObject(g.rules.getObject(name,building)),i=q.getFirst();
+        if(p.defeated)throw Error('Player lost while plant under production.');
+        if(q.status!==ready||i?.rules?.name!==name)return false;
+        if(i.progress!==1||i.creditsSpent!==before.cost||i.creditsEach!==before.cost||before.cost<=0||before.credits-p.credits!==before.cost)throw Error('Plant did not complete with exact ordinary payment.');
+        return {tick:g.currentTick,paid:i.creditsSpent,credits:p.credits,playerId:before.playerId};
+    },{name,before,building:ObjectType.Building,ready:QueueStatus.Ready},SLOW_PHASE);ready=await value.jsonValue();}
+    catch(error){
+        const observed=await page.evaluate(({name,building})=>{const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,q=p.production.getQueueForObject(g.rules.getObject(name,building)),i=q.getFirst();return {tick:g.currentTick,playerId:g.getPlayerNumber(p),credits:p.credits,queueStatus:q.status,name:i?.rules?.name,progress:i?.progress,paid:i?.creditsSpent,cost:i?.creditsEach};},{name,building:ObjectType.Building}).catch(()=>null);
+        console.log('Owned LAN optional plant incomplete; actual queue observation',JSON.stringify(observed));throw error;
+    }
+    const placement=await page.evaluate(({name,yardId})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,y=g.getObjectById(yardId),worker=g.getConstructionWorker(p);
+        for(let ring=2;ring<=12;ring++)for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){
+            if(Math.max(Math.abs(dx),Math.abs(dy))!==ring)continue;const t=g.map.tiles.getByMapCoords(y.tile.rx+dx,y.tile.ry+dy);
+            if(t&&worker.canPlaceAt(name,t,{normalizedTile:true})){d.actionsApi.placeBuilding(name,t.rx,t.ry);return {rx:t.rx,ry:t.ry,tick:g.currentTick};}
+        }throw Error('No normal legal adjacent plant footprint.');
+    },{name,yardId});
+    const placed=await page.waitForFunction(({name,before,placement,action})=>{
+        const d=(window as any).__ra2debug,g=d.game,p=d.localPlayer,b=p.getOwnedObjects().find((o:any)=>o.name===name&&o.isSpawned&&!o.isDestroyed&&!before.ids.includes(o.id));
+        if(!b)return false;if(!d.gameScreen.replay.actionRecords.some((a:any)=>a.tick>=placement.tick&&a.playerId===before.playerId&&a.actionType===action))throw Error('No ordinary player placement record.');
+        return {id:b.id,tick:g.currentTick,rx:b.tile.rx,ry:b.tile.ry,playerId:before.playerId};
+    },{name,before,placement,action:ActionType.PlaceBuilding},WAIT);
+    const receipt={admitted,ready,placement,placed:await placed.jsonValue()};console.log('Owned LAN optional paid plant placed',JSON.stringify(receipt));return receipt;
+}
+async function compareCommittedHistory(pages:Page[],minimumTick:number,players:number[],scope:'full'|'movement'|'plant'='full'){
+    const target=Math.max(scope==='full'?600:300,300*Math.ceil((minimumTick+1)/300));
     await Promise.all(pages.map(page=>page.waitForFunction(target=>{
         const d=(window as any).__ra2debug;return d?.game?.currentTick>target&&d.gameScreen.replay.hashCheckpoints.some((r:any)=>r.tick===target);
-    },target,WAIT)));
+    },target,scope==='full'?WAIT:SLOW_PHASE)));
     const rows=await Promise.all(pages.map(page=>page.evaluate(target=>{
         const d=(window as any).__ra2debug,r=d.gameScreen.replay,l=d.lanMatch;
         if(!l?.allPeersLoaded||l.activePeerIds.length!==2||l.suspectedDropPeerIds.length)throw Error('Lockstep no longer has both live peers.');
@@ -328,11 +411,13 @@ async function compareCommittedHistory(pages:Page[],minimumTick:number,players:n
             actions:r.actionRecords.filter((a:any)=>a.tick<target).map((a:any)=>({tick:a.tick,playerId:a.playerId,actionType:a.actionType,data:[...a.data]}))};
     },target)));
     assert.deepEqual(rows[0],rows[1],'Independent real game replay checkpoints/committed input diverged.');
-    assert(rows[0].checkpoints.length>=2&&rows[0].checkpoints.at(-1).tick===target);
+    assert(rows[0].checkpoints.length>=(scope==='full'?2:1)&&rows[0].checkpoints.at(-1).tick===target);
     const counts=players.map(playerId=>({playerId,orders:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.OrderUnits).length,
         purchases:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.UpdateQueue).length,
         placements:rows[0].actions.filter(a=>a.playerId===playerId&&a.actionType===ActionType.PlaceBuilding).length}));
-    assert(counts.every(c=>c.orders>=2&&c.purchases>=3&&c.placements>=2),'Each real player must have committed deploy, move, paid queues and placements.');
+    if(scope==='full')assert(counts.every(c=>c.orders>=2&&c.purchases>=3&&c.placements>=2),'Each real player must have committed deploy, move, paid queues and placements.');
+    else if(scope==='plant')assert(counts.every(c=>c.orders>=2&&c.purchases>=1&&c.placements>=1),'Each real player must have committed move/deploy, paid queue and placement.');
+    else assert(counts.every(c=>c.orders>=1),'Each real player must have committed its own movement order.');
     return {matchedCheckpoints:rows[0].checkpoints,committedInputRecords:rows[0].actions.length,counts};
 }
 
@@ -376,7 +461,7 @@ async function main(){
         async function open(i:number){
             const p=await (await context(i)).newPage();p.on('pageerror',e=>errors.push(e.message));
             await p.goto(s.url.href,{waitUntil:'domcontentloaded',timeout:60_000});
-            await establishEntry(p,names[i]);
+            await establishEntry(p,names[i],s.lowGfx);
             if(!silentHits[i])throw Error('Silent stock source rehearsal requires the dev GameMusic module seam on each browser.');
             return p;
         }
@@ -403,17 +488,38 @@ async function main(){
         if(s.expectedMapSha)assert.equal(live[0].mapEvidence.digest,s.expectedMapSha,'Owned installed map does not match the explicitly expected map bytes.');
         assert.notEqual(live[0].playerId,live[1].playerId);
         console.log('Owned LAN actual independently loaded stock worlds',JSON.stringify(live));
-        const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
-        const structures=await Promise.all(pages.map(async(p,i)=>{
-            const power=await buildOwnedStructure(p,'GAPOWR',yards[i].id);
-            const barracks=await buildOwnedStructure(p,'GAPILE',yards[i].id);return {power,barracks};
-        }));
-        const infantry=await Promise.all(pages.map(paidInfantry));
-        const movement=await Promise.all(pages.map((p,i)=>movePaidInfantry(p,infantry[i].id)));
-        const history=await compareCommittedHistory(pages,Math.max(...movement.map(m=>m.arrived)),live.map(r=>r.playerId));
+        const players=live.map(r=>r.playerId);
+        let gameplay:any;
+        if(s.scope!=='full'){
+            // Short real order gate first: both original, independently
+            // initialized stock MCVs reach personally chosen legal cells.
+            const movement=await Promise.all(pages.map(async(p,i)=>{
+                const row=await moveOwnedGroundUnit(p,live[i].mcvId);console.log('Owned LAN actual starting MCV ordinary movement',JSON.stringify(row));return row;
+            }));
+            const history=await compareCommittedHistory(pages,Math.max(...movement.map(m=>m.arrived)),players,'movement');
+            console.log('Owned LAN genuine movement + normal common checkpoint',JSON.stringify(history));
+            gameplay={movement,history,completedPaidPlant:false};
+            if(s.scope==='movement-plant'){
+                const returned=await Promise.all(pages.map((p,i)=>moveOwnedGroundUnit(p,live[i].mcvId,movement[i].from)));
+                const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
+                const plants=await Promise.all(pages.map((p,i)=>paidOnePlant(p,yards[i].id)));
+                const paidHistory=await compareCommittedHistory(pages,Math.max(...plants.map(m=>m.placed.tick)),players,'plant');
+                gameplay={...gameplay,returned,yards,plants,paidHistory,completedPaidPlant:true};
+            }
+        }else{
+            const yards=await Promise.all(pages.map((p,i)=>deploy(p,live[i].mcvId)));
+            const structures=await Promise.all(pages.map(async(p,i)=>{
+                const power=await buildOwnedStructure(p,'GAPOWR',yards[i].id);
+                const barracks=await buildOwnedStructure(p,'GAPILE',yards[i].id);return {power,barracks};
+            }));
+            const infantry=await Promise.all(pages.map(paidInfantry));
+            const movement=await Promise.all(pages.map((p,i)=>moveOwnedGroundUnit(p,infantry[i].id)));
+            const history=await compareCommittedHistory(pages,Math.max(...movement.map(m=>m.arrived)),players);
+            gameplay={structures,infantry,movement,history};
+        }
         assert.deepEqual(actualSockets.map(s=>s.length),[1,1]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
         return {sourceSha:s.sha,buildIdentity:s.buildId,qualification:'private owner-source dev renderer (not packaged folder chooser or physical LAN)',lowestAvailableMiB:lowest,
-            browser:browser.version(),admission,live,structures,infantry,movement,history,externalRequests:external.length,pageErrors:errors.length,silentMusicSourceDisabled:true};
+            browser:browser.version(),scope:s.scope,visibleLowGraphics:s.lowGfx,admission,live,...gameplay,externalRequests:external.length,pageErrors:errors.length,silentMusicSourceDisabled:true};
     };
     try{
         // Set up bounded, local-only resources before racing the live renderer
@@ -429,7 +535,7 @@ async function main(){
             try{const now=availableMiB();lowest=Math.min(lowest,now);if(now<ABORT_MIB)abort(Error(`Memory guard aborted owned LAN rehearsal at ${now} MiB available (abort floor ${ABORT_MIB}); no completed two-renderer qualification.`));}
             catch(error){abort(error as Error);}
         },500);
-        const receipt=await bounded(Promise.race([run(),memoryAbort]),900_000,'Owned LAN full rehearsal');
+        const receipt=await bounded(Promise.race([run(),memoryAbort]),s.scope==='movement-plant'?1_200_000:900_000,'Owned LAN scoped rehearsal');
         console.log(JSON.stringify(receipt,null,2));
         // PASS is emitted after the bounded final cleanup below.
     }finally{
@@ -437,6 +543,6 @@ async function main(){
         try{if(browser)await bounded(browser.close(),15_000,'Closing owned LAN Chromium');}
         finally{try{relay?.close();}finally{if(retail)await bounded(retail.close(),5_000,'Closing private stock source');}}
     }
-    console.log('PASS two independent real owned stock RA2 GameScreens, official identical map, paid production and movement on both clients, paired authoritative replay checkpoints; no physical-LAN/packaged import/full-match claim.');
+    console.log(`PASS two independent real owned stock RA2 GameScreens, official identical map and real movement with paired normal replay checkpoints (${s.scope} scope); no physical-LAN/packaged import/full-match claim.`);
 }
 await main();

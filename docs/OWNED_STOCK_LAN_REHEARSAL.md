@@ -65,6 +65,32 @@ export PLAYTEST_CHROME=/path/to/chromium
 timeout --kill-after=20s 17m bun scripts/playtest-owned-lan.ts
 ```
 
+## Shorter movement/checkpoint retry
+
+On a limited software-rendering computer, first choose
+`PLAYTEST_LAN_SCOPE=movement` and optionally `PLAYTEST_LAN_LOW_GFX=1`. The
+latter selects ordinary visible Options controls (Models Low, Dynamic Shadows
+Off, Frame Limit 30 FPS), verifies those actual settings, and still creates
+both full GameScreens. It does not alter the memory floors, simulation speed,
+clock, world, content or renderer implementation.
+
+This scope moves both original starting MCVs to nearby visible passable cells
+by normal recorded player commands, verifies actual arrival and exact
+player-attributed selection/target wire bytes, then requires the earliest
+normal shared authoritative replay checkpoint after movement (normally tick
+300) and matching committed input. The individual movement/checkpoint waits
+are bounded to 420 seconds. It does **not** require a full factory chain or
+claim any completed production. For a separate optional one-plant follow-on,
+set `PLAYTEST_LAN_SCOPE=movement-plant`: it first records the movement/common
+checkpoint proof, returns the original MCVs, deploys them normally and attempts
+one actual paid power plant per player (420-second paid-ready wall-time) plus
+placement and a subsequent common checkpoint. This scope has a 20-minute
+internal cap; use `timeout --kill-after=20s 22m ...` instead of the shorter
+outer cap. If that phase times out, the earlier actual movement/checkpoint
+receipt remains valid and the optional plant is explicitly incomplete; no
+simulation failure is inferred from wall-clock time alone.
+
+The full/default scope below remains the longer unit-production gate.
 The harness uses the actual menu router and enabled canvas sidebar callbacks,
 ordinary installed map selector, real React local relay modal, visible country,
 start/team/color and option controls, guest Ready, host Start Game, ordinary
