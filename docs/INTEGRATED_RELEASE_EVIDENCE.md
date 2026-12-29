@@ -213,8 +213,8 @@ included in this source update.
 
 ## December 29 exact delivered prototype full source regression
 
-The engine-only desktop rehearsal delivered on December 29 is source commit
-`e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
+The previous engine-only desktop rehearsal delivered on December 29 was source
+commit `e23ae0ef5d381b55717b47aa35aef1623e8c8a80`, tree
 `aa90ced52c8240f40785b13ac6f08779d5973fa8`. An independent full serial run
 against a clean detached checkout of this exact source with locked Bun 1.3.10
 completed with **6,335 passes, 21 optional owner-content skips, zero failures,
@@ -238,8 +238,41 @@ authored mixed-force LAN match was also qualified independently. See the
 [showcase matrix](JAN1_SHOWCASE_QUALIFICATION.md) for the precise scope and
 operator prerequisites.
 
-The later published evidence/test-harness changes did not alter the tested
-production runtime. These counts are not a claim of full retail/Mental Omega
-parity, completed original-stock multiplayer matches, actual physical-device
-LAN, native gameplay or stock CnCNet interoperability. No original media or
-game archives were included in the distributable package or regression suite.
+The evidence/test-harness changes before the terminal synchronization
+correction did not alter this tested production runtime. The later correction
+changed the LAN runtime, so the preceding counts are retained as a distinct
+historical result rather than carried forward to the replacement package.
+These counts are not a claim of full retail/Mental Omega parity, completed
+original-stock multiplayer matches, actual physical-device LAN, native
+gameplay or stock CnCNet interoperability. No original media or game archives
+were included in the distributable package or regression suite.
+
+## December 29 corrected prototype full source regression
+
+The replacement engine-only rehearsal is source commit
+`da2976c03cd2ff0cf22587f9bb15297459cb2ec8`, exact tree
+`44a28a303c1a0a4619c96ee4b0781abf49d0cf3e`. A fresh complete serial run on a
+clean detached checkout of this exact source, using locked Bun 1.3.10,
+completed with **6,345 passes, 21 optional owner-content skips, zero failures,
+and 133,026 assertions**. All 786 distinct tracked test files were observed
+exactly once across 23 disjoint shards (22 groups of 35, final group of 16),
+with no missing or duplicate files. Each test used a 60-second timeout;
+owner-content environment variables were omitted. All 51 evidence checksums
+were independently verified after completion, and the source identity and
+tracked cleanliness were rechecked. The coverage, plan and evidence checksum
+manifest SHA-256 values are respectively
+`d40625e70cff2d26c0f32dbedb815dc7b0224562596b56b8d20338dcb6af3b97`,
+`1a6e704fc813493da8d2879aa65a5fd8d7aef6cd1b13e0d20c5460de728f7c54` and
+`dccf798bb7c714652ea278f27b8bd12738d001d9a0866470175622cf6ec9455b`.
+
+The run includes all ten new LAN terminal barrier tests (82 assertions),
+accounting for the exact difference from the separate prior `e23ae0ef`
+full run above. The corrected actual-stock voluntary surrender and normal
+score/return flow were qualified separately: see the
+[original stock LAN terminal red/green result](OWNED_STOCK_LAN_TERMINAL_8B1A7EA4.md).
+The new source-only run does not requalify older named original-content or
+CI runs on different exact source identities, bundle original assets, or
+establish complete game/mod parity, physical LAN, native installations or
+stock CnCNet interoperability. See the
+[showcase qualification](JAN1_SHOWCASE_QUALIFICATION.md) for the precise
+operator scope and remaining boundaries.
