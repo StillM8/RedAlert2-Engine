@@ -43,12 +43,12 @@ import { rules,art,solidOverlayPack } from "./AuthoredRelayContent";
 
 export type GarrisonCase="human-own"|"human-neutral"|"easy-neutral";
 export const AI_SEARCH_LIMIT=1500, ENTRY_LIMIT=320, TAIL=30;
-// Human-first independent candidate; actual Easy remains the old root-red
-// baseline, not an enabled AI codec. Keep same-owner old bytes.
+// Separate Easy runtime candidate composed above the unchanged human
+// expectation. Keep existing same-owner old descriptor bytes.
 export const typedPair=(mode:GarrisonCase):readonly [string,string]=>mode==="human-own"?
     [PLAYER_GARRISON_TASK,PLAYER_GARRISON_INSIDE_TASK]:mode==="human-neutral"?
     ["player-neutral-ground-enter-garrison","player-neutral-ground-garrison-inside"]:
-    ["unclassified-task","unclassified-move-subclass"];
+    ["ordinary-easy-neutral-ground-enter-garrison","ordinary-easy-neutral-ground-garrison-inside"];
 // Fixed authored inputs before launch, not a reroll; 0 + timestamp 1 gives
 // numeric MT seed 1. Actual personality/doctrine, visibility, mission and
 // order are mandatory witnesses, not forced or assumed predicted.
@@ -101,7 +101,7 @@ export function makeOrdinaryGarrisonApproach(mode:GarrisonCase,resume?:Replay,hi
     viewer=false,intermediateControl=false,negativeRawHistory=false){
     if(resume)header(resume,mode);
     check(!historyOnly||!!resume,"history-only requires genuine decoded checkpoint");
-    check(!viewer||!!resume&&!historyOnly&&mode==="human-neutral","actual no-local saved human-neutral viewer only");
+    check(!viewer||!!resume&&!historyOnly&&mode!=="human-own","actual no-local saved neutral viewer only");
     const cfg=rules.clone(),graphics=art.clone();
     // Ordinary authored map-declared buildings and one regular infantry, no
     // live spawning or granting units. No buildable extra unit/type required
@@ -319,11 +319,14 @@ Theater=SNOW
         function admittedIntermediate(){
             if(!aiCase(mode)||!witnesses.length||!actor.isSpawned)return undefined;
             const a=actualAiAdmission();
-            if(!admittedAiTask&&admittedAiOrder&&a.orders[0]===admittedAiOrder)
+            if(!admittedAiTask&&admittedAiOrder&&a.orders[0]===admittedAiOrder&&actor.unitOrderTrait.hasAdmittedEasyNeutralGarrisonOrder())
                 return {kind:"actual-admitted-nonqueued-order",tick:game.currentTick,detail:a.detail()};
-            if(admittedAiTask&&a.allSameTasks.includes(admittedAiTask)&&
+            if(admittedAiTask&&a.allSameTasks.includes(admittedAiTask)&&admittedAiTask.hasEasyNeutralGarrisonOrigin()&&
                 (admittedAiTask.status===TaskStatus.NotStarted||!actor.unitOrderTrait.isIsolatedTask(admittedAiTask)))
                 return {kind:"actual-bound-notstarted-or-nonisolated-task",tick:game.currentTick,detail:a.detail()};
+            if(admittedAiTask&&a.tasks[0]===admittedAiTask&&admittedAiTask.hasEasyNeutralGarrisonOrigin()&&
+                actor.unitOrderTrait.isIsolatedTask(admittedAiTask)&&admittedAiTask.status===TaskStatus.Running&&botQueue.peekAll().length)
+                return {kind:"actual-bound-isolated-running-with-nonempty-bot-queue",tick:game.currentTick,detail:a.detail()};
         }
         function pending():PendingFrame{
             const ordered=botQueue.peekAll().map((a:any)=>{
@@ -353,8 +356,25 @@ Theater=SNOW
         }
         const restoreDirectWorld=(state:unknown)=>restoreWorldState(game,state,{strict:true,createObject:(type,name)=>game.createObject(type,name),spawnObject:(o,t)=>game.restoreSpawnedObject(o,t),unspawnObject:o=>game.restoreUnspawnedObject(o)});
         const restoreDirectExtension=(state:unknown)=>restoreExtensionState(game,state,{strict:true,superWeaponWorld:game});
-        const restoreWorld=(state:unknown)=>{restoreCalls.world++;preWorld=read();restoreDirectWorld(state);};
-        const restoreExtension=(state:unknown)=>{restoreCalls.extension++;restoreDirectExtension(state);};
+        let beforeStrictEasyTask:any;
+        const restoreWorld=(state:unknown)=>{
+            restoreCalls.world++;preWorld=read();
+            if(aiCase(mode))beforeStrictEasyTask=task();
+            restoreDirectWorld(state);
+        };
+        const restoreExtension=(state:unknown)=>{
+            restoreCalls.extension++;restoreDirectExtension(state);
+            // Observation only: acknowledge actual successful paired strict
+            // detached replacement, not a runtime/task/queue assignment.
+            if(aiCase(mode)&&preWorld?.rootDescriptor?.type===typedPair(mode)[0]){
+                const replacement=task();
+                check(beforeStrictEasyTask===admittedAiTask&&replacement?.constructor===GarrisonBuildingTask&&replacement.target===host&&
+                    replacement.hasEasyNeutralGarrisonOrigin()&&actor.unitOrderTrait.isIsolatedTask(replacement)&&
+                    same(replacement.getDeterministicState(),preWorld.rootDescriptor),
+                    "actual strict Easy restored original proven typed graph before harness observational reference rebind");
+                admittedAiTask=replacement;
+            }
+        };
         const constructorBefore=onConstructorRejection?read():undefined;
         try{
             turns=viewer?new ReplayTurnManager(game,resume!,factory,undefined,restoreExtension,restoreWorld):
@@ -513,12 +533,20 @@ Theater=SNOW
             check(a.length===2&&a[0].path==="tasks/0"&&a[1].path==="tasks/0/0"&&a[0].childCount===1&&a[1].childCount===0&&
                 a[0].type===types[0]&&a[1].type===types[1],
                 "actual exact natural saved parent/child descriptor contract");
-            check(s.graph.filter(r=>!r.registered).length===(aiCase(mode)?2:0)&&a.every(r=>r.registered===!aiCase(mode)),
-                "human candidate typed; exact Easy unknown pair intentionally unchanged");
+            check(s.graph.filter(r=>!r.registered).length===0&&a.every(r=>r.registered),"actual supported typed parent/child, no unrelated unknown");
             if(mode==="human-neutral"){
                 const o=s.rootDescriptor?.origin;
                 check(o?.version===1&&o.actor===actor.id&&o.host===host.id&&o.actorOwner===ownerIndex&&o.neutralOwner===originalOwnerIndex&&o.capacity===3&&
                     o.admissionTick===46&&o.creationTick===46&&o.startedTick===46,"actual human typed origin matches observed ordinary action/start");
+            }
+            if(aiCase(mode)){
+                const o=s.rootDescriptor?.origin,clock=s.observedTaskClock,firstRef=s.tick===914||s.tick===917;
+                check(p.hasEasyNeutralGarrisonOrigin()&&o?.version===1&&o.actor===actor.id&&o.host===host.id&&
+                    o.actorOwner===ownerIndex&&o.neutralOwner===originalOwnerIndex&&o.capacity===3&&o.lobbySlot===0&&
+                    o.mission==="garrison-3"&&o.emittedTick===(firstRef?905:1025)&&o.admissionTick===(firstRef?906:1026)&&
+                    o.creationTick===clock?.firstObservedOnTurn&&o.startedTick===clock?.firstRunningOnTurn&&
+                    o.creationTick===(firstRef?906:1026)&&o.startedTick===(firstRef?913:1049),
+                    "actual genuine emitted/admitted/created/started provenance, original retained after suppressed repeat");
             }
             return s;
         }
