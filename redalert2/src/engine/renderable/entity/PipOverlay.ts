@@ -1,3 +1,4 @@
+import { usesVoxelPresentation } from "@/game/art/ObjectArt";
 import { TextureAtlas } from '../../gfx/TextureAtlas';
 import { IndexedBitmap } from '../../../data/Bitmap';
 import { SpriteUtils } from '../../gfx/SpriteUtils';
@@ -310,7 +311,7 @@ export class PipOverlay {
                 // Both anim names come from [AudioVisual] and may be absent in
                 // YR rules (the original binary hardcodes them) — never pass an
                 // empty name to the anim factory.
-                if (this.gameObject.art.isVoxel &&
+                if (usesVoxelPresentation(this.gameObject.art) &&
                     (this.gameObject.rules.consideredAircraft || this.gameObject.isAircraft()) &&
                     !this.gameObject.rules.missileSpawn &&
                     this.audioVisualRules.flyerHelper) {

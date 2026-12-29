@@ -7,7 +7,7 @@ import { OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { ResourceType, theaterSpecificResources } from '@/engine/resourceConfigs';
 import { Engine } from '@/engine/Engine';
 import { TheaterType } from '@/engine/TheaterType';
-import { ObjectArt } from '@/game/art/ObjectArt';
+import { ObjectArt, usesVoxelPresentation } from '@/game/art/ObjectArt';
 import { sleep } from '@/util/time';
 import { SideType, isYuriCountry } from '@/game/SideType';
 import { Coords } from '@/game/Coords';
@@ -366,7 +366,7 @@ export class GameLoader {
         // native launch. Ordinary solo, campaign, LAN and replay loads must
         // use only this match's caller-provided options. Explicit recorded
         // CnCNet metadata remains intact; the read-only inspector is separate.
-        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition());
+        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition(), filename => Engine.vfs.fileExists(filename));
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {
@@ -537,7 +537,7 @@ export class GameLoader {
         const vxlFiles = new Map<string, any>();
         for (const obj of objectsToLoad) {
             const artObj = art.getObject(obj.name, obj.type);
-            if (artObj.isVoxel || (obj.type === ObjectType.Building && obj.turretAnimIsVoxel)) {
+            if (usesVoxelPresentation(artObj) || (obj.type === ObjectType.Building && obj.turretAnimIsVoxel)) {
                 const imageName = artObj.imageName.toLowerCase();
                 const filesToAdd: string[] = [];
                 if (obj.type !== ObjectType.Building) {

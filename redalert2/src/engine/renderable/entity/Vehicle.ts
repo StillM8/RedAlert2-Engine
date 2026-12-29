@@ -1,3 +1,4 @@
+import { usesVoxelPresentation } from "@/game/art/ObjectArt";
 import { flashPalette } from "@/engine/renderable/fx/FlashPalette";
 import * as LiangBarsky from "liang-barsky";
 import * as GameVehicle from "@/game/gameobject/Vehicle";
@@ -522,7 +523,7 @@ export class Vehicle {
             var p = e !== this.lastDirection;
             p &&
                 void 0 !== this.lastDirection &&
-                this.objectArt.isVoxel &&
+                usesVoxelPresentation(this.objectArt) &&
                 this.gameObject.zone === M.ZoneType.Air &&
                 ((T = (e - this.lastDirection) as any),
                     void 0 !== this.lastDirectionDelta &&
@@ -546,7 +547,7 @@ export class Vehicle {
                     this.shpRenderable?.setPalette(this.flashingPalette ?? this.palette),
                     this.placeholder?.setPalette(this.flashingPalette ?? this.palette));
             var f, y = this.gameObject.isMoving ||
-                (!this.objectArt.isVoxel &&
+                (!usesVoxelPresentation(this.objectArt) &&
                     !!this.gameObject.spinVelocity), d = this.gameObject.isFiring as any, g = (void 0 === this.lastMoving || this.lastMoving !== y) as any, T = (void 0 === this.lastFiring || this.lastFiring !== (d as any)) as any;
             if (0 < r && (y || g)) {
                 let e = this.gameObject.moveTrait.velocity.clone(), t = e.multiplyScalar(r);
@@ -556,7 +557,7 @@ export class Vehicle {
             (g || T) &&
                 ((this.lastMoving = y),
                     (this.lastFiring = d as any),
-                    this.objectArt.isVoxel ||
+                    usesVoxelPresentation(this.objectArt) ||
                         this.updateShapeAnimation(y, d));
             let t;
             if (this.gameObject.rules.isChargeTurret) {
@@ -578,7 +579,7 @@ export class Vehicle {
             else
                 (t = this.gameObject.turretNo !== this.currentTurretIdx),
                     (this.currentTurretIdx = this.gameObject.turretNo);
-            this.objectArt.isVoxel
+            usesVoxelPresentation(this.objectArt)
                 ? (this.updateVxlRotation(e, p),
                     this.updateBodyVxl(),
                     (v =
@@ -844,7 +845,7 @@ export class Vehicle {
     }
     createMainObject() {
         let n = new THREE.Object3D();
-        if (((n.matrixAutoUpdate = !1), this.objectArt.isVoxel)) {
+        if (((n.matrixAutoUpdate = !1), usesVoxelPresentation(this.objectArt))) {
             var o = !this.objectArt.noHva, e = this.objectArt.imageName.toLowerCase(), t = e + ".vxl", r = this.voxels.get(t);
             if (r) {
                 var s = o ? this.voxelAnims.get(e + ".hva") : void 0;

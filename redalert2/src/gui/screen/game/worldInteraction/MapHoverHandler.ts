@@ -1,3 +1,4 @@
+import { usesVoxelPresentation } from "@/game/art/ObjectArt";
 import * as THREE from 'three';
 import { EventDispatcher } from '@/util/event';
 import { Coords } from '@/game/Coords';
@@ -117,7 +118,7 @@ export class MapHoverHandler {
             else if (gameObject.isBuilding?.() && foundation && (foundation.width > 1 || foundation.height > 1)) {
                 tile = groundTile;
             }
-            else if (gameObject.isTechno?.() && !gameObject.art?.isVoxel) {
+            else if (gameObject.isTechno?.() && !usesVoxelPresentation(gameObject.art)) {
                 tile = gameObject.tile;
             }
             else {

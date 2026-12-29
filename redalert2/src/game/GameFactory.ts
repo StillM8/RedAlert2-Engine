@@ -5,7 +5,7 @@ import { PhobosMissionVariables, type PhobosEdition } from "@/extensions/phobos/
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { resolveCampaignPlayerHouse } from "@/campaign/CampaignPlayerHouse";
 import { Rules } from './rules/Rules';
-import { Art } from './art/Art';
+import { Art, type ArtResourceExists } from './art/Art';
 import { IniFile } from '../data/IniFile';
 import { Country } from './Country';
 import { multiplayerStartHouseIndex } from "./trigger/HouseReference";
@@ -87,7 +87,7 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none"): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none", presentationResourceExists?: ArtResourceExists): Game {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
@@ -117,7 +117,7 @@ export class GameFactory {
             const session = campaignMode ? "campaign" : isSinglePlayer ? "skirmish" : "network";
             gameOpts = { ...gameOpts, multiEngineer: resolveMultiEngineerMode(engineerPolicy, session, gameOpts.multiEngineer) };
         }
-        const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags);
+        const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags, presentationResourceExists);
         const ai: Ai = new Ai(aiConfig);
         if (mapFile.specialFlags) {
             rules.applySpecialFlags(mapFile.specialFlags as any);

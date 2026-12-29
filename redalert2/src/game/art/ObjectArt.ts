@@ -54,6 +54,11 @@ function resolveSolidHeight(authoredHeight: number, buildingHeight: number): num
     const integerHeight = Math.floor(authoredHeight);
     return Number.isSafeInteger(integerHeight) ? integerHeight : 0;
 }
+/** A missing-art fallback only changes presentation; authored isVoxel stays
+ * unchanged because the simulation uses that bit when attaching TilterTrait. */
+export function usesVoxelPresentation(art?: { isVoxel?: boolean; missingVehicleVoxelFallback?: boolean }): boolean {
+    return Boolean(art?.isVoxel || art?.missingVehicleVoxelFallback);
+}
 export class ObjectArt {
     public static readonly DEFAULT_LINE_TRAIL_DEC = 16;
     private static readonly MISSING_CAMEO = "xxicon";
@@ -88,6 +93,7 @@ export class ObjectArt {
     public height: number = 0;
     public solidHeight: number = 0;
     public isVoxel: boolean = false;
+    public missingVehicleVoxelFallback = false;
     public occupyHeight: number = 0;
     public canHideThings: boolean = false;
     public canBeHidden: boolean = true;

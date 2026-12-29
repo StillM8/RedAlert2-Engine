@@ -2,13 +2,14 @@ import { ObjectArt } from './ObjectArt';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { ObjectRules } from '@/game/rules/ObjectRules';
 import { IniSection } from '@/data/IniSection';
+export type ArtResourceExists = (filename: string) => boolean;
 export class Art {
     private rules: any;
     private artIni: any;
     private mapFile: any;
     private logger: any;
     private objectArt: Map<any, Map<string, ObjectArt>>;
-    constructor(rules: any, artIni: any, mapFile: any, logger: any) {
+    constructor(rules: any, artIni: any, mapFile: any, logger: any, private readonly resourceExists?: ArtResourceExists) {
         this.rules = rules;
         this.artIni = artIni;
         this.mapFile = mapFile;
@@ -82,7 +83,9 @@ export class Art {
                     artMap.set(rule.name, art);
                 }
                 else {
-                    this.logger?.debug(`${ObjectType[rule.type]} "${rule.name}" has no art section "${rule.imageName}"`);
+                    const fallback = !nameSection && !imageSection && this.missingVehicleVoxelArt(rule);
+                    if (fallback) artMap.set(rule.name, fallback);
+                    else this.logger?.debug(`${ObjectType[rule.type]} "${rule.name}" has no art section "${rule.imageName}"`);
                 }
             });
         });
@@ -102,6 +105,27 @@ export class Art {
                 }
             });
         });
+    }
+    private missingVehicleVoxelArt(rule: any): ObjectArt | undefined {
+        const image = rule.imageName;
+        // Never second-guess a supplied art section or an alternate-theater
+        // declaration. The implicit new-theater SHP prefix is also ambiguous.
+        if (rule.type !== ObjectType.Vehicle || !this.resourceExists || rule.alternateTheaterArt ||
+            typeof image !== "string" || !/^[a-z0-9_-]+$/i.test(image) || /^[gncy][at]/i.test(image)) {
+            return undefined;
+        }
+        const base = image.toLowerCase();
+        if (!this.resourceExists(base + ".vxl") || !this.resourceExists(base + ".hva") ||
+            this.resourceExists(base + ".shp")) {
+            return undefined;
+        }
+        // Match the existing empty-art defaults, including the authored
+        // isVoxel bit and all gameplay traits. Only rendering consumes this
+        // separate marker; do not mutate the actual art INI or synthesize an
+        // authored Voxel=yes declaration.
+        const art = new ObjectArt(rule.type, rule, new IniSection(rule.name));
+        art.missingVehicleVoxelFallback = true;
+        return art;
     }
     private applyUnitMapOverrides(rule: any, mapFile: any, nameSection: any, imageSection: any): any {
         if ([ObjectType.Infantry, ObjectType.Vehicle, ObjectType.Aircraft].includes(rule.type) &&
