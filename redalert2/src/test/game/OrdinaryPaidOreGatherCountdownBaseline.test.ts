@@ -1,7 +1,9 @@
 // Authored fixture only. Never assigns a task, cargo, position, paid origin or
 // clock. Observe the real natural auto-gather path and strict cold frontier.
 import {expect,test} from "bun:test";
-import {paidHarvestScenario as scenario} from "../helpers/OrdinaryPaidHarvestScenario";
+import {createHash} from "node:crypto";
+import {paidHarvestScenario as scenario,type PaidHarvestScenarioOptions} from "../helpers/OrdinaryPaidHarvestScenario";
+import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherType";
 import {ActionType} from "@/game/action/ActionType";
 import {UpdateQueueAction,UpdateType} from "@/game/action/UpdateQueueAction";
 import {QueueType} from "@/game/player/production/ProductionQueue";
@@ -22,7 +24,7 @@ import {captureExtensionState} from "@/game/state/ExtensionStateSnapshot";
 
 type Scenario=ReturnType<typeof scenario>;
 const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
-const newWorld=(r?:Replay)=>scenario(r,"ordinary",-1);
+const newWorld=(r?:Replay,options:PaidHarvestScenarioOptions={})=>scenario(r,"ordinary",-1,options);
 const snapshot=(g:Scenario)=>clone({view:g.view(),world:captureWorldState(g.game),extension:captureExtensionState(g.game)});
 const unpack=(raw:string)=>{const r=new Replay();r.unserialize(raw);return r;};
 // The unchanged scenario helper records actual ActionsApi commands and both
@@ -214,6 +216,10 @@ test("actual ordinary paid gather natural countdowns and unchanged paid unload/s
             const group=rows.filter(r=>r.credits===bank&&r.cargo===cargo);
             expect(group.map(r=>r.wait.ticks)).toEqual(durations);
             expect(group.map(r=>r.tick)).toEqual(group.map((_,i)=>group[0].tick+i));
+            for(const row of group){
+                if(bank===875)assertQualifiedDescriptor(row);
+                else expect(row.root.type).toBe("unclassified-task");
+            }
             console.log("GATHER_BASELINE_OBSERVED "+JSON.stringify({bank,cargo,ticks:group.map(r=>r.tick),remaining:group.map(r=>r.wait.ticks),
                 first:group[0],last:group.at(-1)}));
         }
@@ -224,61 +230,287 @@ test("actual ordinary paid gather natural countdowns and unchanged paid unload/s
         expect(g.local.getLimitedUnitsBuilt("MINER")).toBe(1);assertSupported(g,"normal-stop-settled");
     }finally{g.dispose();}
 },90000);
-test("desired strict cold save/resume at independently witnessed natural stationary paid countdown",()=>{
-    const a=newWorld(),denials:{tick:number;cargo:number;remaining:number;reason:string}[]=[],observed:number[]=[];
+type Row=NonNullable<ReturnType<typeof witness>>;
+function assertQualifiedDescriptor(row:Row){
+    const p=row.root,r=p.receipt,c=p.children[0],T=row.tick-(GameSpeed.BASE_TICKS_PER_SECOND-row.wait.ticks)-1;
+    expect(p).toMatchObject({type:ORDINARY_PAID_ORE_GATHER_TASK,version:1,actor:9,owner:0,factory:6,refinery:3,ore:2,
+        status:TaskStatus.Running,cancellable:true,blocking:true,waitingForChildrenToFinish:false,preventOpportunityFire:false,
+        preventLanding:true,isAttackMove:false,cargo:row.cargo,credits:875,built:1,buildLimit:row.buildLimit,queue:row.queue,dock:row.links.ref});
+    expect(r).toMatchObject({version:1,paid:row.paidOrigin,actor:9,owner:0,factory:6,oreId:2,cell:{rx:31,ry:25},
+        initialBails:9,previousBails:10-row.cargo,currentBails:9-row.cargo,cargo:row.cargo,paidBails:row.cargo,
+        spawnTick:64,collectionTick:T});
+    expect(Number.isSafeInteger(r.startedTick)).toBe(true);expect(r.startedTick).toBeGreaterThanOrEqual(64);
+    expect(r.startedTick).toBeLessThanOrEqual(T);
+    expect(p.children).toHaveLength(1);
+    expect(c).toEqual({...row.wait,type:ORDINARY_PAID_ORE_GATHER_CHILD,version:1,actor:9,ore:2,collectionTick:T});
+    return {root:p,child:c,receipt:r};
+}
+function exclusiveQualified(world:any,row:Row){
+    const typed=assertQualifiedDescriptor(row);
+    expect(world.tick).toBe(row.tick);
+    const actors=world.objects.filter((o:any)=>o.id===row.actor);
+    expect(actors).toHaveLength(1);expect(world.limboObjects.some((o:any)=>o.id===row.actor)).toBe(false);
+    const actor=actors[0],orders=actor.traits.filter((t:any)=>Array.isArray(t.state?.orders)&&Array.isArray(t.state?.tasks));
+    expect(actor).toMatchObject({id:9,type:ObjectType.Vehicle,name:"MINER",ownerIndex:0,spawned:true});
+    expect(orders).toHaveLength(1);expect(orders[0].state.orders).toEqual([]);
+    expect(orders[0].state.tasks).toEqual([typed.root]);
+    const markers:{actor:number;container:string;trait:string;path:string;type:string}[]=[],unknown:any[]=[];
+    function inspect(task:any,id:number,container:string,trait:string,path:string){
+        expect(typeof task?.type).toBe("string");expect(Array.isArray(task.children)).toBe(true);
+        if(!isRestorableTaskType(task.type))unknown.push({id,path,type:task.type});
+        if(task.type===ORDINARY_PAID_ORE_GATHER_TASK||task.type===ORDINARY_PAID_ORE_GATHER_CHILD)
+            markers.push({actor:id,container,trait,path,type:task.type});
+        for(const [i,child] of task.children.entries())inspect(child,id,container,trait,path+".children["+i+"]");
+    }
+    for(const [container,objects] of [["world",world.objects],["limbo",world.limboObjects]] as const)
+        for(const o of objects)for(const [kind,traits] of [["regular",o.traits],["attached",o.attachedTraits??[]]] as const)
+            for(const trait of traits){
+                const state=trait.state,identity=kind+":"+trait.key;
+                if(Array.isArray(state?.tasks))for(const [i,task] of state.tasks.entries())inspect(task,o.id,container,identity,"tasks["+i+"]");
+                if(state?.opportunity!=null)inspect(state.opportunity,o.id,container,identity,"opportunity");
+            }
+    expect(unknown).toEqual([]);
+    expect(markers).toEqual([
+        {actor:9,container:"world",trait:"regular:"+orders[0].key,path:"tasks[0]",type:ORDINARY_PAID_ORE_GATHER_TASK},
+        {actor:9,container:"world",trait:"regular:"+orders[0].key,path:"tasks[0].children[0]",type:ORDINARY_PAID_ORE_GATHER_CHILD}]);
+    return {markers,...typed};
+}
+const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const frame=(g:Scenario)=>({tick:g.game.currentTick,worldAndExtension:digest(snapshot(g)),hash:g.view().hash,
+    bank:g.local.credits,bails:g.view().ore.bails,cargo:g.view().unit?.harvest.ore??null,task:g.view().unit?.task??null,
+    queue:g.view().queue,buildLimit:g.local.captureBuildLimitState()});
+type Frame=ReturnType<typeof frame>;
+type Saved={row:Row;anchor:ReturnType<typeof snapshot>;r:Replay};
+const sameFrame=(g:Scenario,frames:Map<number,Frame>)=>expect(frame(g),"gather continuation tick "+g.game.currentTick).toEqual(frames.get(g.game.currentTick));
+function naturalToSettled(g:Scenario,frames:Map<number,Frame>){
+    const trace:{tick:number;hash:number|string;bank:number;bails:number}[]=[],
+        trajectory:{tick:number;stateSha256:string;hash:number|string}[]=[];
+    while(g.game.currentTick<809){
+        if(g.game.currentTick===675)g.stop(9); // exact real ordinary Stop as immutable baseline
+        g.step();const actual=frame(g);
+        expect(actual,"gather continuation tick "+g.game.currentTick).toEqual(frames.get(g.game.currentTick));
+        trajectory.push({tick:actual.tick,stateSha256:actual.worldAndExtension,hash:actual.hash});
+        if([185,186,324,355,469,500,644,675,809].includes(g.game.currentTick))
+            trace.push({tick:g.game.currentTick,hash:g.view().hash,bank:g.local.credits,bails:g.view().ore.bails});
+    }
+    expect(g.units()[0].unitOrderTrait.isIdle()).toBe(true);expect(g.local.credits).toBe(975);
+    expect(g.view().ore.bails).toBe(5);expect(g.local.getLimitedUnitsBuilt("MINER")).toBe(1);emptyLinks(g);
+    return {trace,trajectory};
+}
+function independentHistory(live:Scenario,s:Saved){
+    const only=unpack(s.r.serialize());only.worldState=undefined;only.extensionState=undefined;
+    const r=unpack(only.serialize());
+    expect(r.worldState).toBeUndefined();expect(r.extensionState).toBeUndefined();
+    expect(r.finishedTick).toBe(s.row.tick);expect(r.actionRecords).toEqual(s.r.actionRecords);
+    const paidRecord=actualPaidRecord(live,s.r);expect(actualPaidRecord(live,r)).toEqual(paidRecord);
+    return {r,paidRecord};
+}
+test("actual first paid load initial/mid/zero strict cold + real viewer, later natural loads held",()=>{
+    const a=newWorld(),frames=new Map<number,Frame>(),first:Saved[]=[],later:Saved[]=[];
     try{
         a.step(10);paid(a);
-        while(a.game.currentTick<355){
-            const row=witness(a);
-            if(row&&row.credits===875&&[GameSpeed.BASE_TICKS_PER_SECOND,7,0].includes(row.wait.ticks)){
-                observed.push(row.tick);
-                const anchor=snapshot(a),r=save(a);
-                expect(r.finishedTick).toBe(row.tick);
-                const paidRecord=actualPaidRecord(a,r);
-                const encoded=exclusiveUnknown(r.worldState,row);
-                expect(exclusiveUnknown(anchor.world,row)).toEqual(encoded);
-                // Replay the genuine recorded paid production action into an
-                // independent fresh world with NO snapshot authority. Validate
-                // the exact decoded header and operands before creating it.
-                const onlyHistory=save(a);onlyHistory.worldState=undefined;onlyHistory.extensionState=undefined;
-                const historyReplay=unpack(onlyHistory.serialize());
-                expect(historyReplay.worldState).toBeUndefined();
-                expect(historyReplay.extensionState).toBeUndefined();
-                expect(historyReplay.finishedTick).toBe(row.tick);
-                expect(historyReplay.actionRecords).toEqual(r.actionRecords);
-                expect(actualPaidRecord(a,historyReplay)).toEqual(paidRecord);
-                const history=newWorld(historyReplay);
-                try{
-                    assertHeader(history,historyReplay);
-                    history.step(row.tick);
-                    expect(snapshot(history)).toEqual(anchor);
-                    expect(witness(history)).toEqual(row);
-                    expect(exclusiveUnknown(captureWorldState(history.game),row)).toEqual(encoded);
-                }finally{history.dispose();}
-                // Actual cold checkpoint through SoloPlayTurnManager, no
-                // injected data/task or stub. Preserve refusal/no-mutation
-                // evidence but express desired positive acceptance at end.
-                const cold=newWorld(r);
-                try{
-                    assertHeader(cold,r);
-                    let reason:string|undefined;
-                    try{cold.step(row.tick);}catch(e){reason=e instanceof Error?e.message:String(e);}
-                    expect(snapshot(cold)).toEqual(anchor);expect(witness(cold)).toEqual(row);
-                    expect(exclusiveUnknown(captureWorldState(cold.game),row)).toEqual(encoded);
-                    if(reason!==undefined){
-                        expect(reason).toBe("Cannot restore unit order task unclassified-task");
-                        denials.push({tick:row.tick,cargo:row.cargo,remaining:row.wait.ticks,reason});
-                    }
-                    console.log("GATHER_BASELINE_STRICT "+JSON.stringify({row,encoded,header:{gameId:r.gameId,gameTimestamp:r.gameTimestamp,gameOpts:r.gameOpts},paidRecord,
-                        independentHistoryExact:true,strictCold:reason!==undefined?"rejected":"accepted",unchanged:true,reason}));
-                }finally{cold.dispose();}
+        while(a.game.currentTick<=809){
+            const t=a.game.currentTick,row=witness(a);frames.set(t,frame(a));
+            if(row&&[GameSpeed.BASE_TICKS_PER_SECOND,7,0].includes(row.wait.ticks)){
+                const r=save(a),anchor=snapshot(a);
+                expect(r.finishedTick).toBe(row.tick);actualPaidRecord(a,r);
+                if(row.credits===875){
+                    expect(exclusiveQualified(r.worldState,row)).toEqual(exclusiveQualified(anchor.world,row));
+                    first.push({row,anchor,r});
+                }else if(row.credits===925){
+                    expect(exclusiveUnknown(r.worldState,row)).toEqual(exclusiveUnknown(anchor.world,row));
+                    later.push({row,anchor,r});
+                }else throw Error("Unexpected actual gather cycle");
             }
+            if(t===324||t===644){
+                expect(a.view().unit?.descriptor?.type).toBe("ordinary-paid-ore-unload-wait");
+                expect(a.view().hash).toBe(t===324?2862731602:795267084);
+            }
+            if(t===355||t===675){expect(a.local.credits).toBe(t===355?925:975);expect(a.view().ore.bails).toBe(t===355?7:5);}
+            if(t===809)break;
+            if(t===675)a.stop(9);
             a.step();
         }
-        expect(observed).toHaveLength(6);expect(new Set(observed).size).toBe(6);
-        console.log("GATHER_BASELINE_RESULT "+JSON.stringify({observed,denials,desired:"strict acceptance at all actual stationary checkpoints"}));
-        // This final assertion is expected red on the pinned unmodified
-        // product. If acceptance already exists, don't manufacture a defect.
-        expect(denials).toEqual([]);
+        expect(first.map(s=>s.row.tick)).toEqual([154,162,169,170,178,185]);
+        expect(later.map(s=>s.row.tick)).toEqual([469,477,484,485,493,500]);
+        expect(a.local.credits).toBe(975);expect(a.units()[0].unitOrderTrait.isIdle()).toBe(true);emptyLinks(a);
+        expect(a.view().hash).toBe(2254136042);
+        const settled=snapshot(a);
+        for(const s of first){
+            const {r:historyReplay,paidRecord}=independentHistory(a,s),encoded=exclusiveQualified(s.r.worldState,s.row);
+            // The actual recorded hot saved identity has been checked before
+            // either fresh world construction; no world/extension for history.
+            const history=newWorld(historyReplay);
+            try{
+                assertHeader(history,historyReplay);history.step(s.row.tick);
+                expect(history.restoreCalls).toEqual({world:0,extension:0});
+                expect(snapshot(history)).toEqual(s.anchor);expect(witness(history)).toEqual(s.row);
+                expect(exclusiveQualified(captureWorldState(history.game),s.row)).toEqual(encoded);
+                naturalToSettled(history,frames);expect(snapshot(history)).toEqual(settled);
+            }finally{history.dispose();}
+            const cold=newWorld(s.r);
+            try{
+                assertHeader(cold,s.r);cold.step(s.row.tick);
+                expect(cold.restoreCalls).toEqual({world:1,extension:1});
+                expect(snapshot(cold)).toEqual(s.anchor);expect(witness(cold)).toEqual(s.row);
+                // Repeated real detached same-world restores preserve the
+                // original replay-derived binding, not old task/child ref.
+                for(let i=0;i<2;i++){
+                    const old=cold.units()[0].unitOrderTrait.getCurrentTask(),oldChild=old.children[0];
+                    cold.restore(s.r.worldState);cold.restoreExtension(s.r.extensionState);
+                    const current=cold.units()[0].unitOrderTrait.getCurrentTask();
+                    expect(current.constructor).toBe(GatherOreTask);expect(current).not.toBe(old);
+                    expect(current.children[0].constructor).toBe(WaitMinutesTask);expect(current.children[0]).not.toBe(oldChild);
+                    expect(snapshot(cold)).toEqual(s.anchor);expect(witness(cold)).toEqual(s.row);emptyLinks(cold);
+                }
+                const continuation=naturalToSettled(cold,frames);expect(snapshot(cold)).toEqual(settled);
+                console.log("GATHER_CANDIDATE_STRICT "+JSON.stringify({row:s.row,header:{gameId:s.r.gameId,gameTimestamp:s.r.gameTimestamp,gameOpts:s.r.gameOpts},
+                    paidRecord,encoded,actualHistoryEqual:true,actualStrictCallbacks:cold.restoreCalls,repeatedDetached:2,
+                    continuationFrames:809-s.row.tick,...continuation,final:frame(cold)}));
+            }finally{cold.dispose();}
+            const viewer=newWorld(s.r,{viewer:true});
+            try{
+                expect(viewer.game.localPlayer).toBeUndefined();assertHeader(viewer,s.r);
+                viewer.step(s.row.tick);viewer.step(); // genuine ReplayTurnManager saved-frontier inspection
+                expect(viewer.game.currentTick).toBe(s.row.tick);expect(viewer.restoreCalls).toEqual({world:1,extension:1});
+                expect(snapshot(viewer)).toEqual(s.anchor);expect(witness(viewer)).toEqual(s.row);
+                expect(viewer.game.localPlayer).toBeUndefined();
+                console.log("GATHER_CANDIDATE_VIEWER "+JSON.stringify({tick:s.row.tick,localAbsent:true,callbacks:viewer.restoreCalls,frame:frame(viewer)}));
+            }finally{viewer.dispose();}
+        }
+        for(const s of later){
+            const {r}=independentHistory(a,s),history=newWorld(r);
+            try{
+                history.step(s.row.tick);expect(snapshot(history)).toEqual(s.anchor);expect(witness(history)).toEqual(s.row);
+                expect(history.restoreCalls).toEqual({world:0,extension:0});
+            }finally{history.dispose();}
+            const cold=newWorld(s.r);
+            try{
+                expect(()=>cold.step(s.row.tick)).toThrow("Cannot restore unit order task unclassified-task");
+                expect(cold.restoreCalls).toEqual({world:1,extension:0});expect(snapshot(cold)).toEqual(s.anchor);
+                expect(witness(cold)).toEqual(s.row);
+                console.log("GATHER_CANDIDATE_LATER_HELD "+JSON.stringify({tick:s.row.tick,cargo:s.row.cargo,remaining:s.row.wait.ticks,
+                    callbackCounts:cold.restoreCalls,historyEqual:true,root:s.row.root.type}));
+            }finally{cold.dispose();}
+        }
     }finally{a.dispose();}
-},90000);
+},180000);
+
+function parts(r:Replay){
+    const w=r.worldState as any,e=r.extensionState as any,a=w.objects.find((o:any)=>o.id===9),ore=w.objects.find((o:any)=>o.id===2),
+        factory=w.objects.find((o:any)=>o.id===6),ref=w.objects.find((o:any)=>o.id===3),
+        ord=a.traits.find((t:any)=>Array.isArray(t.state?.tasks)&&Array.isArray(t.state?.orders)),
+        move=e.moveStates.find((x:any)=>x.objectId===9),owner=w.players.find((x:any)=>x.index===0),
+        other=w.players.find((x:any)=>x.index===1),extOwner=e.players.find((x:any)=>x.playerListIndex===0);
+    return {w,e,a,ore,factory,ref,ord,move,owner,other,extOwner,root:ord.state.tasks[0],child:ord.state.tasks[0].children[0]};
+}
+type Bad=(r:Replay,x:ReturnType<typeof parts>)=>void;
+function rejectError(e:unknown){const m=e instanceof Error?e.message:String(e);expect(m).toMatch(/Invalid|Missing|Cannot restore|Unsupported|duplicate/i);return m;}
+test("actual first-load paired/direct strict prewrite rejection, no callback or raw accessor",()=>{
+    const hot=newWorld();
+    try{
+        hot.step(10);const before=save(hot);paid(hot);hot.step(162-hot.game.currentTick);
+        const row=witness(hot)!;expect(row.tick).toBe(162);assertQualifiedDescriptor(row);
+        const good=save(hot),anchor=snapshot(hot);exclusiveQualified(good.worldState,row);
+        const historyReplay=unpack(good.serialize());historyReplay.worldState=undefined;historyReplay.extensionState=undefined;
+        const direct=newWorld(historyReplay);let unsafeCalls=0;
+        const cases:[string,Bad,"world"|"extension"|"paired"][]=[
+            ["NaN-only world",(_r,x)=>{expect(x.ord.state.currentWaypointIndex).toBeNull();x.ord.state.currentWaypointIndex=NaN;},"world"],
+            ["NaN world + sentinel",(_r,x)=>{x.ord.state.currentWaypointIndex=NaN;x.other.credits+=73;},"world"],
+            ["NaN-only extension",(_r,x)=>{expect(x.move.state.currentWaypoint).toBeNull();x.move.state.currentWaypoint=NaN;},"extension"],
+            ["NaN extension + sentinel",(_r,x)=>{x.move.state.currentWaypoint=NaN;x.other.credits+=73;},"paired"],
+            ["getter",(_r,x)=>{Object.defineProperty(x.ord.state,"currentWaypointIndex",{get:()=>{unsafeCalls++;return null;},enumerable:true});},"world"],
+            ["toJSON",(_r,x)=>{Object.defineProperty(x.root,"toJSON",{value:()=>{unsafeCalls++;return {};},enumerable:true});},"world"],
+            ["cycle",(_r,x)=>{x.root.extra=x.root;},"world"],
+            ["extra undefined",(_r,x)=>{x.root.extra=undefined;},"world"],
+            ["bad world version",(_r,x)=>{x.w.version=99;x.other.credits+=73;},"world"],
+            ["bad extension version + sentinel",(_r,x)=>{x.e.version=99;x.other.credits+=73;},"paired"],
+            ["missing world",r=>{r.worldState=undefined;},"paired"],
+            ["missing extension",r=>{r.extensionState=undefined;},"paired"],
+            ["world owner cash",(_r,x)=>{x.owner.credits++;},"world"],
+            ["unrelated owner cash",(_r,x)=>{x.other.credits+=73;},"world"],
+            ["owner defeated",(_r,x)=>{x.owner.defeated=true;},"world"],
+            ["lifetime ledger",(_r,x)=>{x.owner.buildLimitState.limitedUnitsBuiltByFamily={};},"world"],
+            ["numeric alias",(_r,x)=>{x.owner.unitsBuilt["07"]=1;},"world"],
+            ["actual actor purchase",(_r,x)=>{x.a.core.purchaseValue=1;},"world"],
+            ["actual actor owner",(_r,x)=>{x.a.ownerIndex=1;},"world"],
+            ["actual ore body",(_r,x)=>{x.ore.core.value++;},"world"],
+            ["actor cell",(_r,x)=>{x.a.position.rx++;},"world"],
+            ["factory owner",(_r,x)=>{x.factory.ownerIndex=1;},"world"],
+            ["refinery owner",(_r,x)=>{x.ref.ownerIndex=1;},"world"],
+            ["omitted marker",(_r,x)=>{x.ord.state.tasks=[];},"world"],
+            ["generic substituted marker",(_r,x)=>{x.root.type="unclassified-task";x.child.type="wait-ticks";},"world"],
+            ["root duplicate",(_r,x)=>{x.ord.state.tasks.push(clone(x.root));},"world"],
+            ["orphan child",(_r,x)=>{x.ord.state.tasks=[x.child];},"world"],
+            ["child residual",(_r,x)=>{x.child.ticks=-1;},"world"],
+            ["child status",(_r,x)=>{x.child.status=TaskStatus.NotStarted;},"world"],
+            ["paid origin tick",(_r,x)=>{x.root.receipt.paid.tick++;},"world"],
+            ["collection tick",(_r,x)=>{x.root.receipt.collectionTick++;},"world"],
+            ["initial bails",(_r,x)=>{x.root.receipt.initialBails--; },"world"],
+            ["current bails",(_r,x)=>{x.root.receipt.currentBails--; },"world"],
+            ["cargo",(_r,x)=>{x.root.cargo=2;},"world"],
+            ["malformed state wrapper",(_r,x)=>{x.ord.state={wrapper:[{tasks:[clone(x.root)]}]};},"world"],
+            ["forged attached marker",(_r,x)=>{x.a.attachedTraits??=[];x.a.attachedTraits.push({key:"negative-only-invalid",context:{},state:{tasks:[clone(x.root)]}});},"world"],
+            ["forged opportunity marker (unarmed miner has no real AttackTrait)",(_r,x)=>{
+                x.a.traits.push({key:"negative-only-invalid-opportunity",state:{opportunity:clone(x.root)}});
+            },"world"],
+            ["duplicate move",(_r,x)=>{x.e.moveStates.push(clone(x.move));},"extension"],
+            ["missing move",(_r,x)=>{x.e.moveStates=x.e.moveStates.filter((m:any)=>m!==x.move);},"extension"],
+            ["production rows",(_r,x)=>{x.extOwner.productionState.queues=[];},"extension"],
+            ["extension lifetime ledger",(_r,x)=>{x.extOwner.buildLimitState.limitedUnitsBuiltByFamily={};},"extension"],
+            ["record neutral owner",r=>{r.actionRecords[0].playerId=2;},"paired"],
+            ["record frontier tick",r=>{r.actionRecords[0].tick=r.finishedTick;},"paired"],
+            ["record wrong operand",r=>{r.actionRecords[0].data=r.actionRecords[0].data.slice(0,8);},"paired"],
+            ["record wrong queue exact wire size",r=>{r.actionRecords[0].data[0]=QueueType.Structures;},"paired"],
+            ["record wrong quantity exact wire size",r=>{r.actionRecords[0].data[7]=2;},"paired"]
+        ];
+        const outcomes:any[]=[];
+        try{
+            direct.step(row.tick);expect(snapshot(direct)).toEqual(anchor);
+            for(const [label,mutate,path] of cases){
+                const bad=unpack(good.serialize());mutate(bad,parts(bad));
+                let early:any,cold:Scenario|undefined,message:string|undefined;
+                try{
+                    try{cold=newWorld(bad,{onEarlyRejection:r=>{early=r;}});}catch(e){message=rejectError(e);}
+                    if(early){
+                        expect(early.calls).toEqual({world:0,extension:0});expect(early.after).toEqual(early.before);
+                        expect(early.before.tick).toBe(0);
+                    }else{
+                        expect(cold).toBeDefined();
+                        try{cold!.step(row.tick);}catch(e){message=rejectError(e);}
+                        expect(cold!.restoreCalls).toEqual({world:0,extension:0});
+                        expect(snapshot(cold!)).toEqual(anchor);
+                    }
+                    expect(message,label).toBeDefined();expect(unsafeCalls).toBe(0);
+                    outcomes.push({label,pairedCallbacks:0,tick:early?0:cold!.game.currentTick,message});
+                }finally{cold?.dispose();}
+                if(path!=="paired"){
+                    let directMessage:string|undefined;
+                    try{
+                        if(path==="world")direct.restore(bad.worldState);else direct.restoreExtension(bad.extensionState);
+                    }catch(e){directMessage=rejectError(e);}
+                    expect(directMessage,label).toBeDefined();expect(snapshot(direct)).toEqual(anchor);expect(unsafeCalls).toBe(0);
+                    outcomes.push({label:"direct "+label,noWrite:true,message:directMessage});
+                }
+            }
+        }finally{direct.dispose();}
+        // Genuine before-purchase world, no live witness. A malformed offer
+        // inside a known trait state wrapper must fail before catchup/callbacks.
+        const forged=unpack(before.serialize()),pre=forged.worldState as any,mid=parts(unpack(good.serialize()));
+        pre.objects.find((o:any)=>o.id===6).traits.push({key:"negative-only-offer",state:[{wrapper:{opportunity:{children:[clone(mid.root)]}}}]});
+        let early:any,unexpected:Scenario|undefined,reason:string|undefined;
+        try{unexpected=newWorld(forged,{onEarlyRejection:r=>{early=r;}});}catch(e){reason=rejectError(e);}finally{unexpected?.dispose();}
+        expect(reason).toBeDefined();expect(early.calls).toEqual({world:0,extension:0});expect(early.after).toEqual(early.before);
+        outcomes.push({label:"malformed forged marker pre-purchase",pairedCallbacks:0,tick:0,message:reason});
+        // Genuine no-local viewer malformed extension with unrelated sentinel.
+        const viewerBad=unpack(good.serialize()),vx=parts(viewerBad);vx.e.version=99;vx.other.credits+=73;
+        const viewer=newWorld(viewerBad,{viewer:true});
+        try{
+            expect(viewer.game.localPlayer).toBeUndefined();viewer.step(row.tick);
+            let message:string|undefined;try{viewer.step();}catch(e){message=rejectError(e);}
+            expect(message).toBeDefined();expect(viewer.restoreCalls).toEqual({world:0,extension:0});expect(snapshot(viewer)).toEqual(anchor);
+            outcomes.push({label:"actual viewer malformed extension",pairedCallbacks:0,message});
+        }finally{viewer.dispose();}
+        console.log("GATHER_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({outcomes,unsafeCalls}));
+    }finally{hot.dispose();}
+},180000);
