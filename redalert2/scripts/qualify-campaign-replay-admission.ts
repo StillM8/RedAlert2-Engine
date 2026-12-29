@@ -50,10 +50,15 @@ try{
             }
         }
         assert.deepEqual(r.matchingResume,{errors:[],admitted:true,raw:r.actualCrc,world:r.rows.at(-1)});
-        if(!include)assert.deepEqual(r.outsideScope,{
-            networkMarked:{raw:"",networkMarked:true,authoredCampaign:true,singlePlayer:true},
-            skirmish:{raw:"",networkMarked:false,authoredCampaign:false,singlePlayer:true},
-        });
+        if(!include){
+            assert.deepEqual(r.outsideScope.networkMarked,{raw:"",actualRaw:r.actualCrc,offlineSkirmishMarker:null,
+                networkMarked:true,authoredCampaign:true,singlePlayer:true});
+            const skirmish=r.outsideScope.skirmish;
+            assert.ok(skirmish.actualRaw);
+            assert.notEqual(skirmish.actualRaw,r.actualCrc);
+            assert.deepEqual(skirmish,{raw:skirmish.actualRaw,actualRaw:skirmish.actualRaw,offlineSkirmishMarker:"prepared-v1",
+                networkMarked:false,authoredCampaign:false,singlePlayer:true});
+        }
         await p.close();
     }
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);

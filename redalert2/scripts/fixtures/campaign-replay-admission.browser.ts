@@ -173,7 +173,8 @@ w.runAdmission=async(include:boolean)=>{
     result.matchingResume={errors:[...errors],admitted:!!matching.game,raw:matching.replay.gameOpts.mapDigest,world:state(matching.game)};
     closeLive(matching);
     result.rejects=rejects;
-    // Stop at the actual GameLoader boundary for modes outside this fix.
+    // Stop at the actual GameLoader boundary for the separate network and
+    // newly marked offline skirmish scope controls.
     // In particular, never initiate a live network match from the marked options.
     if(!include){
         const probe=async(networkMarked:boolean)=>{
@@ -188,8 +189,11 @@ w.runAdmission=async(include:boolean)=>{
             }
             const screen:any=Object.create(GameScreen.prototype);
             let observed:any;
-            Object.assign(screen,common(makeMap(false)),{gameLoader:{clearStaticCaches:noop,load:async(_id:string,_ts:number,o:any,map:any,_name:string,solo:boolean)=>{
-                observed={raw:o.mapDigest,networkMarked:!!o.cncNetSession,authoredCampaign:map.isCampaign,singlePlayer:solo};
+            const probeLoader=makeMap(false);
+            const actualRaw=MapDigest.compute(await probeLoader.load(opts.gameOpts.mapName));
+            Object.assign(screen,common(probeLoader),{gameLoader:{clearStaticCaches:noop,load:async(_id:string,_ts:number,o:any,map:any,_name:string,solo:boolean)=>{
+                observed={raw:o.mapDigest,actualRaw,offlineSkirmishMarker:o.offlineSkirmishContentIdentity??null,
+                    networkMarked:!!o.cncNetSession,authoredCampaign:map.isCampaign,singlePlayer:solo};
                 return new Promise((_resolve,reject)=>reject(new Error("Probe stops at asset loading")));
             }}});
             errors.length=0;await screen.onEnter(opts);closeLive(screen);source=savedSource;
