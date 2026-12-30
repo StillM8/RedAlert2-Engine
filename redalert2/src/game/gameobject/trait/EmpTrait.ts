@@ -29,6 +29,9 @@ export class EmpTrait implements NotifyTick {
     private previousMoveDisabled?: boolean;
     private previousAttackDisabled?: boolean;
     private sourceHouseName?: string;
+    // Presentation-only provenance, never part of a gameplay hash/codec.
+    // A restored or inherited counter has no live cue origin.
+    private npatchLegacyCue = false;
 
     constructor(gameObject: any) {
         this.gameObject = gameObject;
@@ -89,15 +92,21 @@ export class EmpTrait implements NotifyTick {
         if (!this.gameObject || !Number.isFinite(duration) || duration <= 0 ||
             !canApplyNpatchLegacyEmp(world?.rules?.npatchEdition, this.gameObject) ||
             this.hasVeteranEmpImmunity()) return false;
-        return this.applyCounter(duration, -1, 1, sourcePlayer, world);
+        return this.applyCounter(duration, -1, 1, sourcePlayer, world, true);
     }
 
-    private applyCounter(duration: number, cap: number, modifier: number, sourcePlayer?: any, world?: any): boolean {
+    private applyCounter(duration: number, cap: number, modifier: number, sourcePlayer?: any, world?: any, npatchLegacy = false): boolean {
         const oldRemaining = this.remainingFrames;
         const nextRemaining = resolveAresEmpCounter(oldRemaining, duration, cap, modifier);
         this.remainingFrames = nextRemaining;
         if (oldRemaining <= 0 && nextRemaining > 0) {
             this.sourceHouseName = this.getHouseName(sourcePlayer);
+            this.npatchLegacyCue = npatchLegacy;
+        }
+        else if (oldRemaining > 0 && !npatchLegacy && (duration !== 0 || oldRemaining !== nextRemaining)) {
+            // A co-authored canonical EMP operation can change the existing
+            // lifetime; do not claim the legacy recovery cue for that mix.
+            this.npatchLegacyCue = false;
         }
 
         // Ares records the counter immediately, but does not deactivate a
@@ -228,7 +237,7 @@ export class EmpTrait implements NotifyTick {
         this.setDisabled(this.gameObject.moveTrait, true);
         this.setDisabled(this.gameObject.attackTrait, true);
         if (newlyApplied) {
-            world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, true, sourcePlayer));
+            world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, true, sourcePlayer, this.npatchLegacyCue || undefined));
         }
 
         // Flying aircraft crash on EMP in Ares.  Threshold-based destruction
@@ -245,6 +254,7 @@ export class EmpTrait implements NotifyTick {
 
     private disableParalysis(world?: any, sourcePlayer?: any): void {
         if (!this.stateApplied) {
+            this.npatchLegacyCue = false;
             this.sourceHouseName = undefined;
             return;
         }
@@ -253,7 +263,8 @@ export class EmpTrait implements NotifyTick {
         this.previousMoveDisabled = undefined;
         this.previousAttackDisabled = undefined;
         this.stateApplied = false;
-        world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, false, sourcePlayer));
+        world?.events?.dispatch?.(new AresEmpStateChangeEvent(this.gameObject, false, sourcePlayer, this.npatchLegacyCue || undefined));
+        this.npatchLegacyCue = false;
         this.sourceHouseName = undefined;
     }
 

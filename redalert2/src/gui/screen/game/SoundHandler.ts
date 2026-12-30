@@ -1,4 +1,5 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import { resolveNpatchPowerCue } from '@/extensions/npatch/PowerCues';
 import { EventType } from '@/game/event/EventType';
 import { BuildStatus } from '@/game/gameobject/BuildStatus';
 import { SoundKey } from '@/engine/sound/SoundKey';
@@ -181,6 +182,19 @@ export class SoundHandler {
             case EventType.InflictDamage:
                 this.handleDamageSound(event);
                 break;
+            case EventType.AresEmpStateChange: {
+                // F03: only the true legacy pulse's actual applied transition,
+                // not the generic timer, canonical EMP or a restored snapshot.
+                const target = event.target;
+                if (event.npatchLegacyCue === true && target?.isVehicle?.() &&
+                    target.zone === ZoneType.Ground && !target.rules?.naval &&
+                    !target.robotControlTrait && !target.aresPoweredByTrait &&
+                    !target.operatorTrait && target.empTrait?.isDeactivated?.() === event.underEMP) {
+                    const cue = resolveNpatchPowerCue(this.game, target, event.underEMP ? "ActivateSound" : "DeactivateSound");
+                    if (cue) this.worldSound.playEffect(cue, target, target.owner);
+                }
+                break;
+            }
             case EventType.NpatchMindCleared: {
                 const sound = this.game.rules.audioVisual.mindClearedSound;
                 if (sound && this.game.rules.npatchEdition === "extended-169" && this.player && !this.player.isObserver &&
