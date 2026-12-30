@@ -618,6 +618,32 @@ export class Production {
     getAvailableObjects(): any[] {
         return this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
     }
+    /** Conservative read-only quote for the one prospective ordinary naval
+     * facility. Only the hypothetical positive prerequisite is added; no
+     * player building, plan, tech level, availability or queue is changed.
+     * The normal live availability/primary factory still decides actual
+     * paid ship admission after the real yard stands. */
+    canOfferOrdinaryNavalAiShipAfterYard(object: any, yard: any): boolean {
+        if (!this.productionEnabled || !this.allAvailableObjects.includes(object) ||
+            object.type !== ObjectType.Vehicle || !object.naval || yard?.factory !== FactoryType.NavalUnitType ||
+            this.usesAresFactoryRouting(object) || this.hasReverseEngineeredPlan(object) || this.hasSecretLabPlan(object) ||
+            this.hasPrerequisiteOverride(object) || object.superWeapon ||
+            !object.isAvailableTo(this.player.country) || !this.meetsStolenTech(object) ||
+            this.hasReachedBuildLimit(object) || object.buildLimit === 0) return false;
+        const tech = this.rules?.getObjectTechLevelOverride?.(object) ?? object.techLevel;
+        if (!Number.isFinite(tech) || tech < 0 || tech > this.maxTechLevel) return false;
+        const owners = (object.owner ?? []).map((name:string)=>name.trim().toLowerCase());
+        if (owners.length && !(yard.owner ?? []).some((name:string)=>owners.includes(name.trim().toLowerCase()))) return false;
+        const context=this.getPrerequisiteContext();
+        return evaluateAresPrerequisiteRules({
+            alternativeLists:object.prerequisiteLists ?? [object.prerequisite ?? []],
+            negative:object.negativePrerequisite ?? [],
+            requiredTheaters:object.requiredTheaters ?? [],
+            stolenTechs:object.stolenTechs ?? [],
+            factoryOwners:object.factoryOwners ?? [],
+            factoryOwnersForbidden:object.factoryOwnersForbidden ?? [],
+        }, {...context,ownedObjectNames:[...context.ownedObjectNames,yard.name]});
+    }
     private builtAtNames(object: any): string[] {
         return (object?.builtAt ?? []).map((name: string) => name.trim().toLocaleLowerCase("en-US"))
             .filter((name: string) => name && name !== "<none>");

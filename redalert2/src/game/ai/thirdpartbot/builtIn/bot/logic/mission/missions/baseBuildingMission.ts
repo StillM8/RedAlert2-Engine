@@ -81,6 +81,12 @@ export class BaseBuildingMission extends Mission {
         const queueData = context.player.production.getQueueData(this.queueType);
         if (queueData.status !== QueueStatus.Idle && queueData.items.length > 0) {
             const current = queueData.items[0].rules;
+            if (this.queueType===QueueType.Structures && context.game.isOrdinaryCoastalAiYard?.(current)) {
+                // The v2 yard's single committed ticket is managed by the
+                // queue controller's dedicated waterside placement search.
+                this.cachedPlacement=null;
+                return noop();
+            }
             // The full placement search (adjacency + crowding scoring over
             // hundreds of tiles) used to run EVERY pass for the whole
             // multi-hundred-tick production; refresh it sparsely instead.

@@ -146,7 +146,7 @@ export interface GameOpts {
     offlineSkirmishContentIdentity?: "prepared-v1";
     /** New unmodded Standard solo matches only. Omitted legacy recordings
      * retain the previous deterministic AI policy. */
-    ordinaryNavalAi?: "coastal-v1";
+    ordinaryNavalAi?: "coastal-v1" | "coastal-v2";
     /** New LAN-only authoritative ordered command-selection hash and exact
      * host launch seed. These are paired; historical records omit both. */
     lanCanonicalOrderHash?: "ordered-v1";

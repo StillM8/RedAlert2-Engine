@@ -3,9 +3,9 @@ import { isBuildingUpgrade } from "@/game/gameobject/trait/AresBuildingUpgradeTr
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
 import { BuildingPlaceEvent } from '../event/BuildingPlaceEvent';
-import { ProductionQueue, QueueStatus } from '../player/production/ProductionQueue';
+import { ProductionQueue, QueueStatus, QueueType } from '../player/production/ProductionQueue';
 import { TechnoRules, FactoryType } from '../rules/TechnoRules';
-import { FactoryTrait, FactoryStatus } from '../gameobject/trait/FactoryTrait';
+import { FactoryTrait, FactoryStatus, findOrdinaryCoastalYardExteriorBerth, isOrdinaryStockCoastalYardRules } from '../gameobject/trait/FactoryTrait';
 import { ActionType } from './ActionType';
 import { BuildingFailedPlaceEvent } from '../event/BuildingFailedPlaceEvent';
 import { NotifyPlaceBuilding } from '../trait/interface/NotifyPlaceBuilding';
@@ -14,6 +14,7 @@ import { Game } from '../Game';
 import { Tile } from '../map/Tile';
 import { Player } from '@/game/Player';
 import { GameObject } from '../gameobject/GameObject';
+import { hasOrdinaryCoastalYardAiPolicy } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 export class PlaceBuildingAction extends Action {
     private game: Game;
     private buildingRules: TechnoRules;
@@ -71,6 +72,17 @@ export class PlaceBuildingAction extends Action {
             if (queue.status === QueueStatus.Ready && queue.getFirst().rules === buildingRules) {
                 const worker = this.game.getConstructionWorker(player);
                 const paidPlacement = player.isAi === false;
+                // The v2 AI placement request is pending until this actual
+                // action. Recheck the current exterior berth and duplicate
+                // ownership before paying off/consuming the existing ticket.
+                // V1, unmarked, humans and other rules use the original path.
+                if (queue.type === QueueType.Structures && player.isAi && hasOrdinaryCoastalYardAiPolicy(this.game.gameOpts) &&
+                    isOrdinaryStockCoastalYardRules(buildingRules) &&
+                    (player.getOwnedObjectsByType(ObjectType.Building,true).some((b:any)=>b.owner===player && !b.isDestroyed &&
+                        !b.isDisposed && (["GAYARD","NAYARD"].includes(b.name) || b.rules?.factory===FactoryType.NavalUnitType)) ||
+                     !findOrdinaryCoastalYardExteriorBerth(tile,this.game.art.getObject(buildingRules.name,ObjectType.Building),this.game.map))) {
+                    return undefined;
+                }
                 if (player.production.isAvailableForProduction(buildingRules as any) &&
                     worker.canPlaceAt(buildingRules.name, tile, { normalizedTile: true, paidPlacement })) {
                     // Capture the paid ticket before placement can change live house pricing.

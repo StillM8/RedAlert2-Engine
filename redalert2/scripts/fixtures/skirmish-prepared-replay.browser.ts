@@ -120,8 +120,10 @@ w.probeFreshNavalPolicy=async(mode:number)=>{
         replayPolicy:live.replay.gameOpts.ordinaryNavalAi??null,raw:Engine.getContentIdentity(),recorded:live.replay.modHash,errors:[...errors]};
     closeLive(live);return result;
 };
-w.recordSkirmish=async()=>{
-    const m=await mount(),storage=await manager(),live=freshLive(m,storage),opts=freshOptions(m,1);
+// A genuine fresh alternate-mode prepared record is the bare control. Never
+// manufacture that positive control by deleting the marker from a saved match.
+w.recordSkirmish=async(mode=1,genuineOnly=false)=>{
+    const m=await mount(),storage=await manager(),live=freshLive(m,storage),opts=freshOptions(m,mode);
     await live.onEnter({create:true,gameId:"0",timestamp:42000,playerName:"Blue",gameOpts:opts,singlePlayer:true,tournament:false,mapTransfer:false,
         createPrivateGame:false,gservUrl:"",returnTo:{screenType:MainMenuScreenType.Skirmish}});
     if(!live.game)throw Error(JSON.stringify(errors));
@@ -143,8 +145,16 @@ w.recordSkirmish=async()=>{
     live.replay.finish(live.game.currentTick);
     const terminalId=await storage.saveReplay(live.replay,true);
     const terminalEntry=(await storage.loadList(true)).find(e=>e.id===terminalId)!;
-    const terminalPolicy=(await storage.loadReplay(terminalEntry)).gameOpts.ordinaryNavalAi??null;
+    const terminalRecord=await storage.loadReplay(terminalEntry);
+    const terminalPolicy=terminalRecord.gameOpts.ordinaryNavalAi??null;
     closeLive(live);
+    const receipt={shell:m.shell,actual,recorded:save.modHash,marker:save.gameOpts.offlineSkirmishContentIdentity??null,
+        mode:save.gameOpts.gameMode,engineVersion:save.engineVersion,savedState,savedTick:save.finishedTick,
+        saveId:entry.id,background:marker,terminalId:terminalEntry.id,terminalIdentity:terminalRecord.modHash,
+        terminalMode:terminalRecord.gameOpts.gameMode,terminalEngineVersion:terminalRecord.engineVersion,
+        navalPolicy:save.gameOpts.ordinaryNavalAi??null,terminalPolicy,
+        mapDigest:save.gameOpts.mapDigest,rows,outcome,errors:[...errors],archive:m.vfs.hasArchive("authored.yro")};
+    if(genuineOnly)return receipt;
     const legacy=new Replay();legacy.unserialize(save.serialize());delete legacy.gameOpts.offlineSkirmishContentIdentity;delete legacy.gameOpts.ordinaryNavalAi;
     legacy.modHash=m.shell;legacy.name="Legacy shell replay";
     const legacyId=await storage.saveReplay(legacy,true);
@@ -160,18 +170,39 @@ w.recordSkirmish=async()=>{
     unmarkedSuffix.name="[SAVE] Unmarked replay with policy identity";const unmarkedSuffixId=await storage.saveReplay(unmarkedSuffix,true);
     const mixed=new Replay();mixed.unserialize(save.serialize());mixed.gameOpts.lanCanonicalOrderHash="ordered-v1";mixed.gameOpts.lanSeedMillis=42000;
     mixed.name="[SAVE] Mixed LAN and solo navy policy";const mixedId=await storage.saveReplay(mixed,true);
+    const v2WithV1Identity=new Replay();v2WithV1Identity.unserialize(save.serialize());
+    v2WithV1Identity.gameOpts.ordinaryNavalAi="coastal-v2";v2WithV1Identity.modHash=actual+"|ordinary-naval-ai-coastal-v1";
+    v2WithV1Identity.name="[SAVE] V2 with V1 identity";const v2WithV1IdentityId=await storage.saveReplay(v2WithV1Identity,true);
+    const v1WithV2Identity=new Replay();v1WithV2Identity.unserialize(save.serialize());
+    v1WithV2Identity.gameOpts.ordinaryNavalAi="coastal-v1";v1WithV2Identity.modHash=actual+"|ordinary-naval-ai-coastal-v2";
+    v1WithV2Identity.name="[SAVE] V1 with V2 identity";const v1WithV2IdentityId=await storage.saveReplay(v1WithV2Identity,true);
     const bgEntry=(await storage.loadList(true)).find(e=>e.id===marker.replayId)!;
     const bgRecord=await storage.loadReplay(bgEntry);
     const markedBareBg=new Replay();markedBareBg.unserialize(bgRecord.serialize());markedBareBg.modHash=actual;
     markedBareBg.name="[AUTO] Marked background with bare identity";const markedBareBgId=await storage.saveReplay(markedBareBg,true);
     const unmarkedSuffixBg=new Replay();unmarkedSuffixBg.unserialize(bgRecord.serialize());delete unmarkedSuffixBg.gameOpts.ordinaryNavalAi;
     unmarkedSuffixBg.name="[AUTO] Unmarked background with policy identity";const unmarkedSuffixBgId=await storage.saveReplay(unmarkedSuffixBg,true);
-    return {shell:m.shell,actual,recorded:save.modHash,marker:save.gameOpts.offlineSkirmishContentIdentity??null,
-        savedState,savedTick:save.finishedTick,saveId:entry.id,background:marker,terminalId:terminalEntry.id,legacyId,preparedLegacyId,unknownId,markedBareId,unmarkedSuffixId,mixedId,markedBareBgId,unmarkedSuffixBgId,
-        navalPolicy:save.gameOpts.ordinaryNavalAi??null,terminalPolicy,
-        mapDigest:save.gameOpts.mapDigest,rows,outcome,errors:[...errors],archive:m.vfs.hasArchive("authored.yro")};
+    return {...receipt,legacyId,preparedLegacyId,unknownId,markedBareId,unmarkedSuffixId,mixedId,markedBareBgId,unmarkedSuffixBgId,v2WithV1IdentityId,v1WithV2IdentityId};
+};
+// Proof the exact same persistent replay bytes are read by each runtime;
+// the physical storage content is not reserialized or rewritten by this probe.
+w.readSkirmishRecordProof=async(ids:string[])=>{
+    const storage=await manager(),entries=await storage.loadList();
+    return Promise.all(ids.map(async(id)=>{
+        const entry=entries.find(e=>e.id===id);
+        if(!entry)throw Error("Missing persistent fixture record "+id);
+        const raw=await storage.loadSerializedReplay(entry);
+        const bytes=typeof raw==="string"?await new Blob([raw]).arrayBuffer():await raw.arrayBuffer();
+        const sha256=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+        const record=await storage.loadReplay(entry);
+        return {id,name:entry.name,bytes:bytes.byteLength,sha256,engineVersion:record.engineVersion,
+            contentIdentity:record.modHash,finishedTick:record.finishedTick,gameId:record.gameId,gameTimestamp:record.gameTimestamp,
+            mode:record.gameOpts.gameMode,mapDigest:record.gameOpts.mapDigest,
+            prepared:record.gameOpts.offlineSkirmishContentIdentity??null,policy:record.gameOpts.ordinaryNavalAi??null};
+    }));
 };
 w.writeBackgroundMarker=(marker:any)=>prefs.setItem(StorageKey.BackgroundResume,JSON.stringify(marker));
+w.hasSkirmishBackgroundMarker=()=>prefs.getItem(StorageKey.BackgroundResume)!==undefined;
 w.openSkirmishRecord=async(c:{kind:"load"|"direct-load"|"background"|"viewer"|"direct-viewer"|"selector-only";id:string;strength?:number;changedMap?:boolean;lateContent?:boolean})=>{
     const m=await mount(c.strength??67,c.changedMap??false),storage=await manager();
     const entry=(await storage.loadList(true)).find(e=>e.id===c.id)!;
