@@ -1,8 +1,15 @@
-import { Controller } from '@/gui/screen/Controller';
+import { Controller, type Screen } from '@/gui/screen/Controller';
 interface SidebarButton {
     label: string;
     isBottom?: boolean;
     onClick: () => void;
+}
+interface MenuViewSnapshot {
+    owner: object | undefined;
+    screen: Screen | undefined;
+    buttons: SidebarButton[] | undefined;
+    visible: boolean;
+    factory: (() => any) | undefined;
 }
 interface Hud {
     showSidebarMenu(buttons: SidebarButton[]): void;
@@ -63,11 +70,18 @@ export class GameMenuController extends Controller {
     }
     async pushScreen(screenType: any, params?: any): Promise<void> {
         if (!this.canAdmitAction()) return;
+        const previous = this.captureView();
         this.navigating = true;
         this.invalidateView();
         try {
             this.setMainComponent();
             await super.pushScreen(screenType, params);
+        }
+        catch (error) {
+            // Rendered sidebar callers are fire-and-forget. Report a failure,
+            // and rebind only the exact surviving live screen for a retry.
+            console.error("[GameMenuController] Unable to enter nested menu:", error);
+            this.restoreSurvivingView(previous);
         }
         finally {
             this.navigating = false;
@@ -75,10 +89,15 @@ export class GameMenuController extends Controller {
     }
     async popScreen(result?: any): Promise<any> {
         if (!this.canAdmitAction()) return;
+        const previous = this.captureView();
         this.navigating = true;
         this.invalidateView();
         try {
             return await this.popMenuScreen(result);
+        }
+        catch (error) {
+            console.error("[GameMenuController] Unable to leave nested menu:", error);
+            this.restoreSurvivingView(previous);
         }
         finally {
             this.navigating = false;
@@ -107,31 +126,46 @@ export class GameMenuController extends Controller {
                 action();
         };
     }
+    private captureView(): MenuViewSnapshot {
+        return {
+            owner: this.liveSession,
+            screen: this.getCurrentScreen(),
+            buttons: this.sidebarButtons,
+            visible: this.contentAreaVisible,
+            factory: this.mainViewFactory,
+        };
+    }
+    private restoreSurvivingView(previous: MenuViewSnapshot): void {
+        // Never reinstall old buttons/content into another screen, another
+        // pause session, or a controller destroyed while awaiting lifecycle.
+        if (!previous.owner || !previous.screen || this.liveSession !== previous.owner || this.getCurrentScreen() !== previous.screen) return;
+        try {
+            if (previous.buttons) {
+                this.setSidebarButtons(previous.buttons);
+                this.showSidebarButtons();
+            }
+            else this.hideSidebarButtons();
+            this.toggleContentAreaVisibility(previous.visible);
+            // Never reattach a component the old HUD has already destroyed.
+            if (previous.factory) this.setMainViewFactory(previous.factory);
+        }
+        catch (error) {
+            console.error("[GameMenuController] Unable to restore nested menu view:", error);
+        }
+    }
     async close(owner: object): Promise<void> {
         if (this.liveSession !== owner || this.navigating || this.closing) throw new Error("Game menu transition already active or abandoned");
         this.closing = true;
         this.invalidateView();
         try {
             while (this.getCurrentScreen() || this.screenStack.length) {
-                const screen = this.getCurrentScreen();
-                const buttons = this.sidebarButtons;
-                const visible = this.contentAreaVisible;
-                const factory = this.mainViewFactory;
+                const previous = this.captureView();
                 try {
                     // Only this owned close may pop while closing.
                     await this.popMenuScreen();
                 }
                 catch (error) {
-                    // Restore the surviving screen's actual retry controls
-                    // and visibility, not a departed screen or stale content.
-                    if (this.liveSession === owner && screen && this.getCurrentScreen() === screen) {
-                        if (buttons) {
-                            this.setSidebarButtons(buttons);
-                            this.showSidebarButtons();
-                        }
-                        this.toggleContentAreaVisibility(visible);
-                        if (factory) this.setMainViewFactory(factory);
-                    }
+                    this.restoreSurvivingView(previous);
                     throw error;
                 }
             }

@@ -1,4 +1,5 @@
 import { jsx } from "@/gui/jsx/jsx";
+import { GameMenuController } from "@/gui/screen/game/gameMenu/GameMenuController";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { SoundOpts } from "@/gui/screen/options/component/SoundOpts";
 import { StorageKey } from "@/LocalPrefs";
@@ -53,17 +54,21 @@ export class SoundOptsScreen {
             },
         ]);
         this.controller.showSidebarButtons();
-        const [component] = this.jsxRenderer.render(jsx(HtmlView, {
-            width: "100%",
-            height: "100%",
-            component: SoundOpts,
-            props: {
-                mixer: this.mixer,
-                music: this.music,
-                strings: this.strings,
-            },
-        }));
-        this.controller.setMainComponent(component);
+        const renderView = () => {
+            const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+                width: "100%",
+                height: "100%",
+                component: SoundOpts,
+                props: {
+                    mixer: this.mixer,
+                    music: this.music,
+                    strings: this.strings,
+                },
+            }));
+            return component;
+        };
+        if (this.controller instanceof GameMenuController) this.controller.setMainViewFactory(renderView);
+        else this.controller.setMainComponent(renderView());
     }
     async onLeave(): Promise<void> {
         const mixerSettings = this.mixer.serialize();

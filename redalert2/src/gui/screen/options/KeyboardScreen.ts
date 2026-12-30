@@ -1,4 +1,5 @@
 import { jsx } from "@/gui/jsx/jsx";
+import { GameMenuController } from "@/gui/screen/game/gameMenu/GameMenuController";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { KeyOpts } from "@/gui/screen/options/component/KeyOpts";
 import { KeyCommandType } from "@/gui/screen/game/worldInteraction/keyboard/KeyCommandType";
@@ -49,28 +50,32 @@ export class KeyboardScreen {
             },
         ]);
         this.controller.showSidebarButtons();
-        const [component] = this.jsxRenderer.render(jsx(HtmlView, {
-            width: "100%",
-            height: "100%",
-            component: KeyOpts,
-            props: {
-                keyBinds: this.keyBinds,
-                strings: this.strings,
-                onHotKeyChange: (commandType: KeyCommandType, hotKey: any) => {
-                    this.keyBinds.changeHotKey(commandType, hotKey);
-                    this.isDirty = true;
+        const renderView = () => {
+            const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+                width: "100%",
+                height: "100%",
+                component: KeyOpts,
+                props: {
+                    keyBinds: this.keyBinds,
+                    strings: this.strings,
+                    onHotKeyChange: (commandType: KeyCommandType, hotKey: any) => {
+                        this.keyBinds.changeHotKey(commandType, hotKey);
+                        this.isDirty = true;
+                    },
+                    onResetAll: async () => {
+                        try {
+                            await this.keyBinds.resetAndReload();
+                        }
+                        catch (error) {
+                            console.error(error);
+                        }
+                    },
                 },
-                onResetAll: async () => {
-                    try {
-                        await this.keyBinds.resetAndReload();
-                    }
-                    catch (error) {
-                        console.error(error);
-                    }
-                },
-            },
-        }));
-        this.controller.setMainComponent(component);
+            }));
+            return component;
+        };
+        if (this.controller instanceof GameMenuController) this.controller.setMainViewFactory(renderView);
+        else this.controller.setMainComponent(renderView());
     }
     async onLeave(): Promise<void> {
         await this.controller.hideSidebarButtons();
