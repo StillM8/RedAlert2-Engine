@@ -84,3 +84,19 @@ test("storage rejection on the destroyed view does not send stale errors or butt
     expect(f.storage.deleted).toEqual([]);expect(f.errors).toEqual([]);expect(f.buttonsHistory).toHaveLength(count);
     expect((await f.manager.loadList()).map(v=>v.id)).toEqual([f.a,f.b]);
 });
+test("active view storage rejection keeps selected save and reports the existing translated error",async()=>{
+    const f=await fixture();const operation=f.delete();f.confirm.resolve(true);await f.storage.entered.promise;
+    f.storage.deleteGate.reject(new Error("authored active failure"));await operation;
+    expect(f.storage.deleted).toEqual([]);expect(f.errors).toEqual(["GUI:DeleteReplayError"]);
+    expect(f.form().selectedReplay.id).toBe(f.a);
+    expect((await f.manager.loadList()).map(v=>v.id)).toEqual([f.a,f.b]);
+    expect(f.buttons().find(v=>v.label==="GUI:LoadGame").disabled).toBe(false);
+});
+test("a queued old Delete button cannot confirm a replacement selection, and cancellation deletes nothing",async()=>{
+    const f=await fixture();const old=f.buttons().find(v=>v.label==="GUI:DeleteReplay").onClick;
+    f.select(f.b);await old();expect(f.confirmations).toEqual([]);
+    const operation=f.delete();expect(f.confirmations).toEqual(["GUI:ConfirmDeleteReplay|[SAVE] B"]);
+    f.confirm.resolve(false);await operation;
+    expect(f.storage.deleted).toEqual([]);expect(f.form().selectedReplay.id).toBe(f.b);
+    expect((await f.manager.loadList()).map(v=>v.id)).toEqual([f.a,f.b]);
+});
