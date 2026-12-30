@@ -12,7 +12,10 @@ import { temporalWarpPowerIdentityAfter, temporalWarpPowerIncompatibleIdentities
 import { aresSimpleDeployDirIdentityAfter, aresSimpleDeployDirIncompatibleIdentities } from '../helpers/AresSimpleDeployDirIdentity';
 import { b87BulkIdentityCases } from "../helpers/B87BulkCompatibilityIdentity";
 import { b88BulkIdentityCases } from "../helpers/B88BulkCompatibilityIdentity";
+import { b89BulkIdentityCases } from "../helpers/B89BulkCompatibilityIdentity";
+import { b90BulkIdentityCases } from "../helpers/B90BulkCompatibilityIdentity";
 import { aresCrewLeaveRubbleIdentityCases } from "../helpers/AresCrewLeaveRubbleIdentity";
+import { b90MergedIdentityCases } from "../helpers/B90MergedCompatibilityIdentity";
 
 const initialIdentity = composeContentIdentity('11223344', 'ra2', 'fixture', undefined);
 const preparedIdentity = composeContentIdentity('aabbccdd', 'ra2', 'fixture', undefined);
@@ -269,6 +272,63 @@ describe('Load Game verifies the serialized replay identity', () => {
 
     test('same-version saves with the old or omitted Ares crew rubble scope cannot enter the current prepared match', async () => {
         for (const { current, incompatible } of aresCrewLeaveRubbleIdentityCases) for (const identity of [...incompatible, current]) {
+            const matching = identity === current;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(current);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: current });
+        }
+    });
+
+
+    test('same-version saves with either pre-merge stream or omitted crew scope cannot enter the current prepared match', async () => {
+        for (const { current, incompatible } of b90MergedIdentityCases) for (const identity of [...incompatible, current]) {
+            const matching = identity === current;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(current);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: current });
+        }
+    });
+
+
+    test('same-version saves missing B89 behavior revisions cannot enter the current prepared match', async () => {
+        for (const { current, incompatible } of b89BulkIdentityCases) for (const identity of [...incompatible, current]) {
+            const matching = identity === current;
+            await withIdentity(async events => {
+                const fixture = await mountSave(makeSave(appVersion, identity));
+                const serialized = await fixture.manager.loadSerializedReplay(fixture.selected);
+                expect(await new Replay().parseHeader(serialized)).toMatchObject({ engineVersion: appVersion, modHash: identity });
+                await fixture.click();
+                expect(events).toEqual(['prepare', 'identity']);
+                expect(fixture.errors).toEqual([]);
+                expect(fixture.routes).toHaveLength(matching ? 1 : 0);
+                expect(fixture.dialogs).toEqual(matching ? [] : [['GUI:ReplayModMismatch', 'GUI:Ok']]);
+                if (matching) expect(fixture.routes[0].params.resumeReplay.modHash).toBe(current);
+                else expect((await fixture.manager.loadList()).some(save => save.id === fixture.selected.id)).toBe(true);
+            }, { identity: current });
+        }
+    });
+
+
+    test('same-version saves missing B90 behavior revisions cannot enter the current prepared match', async () => {
+        for (const { current, incompatible } of b90BulkIdentityCases) for (const identity of [...incompatible, current]) {
             const matching = identity === current;
             await withIdentity(async events => {
                 const fixture = await mountSave(makeSave(appVersion, identity));

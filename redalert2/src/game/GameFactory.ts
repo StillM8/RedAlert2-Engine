@@ -110,16 +110,17 @@ export class GameFactory {
             gameOpts = { ...gameOpts, superWeapons: true };
         }
         mapFile.configurePhobosTriggerEdition?.(phobosEdition,campaignMode);
-        const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules);
+        const ordinaryCrushRankReset = npatchEdition === "none" && phobosEdition === "none";
+        const mergedRules: IniFile = mergeAresBountyRuleLayer(baseRules.clone(), modRules, ordinaryCrushRankReset);
         for (const additionalRule of additionalRules) {
-            mergeAresBountyRuleLayer(mergedRules, additionalRule);
+            mergeAresBountyRuleLayer(mergedRules, additionalRule, ordinaryCrushRankReset);
         }
         if(campaignMode&&phobosEdition==="0.4.0.2"){
             // Scenario initialization sets only the campaign option. Copy the
             // caller's launch settings, preserving reusable lobby/replay data.
             gameOpts={...gameOpts,mcvRepacks:resolvePhobosCampaignRedeploy(mapFile,mergedRules)};
         }
-        mergeAresBountyRuleLayer(mergedRules, mapFile);
+        mergeAresBountyRuleLayer(mergedRules, mapFile, ordinaryCrushRankReset);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
         const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition);
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);

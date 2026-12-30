@@ -667,7 +667,7 @@ export class MoveTrait {
                         if (!aggressive) {
                             continue;
                         }
-                        applyAresCrushDamage(crushable, gameObject, gameState);
+                        applyAresCrushDamage(crushable, gameObject, gameState, !teleporting && !isTeleport);
                         crushable.deathType = DeathType.Crush;
                         gameState.destroyObject(crushable, { player: gameObject.owner, obj: gameObject });
                     }

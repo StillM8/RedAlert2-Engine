@@ -553,10 +553,11 @@ export class Engine {
         }
         art.mergeWith(artCustom);
         const rules = rulesBase.clone();
+        const ordinaryCrushRankReset = this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none";
         if (rulesFileName !== baseRulesFileName) {
-            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections);
+            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections, ordinaryCrushRankReset);
         }
-        mergeAresBountyRuleLayer(rules, rulesCustom);
+        mergeAresBountyRuleLayer(rules, rulesCustom, ordinaryCrushRankReset);
         const ai = aiBase.clone();
         if (aiFileName !== baseAiFileName) {
             ai.mergeWith(aiProfile);
@@ -756,6 +757,10 @@ export class Engine {
         // Explicit ordinary-building crew substitution and captured ownership provenance;
         // v2 holds the existing raw LeaveRubble retained-shell path outside this slice.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-building-crew-v2"));
+        // Ordinary direct crush backlash and rank-layer reset.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-crush-backlash-rank-layer-v1"));
+        // Ordinary explicit prerequisite-list count caps stale authored alternatives.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-prerequisite-list-count-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
