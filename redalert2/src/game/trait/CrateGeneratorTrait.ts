@@ -463,9 +463,19 @@ export class CrateGeneratorTrait implements NotifyTick {
         return false;
     }
     private grantCloakPowerup(unit: any, tile: any, gameState: any, player: any): boolean {
+        // Ares Cloakable.Allowed=no forbids a cloak crate for the picker;
+        // returning false uses the existing Money fallback, not a new payout
+        // or RNG route. Nearby forbidden ground units cannot gain the source.
+        // Selected alternate extension profiles retain their prior mechanics.
+        const ordinaryProfile = gameState.rules.npatchEdition === "none" && gameState.rules.phobosEdition === "none";
+        const forbidden = (object: any) => ordinaryProfile && object.zone === ZoneType.Ground && !object.onBridge &&
+            (object.isVehicle?.() === true || object.isInfantry?.() === true) &&
+            !object.rules?.naval && !object.rules?.consideredAircraft &&
+            object.rules?.aresUnit?.cloak.allowed === false;
+        if (forbidden(unit)) return false;
         if (!unit.cloakableTrait) {
             for (const targetUnit of this.getUnitsInCrateRadius(gameState, tile, player)) {
-                if (!targetUnit.cloakableTrait) {
+                if (!targetUnit.cloakableTrait && !forbidden(targetUnit)) {
                     targetUnit.cloakableTrait = new CloakableTrait(targetUnit, gameState.rules.general.cloakDelay);
                     gameState.addObjectTrait(targetUnit, targetUnit.cloakableTrait);
                 }

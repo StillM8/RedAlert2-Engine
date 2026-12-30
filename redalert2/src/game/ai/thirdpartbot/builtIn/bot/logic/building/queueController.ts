@@ -369,13 +369,29 @@ export class QueueController {
         // Historical/unmarked games do not enter this branch. Leave existing
         // land choices and PRNG unchanged, and yield when a land ticket is
         // being requested this pass (pending actions have not paid yet).
-        if (game.hasOrdinaryNavalAiPolicy?.() && canBuildDiscretionary && !backgroundNonNavalRequest &&
-            !this.queueStates.some(state => state.queue !== QueueType.Ships && state.topItem &&
-                productionApi.getQueueData(state.queue).status === QueueStatus.Idle)) {
+        const ordinaryNavalPolicy=game.hasOrdinaryNavalAiPolicy?.();
+        const ordinaryMissionWantsIdleQueue=ordinaryNavalPolicy && this.queueStates.some(state => state.queue !== QueueType.Ships && state.topItem &&
+            productionApi.getQueueData(state.queue).status === QueueStatus.Idle);
+        if (ordinaryNavalPolicy && canBuildDiscretionary && !backgroundNonNavalRequest &&
+            !ordinaryMissionWantsIdleQueue) {
             const naval = this.queueStates.find(state => state.queue === QueueType.Ships);
             if (!naval?.topItem && productionApi.getQueueData(QueueType.Ships).status === QueueStatus.Idle) {
                 const option = naval?.options.find(unit => game.canQueueOrdinaryNavalAiShip(player.name, unit, reserve));
                 if (option) actionsApi.queueForProduction(QueueType.Ships, option.name, option.type, 1);
+            }
+        }
+        // V2 only: a genuinely idle Structures queue with no ordinary
+        // decision is the last-resort yard opportunity. Wait until the
+        // existing mission and background queues have made their choices;
+        // actions queued this pass have not yet charged their bank.
+        const structure=this.queueStates.find(state=>state.queue===QueueType.Structures);
+        if (game.hasOrdinaryCoastalYardAiPolicy?.() && canBuildDiscretionary && !backgroundNonNavalRequest && !ordinaryMissionWantsIdleQueue &&
+            structure && !structure.topItem && productionApi.getQueueData(QueueType.Structures).status===QueueStatus.Idle) {
+            const yard=structure.options.find(r=>game.isOrdinaryCoastalAiYard?.(r) &&
+                game.findOrdinaryCoastalAiYardSite(player.name,r,reserve));
+            if (yard) {
+                logger("Last-resort ordinary coastal yard: "+yard.name);
+                actionsApi.queueForProduction(QueueType.Structures,yard.name,yard.type,1);
             }
         }
     }
@@ -396,6 +412,49 @@ export class QueueController {
         const myCredits = playerData.credits;
 
         const queueData = productionApi.getQueueData(queueType);
+        if (queueType===QueueType.Structures && game.hasOrdinaryCoastalYardAiPolicy?.()) {
+            const current=queueData.items[0]?.rules;
+            if (current && game.isOrdinaryCoastalAiYard?.(current)) {
+                // This committed v2 ticket has its own repeatable waterside
+                // search, not BasicBuilding's disabled generic land plan.
+                // Keep paying an admitted ticket even if bank/power dips.
+                if ((queueData.status===QueueStatus.Active || queueData.status===QueueStatus.OnHold) &&
+                    game.shouldCancelIncomeDeadCoastalYard(playerData.name,current)) {
+                    if (!this.placementFailures.has(current.name)) {
+                        logger("Cancelling income-dead partial coastal yard "+current.name);
+                        this.placementFailures.set(current.name,PLACEMENT_FAILURE_CANCEL_THRESHOLD+1);
+                        actionsApi.unqueueFromProduction(queueType,current.name,current.type,1);
+                    }
+                    return;
+                }
+                if (queueData.status===QueueStatus.OnHold) actionsApi.resumeProduction(queueType);
+                if (queueData.status===QueueStatus.Ready) {
+                    const attempts=this.placementFailures.get(current.name)??0;
+                    if (attempts===PLACEMENT_FAILURE_CANCEL_THRESHOLD) {
+                        logger("Cancelling unplaceable paid coastal yard "+current.name);
+                        this.placementFailures.set(current.name,attempts+1);
+                        actionsApi.unqueueFromProduction(queueType,current.name,current.type,1);
+                        // Keep the saturated counter until the actual queue
+                        // clears. The ordinary cancel action refunds once.
+                    } else if (attempts<PLACEMENT_FAILURE_CANCEL_THRESHOLD) {
+                        const site=game.findOrdinaryCoastalAiYardSite(playerData.name,current,0,true);
+                        // Count every Ready attempt, including one whose
+                        // legal site becomes occupied before action process.
+                        this.placementFailures.set(current.name,attempts+1);
+                        if (site) actionsApi.placeBuilding(current.name,site.rx,site.ry);
+                    }
+                }
+                return;
+            }
+            // The legacy failure counter is untouched outside the new
+            // yard policy. On clearing the committed yard, allow a later
+            // fresh opportunity only if its actual legal-site quote passes.
+            if (queueData.status===QueueStatus.Idle) {
+                for (const option of this.queueStates.find(s=>s.queue===QueueType.Structures)?.options??[]) {
+                    if (game.isOrdinaryCoastalAiYard?.(option)) this.placementFailures.delete(option.name);
+                }
+            }
+        }
         if (queueData.status == QueueStatus.Idle) {
             // Start building the decided item.
             if (decision !== undefined && (!isBuildingQueue(queueType) ||

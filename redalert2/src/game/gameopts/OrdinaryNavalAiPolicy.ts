@@ -8,6 +8,15 @@ import { hasLanCanonicalHashMarker } from "./LanCanonicalHashPolicy";
  * must keep their original autonomous AI decisions. */
 export const ORDINARY_NAVAL_AI_POLICY = "coastal-v1" as const;
 export const ORDINARY_NAVAL_AI_IDENTITY_SUFFIX = "|ordinary-naval-ai-coastal-v1";
+export const ORDINARY_COASTAL_YARD_AI_POLICY = "coastal-v2" as const;
+export const ORDINARY_COASTAL_YARD_AI_IDENTITY_SUFFIX = "|ordinary-naval-ai-coastal-v2";
+
+export function isOrdinaryNavalAiPolicy(value: unknown): value is typeof ORDINARY_NAVAL_AI_POLICY | typeof ORDINARY_COASTAL_YARD_AI_POLICY {
+    return value === ORDINARY_NAVAL_AI_POLICY || value === ORDINARY_COASTAL_YARD_AI_POLICY;
+}
+export function hasOrdinaryCoastalYardAiPolicy(opts: unknown): boolean {
+    return hasOrdinaryNavalAiMarker(opts) && (opts as GameOpts).ordinaryNavalAi === ORDINARY_COASTAL_YARD_AI_POLICY;
+}
 // This is a simulation policy namespace, not a change to the stock engine's
 // global prepared graph fingerprint or the independent LAN hash protocol.
 // Older same-version clients compare the bare graph and must reject marked
@@ -16,7 +25,8 @@ export function composeOrdinaryNavalAiReplayIdentity(baseIdentity: string, opts:
     if (!hasOrdinaryNavalAiMarker(opts)) return baseIdentity;
     assertOrdinaryNavalAiPolicy(opts as GameOpts,true);
     if (typeof baseIdentity !== "string" || !baseIdentity.trim()) throw new Error("Prepared naval AI content identity unavailable");
-    return baseIdentity + ORDINARY_NAVAL_AI_IDENTITY_SUFFIX;
+    return baseIdentity + (hasOrdinaryCoastalYardAiPolicy(opts)
+        ? ORDINARY_COASTAL_YARD_AI_IDENTITY_SUFFIX : ORDINARY_NAVAL_AI_IDENTITY_SUFFIX);
 }
 // The shipped mpmodescd.ini [Battle] Standard lobby has ID 1. ID 0
 // appears only in older authored fixtures; Team Game 9 is also Battle.
@@ -53,20 +63,20 @@ export function resolveOrdinaryNavalAiOptions(opts: GameOpts, savedOpts: unknown
     const marked = hasOrdinaryNavalAiMarker(opts), savedMarked = hasOrdinaryNavalAiMarker(savedOpts);
     if (marked || savedMarked) {
         if ((fresh && savedMarked) || !admittedOfflineStock || !canUseOrdinaryNavalAi(opts) ||
-            (marked && opts.ordinaryNavalAi !== ORDINARY_NAVAL_AI_POLICY) ||
+            (marked && !isOrdinaryNavalAiPolicy(opts.ordinaryNavalAi)) ||
             (!fresh && (!marked || !savedMarked || (savedOpts as GameOpts).ordinaryNavalAi !== opts.ordinaryNavalAi))) {
             throw new Error("Invalid ordinary naval AI policy marker");
         }
     }
     if (fresh && admittedOfflineStock && canUseOrdinaryNavalAi(opts)) {
-        return { ...opts, ordinaryNavalAi: ORDINARY_NAVAL_AI_POLICY };
+        return { ...opts, ordinaryNavalAi: ORDINARY_COASTAL_YARD_AI_POLICY };
     }
     return opts;
 }
 
 export function assertOrdinaryNavalAiPolicy(opts: GameOpts, admittedStockStandardSolo: boolean): void {
     if (hasOrdinaryNavalAiMarker(opts) && (!admittedStockStandardSolo || !canUseOrdinaryNavalAi(opts) ||
-        opts.ordinaryNavalAi !== ORDINARY_NAVAL_AI_POLICY)) {
+        !isOrdinaryNavalAiPolicy(opts.ordinaryNavalAi))) {
         throw new Error("Invalid ordinary naval AI policy marker");
     }
 }

@@ -169,6 +169,10 @@ export class BuiltInBotAdapter extends Bot {
         this.failSafeDeployAttempts = 0;
 
         const queueData = this.productionApi.getQueueData(QueueType.Structures);
+        // The normal v2 queue controller exclusively owns the committed
+        // coastal ticket; the generic emergency land placement must not
+        // race or duplicate its real placement/cancel action.
+        if (queueData.items[0] && gameApi.isOrdinaryCoastalAiYard?.(queueData.items[0].rules)) return;
 
         if (queueData.status === QueueStatus.OnHold) {
             this.actionsApi.resumeProduction(QueueType.Structures);
@@ -236,6 +240,7 @@ export class BuiltInBotAdapter extends Bot {
 
         const available = this.productionApi
             .getAvailableObjects(QueueType.Structures)
+            .filter((o:any)=>!gameApi.isOrdinaryCoastalAiYard?.(o))
             .map((o: any) => o.name);
         if (available.length === 0) {
             return;

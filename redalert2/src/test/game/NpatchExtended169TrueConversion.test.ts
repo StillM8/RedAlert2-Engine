@@ -91,7 +91,7 @@ test("invalid or wrong-category registered target is denied without changing sou
 });
 test("unknown native animation/facing semantics and unsuitable destination conditions fail closed",()=>{
     for(const [source,target] of [
-        ["DeployingAnim=TESTANIM",""],["DeployingFacing=3",""],
+        ["DeployingAnim=TESTANIM",""],["DeployingFacing=8",""],
         ["","SpeedType=Float"],["Passengers=1",""],
     ]){
         const {g,before,after}=convert("extended-169",true,false,"ALTFORM",true,source,target);

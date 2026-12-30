@@ -7,9 +7,13 @@ import { MapApi } from "@/game/api/MapApi";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { BuildStatus } from "@/game/gameobject/Building";
 import { FactoryType, type TechnoRules } from "@/game/rules/TechnoRules";
-import { QueueType } from "@/game/player/production/ProductionQueue";
-import { hasOrdinaryNavalAiMarker, ORDINARY_NAVAL_AI_POLICY } from "@/game/gameopts/OrdinaryNavalAiPolicy";
+import { QueueStatus, QueueType } from "@/game/player/production/ProductionQueue";
+import { hasOrdinaryNavalAiMarker, hasOrdinaryCoastalYardAiPolicy, isOrdinaryNavalAiPolicy } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { resolveAresFactoryPlantCost } from "@/extensions/ares/AresFactoryPlant";
+import { findOrdinaryCoastalYardExteriorBerth, hasOrdinaryNavalCloningFacility, isOrdinaryStockCoastalYardRules, isOrdinarySurfaceNavalHull } from "@/game/gameobject/trait/FactoryTrait";
+import { getFoundationBounds } from "@/game/art/Foundation";
+import { TerrainType } from "@/engine/type/TerrainType";
+import { getEffectiveBaseNormal } from "@/game/ConstructionWorker";
 import { GameSpeed } from "@/game/GameSpeed";
 import { RulesApi } from "@/game/api/RulesApi";
 import { PlayerData } from "@/game/api/interface/PlayerData";
@@ -57,7 +61,7 @@ export class GameApi {
         return this.mapApi;
     }
     hasOrdinaryNavalAiPolicy(): boolean {
-        return hasOrdinaryNavalAiMarker(this.game.gameOpts) && this.game.gameOpts?.ordinaryNavalAi === ORDINARY_NAVAL_AI_POLICY;
+        return hasOrdinaryNavalAiMarker(this.game.gameOpts) && isOrdinaryNavalAiPolicy(this.game.gameOpts?.ordinaryNavalAi);
     }
     /** Quote a conservative discretionary ordinary surface ship only from
      * the actual ready winning stock-name factory. No queue, ownership,
@@ -84,6 +88,99 @@ export class GameApi {
                 sum + Math.max(0, item.creditsEach * item.quantity - item.creditsSpent), 0);
         const cost = resolveAresFactoryPlantCost(rules, player, this.game.rules.npatchEdition, this.game.rules.phobosEdition);
         return Number.isFinite(cost) && cost > 0 && player.credits >= reserve + committed + cost;
+    }
+    hasOrdinaryCoastalYardAiPolicy(): boolean {
+        return hasOrdinaryCoastalYardAiPolicy(this.game.gameOpts);
+    }
+    isOrdinaryCoastalAiYard(rules: TechnoRules): boolean {
+        return this.hasOrdinaryCoastalYardAiPolicy() && isOrdinaryStockCoastalYardRules(rules);
+    }
+    /** A discretionary yard is admitted only after ordinary structure and
+     * ground requests yield. A committed paid ticket deliberately skips the
+     * transient bank/power test, keeping its original queue/payment. */
+    findOrdinaryCoastalAiYardSite(playerName: string, rules: TechnoRules, reserve: number,
+        committedTicket=false): {rx:number;ry:number;berth:{rx:number;ry:number}} | undefined {
+        if (!this.isOrdinaryCoastalAiYard(rules)) return undefined;
+        const player=this.game.getPlayerByName(playerName),production=player?.production;
+        if (!player?.isAi || player.defeated || !production || this.game.rules.getBuilding(rules.name)!==rules ||
+            production.getQueueTypeForObject(rules)!==QueueType.Structures || !production.isAvailableForProduction(rules) ||
+            rules.buildLimit===0) return undefined;
+        const structures=production.getQueue(QueueType.Structures);
+        if (committedTicket ? (structures.status!==QueueStatus.Ready || structures.getFirst()?.rules!==rules)
+            : (structures.status!==QueueStatus.Idle || structures.currentSize!==0)) return undefined;
+        const buildings=[...player.buildings];
+        const live=(b:any)=>b.owner===player && !b.isDestroyed && !b.isDisposed;
+        const ready=(b:any)=>live(b) && b.isSpawned && b.buildStatus===BuildStatus.Ready && !b.warpedOutTrait?.isActive();
+        // Even a constructing or captured ordinary yard excludes a second
+        // discretionary one; do not rely on currently offered ship types.
+        if (player.getOwnedObjectsByType(ObjectType.Building,true).some((b:any)=>live(b) &&
+            (["GAYARD","NAYARD"].includes(b.name) || b.rules?.factory===FactoryType.NavalUnitType))) return undefined;
+        const conYard=buildings.filter(b=>ready(b)&&b.rules.constructionYard).sort((a,b)=>a.id-b.id)[0];
+        if (!conYard) return undefined;
+        if (!committedTicket) {
+            const power=player.powerTrait;
+            if (!power || !Number.isFinite(power.power) || !Number.isFinite(power.drain) || !Number.isFinite(player.credits) ||
+                hasOrdinaryNavalCloningFacility(buildings) || !buildings.some(b=>ready(b)&&b.rules.factory===FactoryType.UnitType&&!b.rules.naval) ||
+                !buildings.some(b=>ready(b)&&b.rules.refinery) || power.isLowPower() ||
+                !Number.isFinite(rules.power) || power.power < power.drain + Math.max(0,-rules.power) ||
+                player.getOwnedObjectsByType(ObjectType.Vehicle,true).filter((o:any)=>o.rules.naval).length>=2) return undefined;
+            const quote=(r:any)=>resolveAresFactoryPlantCost(r,player,this.game.rules.npatchEdition,this.game.rules.phobosEdition);
+            const cost=quote(rules);
+            const hullCosts=[...this.game.rules.vehicleRules.values()].filter((r:any)=>["DEST","HYD","AEGIS"].includes(r.name) &&
+                isOrdinarySurfaceNavalHull(r) && production.canOfferOrdinaryNavalAiShipAfterYard(r,rules)).map(quote)
+                .filter((n:number)=>Number.isFinite(n)&&n>0);
+            const unpaid=production.getAllQueues().flatMap((q:any)=>q.getAll()).reduce((sum:number,item:any)=>
+                sum+Math.max(0,item.creditsEach*item.quantity-item.creditsSpent),0);
+            if (!Number.isFinite(reserve) || reserve<0 || !Number.isFinite(unpaid) || !Number.isFinite(cost) || cost<=0 || !hullCosts.length ||
+                player.credits < reserve+unpaid+cost+Math.min(...hullCosts)) return undefined;
+        }
+        const art=this.game.art.getObject(rules.name,ObjectType.Building),f=art.foundation,margin=rules.adjacent;
+        // Limit this new scan to ordinary compact foundations and adjacency;
+        // arbitrary map-local oversized rules keep their prior behavior.
+        if (f.custom || !Number.isSafeInteger(f.width) || !Number.isSafeInteger(f.height) ||
+            f.width<1 || f.height<1 || f.width>8 || f.height>8 || !Number.isSafeInteger(margin) ||
+            margin<0 || margin>16) return undefined;
+        const candidates=new Map<string,any>(),map=this.game.map;
+        for (const b of buildings) {
+            if (!ready(b) || !getEffectiveBaseNormal(b)) continue;
+            const bounds=getFoundationBounds(b.getFoundation(),true);
+            if (bounds.width>128 || bounds.height>128) continue;
+            // Cover anchors whose full footprint could overlap the real
+            // adjacency rectangle; the ConstructionWorker remains the
+            // only authority on the actual legal normalized placement.
+            const rect={x:b.tile.rx+bounds.x-margin-f.width+1,y:b.tile.ry+bounds.y-margin-f.height+1,
+                width:bounds.width+2*margin+f.width-1,height:bounds.height+2*margin+f.height-1};
+            for (const tile of this.mapApi.getTilesInRect(rect)) {
+                if (tile.terrainType===TerrainType.Water) candidates.set(tile.rx+","+tile.ry,tile);
+            }
+        }
+        const dist=(t:any)=>(t.rx-conYard.tile.rx)**2+(t.ry-conYard.tile.ry)**2;
+        const worker=this.game.getConstructionWorker(player);
+        for(const tile of [...candidates.values()].sort((a,b)=>dist(a)-dist(b)||a.rx-b.rx||a.ry-b.ry)){
+            if (!worker.canPlaceAt(rules.name,tile,{normalizedTile:true,paidPlacement:false})) continue;
+            const berth=findOrdinaryCoastalYardExteriorBerth(tile,art,map);
+            if (berth) return {rx:tile.rx,ry:tile.ry,berth:{rx:berth.rx,ry:berth.ry}};
+        }
+        return undefined;
+    }
+    /** A discretionary partial yard must not permanently occupy the only
+     * Structures queue after actual income collapse. Do NOT cancel merely
+     * for low power, a temporarily empty bank or a missing prerequisite
+     * (ordinary ProductionTrait owns prerequisite refunds). Keep any live
+     * refinery, harvester or prospective passive-income actor as a source
+     * of recovery, including temporarily limbo/disabled objects. */
+    shouldCancelIncomeDeadCoastalYard(playerName:string,rules:TechnoRules):boolean {
+        if (!this.isOrdinaryCoastalAiYard(rules)) return false;
+        const player=this.game.getPlayerByName(playerName),production=player?.production;
+        if (!player?.isAi || player.defeated || !production || !production.isAvailableForProduction(rules)) return false;
+        const queue=production.getQueue(QueueType.Structures),item=queue.getFirst();
+        if (![QueueStatus.Active,QueueStatus.OnHold].includes(queue.status) || queue.currentSize!==1 ||
+            !item || item.rules!==rules || item.quantity!==1 || !Number.isFinite(item.creditsEach) ||
+            !Number.isFinite(item.creditsSpent) || item.creditsSpent<0 || item.creditsSpent>=item.creditsEach ||
+            !Number.isFinite(player.credits) || player.credits>=item.creditsEach-item.creditsSpent) return false;
+        return !player.getOwnedObjects(true).some((o:any)=>o.owner===player && !o.isDestroyed && !o.isDisposed &&
+            (o.rules.refinery || o.rules.harvester || (o.oilDerrickTrait &&
+                ((o.rules.produceCashAmount>0 && o.rules.produceCashDelay>0) || o.aresUpgradeTrait?.getInstalledNames()?.length))));
     }
     isPlayerDefeated(playerName: string): boolean {
         return this.game.getPlayerByName(playerName).defeated;

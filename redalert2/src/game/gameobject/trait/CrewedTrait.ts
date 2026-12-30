@@ -69,7 +69,7 @@ export class CrewedTrait implements NotifyCrash {
         if (!(target.isVehicle() && target.moveTrait.isMoving()) && !target.crashableTrait) {
             // The building key chooses ordinary crew at destruction, not at sale.
             const sideCrew = target.isBuilding?.() ? getAresSideSurvivorOverride(target) : undefined;
-            this.spawnLegacySurvivors(target, context, sideCrew);
+            this.spawnLegacySurvivors(target, context, sideCrew, true);
         }
     }
 
@@ -206,7 +206,7 @@ export class CrewedTrait implements NotifyCrash {
         return undefined;
     }
 
-    private spawnLegacySurvivors(target: any, context: any, sideCrew?: string): void {
+    private spawnLegacySurvivors(target: any, context: any, sideCrew?: string, destruction=false): void {
         const crewRules = context.rules.general.crew;
         const side = target.owner.country.side;
         const sideDefinition = target.owner.country.sideDefinition;
@@ -230,7 +230,9 @@ export class CrewedTrait implements NotifyCrash {
         if (sideCrew && context.rules.hasObject(sideCrew, ObjectType.Infantry)) {
             crewType = sideCrew;
         }
-        let survivorCount = context.sellTrait.computeRefundValue(target) / survivorDivisor;
+        const ordinaryCrew=destruction?target.aresOrdinaryBuildingCrewTrait:undefined;
+        const effectiveDivisor=ordinaryCrew?.divisor(target,survivorDivisor)??survivorDivisor;
+        let survivorCount = context.sellTrait.computeRefundValue(target) / effectiveDivisor;
         survivorCount = survivorCount > 0 && survivorCount < 1 ? 1 : Math.floor(survivorCount);
         survivorCount = target.isVehicle() ? Math.min(1, survivorCount) : Math.min(5, survivorCount);
         if (target.isVehicle?.() || target.isAircraft?.()) {
@@ -238,7 +240,7 @@ export class CrewedTrait implements NotifyCrash {
         }
         const crewTypes: string[] = [];
         for (let i = 0; i < survivorCount; i++) {
-            crewTypes.push(crewType);
+            crewTypes.push(ordinaryCrew?.resolveCrew(target,context,crewType)??crewType);
         }
         if (crewTypes.length > 0) {
             if (target.rules.constructionYard) {

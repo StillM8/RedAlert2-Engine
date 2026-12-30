@@ -18,6 +18,7 @@ type SidebarMenuProps = UiComponentProps & {
     menuHeight: number;
 };
 export class SidebarMenu extends UiComponent<SidebarMenuProps> {
+    private readonly heldButtonReleases = new Set<(event: MouseEvent) => void>();
     createUiObject(): UiObject {
         return new UiObject(new THREE.Object3D(), new HtmlContainer());
     }
@@ -32,6 +33,12 @@ export class SidebarMenu extends UiComponent<SidebarMenuProps> {
         }
         const box = { x: pos.x, y: pos.y, width: img.width, height: img.height };
         const spriteRef = createRef<any>();
+        const upHandler = (event: MouseEvent) => {
+            if (event.button !== 0) return;
+            document.removeEventListener("mouseup", upHandler);
+            this.heldButtonReleases.delete(upHandler);
+            spriteRef.current?.setFrame(0);
+        };
         return jsx("fragment", null, jsx("sprite", {
             image: img,
             palette: this.props.buttonPal,
@@ -44,11 +51,9 @@ export class SidebarMenu extends UiComponent<SidebarMenuProps> {
                 buttonConfig: { label: btn.label, disabled: !!btn.disabled },
                 box: { x: box.x, y: box.y, width: box.width, height: box.height },
                 onMouseDown: (e: any) => {
+                    if (e.button !== 0 || this.heldButtonReleases.has(upHandler) || !spriteRef.current) return;
                     spriteRef.current.setFrame(1);
-                    const upHandler = () => {
-                        spriteRef.current.setFrame(0);
-                        document.removeEventListener("mouseup", upHandler);
-                    };
+                    this.heldButtonReleases.add(upHandler);
                     document.addEventListener("mouseup", upHandler);
                 },
                 onClick: (e: any) => {
@@ -56,6 +61,12 @@ export class SidebarMenu extends UiComponent<SidebarMenuProps> {
                 },
             },
         }));
+    }
+    onDispose(): void {
+        // Menu navigation can destroy this component before a held pointer
+        // releases; do not retain callbacks to the destroyed art.
+        this.heldButtonReleases.forEach(handler => document.removeEventListener("mouseup", handler));
+        this.heldButtonReleases.clear();
     }
 }
 export default SidebarMenu;

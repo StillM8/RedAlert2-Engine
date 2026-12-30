@@ -4,15 +4,19 @@ import {GameModes} from "@/game/ini/GameModes";
 import {GameModeType} from "@/game/ini/GameModeType";
 import { expect, test } from "bun:test";
 import { assertOrdinaryNavalAiPolicy, canUseOrdinaryNavalAi, hasOrdinaryNavalAiMarker,
-    ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode, composeOrdinaryNavalAiReplayIdentity, ORDINARY_NAVAL_AI_IDENTITY_SUFFIX, ORDINARY_NAVAL_AI_POLICY as marker, resolveOrdinaryNavalAiOptions } from "@/game/gameopts/OrdinaryNavalAiPolicy";
+    ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode, composeOrdinaryNavalAiReplayIdentity, ORDINARY_NAVAL_AI_IDENTITY_SUFFIX, ORDINARY_NAVAL_AI_POLICY as marker, ORDINARY_COASTAL_YARD_AI_POLICY as v2, ORDINARY_COASTAL_YARD_AI_IDENTITY_SUFFIX, resolveOrdinaryNavalAiOptions } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 const standard:any={gameMode:1,humanPlayers:[{name:"Player"}],aiPlayers:[{difficulty:4}],mapDigest:"authored",offlineSkirmishContentIdentity:"prepared-v1"};
 
 test("only newly admitted unmodded stock Standard solo bot games receive independently versioned ordinary navy policy",()=>{
     expect(canUseOrdinaryNavalAi(standard)).toBe(true);
     const fresh=resolveOrdinaryNavalAiOptions(standard,undefined,true,true);
-    expect(fresh.ordinaryNavalAi).toBe(marker);expect(hasOrdinaryNavalAiMarker(standard)).toBe(false);
+    expect(fresh.ordinaryNavalAi).toBe(v2);expect(hasOrdinaryNavalAiMarker(standard)).toBe(false);
     expect(resolveOrdinaryNavalAiOptions(standard,standard,false,true)).toBe(standard);
     expect(resolveOrdinaryNavalAiOptions(fresh,{...fresh},false,true)).toBe(fresh);
+    const old={...standard,ordinaryNavalAi:marker};
+    expect(resolveOrdinaryNavalAiOptions(old,{...old},false,true)).toBe(old);
+    expect(()=>resolveOrdinaryNavalAiOptions(old,{...fresh},false,true)).toThrow("Invalid ordinary naval AI policy marker");
+    expect(()=>resolveOrdinaryNavalAiOptions(fresh,{...old},false,true)).toThrow("Invalid ordinary naval AI policy marker");
     expect(resolveOrdinaryNavalAiOptions(standard,undefined,true,false)).toBe(standard);
     for(const profile of ["ra2","yr"]){
         expect(ordinaryNavalAiSupportedProfile(profile,undefined,"none","none")).toBe(true);
@@ -65,6 +69,12 @@ test("only marked records derive a new identity; the old bare-graph comparator r
     const current=composeOrdinaryNavalAiReplayIdentity(base,marked);
     expect(current).toBe(base+ORDINARY_NAVAL_AI_IDENTITY_SUFFIX);
     expect(current).not.toBe(base);
+    const newIdentity=composeOrdinaryNavalAiReplayIdentity(base,{...standard,ordinaryNavalAi:v2});
+    expect(newIdentity).toBe(base+ORDINARY_COASTAL_YARD_AI_IDENTITY_SUFFIX);
+    expect(newIdentity).not.toBe(current);
+    expect(newIdentity).not.toBe(base);
+    expect(()=>assertOrdinaryNavalAiPolicy({...standard,ordinaryNavalAi:v2,lanCanonicalOrderHash:"ordered-v1"},true))
+        .toThrow("Invalid ordinary naval AI policy marker");
     expect(composeOrdinaryNavalAiReplayIdentity(base,standard)).toBe(base);
     expect(composeOrdinaryNavalAiReplayIdentity(base,{isCampaign:true})).toBe(base);
     const lan=base+"|lan-order-selection-ordered-v1";

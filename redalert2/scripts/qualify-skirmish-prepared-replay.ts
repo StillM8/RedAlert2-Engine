@@ -8,7 +8,7 @@ const js=await built.outputs.find(x=>x.path.endsWith(".js"))!.text(),origin="htt
 // with only this same authored fixture copied into its checkout. No old-client
 // download or owner content is needed. Both pages use the same OPFS origin.
 const oldJs=process.env.RA2_OLD_CLIENT_BUNDLE ? await Bun.file(process.env.RA2_OLD_CLIENT_BUNDLE).text() : undefined;
-const suffix="|ordinary-naval-ai-coastal-v1";
+const suffix="|ordinary-naval-ai-coastal-v2";
 const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined});
 try{
     const ctx=await browser.newContext({serviceWorkers:"block"}),external:string[]=[],pageErrors:string[]=[];
@@ -28,7 +28,7 @@ try{
     // Standard Battle gets the new policy, not FFA or Team Battle.
     for(const mode of [1,2,9]){
         const p=await page();const observed=await p.evaluate(id=>(window as any).probeFreshNavalPolicy(id),mode);await p.close();
-        assert.equal(observed.mode,mode);assert.equal(observed.policy,mode===1?"coastal-v1":null);
+        assert.equal(observed.mode,mode);assert.equal(observed.policy,mode===1?"coastal-v2":null);
         assert.equal(observed.replayPolicy,observed.policy);assert.equal(observed.recorded,observed.raw+(mode===1?suffix:""));
         assert.deepEqual(observed.errors,[]);
         console.log("Fresh actual mode policy",JSON.stringify(observed));
@@ -38,7 +38,7 @@ try{
     console.log("Recorded",JSON.stringify({shell:s.shell,actual:s.actual,recorded:s.recorded,marker:s.marker,
         savedState:s.savedState,savedTick:s.savedTick,background:s.background,terminalId:s.terminalId,outcome:s.outcome,archive:s.archive,errors:s.errors}));
     assert.notEqual(s.shell,s.actual);assert.equal(s.recorded,s.actual+suffix);assert.equal(s.marker,"prepared-v1");assert.equal(s.background.modHash,s.recorded);
-    assert.equal(s.navalPolicy,"coastal-v1");assert.equal(s.terminalPolicy,"coastal-v1");
+    assert.equal(s.navalPolicy,"coastal-v2");assert.equal(s.terminalPolicy,"coastal-v2");
     assert.equal(s.savedState.mechanic[0][1],67);assert(s.outcome.ended);assert(s.archive);assert.deepEqual(s.errors,[]);
     const open=async(c:any,old=false,marker?:any)=>{
         const p=await page(old);try{
@@ -53,7 +53,7 @@ try{
         for(const [kind,id] of [["load",s.saveId],["viewer",s.terminalId],["direct-viewer",s.terminalId],["background",s.background.replayId]]){
             const r=await open({kind,id},true,kind==="background"?s.background:undefined);
             assert.equal(r.restored,null);assert.deepEqual(r.admissions,[]);assert.equal(r.current,s.actual);
-            if(kind!=="background")assert(r.errors.flat().includes("GUI:ReplayModMismatch"));else assert(!r.routed);
+            if(kind!=="background")assert(r.errors.flat().some((e:string)=>e==="GUI:ReplayModMismatch" || e.includes("Invalid ordinary naval AI policy marker")));else assert(!r.routed);
             console.log("Old same-version marked rejection",JSON.stringify({kind,routed:r.routed,raw:r.current,errors:r.errors}));
         }
         const oldLegacy=await open({kind:"load",id:s.preparedLegacyId},true);
@@ -67,13 +67,13 @@ try{
         const r=await open({kind,id},false,kind==="background"?s.background:undefined);
         console.log("Cold",kind,JSON.stringify({routed:r.routed,restored:r.restored,ended:r.rows.at(-1),errors:r.errors,admissions:r.admissions}));
         assert(r.routed);assert.deepEqual(r.restored,s.savedState);assert.deepEqual(r.rows,s.rows);assert(r.finished);assert.deepEqual(r.errors,[]);
-        assert.deepEqual(r.admissions,[s.actual]);assert.equal(r.navalPolicy,"coastal-v1");
+        assert.deepEqual(r.admissions,[s.actual]);assert.equal(r.navalPolicy,"coastal-v2");
     }
     const viewed=await open({kind:"viewer",id:s.terminalId});
     console.log("Viewed",JSON.stringify({routed:viewed.routed,finished:viewed.finished,final:viewed.rows.at(-1),errors:viewed.errors,admissions:viewed.admissions}));
     assert(viewed.routed);assert(viewed.finished);assert.deepEqual(viewed.rows.at(-1),s.outcome);
     assert.deepEqual(viewed.rows.slice(s.savedTick),s.rows);assert.deepEqual(viewed.errors,[]);
-    assert.deepEqual(viewed.admissions,[s.actual]);assert.equal(viewed.navalPolicy,"coastal-v1");
+    assert.deepEqual(viewed.admissions,[s.actual]);assert.equal(viewed.navalPolicy,"coastal-v2");
     const prePolicy=await open({kind:"load",id:s.preparedLegacyId});
     assert(prePolicy.routed);assert.equal(prePolicy.navalPolicy,null);assert.deepEqual(prePolicy.restored,s.savedState);
     assert.deepEqual(prePolicy.rows,s.rows);assert.deepEqual(prePolicy.errors,[]);assert.deepEqual(prePolicy.admissions,[s.actual]);
@@ -88,6 +88,8 @@ try{
         {kind:"load",id:s.markedBareId},{kind:"direct-load",id:s.markedBareId},{kind:"viewer",id:s.markedBareId},{kind:"direct-viewer",id:s.markedBareId},
         {kind:"load",id:s.unmarkedSuffixId},{kind:"direct-load",id:s.unmarkedSuffixId},{kind:"viewer",id:s.unmarkedSuffixId},{kind:"direct-viewer",id:s.unmarkedSuffixId},
         {kind:"load",id:s.mixedId},{kind:"direct-load",id:s.mixedId},{kind:"viewer",id:s.mixedId},{kind:"direct-viewer",id:s.mixedId},
+        {kind:"load",id:s.v2WithV1IdentityId},{kind:"direct-load",id:s.v2WithV1IdentityId},{kind:"viewer",id:s.v2WithV1IdentityId},{kind:"direct-viewer",id:s.v2WithV1IdentityId},
+        {kind:"load",id:s.v1WithV2IdentityId},{kind:"direct-load",id:s.v1WithV2IdentityId},{kind:"viewer",id:s.v1WithV2IdentityId},{kind:"direct-viewer",id:s.v1WithV2IdentityId},
     ]){
         const r=await open(c);
         console.log("Rejected",JSON.stringify({c,routed:r.routed,restored:r.restored,errors:r.errors,admissions:r.admissions}));

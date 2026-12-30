@@ -27,9 +27,80 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { WaitMinutesTask } from "@/game/gameobject/task/system/WaitMinutesTask";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { TaskGroup } from "@/game/gameobject/task/system/TaskGroup";
-import { getFoundationBounds, getFoundationRallyCell, getNearestFoundationCell } from "@/game/art/Foundation";
+import { getFoundationBounds, getFoundationCells, getFoundationRallyCell, getNearestFoundationCell } from "@/game/art/Foundation";
 import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
 import { produceAresClones } from "@/extensions/ares/AresCloning";
+import { RallyTrait } from "./RallyTrait";
+import { isBuildingUpgrade } from "./AresBuildingUpgradeTrait";
+
+/** Names and exact ordinary factory/hull shapes are deliberately separate
+ * from the actual production/ownership checks. No special spawn routes. */
+export function isOrdinaryStockCoastalYardRules(rules: any): boolean {
+    return !!rules && ["GAYARD", "NAYARD"].includes(rules.name) &&
+        rules.type === ObjectType.Building && rules.factory === FactoryType.NavalUnitType && rules.naval && rules.waterBound &&
+        !rules.underwater && !rules.constructionYard && !rules.refinery && !rules.wall && !rules.gate && !rules.laserFence &&
+        !rules.deployTime && !rules.superWeapon && !rules.aresBuilding?.factoryExplicitOnly &&
+        !rules.cloning && !rules.aresBuilding?.cloningFacility && !rules.aresBuilding?.isPassable && !isBuildingUpgrade(rules);
+}
+
+/** Preserve the live ordinary resolver's existing exact owner-wide
+ * cloning exclusion; prospective V2 cannot quote a route it would reject. */
+export function hasOrdinaryNavalCloningFacility(buildings: Iterable<any> | undefined): boolean {
+    return [...(buildings ?? [])].some((building:any)=>building.rules?.aresBuilding?.cloningFacility || building.rules?.cloning);
+}
+
+export function isOrdinarySurfaceNavalHull(rules: any): boolean {
+    return rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
+        rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
+        !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
+        !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
+        !rules.deployer && !rules.deployFire && !rules.deploysInto && !rules.undeploysInto && !rules.ini?.getBool("IsSimpleDeployer", false) &&
+        !rules.teleporter && !rules.slaved && !rules.harvester && !rules.poweredUnit && !rules.aresAntaresType?.convert &&
+        !rules.aresCustomMissile && !rules.aresChronoPrison && !rules.aresAttachEffect && !rules.ares?.poweredBy?.providers?.length &&
+        !rules.clonedAt?.length && !rules.clonedAs && !rules.builtAt?.length && !rules.factoryOwners?.length && !rules.factoryOwnersForbidden?.length &&
+        !rules.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none");
+}
+
+function navalDefaultRallyPoint(tile: any, centerTile: any, foundation: any, map: any): any {
+    const finder = new CardinalTileFinder(map.tiles, map.mapBounds, centerTile, 5, 5, (candidate: any) => candidate.terrainType === TerrainType.Water &&
+        !map.getObjectsOnTile(candidate).find((obj: any) => obj.isBuilding() || (obj.isOverlay() && obj.isBridge())));
+    finder.diagonal = false;
+    const bounds = getFoundationBounds(foundation, true);
+    return finder.getNextTile() ?? map.tiles.getByMapCoords(tile.rx + bounds.x + bounds.width, tile.ry + bounds.y + bounds.height);
+}
+function navalInternalRallyPoint(centerTile: any, foundation: any, rallyPoint: any, map: any): any {
+    const direction = new Vector2(rallyPoint.rx, rallyPoint.ry).sub(new Vector2(centerTile.rx, centerTile.ry));
+    return map.tiles.getByMapCoords(centerTile.rx + Math.sign(direction.x) * (Math.floor(foundation.width / 2) + 1),
+        centerTile.ry + Math.sign(direction.y) * (Math.floor(foundation.height / 2) + 1));
+}
+
+/** Conservative preconstruction query, using the same default/internal
+ * geometry and actual ordinary Float spawn search as a real ready yard.
+ * No object ID, owner, movement reservation or world object is allocated.
+ * Require the *first* presently legal resolver result outside the future
+ * footprint. Installing a blocking footprint cannot invalidate that
+ * exterior result; if the empty footprint itself would win, decline rather
+ * than simulate a hypothetical object or guess a fallback. */
+export function findOrdinaryCoastalYardExteriorBerth(anchor: any, art: any, map: any): any {
+    const foundation = art?.foundation;
+    if (!foundation || foundation.custom || !Number.isSafeInteger(foundation.width) || !Number.isSafeInteger(foundation.height) ||
+        foundation.width < 1 || foundation.height < 1 || foundation.width > 8 || foundation.height > 8) return undefined;
+    const center = art.foundationCenter; // same center as Game.doSpawnObject
+    if (!center || !Number.isSafeInteger(center.x) || !Number.isSafeInteger(center.y)) return undefined;
+    const centerTile = map.tiles.getByMapCoords(anchor.rx + center.x, anchor.ry + center.y);
+    if (!centerTile || !map.mapBounds.isWithinBounds(centerTile)) return undefined;
+    const footprint = new Set(getFoundationCells(foundation).map(cell => (anchor.rx + cell.x) + "," + (anchor.ry + cell.y)));
+    const exterior = (tile:any) => !!tile && map.mapBounds.isWithinBounds(tile) && !footprint.has(tile.rx + "," + tile.ry) &&
+        tile.terrainType === TerrainType.Water && !map.tileOccupation.getBridgeOnTile(tile);
+    const rally = navalDefaultRallyPoint(anchor, centerTile, foundation, map);
+    // For a naval yard the real RallyTrait accepts this exterior initial
+    // candidate immediately; no alternate radius-20 rally/fallback guessed.
+    if (!exterior(rally) || map.getObjectsOnTile(rally).some((o:any)=>o.isBuilding() || (o.isOverlay() && o.isBridge()))) return undefined;
+    const internal = navalInternalRallyPoint(centerTile, foundation, rally, map);
+    if (!internal) return undefined;
+    const berth = new RallyTrait().findOrdinaryNavalSpawnTile(internal, map, anchor.z);
+    return exterior(berth) ? berth : undefined;
+}
 export enum FactoryStatus {
     Idle = 0,
     Delivering = 1
@@ -337,17 +408,9 @@ export class FactoryTrait {
             building.rules?.factory === FactoryType.NavalUnitType &&
             building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
             !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
-            rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
-            rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
-            !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
-            !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
-            !rules.deployer && !rules.deployFire && !rules.deploysInto && !rules.undeploysInto && !rules.ini?.getBool("IsSimpleDeployer", false) &&
-            !rules.teleporter && !rules.slaved && !rules.harvester && !rules.poweredUnit && !rules.aresAntaresType?.convert &&
-            !rules.aresCustomMissile && !rules.aresChronoPrison && !rules.aresAttachEffect && !rules.ares?.poweredBy?.providers?.length &&
-            !rules.clonedAt?.length && !rules.clonedAs && !rules.builtAt?.length && !rules.factoryOwners?.length && !rules.factoryOwnersForbidden?.length &&
-            !rules.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none") &&
+            isOrdinarySurfaceNavalHull(rules) &&
             !production.hasReverseEngineeredPlan?.(rules) && !production.hasSecretLabPlan?.(rules) &&
-            ![...(building.owner.buildings ?? [])].some((other: any) => other.rules?.aresBuilding?.cloningFacility || other.rules?.cloning);
+            !hasOrdinaryNavalCloningFacility(building.owner.buildings);
     }
     /** Read-only admission for a discretionary bot ship order. The normal
      * paid delivery resolver remains authoritative when production completes. */
@@ -627,14 +690,9 @@ export class FactoryTrait {
         };
     }
     computeNavalDefaultRallyPoint(building: any, map: any): any {
-        const finder = new CardinalTileFinder(map.tiles, map.mapBounds, building.centerTile, 5, 5, (tile: any) => tile.terrainType === TerrainType.Water &&
-            !map.getObjectsOnTile(tile).find((obj: any) => obj.isBuilding() || (obj.isOverlay() && obj.isBridge())));
-        finder.diagonal = false;
-        const bounds = getFoundationBounds(building.getFoundation(), true);
-        return finder.getNextTile() ?? map.tiles.getByMapCoords(building.tile.rx + bounds.x + bounds.width, building.tile.ry + bounds.y + bounds.height);
+        return navalDefaultRallyPoint(building.tile, building.centerTile, building.getFoundation(), map);
     }
     computeNavalInternalRallyPoint(building: any, rallyPoint: any, map: any): any {
-        const direction = new Vector2(rallyPoint.rx, rallyPoint.ry).sub(new Vector2(building.centerTile.rx, building.centerTile.ry));
-        return map.tiles.getByMapCoords(building.centerTile.rx + Math.sign(direction.x) * (Math.floor(building.getFoundation().width / 2) + 1), building.centerTile.ry + Math.sign(direction.y) * (Math.floor(building.getFoundation().height / 2) + 1));
+        return navalInternalRallyPoint(building.centerTile, building.getFoundation(), rallyPoint, map);
     }
 }

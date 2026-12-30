@@ -65,6 +65,7 @@ import {
 } from "@/extensions/ares/AresBuildingExtensions";
 import {
     hasAresTechnoUnitFields,
+    parseAresCloakStop,
     parseAresTechnoUnitRules,
     type AresTechnoUnitRules,
 } from "@/extensions/ares/AresTechnoUnitRules";
@@ -355,6 +356,8 @@ export class TechnoRules extends ObjectRules {
      * types keep the vanilla path.
      */
     declare aresUnit?: AresTechnoUnitRules;
+    /** Restored Ares CloakStop; deliberately independent of aresUnit. */
+    declare aresCloakStop?: boolean;
     /**
      * Antares per-TechnoType editing keys: cursor overrides, build-time
      * overrides, type conversion, harvester tuning, deploy direction, decoys
@@ -1028,6 +1031,7 @@ export class TechnoRules extends ObjectRules {
         this.aresUnit = hasAresTechnoUnitFields(this.ini)
             ? parseAresTechnoUnitRules(this.ini)
             : undefined;
+        this.aresCloakStop = parseAresCloakStop(this.ini);
         // Antares `BuiltAt` lists the factories that may build this type.
         const builtAtEntry = findAresEntryKey("BuiltAt");
         this.builtAt = builtAtEntry === undefined ? [] : this.ini.getArray(builtAtEntry);

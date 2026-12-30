@@ -1,3 +1,4 @@
+import {preflightOrdinaryBuildingCrew} from "./AresOrdinaryBuildingCrewPreflight";
 import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildup} from "./OrdinaryPaidBuildingBuildupPreflight";
 import {validatePlayerNeutralGarrisonWorld,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
@@ -1149,6 +1150,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return undefined;
     });
+    preflightOrdinaryBuildingCrew(parsed,game,resolveObject,strict);
     preflightStockTeamCellScripts(parsed, game, resolveObject, strict);
     if (strict && parsed.players.length !== playerList.length) {
         throw new Error(

@@ -50,7 +50,14 @@ export class MinimapModel {
                         !obj.rules.invisibleInGame &&
                         (!obj.radarInvisible ||
                             (obj.rules.canBeOccupied && obj.owner.isCombatant())));
-                if (shouldConsider) {
+                // Apply the already-existing hostile cloak concealment
+                // before ranking. A hidden mover must not suppress a
+                // visible object beneath it or influence shroud flags.
+                const hiddenCloakedTechno = shouldConsider && obj.isTechno() && !obj.rules.wall &&
+                    !(obj.isBuilding() && obj.isDestroyed && obj.rules.leaveRubble) &&
+                    obj.cloakableTrait?.isCloaked() && this.localPlayer &&
+                    !this.alliances.haveSharedIntel(this.localPlayer, obj.owner);
+                if (shouldConsider && !hiddenCloakedTechno) {
                     const objPriority = 4 * Number(obj.isTechno()) +
                         2 * Number(obj.isAircraft()) +
                         Number(obj.name !== this.paradropRules.paradropPlane);
@@ -71,23 +78,16 @@ export class MinimapModel {
                     color = RUBBLE_COLOR;
                 }
                 else if (topObject.isTechno()) {
-                    if (topObject.cloakableTrait?.isCloaked() &&
-                        this.localPlayer &&
-                        !this.alliances.haveSharedIntel(this.localPlayer, topObject.owner)) {
-                        color = undefined;
-                    }
-                    else {
-                        const disguise = (topObject.isInfantry() || topObject.isVehicle()) &&
-                            topObject.disguiseTrait?.getDisguise();
-                        color = this.localPlayer &&
-                            disguise &&
-                            !this.alliances.haveSharedIntel(this.localPlayer, topObject.owner) &&
-                            !this.localPlayer.sharedDetectDisguiseTrait?.has(topObject)
-                            ? disguise.owner
-                                ? new THREE.Color(disguise.owner.color.asHex())
-                                : DEFAULT_COLOR
-                            : new THREE.Color(topObject.owner.color.asHex());
-                    }
+                    const disguise = (topObject.isInfantry() || topObject.isVehicle()) &&
+                        topObject.disguiseTrait?.getDisguise();
+                    color = this.localPlayer &&
+                        disguise &&
+                        !this.alliances.haveSharedIntel(this.localPlayer, topObject.owner) &&
+                        !this.localPlayer.sharedDetectDisguiseTrait?.has(topObject)
+                        ? disguise.owner
+                            ? new THREE.Color(disguise.owner.color.asHex())
+                            : DEFAULT_COLOR
+                        : new THREE.Color(topObject.owner.color.asHex());
                 }
                 else if (topObject.isTerrain()) {
                     color = DEFAULT_COLOR;
