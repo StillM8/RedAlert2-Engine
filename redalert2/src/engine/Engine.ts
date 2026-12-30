@@ -774,7 +774,7 @@ export class Engine {
         if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none")
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-secondary-fallback-v1"));
         if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none") {
-            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-direct-target-masks-v1"));
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-direct-target-masks-v2"));
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-airstrike-admission-v1"));
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-rearm-delay-v1"));
         }
