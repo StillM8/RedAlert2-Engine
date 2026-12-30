@@ -29,10 +29,18 @@ export function ordinaryPhobosTargetPermitted(masks:OrdinaryPhobosTargetMasks|un
  if(!masks||(masks.target===undefined&&masks.houses===undefined)||
     game?.rules?.phobosEdition!=="0.4.0.2"||game.rules.npatchEdition!=="none"||
     (weaponType!==WeaponType.Primary&&weaponType!==WeaponType.Secondary)||
-    !source?.isVehicle?.()||source.zone!==ZoneType.Ground||source.owner?.isAi!==false||
-    source.rules?.locomotor!==LocomotorType.Vehicle||source.rules?.movementZone!==MovementZone.Normal||
-    source.rules?.speedType!==SpeedType.Track||source.rules?.consideredAircraft||source.rules?.balloonHover||
-    source.rules?.teleporter||source.rules?.organic||source.rules?.spawned||source.rules?.missileSpawn||
+    source?.zone!==ZoneType.Ground||source.owner?.isAi!==false||
+    // Ordinary infantry are inherently organic; keep the existing vehicle-only
+    // Organic exclusion and admit only genuine Foot/Infantry/Infantry shooters.
+    !(source.isVehicle?.()&&source.rules?.locomotor===LocomotorType.Vehicle&&
+      source.rules?.movementZone===MovementZone.Normal&&source.rules?.speedType===SpeedType.Track&&!source.rules?.organic||
+      source.isInfantry?.()&&source.rules?.locomotor===LocomotorType.Infantry&&
+      source.rules?.movementZone===MovementZone.Infantry&&source.rules?.speedType===SpeedType.Foot&&
+      source.stance!==StanceType.Paradrop&&source.stance!==StanceType.Deployed&&source.stance!==StanceType.Cheer&&
+      !source.rules?.engineer&&!source.rules?.agent&&!source.rules?.infiltrate&&!source.rules?.occupier&&
+      !source.rules?.c4&&!source.rules?.harvester)||
+    source.rules?.consideredAircraft||source.rules?.balloonHover||
+    source.rules?.teleporter||source.rules?.spawned||source.rules?.missileSpawn||
     !source.owner?.isCombatant?.()||!target?.owner?.isCombatant?.()||
     (!target.isInfantry?.()&&!target.isVehicle?.()&&!target.isBuilding?.())||
     (!target.isBuilding?.()&&target.zone!==ZoneType.Ground)||source.rules?.naval||target.rules?.naval||
