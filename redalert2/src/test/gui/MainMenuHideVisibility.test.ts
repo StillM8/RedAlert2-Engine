@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { MainMenuController } from "@/gui/screen/mainMenu/MainMenuController";
+import { MainMenuScreenType } from "@/gui/screen/ScreenType";
 import { EventDispatcher } from "@/util/event";
 
 class VisibilityDocument extends EventTarget {
@@ -73,16 +74,16 @@ test("locking or hiding during a genuine awaited main-menu route transition rele
     const f = fixture();
     try {
         const visits: string[] = [];
-        f.controller.addScreen(1001, {
+        f.controller.addScreen(MainMenuScreenType.Home, {
             onEnter() { visits.push("home"); },
             async onLeave() { await f.controller.hideSidebarButtons(); visits.push("left"); },
         });
-        f.controller.addScreen(1002, {
+        f.controller.addScreen(MainMenuScreenType.ModSelection, {
             onEnter() { visits.push("next"); }, onLeave() {},
         });
-        await f.controller.goToScreenBlocking(1001);
+        await f.controller.goToScreenBlocking(MainMenuScreenType.Home);
         let settled = false;
-        const route = f.controller.goToScreenBlocking(1002).then(() => { settled = true; });
+        const route = f.controller.goToScreenBlocking(MainMenuScreenType.ModSelection).then(() => { settled = true; });
         await drain();
         expect(visits).toEqual(["home"]);
         expect(f.count()).toBe(1);
@@ -92,7 +93,7 @@ test("locking or hiding during a genuine awaited main-menu route transition rele
         expect(settled).toBe(true);
         await route;
         expect(visits).toEqual(["home", "left", "next"]);
-        expect(f.controller.getCurrentScreenType()).toBe(1002);
+        expect(f.controller.getCurrentScreenType()).toBe(MainMenuScreenType.ModSelection);
         expect(f.listeners.size).toBe(0);
         expect(f.document.listeners.size).toBe(0);
         f.document.change("visible");
