@@ -16,7 +16,11 @@ for(const row of cases)test("ordinary paid aircraft capacity sale refund: "+row.
     expect(r.before.humanq.spent).toBe(row.bank-row.owned*r.cost);
     expect(r.before.humanq.status).toBe(QueueStatus.Active);
     expect(t.saleQuote).toBe(100);expect(t.sales).toHaveLength(1);expect(t.sales[0].id).toBe(t.fieldId);
-    expect(r.before.humanDocks.find(d=>d.id===t.fieldId)?.docked).toEqual([]);
+    // Dock snapshots preserve each physical slot: one empty slot is [null],
+    // not a zero-slot array. It must also have no reservation (available=1).
+    const soldDock=r.before.humanDocks.find(d=>d.id===t.fieldId);
+    expect(soldDock?.docked).toEqual([null]);
+    expect(soldDock?.available).toBe(1);
     expect(r.after.humanDocks.some(d=>d.id===t.fieldId)).toBe(false);
     expect(r.after.humanq.max).toBe(row.max);expect(r.after.humanOwned.map(o=>o.id)).toEqual(r.before.humanOwned.map(o=>o.id));
     expect(t.quoteAvailabilityBefore).toBe(true);
