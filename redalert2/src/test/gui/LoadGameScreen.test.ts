@@ -27,6 +27,7 @@ import { ordinaryAiConyardPackIdentityCases } from "../helpers/OrdinaryAiConyard
 import { stockTeamTransportIdentityCases } from "../helpers/StockTeamTransportIdentity";
 import { stockTeamInfantryDeployIdentityCases } from "../helpers/StockTeamInfantryDeployIdentity";
 import { stockTeamWaypointLoopIdentityCases } from "../helpers/StockTeamWaypointLoopIdentity";
+import { stockTeamTimedGuardIdentityCases } from "../helpers/StockTeamTimedGuardIdentity";
 import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 const initialIdentity = composeContentIdentity('11223344', 'ra2', 'fixture', undefined);
@@ -380,7 +381,7 @@ describe('Load Game verifies the serialized replay identity', () => {
 
 
     test('same-version saves with either parent or an omitted combined compatibility marker cannot enter the current prepared match', async () => {
-        for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases, ...stockTeamInfantryDeployIdentityCases, ...stockTeamWaypointLoopIdentityCases]) for (const identity of [...incompatible, current]) {
+        for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases, ...stockTeamInfantryDeployIdentityCases, ...stockTeamWaypointLoopIdentityCases, ...stockTeamTimedGuardIdentityCases]) for (const identity of [...incompatible, current]) {
             const matching = identity === current;
             await withIdentity(async events => {
                 const fixture = await mountSave(makeSave(appVersion, identity));

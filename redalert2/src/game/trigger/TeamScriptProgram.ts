@@ -50,6 +50,15 @@ export function stockTeamLoopWaypoint(context: any, argument: number) {
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    if(value.some(step=>step?.action===5)){
+        // Only one bounded positive ordinary timer between two distinct
+        // real Ground waypoints, not arbitrary guard/move/control flow.
+        if(value.length!==3||value[0]?.action!==3||value[1]?.action!==5||value[2]?.action!==3||
+            !hasStockTeamObjectivePolicy(context)||hasLanCanonicalHashMarker(context.gameOpts)||
+            !Number.isSafeInteger(value[1].argument)||value[1].argument<1||value[1].argument>120)return false;
+        const a=stockTeamLoopWaypoint(context,value[0].argument),b=stockTeamLoopWaypoint(context,value[2].argument);
+        return !!a&&!!b&&a!==b;
+    }
     const jumpIndex=value.findIndex(step=>step?.action===6);
     if(jumpIndex>=0){
         // The proved stock loop is one terminal backward jump (one-based

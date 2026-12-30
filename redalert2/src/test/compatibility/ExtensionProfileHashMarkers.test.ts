@@ -18,6 +18,7 @@ import {b95CrateShipUnionIdentityCases} from "../helpers/B95CrateShipUnionIdenti
 import { stockTeamTransportIdentityBefore, stockTeamTransportIdentityAfter } from "../helpers/StockTeamTransportIdentity";
 import { stockTeamInfantryDeployIdentityBefore, stockTeamInfantryDeployIdentityAfter } from "../helpers/StockTeamInfantryDeployIdentity";
 import { stockTeamWaypointLoopIdentityBefore, stockTeamWaypointLoopIdentityAfter } from "../helpers/StockTeamWaypointLoopIdentity";
+import { stockTeamTimedGuardIdentityBefore, stockTeamTimedGuardIdentityAfter } from "../helpers/StockTeamTimedGuardIdentity";
 
 test("the combined opted-in profile fingerprints every independent edition/switch marker in canonical order",()=>{
     const e=Engine as any,oldEngine=Engine.getActiveEngine(),oldTheaters=Engine.theaterSettings.get(EngineType.YurisRevenge);
@@ -60,7 +61,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const packV2Projected:number[]=[],composedActual:number[]=[],composedNoRefund:number[]=[],composedPriorPack:number[]=[],composedPriorBoth:number[]=[];
         const transportActual:number[]=[],transportOmitted:number[]=[];
         const deployActual:number[]=[],deployOmitted:number[]=[];
-        const loopActual:number[]=[],loopOmitted:number[]=[];
+        const loopActual:number[]=[],loopOmitted:number[]=[],guardActual:number[]=[],guardOmitted:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -99,7 +100,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const deployMarker="|stock-team-infantry-deploy-script-v1";
             const deployMarkers=[...transportMarkers,deployMarker];
             const loopMarker="|stock-team-waypoint-loop-script-v1";
-            const currentMarkers=[...deployMarkers,loopMarker];
+            const loopMarkers=[...deployMarkers,loopMarker];
+            const guardMarker="|stock-team-timed-guard-script-v1";
+            const currentMarkers=[...loopMarkers,guardMarker];
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -179,10 +182,12 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const omittedTransport=crc(prefix,transportMarkers.filter(m=>m!==transportMarker));
             const earlierDeploy=crc(prefix,deployMarkers);
             const omittedDeploy=crc(prefix,deployMarkers.filter(m=>m!==deployMarker));
-            const omittedLoop=crc(prefix,currentMarkers.filter(m=>m!==loopMarker));
+            const earlierLoop=crc(prefix,loopMarkers),omittedLoop=crc(prefix,loopMarkers.filter(m=>m!==loopMarker));
+            const omittedGuard=crc(prefix,currentMarkers.filter(m=>m!==guardMarker));
             transportActual.push(earlierTransport);transportOmitted.push(omittedTransport);
             deployActual.push(earlierDeploy);deployOmitted.push(omittedDeploy);
-            loopActual.push(observedHash);loopOmitted.push(omittedLoop);
+            loopActual.push(earlierLoop);loopOmitted.push(omittedLoop);
+            guardActual.push(observedHash);guardOmitted.push(omittedGuard);
             expect(omittedTransport).toBe(composedHash);
             expect(earlierTransport).not.toBe(composedHash);
             expect(profileIdentity(earlierTransport)).not.toBe(profileIdentity(composedHash));
@@ -190,8 +195,11 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(earlierDeploy).not.toBe(earlierTransport);
             expect(profileIdentity(earlierDeploy)).not.toBe(profileIdentity(earlierTransport));
             expect(omittedLoop).toBe(earlierDeploy);
-            expect(observedHash).not.toBe(earlierDeploy);
-            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(earlierDeploy));
+            expect(earlierLoop).not.toBe(earlierDeploy);
+            expect(profileIdentity(earlierLoop)).not.toBe(profileIdentity(earlierDeploy));
+            expect(omittedGuard).toBe(earlierLoop);
+            expect(observedHash).not.toBe(earlierLoop);
+            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(earlierLoop));
             packV2Projected.push(packV2Hash);composedActual.push(composedHash);composedNoRefund.push(mergedNoRefund);
             composedPriorPack.push(mergedPriorPack);composedPriorBoth.push(mergedPriorBoth);
             expect(mergedNoRefund).toBe(packV2Hash);
@@ -447,6 +455,12 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(loopOmitted).toEqual(deployActual);
         expect(composeContentIdentity(loopOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamWaypointLoopIdentityBefore);
         expect(composeContentIdentity(loopActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamWaypointLoopIdentityAfter);
+        // Independent inverse/reappend of old final 0.1 CRC bytes around
+        // the new guard marker; every earlier historical vector stays exact.
+        expect(guardActual).toEqual([0x5acfe20e,0x5acfe20e,0x13e2d0e6,0x776a0a9d,0xb687ddcc,0x652f3387,0x6aa074e7]);
+        expect(guardOmitted).toEqual(loopActual);
+        expect(composeContentIdentity(guardOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityBefore);
+        expect(composeContentIdentity(guardActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityAfter);
         expect(composedNoRefund).toEqual(packV2Projected);
         expect(composedPriorPack).toEqual(b108Actual);
         expect(composedPriorBoth).toEqual(b106Actual);
@@ -503,7 +517,11 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const decoder=new TextDecoder();
         expect(writes.filter(bytes=>decoder.decode(bytes)===stockMarker)).toHaveLength(1);
         const priorStock=new Crc32();for(const bytes of writes.slice())if(decoder.decode(bytes)!==stockMarker)append.call(priorStock,bytes);
-        expect(priorStock.get()).toBe(loopActual[0]);expect(stockHash).not.toBe(loopActual[0]);
-        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(loopActual[0]);
+        expect(priorStock.get()).toBe(guardActual[0]);expect(stockHash).not.toBe(guardActual[0]);
+        const guardMarker="|stock-team-timed-guard-script-v1",oldStock=new Crc32();
+        expect(writes.filter(bytes=>decoder.decode(bytes)===guardMarker)).toHaveLength(1);
+        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker)append.call(oldStock,bytes);
+        expect(oldStock.get()).not.toBe(stockHash);expect(oldStock.get()).not.toBe(loopActual[0]);
+        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(guardActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });

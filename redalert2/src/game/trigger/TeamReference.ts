@@ -123,10 +123,10 @@ export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{ac
             !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) return [];
         steps.push({action: Number(values[0]), argument: Number(values[1])});
     }
-    // Jump operands address authored one-based line numbers, not an array
-    // produced by compacting sparse, aliased or noncanonical numeric keys.
-    // Leave historical programs without this instruction unchanged.
-    if(steps.some(step=>step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
+    // Jump operands address authored one-based line numbers; the narrow
+    // timed-guard path also requires its exact three authored lines.
+    // Never compact a sparse, aliased or noncanonical special program.
+    if(steps.some(step=>step.action===5||step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
     return steps;
 }
 

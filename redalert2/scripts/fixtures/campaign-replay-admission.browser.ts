@@ -249,7 +249,7 @@ async function deferredMount(strength:number, authoredMap?:string, extraMaps:Rec
     const shell=Engine.getContentIdentity();
     return {shell,vfs,loader:new MapFileLoader(undefined,vfs),launchDef};
 }
-function deferredCommon(mount:Awaited<ReturnType<typeof deferredMount>>){
+function deferredCommon(mount:Awaited<ReturnType<typeof deferredMount>>,diagnosticActorName="MECHANIC"){
     return {...common(mount.loader),engineVersion:appVersion,engineModHash:mount.shell,
         gameLoader:{clearStaticCaches:noop,load:async(gameId:string,timestamp:number,opts:any,map:any,playerName:any,solo:boolean)=>{
             await Engine.prepareMatchContent();
@@ -257,7 +257,7 @@ function deferredCommon(mount:Awaited<ReturnType<typeof deferredMount>>){
                 {getById(){throw Error("Unexpected noncampaign game");}} as any,solo,{},undefined,new BoxedVar(false),
                 new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition());
             game.init(playerName===undefined?undefined:game.resolveLocalPlayerForSession(playerName));
-            admissions.push({playerName:playerName??null,identity:Engine.getContentIdentity(),hp:game.world.getAllObjects().find(o=>o.name==="MECHANIC").healthTrait.getHitPoints()});
+            admissions.push({playerName:playerName??null,identity:Engine.getContentIdentity(),hp:game.world.getAllObjects().find(o=>o.name===diagnosticActorName).healthTrait.getHitPoints()});
             return {game,theater:{type:map.theaterType},hudSide:0,cameoFilenames:[]};
         }}};
 }
