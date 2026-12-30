@@ -250,7 +250,7 @@ export class Minimap extends UiObject {
             this.map.tileOccupation.onChange.subscribe(this.handleTileUpdate);
             this.disposables.add(() => this.map.tileOccupation.onChange.unsubscribe(this.handleTileUpdate));
             this.shroud?.onChange.subscribe(this.handleShroudUpdate);
-            this.disposables.add(this.game.events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDestroy, (event: any) => {
+            this.disposables.add(this.game.events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectCloakChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDestroy, (event: any) => {
                 if (event.target.isBuilding()) {
                     const target = event.target;
                     if (target.rules.leaveRubble) {

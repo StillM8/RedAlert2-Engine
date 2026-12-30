@@ -3,14 +3,16 @@ import * as THREE from "three";
 import {Minimap} from "@/gui/screen/game/component/Minimap";
 import {EventDispatcher} from "@/util/event";
 import {RadarEventType} from "@/game/rules/general/RadarRules";
+import {EventType} from "@/game/event/EventType";
+import {ObjectCloakChangeEvent} from "@/game/event/ObjectCloakChangeEvent";
 
 // Actual Minimap render lifecycle and event dispatch; only Canvas2D and
 // pointer delivery stand in for browser devices, not gameplay or art.
 function fixture(){
-    const player={},tileChange=new EventDispatcher();
-    const game={map:{tiles:{getMapSize:()=>({width:4,height:4})},tileOccupation:{onChange:tileChange.asEvent()}},
+    const player={},tileChange=new EventDispatcher(),eventHandlers=new Map<number,(ev:any)=>void>();
+    const game={map:{tiles:{getMapSize:()=>({width:4,height:4})},tileOccupation:{onChange:tileChange.asEvent(),calculateTilesForGameObject:(tile:any)=>[tile]}},
         mapShroudTrait:{getPlayerShroud:()=>undefined},alliances:{},rules:{general:{paradrop:{}}},speed:{value:1},
-        events:{subscribe:(_type:any,_handler:any)=>()=>{}}};
+        events:{subscribe:(type:number,handler:any)=>{eventHandlers.set(type,handler);return ()=>eventHandlers.delete(type);}}};
     const radar={eventMinRadius:1,eventSpeed:1,eventRotationSpeed:1,eventColorSpeed:1,getEventVisibilityDuration:()=>1};
     const minimap=new Minimap(game,player,0xffffff,radar) as any;
     const handlers=new Map<any,Map<string,(event:any)=>void>>();
@@ -29,7 +31,7 @@ function fixture(){
     for(const [ev,name] of [[minimap.onMouseOver,"over"],[minimap.onMouseOut,"out"],[minimap.onMouseMove,"move"],[minimap.onClick,"click"],[minimap.onRightClick,"right"]])
         ev.subscribe((data:any)=>trace.push([name,data??null]));
     const emit=(mesh:any,name:string,event:any={})=>handlers.get(mesh)?.get(name)?.(event);
-    return {minimap,handlers,trace,emit,player};
+    return {minimap,handlers,trace,emit,player,eventHandlers};
 }
 const move=(x:number,y:number)=>({intersection:{uv:{x,y}}});
 
@@ -93,4 +95,21 @@ test("radar destroy disposes pending as well as already-added ping exactly once"
     let disposed=0;
     for(const ping of [active,pending])ping.obj.get3DObject().geometry.addEventListener("dispose",()=>disposed++);
     minimap.destroy();expect(disposed).toBe(2);expect(minimap.pings.length).toBe(0);
+});
+
+test("stationary cloak change uses actual existing event and invalidates precisely the occupied radar tile",()=>{
+    const {minimap,eventHandlers}=fixture();
+    const recalc:any[]=[],redraw:any[]=[];
+    try{
+        minimap.minimapModel.updateColors=(tiles:any[])=>recalc.push(...tiles);
+        minimap.minimapRenderer.renderIncremental=(tiles:any[])=>redraw.push(...tiles);
+        const tile={rx:1,ry:2};const target={tile,isSpawned:true};
+        const ev=new ObjectCloakChangeEvent(target);
+        expect(eventHandlers.has(EventType.ObjectCloakChange)).toBe(true);
+        eventHandlers.get(ev.type)?.(ev);minimap.update(100);
+        expect(recalc).toEqual([tile]);expect(redraw).toEqual([tile]);
+        eventHandlers.get(ev.type)?.(new ObjectCloakChangeEvent({...target,isSpawned:false}));minimap.update(200);
+        expect(recalc).toEqual([tile]);expect(redraw).toEqual([tile]);
+    }finally{minimap.destroy();}
+    expect(eventHandlers.has(EventType.ObjectCloakChange)).toBe(false);
 });
