@@ -46,6 +46,7 @@ export function verifyNavalBuildUp(r:Result,o:NavalBuildUpResearchOptions) {
     assert.equal(f.built,r.births.length);assert.equal(f.history,o.limit<0?f.built:0);
     assert.equal(new Set(r.births.map(u=>u.id)).size,f.built);
     assert(r.births.every(u=>u.paid&&u.cost===300&&u.value===300&&u.terrain===TerrainType.Water&&u.passable>0&&u.obstacles.length===0&&u.actualFactory));
+    if(o.underwater){assert(r.births.every(u=>u.submergible&&u.submergedAtBirth===false));assert(f.owned.every(u=>u.submerged===true));}
     assert.equal(f.owned.length,f.built-r.deaths.length);assert(f.owned.every(u=>u.terrain===TerrainType.Water));
     assert.equal(new Set(f.owned.map(u=>u.at.join(','))).size,f.owned.length);
     assert.deepEqual(r.spawns,r.births.map(u=>({id:u.id,tick:u.tick,at:u.at})));

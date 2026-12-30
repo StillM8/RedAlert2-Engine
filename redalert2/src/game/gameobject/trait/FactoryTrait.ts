@@ -49,8 +49,8 @@ export function hasOrdinaryNavalCloningFacility(buildings: Iterable<any> | undef
     return [...(buildings ?? [])].some((building:any)=>building.rules?.aresBuilding?.cloningFacility || building.rules?.cloning);
 }
 
-export function isOrdinarySurfaceNavalHull(rules: any): boolean {
-    return rules?.type === ObjectType.Vehicle && rules.naval && !rules.underwater &&
+function isOrdinaryFloatNavalHull(rules: any): boolean {
+    return rules?.type === ObjectType.Vehicle && rules.naval &&
         rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
         !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
         !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
@@ -59,6 +59,18 @@ export function isOrdinarySurfaceNavalHull(rules: any): boolean {
         !rules.aresCustomMissile && !rules.aresChronoPrison && !rules.aresAttachEffect && !rules.ares?.poweredBy?.providers?.length &&
         !rules.clonedAt?.length && !rules.clonedAs && !rules.builtAt?.length && !rules.factoryOwners?.length && !rules.factoryOwnersForbidden?.length &&
         !rules.prerequisiteOverride?.some((value: string) => value.trim() !== "" && value.trim().toLowerCase() !== "none");
+}
+
+/** The discretionary autonomous naval AI remains surface-only. */
+export function isOrdinarySurfaceNavalHull(rules: any): boolean {
+    return !rules?.underwater && isOrdinaryFloatNavalHull(rules);
+}
+
+/** Paid placement, unlike autonomous AI admission, also covers an otherwise
+ * ordinary submergible Float/Water vehicle. Submergence changes combat state,
+ * not this mover's physical berth occupancy. Preserve other hull exclusions. */
+function isOrdinaryPaidFloatNavalHull(rules: any): boolean {
+    return isOrdinarySurfaceNavalHull(rules) || (rules?.underwater === true && isOrdinaryFloatNavalHull(rules));
 }
 
 function navalDefaultRallyPoint(tile: any, centerTile: any, foundation: any, map: any): any {
@@ -246,7 +258,7 @@ export class FactoryTrait {
                     }
                     else {
                         let ordinaryNavalSpawn;
-                        if (this.isOrdinarySurfaceNavalPlacement(building, item.rules, production)) {
+                        if (this.isOrdinaryFloatNavalPlacement(building, item.rules, production, isOrdinaryPaidFloatNavalHull)) {
                             const rally = building.rallyTrait?.getRallyPoint();
                             const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, world.map);
                             if (!internal) return;
@@ -400,7 +412,7 @@ export class FactoryTrait {
      * explicit-only factory exists; that does not make this eligible
      * ordinary provider or hull special. Keep the existing winning-source
      * resolver and all actual special provider/type/plan exclusions. */
-    private isOrdinarySurfaceNavalPlacement(building: any, rules: any, production: any): boolean {
+    private isOrdinaryFloatNavalPlacement(building: any, rules: any, production: any, qualifiesHull: (rules: any) => boolean): boolean {
         return this.type === FactoryType.NavalUnitType && !this.isCloningVats &&
             // Existing routing can select an ordinary yard while it is building.
             // Keep legal early deliveries, but never allocate on an illegal fallback.
@@ -408,7 +420,7 @@ export class FactoryTrait {
             building.rules?.factory === FactoryType.NavalUnitType &&
             building.rules?.naval && building.rules?.waterBound && !building.rules?.underwater &&
             !building.rules?.deployTime && !building.rules?.aresBuilding?.factoryExplicitOnly && !building.getFoundation().custom &&
-            isOrdinarySurfaceNavalHull(rules) &&
+            qualifiesHull(rules) &&
             !production.hasReverseEngineeredPlan?.(rules) && !production.hasSecretLabPlan?.(rules) &&
             !hasOrdinaryNavalCloningFacility(building.owner.buildings);
     }
@@ -417,7 +429,7 @@ export class FactoryTrait {
     hasReadyOrdinaryNavalLaunch(building: any, rules: any, production: any, map: any): boolean {
         if (building.buildStatus !== BuildStatus.Ready || this.status !== FactoryStatus.Idle ||
             building.warpedOutTrait?.isActive() || building.poweredTrait?.isPoweredOn() === false ||
-            !isAresEmpOperational(building) || !this.isOrdinarySurfaceNavalPlacement(building, rules, production)) return false;
+            !isAresEmpOperational(building) || !this.isOrdinaryFloatNavalPlacement(building, rules, production, isOrdinarySurfaceNavalHull)) return false;
         const rally = building.rallyTrait?.getRallyPoint();
         const internal = rally && this.computeInternalRallyPoint(building, this.type, rally, map);
         return !!internal && !!building.rallyTrait.findOrdinaryNavalSpawnTile(internal, map, building.tile.z);

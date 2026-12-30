@@ -830,6 +830,7 @@ export class Rules {
                     this.aresParticleSystemRules,
                     this.aresParticleTypeRules,
                     this.phobosEdition,
+                    this.npatchEdition === "none" && this.phobosEdition === "none",
                 );
                 rulesMap.set(typeName, rules as any);
             }
@@ -877,6 +878,7 @@ export class Rules {
             this.aresParticleSystemRules,
             this.aresParticleTypeRules,
             this.phobosEdition,
+            this.npatchEdition === "none" && this.phobosEdition === "none",
         );
         this.allObjectRules.get(type)?.set(name, rules as any);
         return true;

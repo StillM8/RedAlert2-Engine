@@ -31,21 +31,72 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const np="|npatch-v53:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2:deploy-ammo-unlock-v1:spawn-veterancy-floor-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const delta="|phobos-deploy-ammo-delta-v1",secondaryFallback="|phobos-ordinary-secondary-fallback-v1";
         const stealth="|ares-ordinary-stealth-conditions-v1",targetMasks="|phobos-ordinary-direct-target-masks-v1",airstrike="|phobos-ordinary-airstrike-admission-v1";
-        const crew="|ares-ordinary-building-crew-v1",rearm="|phobos-ordinary-rearm-delay-v1";
-        const historicalActual:number[]=[];const actualOmissions:number[][]=[];const preB88Actual:number[]=[];const b88Omissions:number[][]=[];
+        const crew="|ares-ordinary-building-crew-v1",crewV2="|ares-ordinary-building-crew-v2",rearm="|phobos-ordinary-rearm-delay-v1";
+        const crush="|ares-ordinary-crush-backlash-rank-layer-v1",cloneHP="|phobos-ordinary-clone-initial-strength-v1";
+        const prerequisiteCount="|ares-ordinary-prerequisite-list-count-v1",aiCountryWeight="|ares-ordinary-ai-random-country-weight-v1";
+        const historicalActual:number[]=[];const actualOmissions:number[][]=[];const preB88Actual:number[]=[];const b88Omissions:number[][]=[];const preB89Actual:number[]=[];const b89Omissions:number[][]=[];const preB90Actual:number[]=[];const b90Omissions:number[]=[];const privateB89Actual:number[]=[];const privateB90Actual:number[]=[];const limitedB89Omissions:number[]=[];const limitedB90CrushOmissions:number[]=[];
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
             [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,delta,secondaryFallback,targetMasks,airstrike,rearm,vars]],
             [["phobos-0.4.0.2","phobos-include"],[inc,ph,delta,secondaryFallback,targetMasks,airstrike,rearm,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,delta,secondaryFallback,targetMasks,airstrike,rearm,vars]],
             [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,vars]],
         ];
-        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1","|ares-country-ai-powerplants-v1","|ordinary-naval-paid-ready-hold-v3","|ordinary-paid-ore-unload-wait-v1","|ares-low-power-degrade-v3","|ordinary-paid-depot-repair-clock-v1","|ares-ordinary-apply-damage-v2","|ordinary-paid-building-buildup-v1","|ordinary-paid-building-buildup-normal-ai-v1","|stock-team-cell-script-v1","|player-neutral-ground-garrison-approach-v1","|ordinary-paid-ore-gather-wait-v1","|ordinary-easy-neutral-garrison-approach-v2","|stable-regular-world-trait-keys-v1","|ordinary-refinery-staging-recovery-v1","|ordinary-blocked-infantry-exit-retry-v1",...powerWeaponMarkers,temporalWarpPowerMarker,aresSimpleDeployDirMarker,stealth,crew,...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
+        const navalV3="|ordinary-naval-paid-ready-hold-v3",navalV4="|ordinary-naval-paid-ready-hold-v4";
+        const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
+        const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
+        const mergedActual:number[]=[],mergedOldCrew:number[]=[],mergedNoCrew:number[]=[],incomingActual:number[]=[],mergedNoCrush:number[]=[],mergedNoPrerequisite:number[]=[];
+        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1","|ares-country-ai-powerplants-v1","|ordinary-naval-paid-ready-hold-v3","|ordinary-paid-ore-unload-wait-v1","|ares-low-power-degrade-v3","|ordinary-paid-depot-repair-clock-v1","|ares-ordinary-apply-damage-v2","|ordinary-paid-building-buildup-v1","|ordinary-paid-building-buildup-normal-ai-v1","|stock-team-cell-script-v1","|player-neutral-ground-garrison-approach-v1","|ordinary-paid-ore-gather-wait-v1","|ordinary-easy-neutral-garrison-approach-v2","|stable-regular-world-trait-keys-v1","|ordinary-refinery-staging-recovery-v1","|ordinary-blocked-infantry-exit-retry-v1",...powerWeaponMarkers,temporalWarpPowerMarker,aresSimpleDeployDirMarker,stealth,crew,crush,prerequisiteCount,...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const unionHash=Engine.computeModHash();
+            const mergedMarkers=markers.map(m=>m===crew?crewV2:m);
+            const b91Markers=mergedMarkers.flatMap(m=>m===prerequisiteCount?[m,aiCountryWeight]:[m]);
+            const unionMarkers=b91Markers.map(m=>m===navalV3?navalV4:m);
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
-            expect(text.filter(value=>value.startsWith("|"))).toEqual(markers);expect(text.at(-1)).toBe(Engine.getVersion());
-            const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
-            const preB88Markers=markers.filter(marker=>marker!==crew&&marker!==rearm);
+            expect(text.filter(value=>value.startsWith("|"))).toEqual(unionMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
+            const prefix=writes.slice(0,writes.length-unionMarkers.length-1);expect(unionHash).toBe(crc(prefix,unionMarkers));
+            const currentHash=crc(prefix,b91Markers); // exact historical B91 v3 stream
+            const incomingNavalMarkers=unionMarkers.filter(m=>![crush,prerequisiteCount,aiCountryWeight].includes(m));
+            const incomingNavalHash=crc(prefix,incomingNavalMarkers);
+            const navalVariants=[navalV3,"|ordinary-naval-paid-ready-hold-v2","|ordinary-naval-paid-ready-hold-v1"];
+            const navalVariantsFor=(ms:string[])=>navalVariants.map(old=>crc(prefix,ms.map(m=>m===navalV4?old:m))).concat(crc(prefix,ms.filter(m=>m!==navalV4)));
+            const incomingVariantHashes=navalVariantsFor(incomingNavalMarkers);
+            const combinedVariantHashes=navalVariantsFor(unionMarkers).concat(
+                crc(prefix,unionMarkers.map(m=>m===crewV2?crew:m)),
+                ...[crewV2,crush,prerequisiteCount,aiCountryWeight].map(marker=>crc(prefix,unionMarkers.filter(m=>m!==marker))));
+            unionActual.push(unionHash);unionOmissions.push(combinedVariantHashes);
+            incomingNavalActual.push(incomingNavalHash);incomingNavalOmissions.push(incomingVariantHashes);
+            historicalCrewOmissions.push(crc(prefix,incomingNavalMarkers.map(m=>m===navalV4?navalV3:m).filter(m=>m!==crewV2)));
+            expect(combinedVariantHashes[0]).toBe(currentHash);
+            for(const previous of [incomingNavalHash,...combinedVariantHashes]) expect(unionHash).not.toBe(previous);
+            for(const previous of incomingVariantHashes) expect(incomingNavalHash).not.toBe(previous);
+            const mergedHash=crc(prefix,mergedMarkers); // independent historical merged B90 stream
+            b91Actual.push(currentHash);
+            const oldCrew=crc(prefix,b91Markers.map(m=>m===crewV2?crew:m));
+            const b91Omissions=[crc(prefix,b91Markers.filter(m=>m!==crewV2)),crc(prefix,b91Markers.filter(m=>m!==crush)),crc(prefix,b91Markers.filter(m=>m!==prerequisiteCount)),crc(prefix,b91Markers.filter(m=>m!==aiCountryWeight))];
+            b91OldCrew.push(oldCrew);b91NoCrew.push(b91Omissions[0]);b91NoCrush.push(b91Omissions[1]);b91NoPrerequisite.push(b91Omissions[2]);b91NoAI.push(b91Omissions[3]);
+            for(const omitted of [oldCrew,...b91Omissions])expect(currentHash).not.toBe(omitted);
+            expect(b91Omissions[3]).toBe(mergedHash);
+            const hash=crc(prefix,markers); // independent exact historical B90 marker stream
+            mergedActual.push(mergedHash);mergedOldCrew.push(hash);
+            const noCrew=crc(prefix,mergedMarkers.filter(m=>m!==crewV2));mergedNoCrew.push(noCrew);
+            incomingActual.push(crc(prefix,mergedMarkers.filter(m=>m!==crush&&m!==prerequisiteCount)));
+            expect(mergedHash).not.toBe(hash);expect(mergedHash).not.toBe(noCrew);
+            const noCrush=crc(prefix,mergedMarkers.filter(m=>m!==crush)),noPrerequisite=crc(prefix,mergedMarkers.filter(m=>m!==prerequisiteCount));
+            mergedNoCrush.push(noCrush);mergedNoPrerequisite.push(noPrerequisite);
+            expect(mergedHash).not.toBe(noCrush);expect(mergedHash).not.toBe(noPrerequisite);expect(mergedHash).not.toBe(incomingActual.at(-1));
+            const preB90Markers=markers.filter(marker=>marker!==prerequisiteCount);
+            preB90Actual.push(crc(prefix,preB90Markers));
+            b90Omissions.push(crc(prefix,markers.filter(marker=>marker!==prerequisiteCount)));
+            const preB89Markers=preB90Markers.filter(marker=>marker!==crush);
+            const privateMarkers=(ms:string[])=>selected.includes(rearm)?ms.flatMap(m=>m===vars?[cloneHP,m]:[m]):ms;
+            const privateB89Markers=privateMarkers(preB90Markers);
+            privateB89Actual.push(crc(prefix,privateB89Markers));
+            privateB90Actual.push(crc(prefix,privateMarkers(markers)));
+            limitedB89Omissions.push(crc(prefix,preB89Markers));
+            limitedB90CrushOmissions.push(crc(prefix,markers.filter(m=>m!==crush)));
+            preB89Actual.push(crc(prefix,preB89Markers));
+            b89Omissions.push([crc(prefix,privateB89Markers.filter(m=>m!==crush)),crc(prefix,privateB89Markers.filter(m=>m!==cloneHP))]);
+            const preB88Markers=preB89Markers.filter(marker=>marker!==crew&&marker!==rearm);
             preB88Actual.push(crc(prefix,preB88Markers));
-            b88Omissions.push([crc(prefix,markers.filter(m=>m!==crew)),crc(prefix,markers.filter(m=>m!==rearm))]);
+            b88Omissions.push([crc(prefix,preB89Markers.filter(m=>m!==crew)),crc(prefix,preB89Markers.filter(m=>m!==rearm))]);
             const preB87Markers=preB88Markers.filter(marker=>![stealth,targetMasks,airstrike].includes(marker)).map(marker=>marker===np?"|npatch-v52:extended-169":marker);
             historicalActual.push(crc(prefix,preB87Markers));
             actualOmissions.push([crc(prefix,preB88Markers.filter(m=>m!==stealth)),crc(prefix,preB88Markers.filter(m=>m!==targetMasks)),crc(prefix,preB88Markers.filter(m=>m!==airstrike)),crc(prefix,preB88Markers.map(m=>m===np?"|npatch-v52:extended-169":m))]);
@@ -66,7 +117,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 const preWarpHash=crc(prefix,preWarpMarkers);
                 expect(preWarpHash).toBe(0x70dc864a);
                 const preAresHash=crc(prefix,preAresMarkers);
-                expect(preAresHash).toBe(0xfa0cba56);expect(preB87Hash).toBe(0x8c2c9eab);expect(crc(prefix,preB88Markers)).toBe(0x01242e12);expect(hash).toBe(0x62fce2f8);
+                expect(preAresHash).toBe(0xfa0cba56);expect(preB87Hash).toBe(0x8c2c9eab);expect(crc(prefix,preB88Markers)).toBe(0x01242e12);expect(crc(prefix,preB89Markers)).toBe(0x62fce2f8);expect(crc(prefix,preB90Markers)).toBe(0x1d7f9307);expect(hash).toBe(0x6892b72e);
                 const previousHash=e.modHash;
                 try{
                     e.modHash=historicalHash;expect(Engine.getContentIdentity()).toBe(blockedExitIdentityAfter);
@@ -179,13 +230,38 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|ordinary-naval-paid-ready-hold-v3"?"|ordinary-naval-paid-ready-hold-v1":m)));
             expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|ordinary-naval-paid-ready-hold-v3"?"|ordinary-naval-paid-ready-hold-v2":m)));
             return hash;});
+        expect(unionActual).toEqual([0xfc20d534,0xfc20d534,0x34c4db51,0x5e83d508,0x8e27e0c6,0x19b5d0e1,0x22436712]);
+        expect(unionOmissions).toEqual([[0xf784e51c,0xf46558a4,0xf0479e6c,0x4bcc8df4,0xb6e425d0,0x8aea8bbd,0xcd3b5544,0x33d6f6a8,0xe39f1c26],[0xf784e51c,0xf46558a4,0xf0479e6c,0x4bcc8df4,0xb6e425d0,0x8aea8bbd,0xcd3b5544,0x33d6f6a8,0xe39f1c26],[0xdeb758d8,0x3221b676,0xdceb83c5,0x340661d0,0x296da1dd,0xfde2b09,0xf20be768,0x95607934,0xb2eef60e],[0x2d28e5d7,0x78b6efe5,0x8614f1b3,0x946f49f7,0xc05fd0b,0x38b70c1b,0xdfe0f99e,0xa0c77e55,0x4c06b315],[0x7dd72831,0x1e8c07bb,0xbb617725,0x67349c8,0x85619173,0x9ec24a75,0x5cddae57,0x97e06642,0x4dbe8d0f],[0xadb07b1c,0x91b198e3,0xd5b3bce2,0x1277527f,0x57db5d25,0xfc23feee,0xe0c34c25,0x7ee67ff6,0xf0118b47],[0x825a9bd3,0xb932d248,0xf48a08e5,0x5f4726ae,0x9391007,0xfdf04fc7,0x7f94845d,0x1e4e728c,0x19c53038]]);
+        expect(incomingNavalActual).toEqual([0x1df86f5d,0x1df86f5d,0x19dd621,0x57e968cc,0xbb294298,0x20abc8d3,0xbcb95dfd]);
+        expect(incomingNavalOmissions).toEqual([[0x70494d16,0xee39f455,0x97d939d1,0xafc3ad5e],[0x70494d16,0xee39f455,0x97d939d1,0xafc3ad5e],[0xf0747d84,0x5cc147e5,0x726f0f07,0x11437f98],[0xb8d19a50,0x5584bff9,0xb90ad743,0x20ba4228],[0xf726b83e,0x64b2f232,0xb7f2a67,0x9962ffcc],[0x80a6978,0x43fa5336,0x9fea1de4,0x6fafea4f],[0xfe2cf6f4,0x6f8b17c1,0x61232df,0x5fb768de]]);
+        expect(historicalCrewOmissions).toEqual([0x01242e12,0x01242e12,0xefb456d1,0x326a465b,0xb1c49a67,0x7631ce15,0x21fbd8cb]);
+        expect(b91Actual).toEqual([0xf784e51c,0xf784e51c,0xdeb758d8,0x2d28e5d7,0x7dd72831,0xadb07b1c,0x825a9bd3]);
+        expect(b91OldCrew).toEqual([0xbd4015f8,0xbd4015f8,0xc31e2254,0x7faecdd4,0x76915984,0xe3def6d8,0xa920ecc6]);
+        expect(b91NoCrew).toEqual([0x5a51e102,0x5a51e102,0xa9c70139,0x530ed205,0xf4a78ec7,0x681351c7,0x18097865]);
+        expect(b91NoCrush).toEqual([0x535ef5c3,0x535ef5c3,0x241bdeb6,0x254f1dcf,0x773c2955,0x4569b246,0x78f67fd0]);
+        expect(b91NoPrerequisite).toEqual([0x91c2c5a9,0x91c2c5a9,0xd5decfbd,0xa400ce8e,0xd60a39a2,0x6a333d23,0xba0cb87c]);
+        expect(b91NoAI).toEqual([0x90dd6f05,0x90dd6f05,0xd35319e4,0x50907d93,0xa39b0da4,0x240f115b,0x8acbad5e]);
+        expect(mergedActual).toEqual([0x90dd6f05,0x90dd6f05,0xd35319e4,0x50907d93,0xa39b0da4,0x240f115b,0x8acbad5e]);
+        expect(mergedNoCrew).toEqual([0x6613bbe6,0x6613bbe6,0xb3dcb1ce,0xa59098d3,0x5f8d9932,0xeeadb4ef,0x2a0ce95b]);
+        expect(incomingActual).toEqual([0x70494d16,0x70494d16,0xf0747d84,0xb8d19a50,0xf726b83e,0x80a6978,0xfe2cf6f4]);
+        expect(mergedNoCrush).toEqual([0xec92ea56,0xec92ea56,0x4b5300ec,0xb4c84aca,0xeb5969ed,0xc06197e,0xd4517762]);
+        expect(mergedNoPrerequisite).toEqual([0xa6f48ea8,0xa6f48ea8,0xc13ffadf,0xbbccee20,0xd7e2d374,0x2cd9c762,0x4601194b]);
+        expect(mergedOldCrew).toEqual([0x6892b72e,0x6892b72e,0x815b49a5,0xf746e120,0x362065e0,0xf1e95411,0xfc0f757a]);
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
         expect(historicalActual).toEqual([0x8c2c9eab,0x8c2c9eab,0xdc1c3d62,0x4a4781a0,0x820ea92d,0x9c0f8c73,0x67b341c2]);
         expect(preB88Actual).toEqual([0x01242e12,0x01242e12,0xefb456d1,0x3befb276,0x2ec22966,0x4519e3b5,0x21fbd8cb]);
-        expect(actual).toEqual([0x62fce2f8,0x62fce2f8,0xf2aa7aa3,0xf6fbb74c,0x3d65ae9d,0xef9a3739,0x37237d3b]);
+        expect(preB89Actual).toEqual([0x62fce2f8,0x62fce2f8,0xf2aa7aa3,0xf6fbb74c,0x3d65ae9d,0xef9a3739,0x37237d3b]);
+        expect(preB90Actual).toEqual([0x1d7f9307,0x1d7f9307,0x74049fa6,0x3deca7f4,0xa1bd7096,0x0fd4387a,0x8246c5b6]);
+        expect(privateB89Actual).toEqual([0x1d7f9307,0x1d7f9307,0x74049fa6,0x4a7a8039,0xaf472914,0xe7a11b7f,0x8246c5b6]);
+        expect(actual).toEqual([0x6892b72e,0x6892b72e,0x815b49a5,0xf746e120,0x362065e0,0xf1e95411,0xfc0f757a]);
+        expect(privateB90Actual).toEqual([0x6892b72e,0x6892b72e,0x815b49a5,0xc31bb7c9,0x7ef877d3,0xf8909e4f,0xfc0f757a]);
+        expect(limitedB89Omissions).toEqual([0x62fce2f8,0x62fce2f8,0xf2aa7aa3,0xf6fbb74c,0x3d65ae9d,0xef9a3739,0x37237d3b]);
+        expect(limitedB90CrushOmissions).toEqual([0xd35994c3,0xd35994c3,0xef2d8229,0x96b9d2d8,0xdaaeeefa,0x2f910c1d,0x9b242252]);
+        expect(b90Omissions).toEqual([0x1d7f9307,0x1d7f9307,0x74049fa6,0x3deca7f4,0xa1bd7096,0x0fd4387a,0x8246c5b6]);
+        expect(b89Omissions).toEqual([[0x62fce2f8,0x1d7f9307],[0x62fce2f8,0x1d7f9307],[0xf2aa7aa3,0x74049fa6],[0xf97d0524,0x3deca7f4],[0x52c95ee5,0xa1bd7096],[0xeec92f0c,0x0fd4387a],[0x37237d3b,0x8246c5b6]]);
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(actual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(unionActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });

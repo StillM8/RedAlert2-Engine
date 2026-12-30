@@ -59,6 +59,9 @@ export class MeshBatchManager extends RenderableContainer {
         const usedBatchCounts = new Map<string, number>([...this.batches.keys()].map(key => [key, 0]));
         for (const [batchKey, meshes] of groupedMeshes) {
             if (meshes.length === 0) {
+                // An interrupted grouping pass can have created a scratch
+                // list without its corresponding live batch.
+                if (!usedBatchCounts.has(batchKey)) groupedMeshes.delete(batchKey);
                 continue;
             }
             let batchArray = this.batches.get(batchKey);
@@ -100,15 +103,15 @@ export class MeshBatchManager extends RenderableContainer {
                 }
                 if (batchArray.length === 0) {
                     this.batches.delete(batchKey);
+                    this.scratchGroups.delete(batchKey);
                 }
             }
         }
     }
     private groupMeshesByBatchKey(meshes: BatchedMesh[]): Map<string, BatchedMesh[]> {
         const groups = this.scratchGroups;
-        // Empty a reused group instead of dropping it: fillBatches skips empty
-        // groups, and usedBatchCounts is pre-seeded to 0 for every existing
-        // batch key, so cleanup behaves exactly as it did with a fresh map.
+        // Reuse the arrays for live groups; fillBatches and cleanup retire
+        // empty groups once there is no corresponding live batch.
         for (const group of groups.values()) {
             group.length = 0;
         }
@@ -170,6 +173,12 @@ export class MeshBatchManager extends RenderableContainer {
         return key;
     }
     dispose(): void {
-        this.batches.forEach(batchArray => batchArray.forEach(batch => batch.dispose()));
+        this.batches.forEach(batchArray => batchArray.forEach(batch => {
+            this.remove(batch as any);
+            batch.dispose();
+        }));
+        this.batches.clear();
+        this.scratchGroups.clear();
+        this.scratchMeshes.length = 0;
     }
 }

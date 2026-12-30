@@ -781,7 +781,7 @@ export class TechnoRules extends ObjectRules {
         this.aresBounty = parseAresBountyTechnoRules(this.ini);
         this.aresVeterancy = parseAresVeterancyRules(this.ini);
         this.aresChronoPrison = parseAresChronoPrisonTechno(this.ini);
-        const prerequisiteRules = parseAresPrerequisiteRules(this.ini);
+        const prerequisiteRules = parseAresPrerequisiteRules(this.ini, this.generalRules?.ordinaryAresPrerequisiteListCount === true);
         this.prerequisiteLists = prerequisiteRules.alternativeLists;
         this.prerequisite = this.prerequisiteLists[0] ?? [];
         this.negativePrerequisite = prerequisiteRules.negative;

@@ -3,6 +3,7 @@ import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
 import {OrderType} from "@/game/order/OrderType";
 import {EventType} from "@/game/event/EventType";
+import {WeaponType} from "@/game/WeaponType";
 import {ZoneType} from "@/game/gameobject/unit/ZoneType";
 import {ActionFactory} from "@/game/action/ActionFactory";
 import {ActionFactoryReg} from "@/game/action/ActionFactoryReg";
@@ -154,9 +155,17 @@ Theater=SNOW
  const targets=objects.filter(o=>o.name==="F22GOAL"&&o.owner===amber).sort((a,b)=>a.tile.ry-b.tile.ry);
  if(!carrier||!hunter||targets.length!==3)throw Error("Missing actual F22 carrier, hunter or three goal buildings");
  let child:any;const shoots:{tick:number;id:number;name:string;zone:number;owner:string;parent:number|null;weapon:string}[]=[],deaths:{tick:number;id:number;actor:number|null;parent:number|null;owner:string}[]=[],promotions:{tick:number;id:number;level:number}[]=[];
+ const provenance:any[]=[];
+ const observation=(kind:string,detail:Record<string,unknown>)=>{if(lossWindow)provenance.push({edition,kind,tick:game.currentTick,...detail});};
+ const childState=(source:any)=>({id:source.id,owner:source.owner.name,zone:source.zone,tile:[source.tile.rx,source.tile.ry],spawned:source.isSpawned,destroyed:source.isDestroyed,crashing:source.isCrashing,parent:source.spawnLinkTrait?.getParent()?.id??null,parentDestroyed:source.spawnLinkTrait?.getParent()?.isDestroyed??null,ammo:source.ammoTrait?.ammo??null});
+ const weaponIdentity=(source:any,weapon:any)=>({weapon:weapon?.name??null,weaponType:weapon?.type??null,primary:weapon===source.armedTrait?.primaryWeapon,secondary:weapon===source.armedTrait?.secondaryWeapon,death:weapon===source.armedTrait?.deathWeapon});
  const off=[game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject.name!=="F22CHILD"&&e.gameObject!==carrier)return;const source=e.gameObject;if(source.name==="F22CHILD"&&source.owner===local){child??=source;expect(source).toBe(child);}
-  shoots.push({tick:game.currentTick,id:source.id,name:source.name,zone:source.zone,owner:source.owner.name,parent:source.spawnLinkTrait?.getParent()?.id??null,weapon:e.weapon.name});}),
-  game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(!targets.includes(e.target)&&e.target!==carrier&&e.target!==child)return;const actor=e.attackerInfo?.obj;deaths.push({tick:game.currentTick,id:e.target.id,actor:actor?.id??null,parent:actor?.spawnLinkTrait?.getParent()?.id??null,owner:e.target.owner.name});}),
+  shoots.push({tick:game.currentTick,id:source.id,name:source.name,zone:source.zone,owner:source.owner.name,parent:source.spawnLinkTrait?.getParent()?.id??null,weapon:e.weapon.name});
+  if(lossWindow&&source.name==="F22CHILD")observation("weapon-fire",{source:childState(source),identity:weaponIdentity(source,e.weapon)});}),
+  game.events.subscribe(EventType.ObjectSpawn,(e:any)=>{if(!lossWindow)return;const projectile=e.gameObject,source=projectile?.fromObject;if(projectile?.isProjectile?.()!==true||source?.name!=="F22CHILD")return;
+   observation("projectile-spawn",{source:childState(source),identity:weaponIdentity(source,projectile.fromWeapon),projectileId:projectile.id,projectileTile:[projectile.tile.rx,projectile.tile.ry],targetId:projectile.target?.obj?.id??null,targetTile:projectile.target?.tile?[projectile.target.tile.rx,projectile.target.tile.ry]:null});}),
+  game.events.subscribe(EventType.ObjectCrashing,(e:any)=>{if(lossWindow&&e.gameObject?.name==="F22CHILD")observation("crashing",{source:childState(e.gameObject)});}),
+  game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(!targets.includes(e.target)&&e.target!==carrier&&e.target!==child)return;const actor=e.attackerInfo?.obj;deaths.push({tick:game.currentTick,id:e.target.id,actor:actor?.id??null,parent:actor?.spawnLinkTrait?.getParent()?.id??null,owner:e.target.owner.name});if(lossWindow&&(e.target===child||e.target===carrier))observation("destroy",{id:e.target.id,name:e.target.name,actor:actor?.id??null,owner:e.target.owner.name,crashing:e.target.isCrashing,spawned:e.target.isSpawned});}),
   game.events.subscribe(EventType.UnitPromote,(e:any)=>{if(e.target===carrier||e.target===child)promotions.push({tick:game.currentTick,id:e.target.id,level:e.level});})];
  const step=(actor=turns)=>{actor.doGameTurn(game.currentTick*actor.getTurnMillis());child??=(game.world.getAllObjects() as any[]).find(o=>o.name==="F22CHILD"&&o.owner===local&&o.spawnLinkTrait?.getParent()===carrier);};
  const wait=(until:()=>boolean,label:string,max=1000)=>{for(let i=0;i<max&&!until();i++)step();if(!until())throw Error("Actual F22 wait limit: "+label);};
@@ -177,7 +186,7 @@ Theater=SNOW
   expect(settled.shots.filter(s=>s.name==="F22CHILD")).toHaveLength(before.shots.filter(s=>s.name==="F22CHILD").length+1);
   return {before,killed,settled,weapon:actual[0].weapon};
  };
- return {game,local,carrier,hunter,targets,turns,remote,remoteActions,actions,step,wait,read,sortie,dispose(){off.forEach(f=>f());remote.dispose();turns.dispose();game.dispose();}};
+ return {game,local,carrier,hunter,targets,turns,remote,remoteActions,actions,step,wait,read,sortie,provenance,dispose(){off.forEach(f=>f());remote.dispose();turns.dispose();game.dispose();}};
 }
 function repeated(edition:NpatchEdition,carrierTrainable=true,childTrainable=true){
  const s=scenario(edition,carrierTrainable,childTrainable);
@@ -202,6 +211,7 @@ function loseBeforeShot(edition:NpatchEdition){
  const s=scenario(edition,true,true,true);
  try{
   const first=s.sortie(s.targets[0]);const childId=first.settled.child!.id,shotsBefore=first.settled.shots.filter(x=>x.name==="F22CHILD").length;
+  expect(s.provenance.map(r=>r.kind)).toEqual(["projectile-spawn","weapon-fire"]);
   expect([s.targets[1].tile.rx,s.targets[1].tile.ry]).toEqual([30,23]);
   s.actions.orderUnits([s.carrier.id],OrderType.Attack,s.targets[1].id);
   // The first actual diagnostic established that waiting until Air before
@@ -229,10 +239,49 @@ function loseBeforeShot(edition:NpatchEdition){
   // manager's actual crash/disposal must end the second sortie.
   expect(lost.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);
   expect(lost.child?.crashing||lost.child?.destroyed).toBe(true);
+  expect(lost.child).toMatchObject({id:childId,parent:s.carrier.id,spawned:true,destroyed:false,crashing:true,zone:ZoneType.Air,ammo:1,xp:first.settled.child!.xp});
   s.wait(()=>s.read().child?.destroyed===true&&!s.read().child?.spawned,"genuine linked child terminal destruction");
   const after=s.read();expect(after.child?.id).toBe(childId);expect(after.child?.xp).toEqual(first.settled.child?.xp);expect(after.carrier.xp).toEqual(first.settled.carrier.xp);
-  expect(after.targets[1]).toMatchObject({hp:10,destroyed:false});expect(after.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);
+  // An actual DeathWeapon is a distinct equipped Weapon instance even
+  // when the ordinary crash fallback uses the same rules/name as Primary.
+  // Observe both WeaponFire and Projectile ObjectSpawn; no row is discarded.
+  const rows=s.provenance;
+  expect(shotsBefore).toBe(1);
+  expect(rows.map(r=>r.kind)).toEqual(["projectile-spawn","weapon-fire","destroy","crashing","projectile-spawn","weapon-fire","destroy"]);
+  const [primaryProjectile,primaryFire,carrierDeath,crash,deathProjectile,deathFire,childDeath]=rows;
+  const primaryIdentity={weapon:"F22CHILDFIRE",weaponType:WeaponType.Primary,primary:true,secondary:false,death:false};
+  const deathIdentity={weapon:"F22CHILDFIRE",weaponType:WeaponType.DeathWeapon,primary:false,secondary:false,death:true};
+  const airborneSource={id:childId,owner:"Blue",zone:ZoneType.Air,spawned:true,destroyed:false,crashing:false,parent:s.carrier.id,parentDestroyed:false,ammo:1};
+  expect(primaryProjectile).toMatchObject({edition,identity:primaryIdentity,source:airborneSource,targetId:s.targets[0].id,targetTile:[s.targets[0].tile.rx,s.targets[0].tile.ry]});
+  expect(primaryFire).toMatchObject({edition,tick:primaryProjectile.tick,identity:primaryIdentity,source:airborneSource});
+  expect(primaryFire.tick).toBe(first.killed.shots.find(r=>r.id===childId)!.tick);
+  expect(primaryFire.tick).toBeLessThan(dispatches[0].tick);
+  expect(carrierDeath).toMatchObject({edition,id:s.carrier.id,name:"VAN",actor:s.hunter.id,owner:"Blue",crashing:false,spawned:true});
+  expect(carrierDeath.tick).toBe(after.deaths.find(d=>d.id===s.carrier.id)!.tick);
+  expect(crash).toMatchObject({edition,source:{...airborneSource,crashing:true,parentDestroyed:true}});
+  expect(crash.tick).toBeGreaterThanOrEqual(carrierDeath.tick);
+  expect(crash.tick).toBeLessThan(deathFire.tick);
+  const terminalSource={...airborneSource,zone:ZoneType.Ground,destroyed:true,crashing:true,parentDestroyed:true};
+  expect(deathProjectile).toMatchObject({edition,identity:deathIdentity,source:terminalSource,targetId:childId,targetTile:deathProjectile.source.tile,projectileTile:deathProjectile.source.tile});
+  expect(deathFire).toMatchObject({edition,tick:deathProjectile.tick,identity:deathIdentity,source:terminalSource});
+  expect(deathProjectile.projectileId).not.toBe(primaryProjectile.projectileId);
+  expect(deathFire.tick).toBeGreaterThanOrEqual(lost.tick);
+  expect(childDeath).toMatchObject({edition,tick:deathFire.tick,id:childId,name:"F22CHILD",actor:s.hunter.id,owner:"Blue",crashing:true,spawned:true});
+  expect(after.deaths.filter(d=>d.id===childId)).toEqual([{tick:childDeath.tick,id:childId,actor:s.hunter.id,parent:null,owner:"Blue"}]);
+  expect(after.tick).toBe(childDeath.tick+1);
+  expect(after.child).toMatchObject({id:childId,owner:"Blue",parent:s.carrier.id,spawned:false,destroyed:true,crashing:true,zone:ZoneType.Ground,ammo:1});
+  expect(after.targets[1]).toMatchObject({hp:10,destroyed:false});
+   expect(after.targets).toEqual(first.settled.targets);
+   expect(after.shots.filter(x=>x.id===s.carrier.id)).toHaveLength(first.settled.shots.filter(x=>x.id===s.carrier.id).length+1);
+  expect(after.shots.filter(x=>x.name==="F22CHILD")).toEqual([
+   ...first.settled.shots.filter(x=>x.name==="F22CHILD"),
+   {tick:deathFire.tick,id:childId,name:"F22CHILD",zone:ZoneType.Ground,owner:"Blue",parent:s.carrier.id,weapon:"F22CHILDFIRE"}
+  ]);
   expect(after.deaths.filter(d=>d.id===s.targets[1].id)).toEqual([]);
+  expect(after.promotions).toEqual(first.settled.promotions);
+  expect(first.settled.child?.xp).toEqual({level:1,xp:0});
+  expect(first.settled.carrier.xp).toEqual({level:edition==="extended-169"?1:0,xp:0});
+  console.log("NPATCH_F22_CRASH_PROVENANCE "+JSON.stringify({edition,rows,retainedTarget:after.targets[1],terminalChild:after.child,carrierXP:after.carrier.xp}));
   return {edition,carrier:lost.carrier,child:after.child,first:first.settled.deaths,loss:after.deaths,retainedTarget:after.targets[1],
    dispatch:dispatches[0],launchTick:launch.tick,hostileAdmissionTick:admitted.tick,airborneTick:flying.tick,carrierLostTick:lost.tick};
  }finally{s.dispose();}
@@ -243,6 +292,11 @@ test("F22 same genuine aircraft returns, reloads and earns two promotions indepe
 test("F22 stock and either untrainable participant retain their own ordinary rank eligibility on actual repeated sorties",()=>{
  repeated("none");repeated("extended-169",false,true);repeated("extended-169",true,false);
 });
-// The uninvoked loseBeforeShot authored evidence helper is intentionally
-// preserved for further investigation; no active or skipped loss test.
-// Its terminal-crash emission HOLD is recorded in the F22 scope document.
+// Separate loss controls: ordinary second attack must never fire; exactly
+// one legitimate same-name terminal DeathWeapon is required in both profiles.
+test("F22 genuine enemy carrier destruction ends a linked second sortie before ordinary fire, with one terminal DeathWeapon and no further credit",()=>{
+ const r=loseBeforeShot("extended-169");console.log("NPATCH_F22_LOSS "+JSON.stringify(r));
+});
+test("F22 stock same genuine enemy carrier destruction has only the terminal DeathWeapon",()=>{
+ const r=loseBeforeShot("none");console.log("NPATCH_F22_LOSS "+JSON.stringify(r));
+});

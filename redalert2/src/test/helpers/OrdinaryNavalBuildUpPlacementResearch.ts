@@ -24,14 +24,14 @@ import type {NpatchEdition} from '@/extensions/npatch/Edition';
 
 export type NavalBuildUpResearchMode='hold'|'legal-open'|'cancel-buildup'|'cancel-ready'|'loss-ready'|'loss-buildup'|'alternate'|'keep-primary'|'explicit-control';
 export interface NavalBuildUpResearchOptions {
-    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:NavalBuildUpResearchMode;
+    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:NavalBuildUpResearchMode;underwater?:boolean;
 }
 /** Fixture-only raw observer. Actual paid structure/ship actions, placement,
  * ordinary DeploySelected, BuildStatus transitions, hostile Attack and paid
  * symbolic event seam; no direct primary, terrain, health or ledger mutation
  * after game creation. No runtime code or asserted candidate behavior here. */
 export function observeOrdinaryNavalBuildUpPlacement(o:NavalBuildUpResearchOptions){
-    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode}=o;
+    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode,underwater=false}=o;
     const paying=human?'Blue':'Spawn2',opponent=human?'Spawn2':'Blue';
     const hasLoss=mode==='loss-ready'||mode==='loss-buildup'||mode==='alternate';
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=3000;
@@ -161,6 +161,7 @@ Float=100%
 Track=0%
 Wheel=0%
 Foot=0%`));
+    if(underwater)cfg.mergeWith(new IniFile('[General]\nCloakDelay=0.01\n[SKIFF]\nUnderwater=yes\n[VAN]\nNavalTargeting=5\nSensors=yes\nSensorsSight=20'));
     graphics.mergeWith(new IniFile('[FIELD_A]\nFoundation=1x1\n[FIELD_B]\nFoundation=1x1\n[RIVAL_A]\nFoundation=1x1\n[RIVAL_B]\nFoundation=1x1\n[SKIFF]\nVoxel=yes'));
     const structure=(house:string,name:string,x:number,y:number)=>`${house},${name},256,${x},${y},0,None,0,0,1,Guard,0,0,0,0,0`;
     const records=[structure(opponent,'DEPOT',17,16),structure(opponent,'RIVAL_A',19,23),structure(opponent,'RIVAL_B',22,23),
@@ -222,7 +223,8 @@ Foot=0%`));
             originalHeldQuantity:heldQuantity,fromOriginalHeldQuantity:!!heldItem&&head===heldItem&&head?.quantity===heldQuantity,
             obstacles:game.map.terrain.findObstacles({tile:u.tile,onBridge:undefined},u).map(x=>(x.obj as any).id),
             passable:game.map.terrain.getPassableSpeed(u.tile,u.rules.speedType,false,false),
-            primary:payer.production.getPrimaryFactory(FactoryType.NavalUnitType)?.id??null,routed:payer.production.usesAresFactoryRouting(type)});
+            primary:payer.production.getPrimaryFactory(FactoryType.NavalUnitType)?.id??null,routed:payer.production.usesAresFactoryRouting(type),
+            ...(underwater?{submergible:!!u.submergibleTrait,submergedAtBirth:u.submergibleTrait?.isSubmerged()??null}: {})});
     });
     function tick(which=own){const i=births.length;which.turns.doGameTurn(game.currentTick*which.turns.getTurnMillis());
         for(const birth of births.slice(i)){const f=[...payer.buildings].find((f:any)=>f.factoryTrait?.deliveringUnit?.id===birth.id);birth.actualFactory=factoryState(f);}}
@@ -230,7 +232,7 @@ Foot=0%`));
     function until(predicate:()=>boolean,max:number){for(let i=0;i<max&&!predicate();i++)tick();return predicate();}
     function submit(kind:UpdateType,quantity:number){const out=own.f.create(ActionType.UpdateQueue);out.queueType=QueueType.Ships;out.updateType=kind;out.item=type;out.quantity=quantity;
         const incoming=own.f.create(ActionType.UpdateQueue);incoming.unserialize(out.serialize());own.q.push(incoming);tick();wire.push({kind,quantity,tick:game.currentTick,size:queue.currentSize,max:queue.maxSize,status:queue.status});}
-    const owned=()=>payer.getOwnedObjects().filter(u=>u.name==='SKIFF'&&!u.isDestroyed&&!u.isDisposed).map(u=>({id:u.id,at:[u.tile.rx,u.tile.ry],terrain:u.tile.terrainType}));
+    const owned=()=>payer.getOwnedObjects().filter(u=>u.name==='SKIFF'&&!u.isDestroyed&&!u.isDisposed).map(u=>({id:u.id,at:[u.tile.rx,u.tile.ry],terrain:u.tile.terrainType,...(underwater?{submerged:u.submergibleTrait?.isSubmerged()??null}: {})}));
     const watch=()=>({tick:game.currentTick,credits:payer.credits,built:payer.getUnitsBuilt(ObjectType.Vehicle),history:payer.getLimitedUnitsBuilt('SKIFF'),nextId:game.nextObjectId.value,
         owned:owned(),queue:queue.captureState(),structures:structures.captureState(),samePaidItem:!!heldItem&&queue.getFirst()===heldItem,
         originalHeldQuantity:heldQuantity,headQuantity:queue.getFirst()?.quantity??null,

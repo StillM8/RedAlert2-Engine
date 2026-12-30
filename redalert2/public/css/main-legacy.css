@@ -2356,6 +2356,11 @@ input[type="range"]:focus {
     height: 166px;
 }
 
+#ra2web-root .mod-sel-form .mod-list .list-item[role="button"]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
 #ra2web-root .mod-sel-form .mod-list .mod-name {
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -64,6 +64,14 @@ export class PlacementMode {
         this.renderer.onFrame.subscribe(this.onFrame);
     }
     setBuilding(buildingRules: any): void {
+        // A second Ready cameo/tab can change the active preview without
+        // leaving this mode. Retire the previous type's visible circles
+        // before replacing the tracked buildings or selecting a non-defense.
+        this.hideBuildingRangeOverlays();
+        this.buildingRanges.clear();
+        this.currentRangeCircleRadius = undefined;
+        this.placementGridModel.rangeIndicator = undefined;
+        this.placementGridModel.rangeIndicatorColor = undefined;
         this.currentBuilding = buildingRules;
         if (buildingRules.primary || buildingRules.hasRadialIndicator) {
             this.defenseMode = true;
@@ -85,6 +93,9 @@ export class PlacementMode {
         const tile = this.currentTile;
         if (!tile) {
             this.placementGridModel.visible = false;
+            this.placementGridModel.rangeIndicator = undefined;
+            this.placementGridModel.rangeIndicatorColor = undefined;
+            this.hideBuildingRangeOverlays();
             return;
         }
         const preview = this.constructionWorker.getPlacementPreview(buildingName, tile, { paidPlacement: true });

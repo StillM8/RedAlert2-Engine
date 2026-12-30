@@ -93,6 +93,38 @@ const renderScanSummary = (scan: ModCompatibilityScan, strings: any): React.Reac
     </section>;
 };
 
+// Only the selection row is a keyboard action. Loading remains the separate
+// original-shell action (or the existing pointer double-click shortcut).
+export const ModSelectionRow: React.FC<{
+    mod: Mod;
+    strings: any;
+    selected: boolean;
+    active: boolean;
+    innerRef?: React.Ref<HTMLDivElement>;
+    onSelectMod: ModSelProps["onSelectMod"];
+}> = ({mod, strings, selected, active, innerRef, onSelectMod}) => (
+    <ListItem
+        selected={selected}
+        innerRef={innerRef}
+        role="button"
+        aria-pressed={selected}
+        tabIndex={0}
+        onClick={() => onSelectMod(mod)}
+        onDoubleClick={() => onSelectMod(mod, true)}
+        onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            if (!event.repeat) onSelectMod(mod);
+        }}
+        style={{display: "flex"}}
+    >
+        <div className="mod-name">
+            {(active ? "✔ " : "") + mod.name +
+                (mod.supported ? "" : ` (${strings.get("GUI:ModUnsupported").toUpperCase()})`)}
+        </div>
+    </ListItem>
+);
+
 export const ModSel: React.FC<ModSelProps> = ({ strings, mods, activeMod, selectedMod, compatibilityScan, onSelectMod, }) => {
     const selectedRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -101,18 +133,13 @@ export const ModSel: React.FC<ModSelProps> = ({ strings, mods, activeMod, select
     return React.createElement("div", { className: "mod-sel-form" }, React.createElement(List, { title: strings.get("GUI:SelectMod"), className: "mod-list" }, mods
         ? mods.map((mod) => {
             const isSelected = mod.id === selectedMod?.id;
-            return React.createElement(ListItem, {
-                key: mod.id,
+            return React.createElement(ModSelectionRow, {
+                key: mod.id, mod, strings,
                 selected: isSelected,
+                active: mod.id === activeMod?.id,
                 innerRef: isSelected ? selectedRef : null,
-                onClick: () => onSelectMod(mod),
-                onDoubleClick: () => onSelectMod(mod, true),
-                style: { display: "flex" },
-            }, React.createElement("div", { className: "mod-name" }, (mod.id === activeMod?.id ? "✔ " : "") +
-                mod.name +
-                (mod.supported
-                    ? ""
-                    : ` (${strings.get("GUI:ModUnsupported").toUpperCase()})`)));
+                onSelectMod,
+            });
         })
         : React.createElement(ListItem, { style: { textAlign: "center" } }, strings.get("GUI:LoadingEx"))), selectedMod &&
         React.createElement("div", { className: "mod-details-column" },

@@ -8,6 +8,8 @@
  * map scripts, and UI) can use the same evaluator.
  */
 
+import {IniSection} from "@/data/IniSection";
+
 export interface PrerequisiteSection {
     has(key: string): boolean;
     getArray(key: string): string[];
@@ -121,7 +123,10 @@ function buildExpression(
  * documented by Ares. The plural `Prerequisites` key is supported for custom
  * generic groups used by Ares-era rulesets.
  */
-export function parseAresPrerequisiteRules(section: PrerequisiteSection): PrerequisiteRuleSet {
+export function parseAresPrerequisiteRules(
+    section: PrerequisiteSection,
+    ordinaryCountAuthority = false,
+): PrerequisiteRuleSet {
     const alternativeLists: string[][] = [];
     const hasList0 = section.has("Prerequisite.List0");
     const baseList = hasList0
@@ -131,19 +136,51 @@ export function parseAresPrerequisiteRules(section: PrerequisiteSection): Prereq
             : section.getArray("Prerequisites");
     alternativeLists.push(normalizeList(baseList));
 
-    const declaredExtraLists = Math.max(0, section.getNumber("Prerequisite.Lists", 0));
-    let highestList = declaredExtraLists;
-    for (const key of section.entries?.keys() ?? []) {
-        const match = /^Prerequisite\.List(\d+)$/i.exec(key);
-        if (match) highestList = Math.max(highestList, Number(match[1]));
-    }
-    for (let i = 1; i <= highestList; i++) {
-        const key = `Prerequisite.List${i}`;
-        // A missing numbered list is not an empty alternative. Treating it as
-        // one would make every object buildable when a declared list is
-        // omitted, because an empty AND expression is always true.
-        if (section.has(key)) {
-            alternativeLists.push(normalizeList(section.getArray(key)));
+    if (section instanceof IniSection && !section.has("$Inherits")) {
+        // A later explicit count is the maximum number of additional lists.
+        // The ordinary merged INI can retain earlier ListN keys after lowering
+        // that count. Do not let those inactive alternatives unlock a type.
+        // Only this exact ordinary, real, non-inherited path inspects raw
+        // count spelling. Held adapters/profiles keep their previous accessors.
+        let countLimit: number | undefined;
+        if (ordinaryCountAuthority) {
+            const rawCount = section.get("Prerequisite.Lists");
+            if (typeof rawCount === "string" && /^\d+$/.test(rawCount.trim()) &&
+                Number.isSafeInteger(Number(rawCount)) && Number(rawCount) <= 0x7fffffff) {
+                countLimit = Number(rawCount);
+            }
+        }
+        // Ordinary enumerable INIs never need to visit missing indexes.
+        // Only canonical positive decimal keys can have matched the old
+        // generated List1, List2, ... lookups. Numeric sorting preserves
+        // the previous order, and a present empty list remains an empty
+        // (satisfied) alternative while missing holes remain absent.
+        const indices = new Set<number>();
+        for (const key of section.entries.keys()) {
+            const match = /^Prerequisite\.List([1-9]\d*)$/i.exec(key);
+            if (!match) continue;
+            const index = Number(match[1]);
+            if (Number.isSafeInteger(index) && (countLimit === undefined || index <= countLimit)) {
+                indices.add(index);
+            }
+        }
+        for (const index of [...indices].sort((a, b) => a - b)) {
+            const key = `Prerequisite.List${index}`;
+            if (section.has(key)) alternativeLists.push(normalizeList(section.getArray(key)));
+        }
+    } else {
+        // Held adapters and authored inheritance: the old accessor can
+        // resolve keys not present in this section's raw enumerable map.
+        // Preserve that lookup and its declared behavior unchanged.
+        const declaredExtraLists = Math.max(0, section.getNumber("Prerequisite.Lists", 0));
+        let highestList = declaredExtraLists;
+        for (const key of section.entries?.keys() ?? []) {
+            const match = /^Prerequisite\.List(\d+)$/i.exec(key);
+            if (match) highestList = Math.max(highestList, Number(match[1]));
+        }
+        for (let i = 1; i <= highestList; i++) {
+            const key = `Prerequisite.List${i}`;
+            if (section.has(key)) alternativeLists.push(normalizeList(section.getArray(key)));
         }
     }
 

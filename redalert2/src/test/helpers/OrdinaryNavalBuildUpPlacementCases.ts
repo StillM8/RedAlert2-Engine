@@ -17,3 +17,6 @@ navalBuildUpCases['loss-buildup-stock']={edition:'none',limit:7,mode:'loss-build
 navalBuildUpCases['alternate-mixed']={edition:'extended-169',phobos:true,limit:-7,mode:'alternate'};
 navalBuildUpCases['keep-primary-stock']={edition:'none',limit:-7,mode:'keep-primary'};
 navalBuildUpCases['explicit-control-mixed']={edition:'extended-169',phobos:true,limit:-7,mode:'explicit-control'};
+
+navalBuildUpCases['underwater-hold-human-stock']={edition:'none',human:true,limit:7,mode:'hold',underwater:true};
+navalBuildUpCases['underwater-legal-open-human-stock']={edition:'none',human:true,limit:7,mode:'legal-open',underwater:true};
