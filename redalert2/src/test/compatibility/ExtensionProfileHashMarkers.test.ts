@@ -31,8 +31,8 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const np="|npatch-v53:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2:deploy-ammo-unlock-v1:spawn-veterancy-floor-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const delta="|phobos-deploy-ammo-delta-v1",secondaryFallback="|phobos-ordinary-secondary-fallback-v1";
         const stealth="|ares-ordinary-stealth-conditions-v1",targetMasks="|phobos-ordinary-direct-target-masks-v1",airstrike="|phobos-ordinary-airstrike-admission-v1";
-        const crew="|ares-ordinary-building-crew-v1",rearm="|phobos-ordinary-rearm-delay-v1";
-        const historicalActual:number[]=[];const actualOmissions:number[][]=[];const preB88Actual:number[]=[];const b88Omissions:number[][]=[];
+        const crewV1="|ares-ordinary-building-crew-v1",crew="|ares-ordinary-building-crew-v2",rearm="|phobos-ordinary-rearm-delay-v1";
+        const historicalActual:number[]=[];const actualOmissions:number[][]=[];const preB88Actual:number[]=[];const b88Omissions:number[][]=[];const b88Actual:number[]=[];const crewV2Omissions:number[]=[];
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
             [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,delta,secondaryFallback,targetMasks,airstrike,rearm,vars]],
@@ -45,7 +45,10 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
             const preB88Markers=markers.filter(marker=>marker!==crew&&marker!==rearm);
             preB88Actual.push(crc(prefix,preB88Markers));
-            b88Omissions.push([crc(prefix,markers.filter(m=>m!==crew)),crc(prefix,markers.filter(m=>m!==rearm))]);
+            const b88Markers=markers.map(m=>m===crew?crewV1:m),b88Hash=crc(prefix,b88Markers),crewOmitted=crc(prefix,markers.filter(m=>m!==crew));
+            b88Actual.push(b88Hash);crewV2Omissions.push(crewOmitted);
+            b88Omissions.push([crc(prefix,b88Markers.filter(m=>m!==crewV1)),crc(prefix,b88Markers.filter(m=>m!==rearm))]);
+            expect(hash).not.toBe(b88Hash);expect(hash).not.toBe(crewOmitted);
             const preB87Markers=preB88Markers.filter(marker=>![stealth,targetMasks,airstrike].includes(marker)).map(marker=>marker===np?"|npatch-v52:extended-169":marker);
             historicalActual.push(crc(prefix,preB87Markers));
             actualOmissions.push([crc(prefix,preB88Markers.filter(m=>m!==stealth)),crc(prefix,preB88Markers.filter(m=>m!==targetMasks)),crc(prefix,preB88Markers.filter(m=>m!==airstrike)),crc(prefix,preB88Markers.map(m=>m===np?"|npatch-v52:extended-169":m))]);
@@ -66,7 +69,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 const preWarpHash=crc(prefix,preWarpMarkers);
                 expect(preWarpHash).toBe(0x70dc864a);
                 const preAresHash=crc(prefix,preAresMarkers);
-                expect(preAresHash).toBe(0xfa0cba56);expect(preB87Hash).toBe(0x8c2c9eab);expect(crc(prefix,preB88Markers)).toBe(0x01242e12);expect(hash).toBe(0x62fce2f8);
+                expect(preAresHash).toBe(0xfa0cba56);expect(preB87Hash).toBe(0x8c2c9eab);expect(crc(prefix,preB88Markers)).toBe(0x01242e12);expect(b88Hash).toBe(0x62fce2f8);expect(hash).toBe(0x70494d16);
                 const previousHash=e.modHash;
                 try{
                     e.modHash=historicalHash;expect(Engine.getContentIdentity()).toBe(blockedExitIdentityAfter);
@@ -182,7 +185,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
         expect(historicalActual).toEqual([0x8c2c9eab,0x8c2c9eab,0xdc1c3d62,0x4a4781a0,0x820ea92d,0x9c0f8c73,0x67b341c2]);
         expect(preB88Actual).toEqual([0x01242e12,0x01242e12,0xefb456d1,0x3befb276,0x2ec22966,0x4519e3b5,0x21fbd8cb]);
-        expect(actual).toEqual([0x62fce2f8,0x62fce2f8,0xf2aa7aa3,0xf6fbb74c,0x3d65ae9d,0xef9a3739,0x37237d3b]);
+        expect(b88Actual).toEqual([0x62fce2f8,0x62fce2f8,0xf2aa7aa3,0xf6fbb74c,0x3d65ae9d,0xef9a3739,0x37237d3b]);
+        expect(actual).toEqual([0x70494d16,0x70494d16,0xf0747d84,0xb8d19a50,0xf726b83e,0x080a6978,0xfe2cf6f4]);
+        expect(crewV2Omissions).toEqual([0x01242e12,0x01242e12,0xefb456d1,0x326a465b,0xb1c49a67,0x7631ce15,0x21fbd8cb]);
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);

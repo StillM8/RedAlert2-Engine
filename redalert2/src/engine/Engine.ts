@@ -753,8 +753,9 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-simple-ground-unanimated-deploy-dir-v1"));
         // Shared authored ordinary stealth and crate behavior changes.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-stealth-conditions-v1"));
-        // Explicit ordinary-building crew substitution and captured ownership provenance.
-        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-building-crew-v1"));
+        // Explicit ordinary-building crew substitution and captured ownership provenance;
+        // v2 holds the existing raw LeaveRubble retained-shell path outside this slice.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-building-crew-v2"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

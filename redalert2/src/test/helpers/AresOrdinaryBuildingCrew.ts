@@ -10,6 +10,7 @@ import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {captureWorldState,restoreWorldState} from "@/game/state/WorldStateSnapshot";
+import {preflightOrdinaryBuildingCrew} from "@/game/state/AresOrdinaryBuildingCrewPreflight";
 import {captureExtensionState,restoreExtensionState} from "@/game/state/ExtensionStateSnapshot";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
@@ -17,7 +18,7 @@ import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
 export type CrewProfile="ordinary"|"npatch"|"phobos"|"mixed";
 export type CrewType="technician"|"engineer";
 export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture"|"capture-sale"|"recapture";
-export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;host?:"tunnel"|"fence-post";}
+export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;host?:"tunnel"|"fence-post"|"leave-rubble"|"advanced-rubble";omitCrewChance?:boolean;observeRubble?:boolean;}
 const names=["BASIC","BLUETECH","AMBERTECH","BLUEENG","AMBERENG","OVERRIDE"] as const;
 const max=[65,90,80,75,70,60];
 const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
@@ -27,7 +28,7 @@ function build(options:Options) {
     const ph:PhobosEdition=profile==="phobos"||profile==="mixed"?"0.4.0.2":"none";
     const cfg=rules.clone(),graphics=art.clone();
     const key=type==="technician"?"Crew.TechnicianChance":"Crew.EngineerChance";
-    const chance=mode==="omitted"?"":mode==="list"?`${key}[]=100\n${key}[]=0`:key+"="+(mode==="zero"?"0":mode==="malformed"?"not-a-number":"100");
+    const chance=mode==="omitted"||options.omitCrewChance?"":mode==="list"?`${key}[]=100\n${key}[]=0`:key+"="+(mode==="zero"?"0":mode==="malformed"?"not-a-number":"100");
     const sideKey=type==="technician"?"Technician":"Engineer";
     const amberSide=mode==="missing"?"":sideKey+"="+(mode==="bad-id"?"MISSING":mode==="non-infantry"?"VAN":type==="technician"?"AMBERTECH":"AMBERENG");
     const blueSide=sideKey+"="+(type==="technician"?"BLUETECH":"BLUEENG");
@@ -55,7 +56,7 @@ Strength=100
 Cost=800
 Soylent=${large?400:100}
 Capturable=${host==="tunnel"?"no":"yes"}
-${host==="tunnel"?"Tunnel=CrewRoute\nSizeLimit=2":host==="fence-post"?"LaserFencePost=yes":""}
+${host==="tunnel"?"Tunnel=CrewRoute\nSizeLimit=2":host==="fence-post"?"LaserFencePost=yes":host==="leave-rubble"?"LeaveRubble=yes":host==="advanced-rubble"?"LeaveRubble=no\nRubble.Destroyed.Remove=yes":""}
 Crewed=${mode==="uncrewed"?"no":"yes"}
 Unsellable=no
 Returnable=no
@@ -122,8 +123,10 @@ ${mode==="recapture"?"1=Amber,MECHANIC,256,25,21,1,Guard,0,None,0,0,0,0":""}`);
     const gun=(owner==="Blue"||(mode==="capture"||mode==="capture-sale")?amber:blue).getOwnedObjects().find(o=>o.name==="VAN")!;
     let shots=0,sales=0,deaths=0,captures=0;
     const captureRows:{old:string;owner:string;id:number;tick:number}[]=[];
-    game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===gun)shots++;});
-    game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===station)deaths++;});
+    const lethalRows:{tick:number;actor:number|null;target:number;hp:number;spawned:boolean;destroyed:boolean}[]=[],fireRows:{tick:number;actor:number;weapon:string;primary:boolean}[]=[],unspawnRows:{tick:number;id:number;spawned:boolean}[]=[];
+    game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===gun){shots++;if(options.observeRubble)fireRows.push({tick:game.currentTick,actor:gun.id,weapon:e.weapon.name,primary:e.weapon===gun.primaryWeapon});}});
+    game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===station){deaths++;if(options.observeRubble)lethalRows.push({tick:game.currentTick,actor:e.attackerInfo?.obj?.id??null,target:station.id,hp:station.healthTrait.getHitPoints(),spawned:station.isSpawned,destroyed:station.isDestroyed});}});
+    if(options.observeRubble)game.events.subscribe(EventType.ObjectUnspawn,(e:any)=>{if(e.gameObject===station)unspawnRows.push({tick:game.currentTick,id:station.id,spawned:station.isSpawned});});
     game.events.subscribe(EventType.ObjectSell,(e:any)=>{if(e.target===station)sales++;});
     game.events.subscribe(EventType.BuildingCapture,(e:any)=>{if(e.target===station){captures++;captureRows.push({old:e.oldOwner?.name,owner:station.owner.name,id:station.id,tick:game.currentTick});}});
     const tick=(actor=turns)=>{if(!actor.doGameTurn(game.currentTick*actor.getTurnMillis()))throw Error("Ordinary crew turn refused");};
@@ -141,7 +144,31 @@ ${mode==="recapture"?"1=Amber,MECHANIC,256,25,21,1,Guard,0,None,0,0,0,0":""}`);
         until(()=>station.owner===amber&&captures===2,"actual second building capture",remote);
         advance(12,remote);
     };
+    // Observe the real retained vanilla rubble shell; exercise the new crew
+    // preflight only, never claim a generic full rubble restore.
+    const rubbleState=()=>{
+        const trait=station.aresOrdinaryBuildingCrewTrait,advanced=station.aresAdvancedRubbleTrait;
+        const live={tick:game.currentTick,id:station.id,owner:station.owner.name,hp:station.healthTrait.getHitPoints(),
+            leaveRubble:station.rules.leaveRubble===true,advancedRule:!!station.rules.aresUrbanCombat?.rubbleDestroyed,
+            crewRegistered:!!trait&&station.traits.getAll().includes(trait),phase:trait?.captureState()??null,
+            advancedRegistered:!!advanced&&station.traits.getAll().includes(advanced),
+            spawned:station.isSpawned,destroyed:station.isDestroyed,disposed:station.isDisposed,
+            world:game.world.hasObjectId(station.id),occupied:game.map.tileOccupation.getObjectsOnTile(station.tile).includes(station),
+            ownerRoster:station.owner.getOwnedObjects(true).includes(station)};
+        let snapshot:null|{spawned:boolean;coreSpawned:unknown;coreDestroyed:unknown;coreDisposed:unknown;crewRecordCount:number}=null;
+        let snapshotError:string|null=null,crewPreflight:string|null=null;
+        try{
+            const saved=captureWorldState(game),row=saved.objects.find(o=>o.id===station.id)??saved.limboObjects.find(o=>o.id===station.id);
+            if(row)snapshot={spawned:row.spawned,coreSpawned:row.core.isSpawned,coreDestroyed:row.core.isDestroyed,coreDisposed:row.core.isDisposed,
+                crewRecordCount:row.traits.filter(t=>t.key==="ares-ordinary-building-crew").length};
+            const resolve=(id:number)=>game.world.hasObjectId(id)?game.world.getObjectById(id):game.playerList.getAll().flatMap((player:any)=>player.getOwnedObjects(true)).find((o:any)=>o.id===id);
+            try{preflightOrdinaryBuildingCrew(saved,game,resolve,true);crewPreflight="pass";}catch(error){crewPreflight=String(error);}
+        }catch(error){snapshotError=String(error);}
+        return {...live,snapshot,snapshotError,crewPreflight};
+    };
     const finish=()=>{
+        const rubbleBefore=options.observeRubble?rubbleState():undefined;
+        const prngBefore=options.observeRubble?clone(game.prng.captureState()):undefined;
         const crewPhase=station.aresOrdinaryBuildingCrewTrait?.captureState()??null;
         const hostState={tunnel:!!station.tunnelTrait,fence:!!station.laserFenceTrait,ordinary:!!station.aresOrdinaryBuildingCrewTrait};
         const deathOwner=station.owner.name,beforeCrew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)).length;
@@ -155,7 +182,9 @@ ${mode==="recapture"?"1=Amber,MECHANIC,256,25,21,1,Guard,0,None,0,0,0,0":""}`);
         }
         const crew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)&&o.isSpawned&&!o.isDestroyed)
             .map(o=>({type:o.name,owner:o.owner.name,owned:o.owner.getOwnedObjects().includes(o),hp:o.healthTrait.getHitPoints(),max:o.healthTrait.getMaxHitPoints()})).sort((a,b)=>a.type.localeCompare(b.type));
-        return {deathOwner,crew,shots,sales,deaths,captures,captureRows,crewPhase,hostState,hash:game.getHash(),prng:game.prng.getHash()};
+        return {deathOwner,crew,shots,sales,deaths,captures,captureRows,crewPhase,hostState,hash:game.getHash(),prng:game.prng.getHash(),
+            ...(options.observeRubble?{rubbleProbe:{before:rubbleBefore!,after:rubbleState(),gun:gun.id,fireRows,lethalRows,unspawnRows,
+                rawPrngBefore:prngBefore!,rawPrngAfter:clone(game.prng.captureState())}}:{})};
     };
     const snapshot=()=>clone({world:captureWorldState(game),extension:captureExtensionState(game)});
     const restore=(s:ReturnType<typeof snapshot>)=>{

@@ -17,7 +17,7 @@ type CrewState={version:1;phase:CrewPhase};
 export function readOrdinaryBuildingCrewRules(type:any,gameRules:any):OrdinaryBuildingCrewRules|undefined {
     if(gameRules?.npatchEdition!=="none"||gameRules.phobosEdition!=="none"||type?.type!==ObjectType.Building||
         type.crewed!==true||type.constructionYard||type.factory!==FactoryType.None||type.primary||type.secondary||
-        type.canBeOccupied||type.bunker||type.wall||type.gate||type.laserFence||type.laserFencePost||
+        type.canBeOccupied||type.bunker||type.wall||type.gate||type.laserFence||type.laserFencePost||type.leaveRubble||
         resolveAresTunnelType(type,gameRules)||type.undeploysInto||type.returnable||
         type.npatchReturnOnDefeat||type.bridgeRepairHut||type.secretLab||type.cloning||type.grinding||type.hospital||
         type.aresUrbanCombat?.rubbleDestroyed||type.aresUrbanCombat?.rubbleIntact)return undefined;
