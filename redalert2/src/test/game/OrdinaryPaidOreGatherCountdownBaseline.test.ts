@@ -602,8 +602,16 @@ test("second paid natural gather after actual cold first unload preserves prior 
         // Actual original paid source before first collection. A shallow
         // frozen copy has all the same live object references and fields,
         // but cannot act as the real source or as the second factory input.
-        const miner=hot.units()[0],originalTask=miner.unitOrderTrait.getCurrentTask() as any,
+        const miner=hot.units()[0];
+        // Paid spawn at tick 65 is still delivering through the factory's
+        // exit task. Wait only for the genuine automatic Gather to become
+        // the current real task, not for a favorable proof or cargo result.
+        hot.until(()=>miner.unitOrderTrait.getCurrentTask()?.constructor===GatherOreTask,100);
+        const originalTask=miner.unitOrderTrait.getCurrentTask() as any,
             initialSource=originalTask.initialPaidGatherSource,initialBefore=snapshot(hot);
+        expect(miner.harvesterTrait.isEmpty()).toBe(true);
+        expect(hot.game.currentTick).toBeLessThan(154);
+        expect(initialSource?.actor).toBe(miner);
         expect(initialSource).toBeDefined();expect(Object.isFrozen(initialSource)).toBe(true);
         expect(startInitialPaidGather(hot.game,miner,initialSource)).toBe(hot.game.currentTick);
         const copiedSource=Object.freeze({...initialSource});
