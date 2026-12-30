@@ -42,32 +42,46 @@ export class GameOptRandomGen {
         aiPlayers: any[];
     }, rules: any): Map<any, number> {
         const countries = rules.getMultiplayerCountries();
-        const weightedCountries = countries
-            .map((country: any, index: number) => ({
-                index,
-                weight: Math.max(0, Math.floor(Number(country.randomSelectionWeight ?? 1))),
-            }))
-            .filter(({ weight }: { weight: number }) => weight > 0);
-        const randomCountries = weightedCountries.length
-            ? weightedCountries
-            : countries.map((_: any, index: number) => ({ index, weight: 1 }));
-        const allPlayers = [...players.humanPlayers, ...players.aiPlayers].filter(isNotNullOrUndefined);
+        const makePool = (ai: boolean) => {
+            const weightedCountries = countries
+                .map((country: any, index: number) => ({
+                    index,
+                    weight: Math.max(0, Math.floor(Number(
+                        (ai ? country.aiRandomSelectionWeight : undefined) ?? country.randomSelectionWeight ?? 1,
+                    ))),
+                }))
+                .filter(({ weight }: { weight: number }) => weight > 0);
+            return weightedCountries.length
+                ? weightedCountries
+                : countries.map((_: any, index: number) => ({ index, weight: 1 }));
+        };
+        const humanPool = makePool(false);
+        // Preserve the exact existing selectable indices, order and all-zero
+        // fallback. An absent optional AI weight uses that country's human
+        // weight, not a new global default. No extra random draw.
+        const aiPool = countries.some((country: any) => country.aiRandomSelectionWeight !== undefined)
+            ? makePool(true) : humanPool;
         const countryMap = new Map();
-        allPlayers.forEach(player => {
-            if (player.countryId === RANDOM_COUNTRY_ID) {
-                const totalWeight = randomCountries.reduce((sum, country) => sum + country.weight, 0);
-                let roll = this.prng.generateRandomInt(1, totalWeight);
-                let selectedCountry = randomCountries[randomCountries.length - 1];
-                for (const country of randomCountries) {
-                    roll -= country.weight;
-                    if (roll <= 0) {
-                        selectedCountry = country;
-                        break;
+        const draw = (slots: any[], randomCountries: {index:number;weight:number}[]) => {
+            slots.filter(isNotNullOrUndefined).forEach(player => {
+                if (player.countryId === RANDOM_COUNTRY_ID) {
+                    const totalWeight = randomCountries.reduce((sum, country) => sum + country.weight, 0);
+                    let roll = this.prng.generateRandomInt(1, totalWeight);
+                    let selectedCountry = randomCountries[randomCountries.length - 1];
+                    for (const country of randomCountries) {
+                        roll -= country.weight;
+                        if (roll <= 0) {
+                            selectedCountry = country;
+                            break;
+                        }
                     }
+                    countryMap.set(player, selectedCountry.index);
                 }
-                countryMap.set(player, selectedCountry.index);
-            }
-        });
+            });
+        };
+        // Same human-then-AI seed consumption as the previous single pool.
+        draw(players.humanPlayers, humanPool);
+        draw(players.aiPlayers, aiPool);
         return countryMap;
     }
     generateStartLocations(players: {

@@ -1,4 +1,5 @@
 import { SideType } from "@/game/SideType";
+import { IniSection } from "@/data/IniSection";
 import { AresSideRegistry, type CountryId, type SideId, type SideDescriptor } from "@/extensions/ares/AresSides";
 import {
     parseAresCountryFileRules,
@@ -45,6 +46,8 @@ export class CountryRules {
     /** Legacy/network country index retained as an adapter, not the identity. */
     public networkIndex = -1;
     public randomSelectionWeight = 1;
+    /** Explicit Ares AI-only random selection weight; absent means the human weight. */
+    public aiRandomSelectionWeight?: number;
     /** Ares country-level override for whether neutral-owned units can be reclaimed. */
     public canBeDriven = false;
     /** Ares country-level gate for whether destroying this country's objects awards bounty. */
@@ -104,6 +107,14 @@ export class CountryRules {
         this.order = metadata?.order ?? this.order;
         this.networkIndex = metadata?.networkIndex ?? this.networkIndex;
         this.randomSelectionWeight = ini.getNumber("RandomSelectionWeight", 1);
+        // Ares AIRandomSelectionWeight is optional. Admit the ordinary
+        // effective scalar nonnegative integer only. Do not change the
+        // historical human parser or invoke new raw accessors on adapters.
+        const aiWeight = ini instanceof IniSection && !ini.has("$Inherits")
+            ? ini.get("AIRandomSelectionWeight") : undefined;
+        this.aiRandomSelectionWeight = typeof aiWeight === "string" &&
+            /^\d+$/.test(aiWeight.trim()) && Number.isSafeInteger(Number(aiWeight)) &&
+            Number(aiWeight) <= 0x7fffffff ? Number(aiWeight) : undefined;
         this.multiplayPassive = ini.getBool("MultiplayPassive");
         this.aresDegrades = ini.getBool("Degrades", !this.multiplayPassive);
         // Ares defaults this to the country's passive-neutral status. An
