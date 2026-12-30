@@ -17,14 +17,14 @@ export class SidebarIconButton extends UiComponent<SidebarIconButtonProps> {
     sprite: any;
     toggle?: boolean;
     disabled: boolean;
-    handleMouseDown: () => void;
-    onDocumentMouseUp: () => void;
+    handleMouseDown: (event: { button: number }) => void;
+    onDocumentMouseUp: (event: Event) => void;
     constructor(props: SidebarIconButtonProps) {
         super(props);
         this.toggle = this.props.toggle;
         this.disabled = !!this.props.disabled;
-        this.handleMouseDown = () => {
-            if (this.disabled)
+        this.handleMouseDown = (event) => {
+            if (this.disabled || event.button !== 0)
                 return;
             if (this.toggle === undefined) {
                 this.sprite.setFrame((this.props.imageFrameOffset ?? 0) + 1);
@@ -33,9 +33,13 @@ export class SidebarIconButton extends UiComponent<SidebarIconButtonProps> {
             document.addEventListener("touchend", this.onDocumentMouseUp);
             document.addEventListener("touchcancel", this.onDocumentMouseUp);
         };
-        this.onDocumentMouseUp = () => {
+        this.onDocumentMouseUp = (event) => {
+            if (event.type === "mouseup" && (event as MouseEvent).button !== 0)
+                return;
             if (this.toggle === undefined) {
-                this.sprite.setFrame((this.props.imageFrameOffset ?? 0) + 0);
+                // The control may have become disabled while the pointer was
+                // held. Restore its live state, not the old enabled frame.
+                this.sprite.setFrame(this.getBaseFrameNo(this.props.imageFrameOffset ?? 0));
             }
             document.removeEventListener("mouseup", this.onDocumentMouseUp);
             document.removeEventListener("touchend", this.onDocumentMouseUp);
