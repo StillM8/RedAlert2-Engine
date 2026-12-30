@@ -1,0 +1,107 @@
+import {IniFile} from "@/data/IniFile";
+import {MapFile} from "@/data/MapFile";
+import {EventType} from "@/game/event/EventType";
+import {OrderType} from "@/game/order/OrderType";
+import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
+import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
+export type FilterConfig={target:"unit"|"building"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean};
+export function runPhobosTargetFilter(c:FilterConfig){
+ const cfg=rules.clone().mergeWith(new IniFile(`[General]
+CloseEnough=0
+[DEPOT]
+Sight=15
+Strength=500
+[VehicleTypes]
+1=DRIVER
+2=VICTIM
+[DRIVER]
+Strength=200
+Cost=100
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=15
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+CanPassiveAquire=no
+CanRetaliate=no
+Primary=Probe
+Secondary=Fallback
+[VICTIM]
+Strength=500
+Armor=steel
+Owner=Indigo,Ochre
+Speed=3
+Sight=2
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+CanPassiveAquire=no
+CanRetaliate=no
+[Probe]
+Damage=25
+ROF=300
+Range=10
+Projectile=Flash
+Warhead=DAMAGE
+FireOnce=yes
+${c.mask===undefined?"":"CanTarget="+c.mask}
+${c.houses===undefined?"":"CanTargetHouses="+c.houses}
+[Fallback]
+Damage=11
+ROF=300
+Range=10
+Projectile=Flash
+Warhead=DAMAGE
+FireOnce=yes
+[Flash]
+Inviso=yes
+AG=yes
+[DAMAGE]
+Verses=${Array(11).fill("100%").join(",")}
+Wood=yes
+Wall=yes
+CellSpread=0
+[Clear]
+Wheel=100%
+Track=100%
+Foot=100%`));
+ const graphics=art.clone().mergeWith(new IniFile("[DRIVER]\nVoxel=yes\n[VICTIM]\nVoxel=yes"));
+ const map=new MapFile().fromString(`[Basic]
+Name=Authored Phobos target filter
+MultiplayerOnly=yes
+[Map]
+Size=0,0,32,32
+LocalSize=2,3,27,26
+Theater=SNOW
+[IsoMapPack5]
+[OverlayPack]
+1=${solidOverlayPack(255)}
+[OverlayDataPack]
+1=${solidOverlayPack(0)}
+[Waypoints]
+0=19019
+1=36036
+2=28023
+[Structures]
+0=Blue,DEPOT,256,20,20,0,None,0,0,1,Guard,0,0,0,0,0
+1=Amber,DEPOT,256,23,23,0,None,0,0,1,Guard,0,0,0,0,0
+2=Azure,DEPOT,256,28,23,0,None,0,0,1,Guard,0,0,0,0,0
+[Units]
+0=Blue,DRIVER,256,19,22,0,Guard,None,0,0,0,0,0,0
+1=${c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber"},VICTIM,256,22,22,0,Guard,None,0,0,0,0,0,0
+`);
+ const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,true,c.stock?"none":"0.4.0.2");
+ const shooter=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
+ const target=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name==="VICTIM")!;
+ if(!shooter||!target)throw Error("missing real authored target filter objects");
+ const shots:string[]=[];
+ game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
+ const step=(n:number)=>{while(n-->0)if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error("target filter turn failed");};
+ try {
+  step(5);const before=target.healthTrait.getHitPoints();
+  actions.orderUnits([shooter.id],c.target==="owner"||c.target==="ally"?OrderType.ForceAttack:OrderType.Attack,target.id);
+  step(100);return {before,after:target.healthTrait.getHitPoints(),shots};
+ }finally{turns.dispose();game.dispose();}
+}
