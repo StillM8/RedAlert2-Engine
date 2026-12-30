@@ -29,7 +29,7 @@ import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 
 export type AiNavalBaselineSide="allied"|"soviet";
 export type AiNavalBaselineMode="no-yard"|"ready-yard"|"land-only"|"unsupported"|"no-berth"|"human-yard"|"no-yard-no-berth"|"moving-berth"|"blocked-yard"|"income-dead"|"income-temporary"|"armory-yard";
-export type AiNavalBaselineScenario={side:AiNavalBaselineSide; mode:AiNavalBaselineMode; policy?:unknown; bank?:number; shipTech?:number; buildLimit?:number; landLimit?:number; landTech?:number; buildupTime?:number; yardTech?:number; yardLimit?:number; yardPower?:number; yardAdjacent?:number; yardForbidden?:boolean; corePower?:number; coreSight?:number; ticks?:number; omitRefinery?:boolean; existingCloning?:boolean; yardCloning?:boolean; hullVariant?:"spawner"|"underwater"|"passenger"};
+export type AiNavalBaselineScenario={side:AiNavalBaselineSide; mode:AiNavalBaselineMode; policy?:unknown; bank?:number; shipTech?:number; buildLimit?:number; landLimit?:number; landTech?:number; buildupTime?:number; yardTech?:number; yardLimit?:number; yardPower?:number; yardAdjacent?:number; yardForbidden?:boolean; corePower?:number; coreSight?:number; ticks?:number; omitRefinery?:boolean; existingCloning?:boolean; yardCloning?:boolean; hullVariant?:"spawner"|"underwater"|"passenger"|"ship"};
 const YARD_PRICE=200,SHIP_PRICE=150,LAND_PRICE=80,BANK=4000;
 const TICKS=320, SEED=71, STAMP=1;
 function assert(p:unknown,why:string):asserts p {if(!p)throw Error("Authored actual AI naval fixture HOLD: "+why);}
@@ -249,6 +249,7 @@ Trainable=no
 Primary=LandProbe`));
     else if(hullVariant==="underwater") cfg.mergeWith(new IniFile(`[${ship}]\nUnderwater=yes`));
     else if(hullVariant==="passenger") cfg.mergeWith(new IniFile(`[${ship}]\nPassengers=1`));
+    else if(hullVariant==="ship") cfg.mergeWith(new IniFile(`[${ship}]\nLocomotor={2BEA74E1-7CCA-11d3-BE14-00104B62A16C}`));
     const gfx=art.clone().mergeWith(new IniFile(`[${yard}]\nFoundation=4x4\n[${war}]\nFoundation=3x2\n[${ref}]\nFoundation=1x1\n[${ship}]\nVoxel=yes\n[${land}]\nVoxel=yes`));
     if(existingCloning)gfx.mergeWith(new IniFile("[CLONEPROBE]\nFoundation=1x1"));
     if(incomeCase)gfx.mergeWith(new IniFile("[RAIDPROBE]\nVoxel=yes"));
@@ -334,7 +335,8 @@ ${mode==="moving-berth"?`0=Blue,${ship},256,30,28,0,Guard,None,0,0,0,0,0,0`:mode
     const initial={mode:game.gameOpts.gameMode,modeType:game.gameModeType,country:bot.country.name,ai:bot.isAi,difficulty:bot.aiDifficulty,
         credits:bot.credits,lowPower:bot.powerTrait.isLowPower(),yardFactory:yardRules.factory,
         hull:{spawns:game.rules.getObject(ship,ObjectType.Vehicle).spawns,underwater:game.rules.getObject(ship,ObjectType.Vehicle).underwater,
-            passengers:game.rules.getObject(ship,ObjectType.Vehicle).passengers},
+            passengers:game.rules.getObject(ship,ObjectType.Vehicle).passengers,
+            ...(hullVariant==="ship"?{locomotor:game.rules.getObject(ship,ObjectType.Vehicle).locomotor}:{})},
         waterCells,canPlace:worker.canPlaceAt(yard,anchor,{normalizedTile:true,paidPlacement:false}),
         legalFootprint:footprint,freeFloatBerths:exits.filter(e=>e.float&&e.clear),existing:existing?{id:existing.id,status:existing.buildStatus,factory:existing.factoryTrait?.type}:null,
         structures:available(QueueType.Structures),ships:available(QueueType.Ships),vehicles:available(QueueType.Vehicles)};

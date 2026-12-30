@@ -49,9 +49,9 @@ export function hasOrdinaryNavalCloningFacility(buildings: Iterable<any> | undef
     return [...(buildings ?? [])].some((building:any)=>building.rules?.aresBuilding?.cloningFacility || building.rules?.cloning);
 }
 
-function isOrdinaryFloatNavalHull(rules: any): boolean {
+function isOrdinaryFloatNavalHullShape(rules: any): boolean {
     return rules?.type === ObjectType.Vehicle && rules.naval &&
-        rules.locomotor === LocomotorType.Vehicle && rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
+        rules.speedType === SpeedType.Float && rules.movementZone === MovementZone.Water &&
         !rules.consideredAircraft && !rules.organic && !rules.carryall && !rules.spawned && !rules.spawns && !rules.missileSpawn &&
         !rules.balloonHover && !rules.passengers && !rules.operatorAny && !rules.operator?.length &&
         !rules.deployer && !rules.deployFire && !rules.deploysInto && !rules.undeploysInto && !rules.ini?.getBool("IsSimpleDeployer", false) &&
@@ -63,14 +63,17 @@ function isOrdinaryFloatNavalHull(rules: any): boolean {
 
 /** The discretionary autonomous naval AI remains surface-only. */
 export function isOrdinarySurfaceNavalHull(rules: any): boolean {
-    return !rules?.underwater && isOrdinaryFloatNavalHull(rules);
+    return !rules?.underwater && rules?.locomotor === LocomotorType.Vehicle && isOrdinaryFloatNavalHullShape(rules);
 }
 
-/** Paid placement, unlike autonomous AI admission, also covers an otherwise
- * ordinary submergible Float/Water vehicle. Submergence changes combat state,
- * not this mover's physical berth occupancy. Preserve other hull exclusions. */
+/** Ordinary paid Float/Water hulls may use either Drive or Ship (both
+ * create the same DriveLocomotor); the latter's submarine or surface state
+ * has the same physical berth occupancy. Keep the autonomous AI predicate
+ * Drive/surface-only, and every other paid-hull exclusion unchanged. */
 function isOrdinaryPaidFloatNavalHull(rules: any): boolean {
-    return isOrdinarySurfaceNavalHull(rules) || (rules?.underwater === true && isOrdinaryFloatNavalHull(rules));
+    return (!rules?.underwater || rules.underwater === true) &&
+        (rules?.locomotor === LocomotorType.Vehicle || rules?.locomotor === LocomotorType.Ship) &&
+        isOrdinaryFloatNavalHullShape(rules);
 }
 
 function navalDefaultRallyPoint(tile: any, centerTile: any, foundation: any, map: any): any {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {LocomotorType} from '@/game/type/LocomotorType';
 import {BuildStatus} from '@/game/gameobject/Building';
 import {TerrainType} from '@/engine/type/TerrainType';
 import {QueueStatus} from '@/game/player/production/ProductionQueue';
@@ -25,6 +26,7 @@ export function verifyNavalBuildUp(r:Result,o:NavalBuildUpResearchOptions) {
     const a=p.a!,b=p.b!;
     assert.deepEqual(r.errors,[]); assert.deepEqual(r.autonomousOrders,[]);
     assert.equal(r.ai,!o.human);
+    if(o.shipLocomotor)assert.equal(r.parsedShipLocomotor,LocomotorType.Ship);
     assert.deepEqual(r.wire.slice(0,2).map(w=>[w.kind,w.quantity,w.size,w.max]),[[UpdateType.Add,3,3,7],[UpdateType.AddNext,9,7,7]]);
     paidHead(h,2,1200); equalProduction(c.beforeHold,h);
     assert.equal(h.built,5); assert.equal(h.history,o.limit<0?5:0);assert.equal(h.owned.length,5);

@@ -23,13 +23,13 @@ import {rules,art,solidOverlayPack} from './AuthoredRelayContent';
 import type {NpatchEdition} from '@/extensions/npatch/Edition';
 
 export interface RoutedNavalHoldOptions {
-    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:'hold'|'open'|'cancel';underwater?:boolean;
+    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:'hold'|'open'|'cancel';underwater?:boolean;shipLocomotor?:boolean;
 }
 /** Exact ordinary winning provider after an unrelated explicit-only shipyard
  * is gained. Real tagged transfer, real wire orders and actual production /
  * presentation dispatch; no direct owner/primary mutation or audio asset. */
 export function runOrdinaryRoutedNavalReadyHold(o:RoutedNavalHoldOptions){
-    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode,underwater=false}=o;
+    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode,underwater=false,shipLocomotor=false}=o;
     const paying=human?'Blue':'Spawn2',opponent=human?'Spawn2':'Blue',actorSlot=human?4475:4476;
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=3000;
     cfg.mergeWith(new IniFile(`[General]
@@ -122,7 +122,7 @@ ROT=10
 Sight=8
 MovementZone=Water
 SpeedType=Float
-Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Locomotor=${shipLocomotor?"{2BEA74E1-7CCA-11d3-BE14-00104B62A16C}":"{4A582741-9839-11d1-B709-00A024DDAFD1}"}
 Naval=yes
 CreateSound=AuthoredNavalCreateCue
 VoiceCreated=AuthoredNavalPaidCue
@@ -231,7 +231,7 @@ Foot=0%`));
             until(()=>target.isDestroyed,300,'Actual hostile loss did not occur');
             until(()=>births.length>routedHold.births.length,60,'No actual legal opening delivery after loss');afterAction=watch();step(150);
         }else if(mode==='cancel'){submit(UpdateType.Cancel,queue.currentSize);afterAction=watch();step(100);}
-        return {initial,admitted,before,held,transferred,beforePrimary,selected,routedHold,afterAction,after:watch(),ownerEvents,primaryEvents,wire,lost,lossCell,
+        return {...(shipLocomotor?{parsedShipLocomotor:type.locomotor}:{}),initial,admitted,before,held,transferred,beforePrimary,selected,routedHold,afterAction,after:watch(),ownerEvents,primaryEvents,wire,lost,lossCell,
             actor:payer.name,enemy:enemy.name,ai:payer.isAi,autonomousOrders:commands.filter(c=>c.includes('Add to queue SKIFF'))};
     }finally{for(const handler of handlers)handler.dispose();other.turns.dispose();own.turns.dispose();game.dispose();}
 }
