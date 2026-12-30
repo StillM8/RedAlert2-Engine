@@ -12,3 +12,11 @@ export class ReplayKeepRecoveryError extends ReplayStorageError {
             { cause });
     }
 }
+
+// A new save could not be fully reconciled. This message is safe for the
+// manual save notification; underlying provider details stay in cause.
+export class ReplaySaveRecoveryError extends ReplayStorageError {
+    constructor(cause: Error) {
+        super("The new save could not be confirmed. Existing recording files were kept, but the replay index may need recovery. Reopen the replay list before saving again.", { cause });
+    }
+}

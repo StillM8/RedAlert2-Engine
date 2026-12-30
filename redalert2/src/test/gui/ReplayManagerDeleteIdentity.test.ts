@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { ReplayManager } from "@/gui/ReplayManager";
 import { ReplayStorageFileSystem } from "@/gui/replay/ReplayStorageFileSystem";
-import { ReplayStorageError } from "@/gui/replay/ReplayStorageError";
+import { ReplaySaveRecoveryError, ReplayStorageError } from "@/gui/replay/ReplayStorageError";
 import { ReplayExistsError } from "@/gui/replay/ReplayExistsError";
 import { StorageQuotaError } from "@/data/vfs/StorageQuotaError";
+import { RealFileSystemDir } from "@/data/vfs/RealFileSystemDir";
 import { VirtualFile } from "@/data/vfs/VirtualFile";
 import { Replay } from "@/network/gamestate/Replay";
 
@@ -34,6 +35,7 @@ class AuthoredDirectory {
             ? new TextEncoder().encode("unverified destination")
             : new Uint8Array(file.getBytes()));
     }
+    async writeFilePreservingPrevious(file: VirtualFile) { return this.writeFile(file); }
     async deleteFile(name: string) {
         if (this.failDelete) throw Error("Authored deletion failure");
         if (!this.files.delete(name)) throw Error("Missing authored file: " + name);
@@ -220,5 +222,238 @@ test("old-file removal failure preserves the committed destination and reports t
     expect(f.dir.files.get(oldName)).toEqual(bytes);
     expect(f.dir.files.get(newName)).toEqual(bytes);
     expect((await f.manager.loadReplay(updated)).finishedTick).toBe(1);
+    expect(f.dir.deleted).toEqual([]);
+});
+
+async function retentionFixture(count = 51) {
+    const f = await fixture();
+    const temporary = [];
+    for (let i = 0; i < count; ++i) {
+        const replay = authoredReplay(`Temporary ${i}`, i + 10);
+        const row = { id: `temporary-${i}`, name: replay.name!, keep: false, timestamp: replay.timestamp };
+        await f.storage.saveReplayData(row, replay.serialize());
+        temporary.unshift(row);
+    }
+    const rows = [...temporary, f.entry];
+    await f.storage.saveManifest(rows);
+    return { ...f, temporary, rows };
+}
+const newSaveName = "[SAVE] New mission";
+
+test("a quota-refused new manual save never prunes old temporary recordings or changes existing IDs", async () => {
+    const f = await retentionFixture(), files = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+    f.dir.failWrite = { name: f.storage.getReplayFileName({ ...f.entry, name: newSaveName }),
+        error: new StorageQuotaError("Authored recording quota"), effect: "none", remaining: 1 };
+    await expect(f.manager.saveReplay(authoredReplay(newSaveName, 90), true)).rejects.toBeInstanceOf(StorageQuotaError);
+    expect(await f.manager.loadList()).toEqual(f.rows);
+    expect([...f.dir.files]).toEqual(files);
+    expect(f.dir.deleted).toEqual([]);
+});
+
+test("failed new-save manifest commit restores all old IDs and removes only the verified new recording", async () => {
+    for (const effect of ["none", "complete", "remove"] as const) {
+        const f = await retentionFixture(), previous = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+        const newFile = f.storage.getReplayFileName({ ...f.entry, name: newSaveName });
+        f.dir.failWrite = { name: ReplayStorageFileSystem.manifestFileName,
+            error: new StorageQuotaError("Authored manifest quota"), effect, remaining: 1 };
+        await expect(f.manager.saveReplay(authoredReplay(newSaveName, 90), true)).rejects.toBeInstanceOf(StorageQuotaError);
+        expect(await f.manager.loadList()).toEqual(f.rows);
+        for (const [name, bytes] of previous) expect(f.dir.files.get(name)).toEqual(bytes);
+        expect(f.dir.files.has(newFile)).toBe(false);
+        expect(f.dir.deleted).toEqual([newFile]);
+    }
+});
+
+test("unverifiable new-save rollback retains every original recording and the committed new bytes", async () => {
+    const f = await retentionFixture(), previous = [...f.dir.files].filter(([name]) =>
+        name !== ReplayStorageFileSystem.manifestFileName).map(([name, bytes]) => [name, bytes.slice()] as const);
+    const recording = authoredReplay(newSaveName, 90);
+    const newFile = f.storage.getReplayFileName({ ...f.entry, name: newSaveName });
+    f.dir.failWrite = { name: ReplayStorageFileSystem.manifestFileName,
+        error: new StorageQuotaError("Persistent authored index failure"), effect: "remove", remaining: 2 };
+    await expect(f.manager.saveReplay(recording, true)).rejects.toBeInstanceOf(ReplaySaveRecoveryError);
+    for (const [name, bytes] of previous) expect(f.dir.files.get(name)).toEqual(bytes);
+    expect(await f.dir.getRawFile(newFile)).toBe(recording.serialize());
+    expect(f.dir.deleted).toEqual([]);
+});
+
+test("successful new save commits all old identities before deterministic newest50 retention", async () => {
+    const f = await retentionFixture(), before = f.rows;
+    const oldest = f.temporary.at(-1)!, oldestFile = f.storage.getReplayFileName(oldest);
+    const originalDelete = f.dir.deleteFile.bind(f.dir);
+    let atFirstPrune: Awaited<ReturnType<ReplayManager["loadList"]>> | undefined;
+    f.dir.deleteFile = async name => {
+        atFirstPrune = await f.manager.loadList();
+        return originalDelete(name);
+    };
+    const id = await f.manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const after = await f.manager.loadList(), saved = after[0];
+    expect(saved.id).toBe(id);
+    expect(atFirstPrune).toEqual([saved, ...before]);
+    expect(after).toEqual([saved, ...before.filter(row => row !== oldest)]);
+    expect(after.filter(row => !row.keep)).toHaveLength(50);
+    expect(f.dir.deleted).toEqual([oldestFile]);
+    expect((await f.manager.loadReplay(saved)).finishedTick).toBe(90);
+    expect((await f.manager.loadReplay(f.entry)).finishedTick).toBe(1);
+});
+
+test("partial temporary retention preserves surviving old row IDs and the newly saved recording", async () => {
+    const f = await retentionFixture(52), oldest = f.temporary.at(-1)!, nextOldest = f.temporary.at(-2)!;
+    const oldestFile = f.storage.getReplayFileName(oldest), nextFile = f.storage.getReplayFileName(nextOldest);
+    const originalDelete = f.dir.deleteFile.bind(f.dir);
+    f.dir.deleteFile = async name => {
+        if (name === nextFile) throw new Error("Authored retention delete refusal");
+        await originalDelete(name);
+    };
+    const id = await f.manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const rows = await f.manager.loadList(), saved = rows[0];
+    expect(saved.id).toBe(id);
+    expect(rows).toEqual([saved, ...f.rows.filter(row => row !== oldest)]);
+    expect(f.dir.deleted).toEqual([oldestFile]);
+    expect(f.dir.files.has(nextFile)).toBe(true);
+    expect((await f.manager.loadReplay(nextOldest)).finishedTick).toBe(11);
+    expect((await f.manager.loadReplay(saved)).finishedTick).toBe(90);
+});
+
+test("secondary preserving index failure cannot turn the committed save into a failure or lose surviving IDs", async () => {
+    const f = await retentionFixture(), oldest = f.temporary.at(-1)!;
+    let indexWrites = 0;
+    const write = f.dir.writeFilePreservingPrevious.bind(f.dir);
+    f.dir.writeFilePreservingPrevious = async file => {
+        if (++indexWrites === 2) throw new StorageQuotaError("Authored secondary index quota");
+        return write(file);
+    };
+    const id = await f.manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const committed = await f.manager.loadList(), saved = committed[0];
+    expect(indexWrites).toBe(2);
+    expect(saved.id).toBe(id);
+    expect(committed).toEqual([saved, ...f.rows]); // prior preserving manifest stays intact
+    expect(f.dir.deleted).toEqual([f.storage.getReplayFileName(oldest)]);
+    // A normal force refresh drops only the now missing temporary row,
+    // retaining every surviving ID and the actual committed new recording.
+    const recovered = await f.manager.loadList(true);
+    expect(recovered).toEqual([saved, ...f.rows.filter(row => row !== oldest)]);
+    expect((await f.manager.loadReplay(saved)).finishedTick).toBe(90);
+    expect((await f.manager.loadReplay(f.entry)).finishedTick).toBe(1);
+});
+
+test("retention leaves aliased kept recording intact and skips unsafe or ambiguous deletion", async () => {
+    const f = await retentionFixture(), oldest = f.temporary.at(-1)!;
+    const alias = { ...f.entry, id: "alias-kept", name: "Unsaved_" + oldest.name };
+    expect(f.storage.getReplayStorageKey(alias)).toBe(f.storage.getReplayStorageKey(oldest));
+    const withAlias = [...f.rows, alias];
+    await f.storage.saveManifest(withAlias);
+    const id = await f.manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const rows = await f.manager.loadList();
+    expect(rows[0].id).toBe(id);
+    expect(rows.slice(1)).toEqual(withAlias);
+    expect(f.dir.deleted).toEqual([]);
+    expect(f.dir.files.has(f.storage.getReplayFileName(alias))).toBe(true);
+});
+
+test("unadvertised preserving capability defers temporary retention without blocking a new save", async () => {
+    const f = await retentionFixture();
+    const manager = new ReplayManager({
+        getManifest: f.storage.getManifest.bind(f.storage),
+        saveManifest: f.storage.saveManifest.bind(f.storage),
+        getReplayData: f.storage.getReplayData.bind(f.storage),
+        hasReplayData: f.storage.hasReplayData.bind(f.storage),
+        saveReplayData: f.storage.saveReplayData.bind(f.storage),
+        deleteReplayData: f.storage.deleteReplayData.bind(f.storage),
+    });
+    const id = await manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const rows = await manager.loadList();
+    expect(rows[0].id).toBe(id);
+    expect(rows.slice(1)).toEqual(f.rows);
+    expect(f.dir.deleted).toEqual([]);
+});
+
+// Actual RealFileSystemDir + ReplayStorageFileSystem, with an authored
+// directory/file handle that follows the staged-write/close contract.
+class StagedNativeFile {
+    readonly kind = "file";
+    bytes: Uint8Array;
+    fail?: "write" | "close";
+    observations: Uint8Array[] = [];
+    aborts = 0;
+    constructor(readonly name: string, content: string) { this.bytes = new TextEncoder().encode(content); }
+    async getFile() { return new File([this.bytes.slice() as any], this.name); }
+    async createWritable() {
+        let pending = new Uint8Array();
+        return {
+            write: async (bytes: Uint8Array) => {
+                pending = new Uint8Array(bytes);
+                this.observations.push(this.bytes.slice());
+                if (this.fail === "write") throw new DOMException("Authored write quota", "QuotaExceededError");
+            },
+            close: async () => {
+                this.observations.push(this.bytes.slice());
+                if (this.fail === "close") throw new DOMException("Authored close quota", "QuotaExceededError");
+                this.bytes = pending;
+            },
+            abort: async () => { this.aborts++; pending = new Uint8Array(); },
+        };
+    }
+}
+class StagedNativeDirectory {
+    readonly kind = "directory";
+    readonly name = "authored-replay-directory";
+    readonly files = new Map<string, StagedNativeFile>();
+    readonly removed: string[] = [];
+    async *entries() { yield* this.files.entries(); }
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+        const found = this.files.get(name);
+        if (found) return found;
+        if (!options?.create) throw new DOMException("Missing file", "NotFoundError");
+        const file = new StagedNativeFile(name, "");
+        this.files.set(name, file);
+        return file;
+    }
+    async removeEntry(name: string) { this.removed.push(name); this.files.delete(name); }
+}
+
+test("actual preserving replay index uses the existing mixed-case native file and stages data until close", async () => {
+    const native = new StagedNativeDirectory();
+    const prior = [{ id: "old-id", name: "Old", keep: true, timestamp: 42 }];
+    const next = [{ id: "new-id", name: "New", keep: true, timestamp: 43 }, ...prior];
+    const file = new StagedNativeFile("_INDEX.JSON", JSON.stringify(prior));
+    native.files.set(file.name, file);
+    const dir = new RealFileSystemDir(native as unknown as FileSystemDirectoryHandle);
+    const storage = new ReplayStorageFileSystem(dir as any);
+    const originalBytes = file.bytes.slice();
+    expect(await storage.getManifest()).toEqual(prior);
+    await storage.saveManifest(next);
+    expect(file.observations).toEqual([originalBytes, originalBytes]);
+    expect(await storage.getManifest()).toEqual(next);
+    expect([...native.files.keys()]).toEqual(["_INDEX.JSON"]);
+    expect(native.files.get(file.name)).toBe(file);
+    expect(native.removed).toEqual([]);
+    expect(file.aborts).toBe(0);
+});
+
+test("actual preserving native replay index write or close failure retains original exact file and bytes", async () => {
+    for (const failure of ["write", "close"] as const) {
+        const native = new StagedNativeDirectory();
+        const prior = [{ id: "old-id", name: "Old", keep: true, timestamp: 42 }];
+        const file = new StagedNativeFile("_INDEX.JSON", JSON.stringify(prior));
+        native.files.set(file.name, file);
+        const dir = new RealFileSystemDir(native as unknown as FileSystemDirectoryHandle);
+        const storage = new ReplayStorageFileSystem(dir as any), bytes = file.bytes.slice();
+        file.fail = failure;
+        await expect(storage.saveManifest([])).rejects.toBeInstanceOf(StorageQuotaError);
+        expect(await storage.getManifest()).toEqual(prior);
+        expect(file.bytes).toEqual(bytes);
+        expect(native.files.get(file.name)).toBe(file);
+        expect([...native.files.keys()]).toEqual(["_INDEX.JSON"]);
+        expect(native.removed).toEqual([]);
+        expect(file.aborts).toBe(1);
+    }
+});
+
+test("replay index provider without preserving writer refuses serialization instead of falling back destructively", async () => {
+    const f = await fixture(), bytes = f.dir.files.get(ReplayStorageFileSystem.manifestFileName)!.slice();
+    Object.defineProperty(f.dir, "writeFilePreservingPrevious", { value: undefined });
+    await expect(f.storage.saveManifest([])).rejects.toBeInstanceOf(ReplayStorageError);
+    expect(f.dir.files.get(ReplayStorageFileSystem.manifestFileName)).toEqual(bytes);
     expect(f.dir.deleted).toEqual([]);
 });

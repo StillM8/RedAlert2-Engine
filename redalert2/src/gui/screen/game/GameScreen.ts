@@ -31,6 +31,7 @@ import { HudFactory } from '@/gui/screen/game/HudFactory';
 import type { SidePresentation } from '@/extensions/ares/AresSides';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { Replay } from '@/network/gamestate/Replay';
+import { ReplaySaveRecoveryError } from '@/gui/replay/ReplayStorageError';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
 import { SoloPlayTurnManager } from '@/network/gamestate/SoloPlayTurnManager';
 import { LanLockstepTurnManager } from '@/network/lan/LanLockstepTurnManager';
@@ -1729,7 +1730,8 @@ export class GameScreen extends RootScreen {
         menu.onSave.subscribe(() => {
             this.saveGame(game).catch((error: any) => {
                 console.error('[GameScreen] Failed to save game', error);
-                this.toastApi?.push?.(this.strings.get('GUI:SaveReplayError'));
+                this.toastApi?.push?.(error instanceof ReplaySaveRecoveryError
+                    ? error.message : this.strings.get('GUI:SaveReplayError'));
             });
         });
     }

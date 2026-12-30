@@ -4,6 +4,7 @@ import { StorageQuotaError } from '../../data/vfs/StorageQuotaError';
 import { Replay } from '../../network/gamestate/Replay';
 import { ReplayStorageError } from './ReplayStorageError';
 import { ReplayMeta } from './ReplayMeta';
+import { gamePathKey } from '../../engine/GamePath';
 declare const THREE: {
     MathUtils: {
         generateUUID(): string;
@@ -13,6 +14,7 @@ interface VirtualFileSystemDirectory {
     containsEntry(fileName: string): Promise<boolean>;
     openFile(fileName: string): Promise<VirtualFile>;
     writeFile(file: VirtualFile): Promise<void>;
+    writeFilePreservingPrevious(file: VirtualFile): Promise<void>;
     deleteFile(fileName: string): Promise<void>;
     getEntries(): AsyncIterable<string>;
     getRawFiles(): AsyncIterable<{
@@ -28,6 +30,12 @@ export class ReplayStorageFileSystem {
     public static readonly manifestFileName = '_index.json';
     public static readonly unsavedReplayPrefix = 'Unsaved_';
     constructor(private dir: VirtualFileSystemDirectory, private sentry?: SentryService) { }
+    get supportsSafeManifestReplacement(): boolean {
+        return typeof this.dir.writeFilePreservingPrevious === 'function';
+    }
+    getReplayStorageKey(meta: ReplayMeta): string {
+        return gamePathKey(this.getReplayFileName(meta));
+    }
     async getManifest(rebuild: boolean = false): Promise<ReplayMeta[]> {
         if (rebuild) {
             return await this.rebuildManifest();
@@ -60,7 +68,11 @@ export class ReplayStorageFileSystem {
         stream.writeString(JSON.stringify(manifest), 'utf-8');
         const file = new VirtualFile(stream, ReplayStorageFileSystem.manifestFileName);
         try {
-            await this.dir.writeFile(file);
+            // Never fall back to the resource writer which removes an old
+            // entry before writing. A provider without preserving writes
+            // must fail closed rather than risk the only replay index.
+            if (!this.supportsSafeManifestReplacement) throw new ReplayStorageError('Replay index storage does not support preserving writes.');
+            await this.dir.writeFilePreservingPrevious(file);
         }
         catch (error) {
             if (error instanceof StorageQuotaError) {

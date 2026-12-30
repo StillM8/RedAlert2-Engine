@@ -246,6 +246,16 @@ export class RealFileSystemDir {
         return entry?.kind === kind ? entry.name : undefined;
     }
     async writeFile(virtualFile: VirtualFile, filenameOverride?: string): Promise<void> {
+        return this.writeFileInternal(virtualFile, filenameOverride, false);
+    }
+    // A replay index must keep its previous entry until the new writable
+    // stream closes. File System Standard createWritable() stages content:
+    // https://fs.spec.whatwg.org/#dom-filesystemfilehandle-createwritable
+    // Do not remove the existing entry first or create a case-variant alias.
+    async writeFilePreservingPrevious(virtualFile: VirtualFile): Promise<void> {
+        return this.writeFileInternal(virtualFile, undefined, true);
+    }
+    private async writeFileInternal(virtualFile: VirtualFile, filenameOverride: string | undefined, preservePrevious: boolean): Promise<void> {
         const resolvedFilename = normalizeGamePath(filenameOverride ?? virtualFile.filename);
         try {
             const segments = resolvedFilename.split('/');
@@ -266,18 +276,24 @@ export class RealFileSystemDir {
             const existingFileName = this.caseSensitive
                 ? filename
                 : await this.resolveChildName(directoryHandle, filename, "file");
-            if (existingFileName) {
+            if (existingFileName && !preservePrevious) {
                 await directoryHandle.removeEntry(existingFileName);
             }
             this.invalidateDirectoryIndex(directoryHandle);
-            const fileHandle = await directoryHandle.getFileHandle(filename, { create: true });
+            const targetName = preservePrevious ? existingFileName ?? filename : filename;
+            const fileHandle = await directoryHandle.getFileHandle(targetName, { create: true });
             const writable = await fileHandle.createWritable();
             try {
                 await writable.write(virtualFile.getBytes() as any);
                 await writable.close();
             }
             catch (writeError) {
-                await writable.abort();
+                if (preservePrevious) {
+                    // An errored stream may reject abort too. Preserve the
+                    // original failure; callers verify prior/committed data.
+                    try { await writable.abort(); } catch { /* stream already closed or errored */ }
+                }
+                else await writable.abort();
                 throw writeError;
             }
         }
