@@ -1,4 +1,5 @@
 import {expect,test} from "bun:test";
+import type {ComponentProps, ReactElement} from "react";
 import {ModSelectionRow} from "@/gui/screen/mainMenu/modSel/ModSel";
 import {ListItem} from "@/gui/component/List";
 
@@ -8,9 +9,9 @@ function fixture(supported=true, selected=false, active=false) {
     const strings={get:()=> "Unsupported"};
     // Invoke both pure production components so the assertions inspect the
     // actual DOM element props rather than merely a declared React wrapper.
-    const row=ModSelectionRow({mod,strings,selected,active,onSelectMod:(m,d)=>calls.push([m,d])})!;
+    const row=ModSelectionRow({mod,strings,selected,active,onSelectMod:(m,d)=>calls.push([m,d])}) as ReactElement<ComponentProps<typeof ListItem>>;
     expect(row.type).toBe(ListItem);
-    const button=ListItem(row.props)!;
+    const button=ListItem(row.props) as ReactElement<any>;
     return {mod,calls,button};
 }
 function key(button:any, key:string, repeat=false) {
