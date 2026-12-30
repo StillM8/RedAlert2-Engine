@@ -218,8 +218,7 @@ test("actual ordinary paid gather natural countdowns and unchanged paid unload/s
             expect(group.map(r=>r.wait.ticks)).toEqual(durations);
             expect(group.map(r=>r.tick)).toEqual(group.map((_,i)=>group[0].tick+i));
             for(const row of group){
-                if(bank===875)assertQualifiedDescriptor(row);
-                else expect(row.root.type).toBe("unclassified-task");
+                assertQualifiedDescriptor(row);
             }
             console.log("GATHER_BASELINE_OBSERVED "+JSON.stringify({bank,cargo,ticks:group.map(r=>r.tick),remaining:group.map(r=>r.wait.ticks),
                 first:group[0],last:group.at(-1)}));
@@ -234,14 +233,24 @@ test("actual ordinary paid gather natural countdowns and unchanged paid unload/s
 type Row=NonNullable<ReturnType<typeof witness>>;
 function assertQualifiedDescriptor(row:Row){
     const p=row.root,r=p.receipt,c=p.children[0],T=row.tick-(GameSpeed.BASE_TICKS_PER_SECOND-row.wait.ticks)-1;
+    const second=row.credits===925,initial=second?7:9;
+    expect([875,925]).toContain(row.credits);
     expect(p).toMatchObject({type:ORDINARY_PAID_ORE_GATHER_TASK,version:1,actor:9,owner:0,factory:6,refinery:3,ore:2,
         status:TaskStatus.Running,cancellable:true,blocking:true,waitingForChildrenToFinish:false,preventOpportunityFire:false,
-        preventLanding:true,isAttackMove:false,cargo:row.cargo,credits:875,built:1,buildLimit:row.buildLimit,queue:row.queue,dock:row.links.ref});
+        preventLanding:true,isAttackMove:false,cargo:row.cargo,credits:row.credits,built:1,buildLimit:row.buildLimit,queue:row.queue,dock:row.links.ref});
     expect(r).toMatchObject({version:1,paid:row.paidOrigin,actor:9,owner:0,factory:6,oreId:2,cell:{rx:31,ry:25},
-        initialBails:9,previousBails:10-row.cargo,currentBails:9-row.cargo,cargo:row.cargo,paidBails:row.cargo,
+        initialBails:initial,previousBails:initial+1-row.cargo,currentBails:initial-row.cargo,cargo:row.cargo,paidBails:row.cargo,
         spawnTick:64,collectionTick:T});
     expect(Number.isSafeInteger(r.startedTick)).toBe(true);expect(r.startedTick).toBeGreaterThanOrEqual(64);
     expect(r.startedTick).toBeLessThanOrEqual(T);
+    if(second){
+        expect(r.startedTick).toBe(354);
+        expect(r.priorUnload).toMatchObject({version:1,firstCollection:{version:1,paid:row.paidOrigin,actor:9,owner:0,factory:6,oreId:2,
+            cell:{rx:31,ry:25},initialBails:9,previousBails:8,currentBails:7,cargo:2,paidBails:2,spawnTick:64,collectionTick:169},
+            returned:{version:1,paid:row.paidOrigin,oreId:2,cell:{rx:31,ry:25},bails:7,cargo:2,tick:185},
+            dock:{version:1,actor:9,refinery:3,slot:0,tick:323},payoutTick:354,beforeCredits:875,afterCredits:925,payout:50});
+        expect(r.priorUnload.firstCollection.priorUnload).toBeUndefined();
+    }else expect(Object.prototype.hasOwnProperty.call(r,"priorUnload")).toBe(false);
     expect(p.children).toHaveLength(1);
     expect(c).toEqual({...row.wait,type:ORDINARY_PAID_ORE_GATHER_CHILD,version:1,actor:9,ore:2,collectionTick:T});
     return {root:p,child:c,receipt:r};
@@ -306,7 +315,7 @@ function independentHistory(live:Scenario,s:Saved){
     const paidRecord=actualPaidRecord(live,s.r);expect(actualPaidRecord(live,r)).toEqual(paidRecord);
     return {r,paidRecord};
 }
-test("actual first paid load initial/mid/zero strict cold + real viewer, later natural loads held",()=>{
+test("actual first and second paid load initial/mid/zero strict cold + real viewer",()=>{
     const a=newWorld(),frames=new Map<number,Frame>(),first:Saved[]=[],later:Saved[]=[];
     try{
         a.step(10);paid(a);
@@ -319,7 +328,7 @@ test("actual first paid load initial/mid/zero strict cold + real viewer, later n
                     expect(exclusiveQualified(r.worldState,row)).toEqual(exclusiveQualified(anchor.world,row));
                     first.push({row,anchor,r});
                 }else if(row.credits===925){
-                    expect(exclusiveUnknown(r.worldState,row)).toEqual(exclusiveUnknown(anchor.world,row));
+                    expect(exclusiveQualified(r.worldState,row)).toEqual(exclusiveQualified(anchor.world,row));
                     later.push({row,anchor,r});
                 }else throw Error("Unexpected actual gather cycle");
             }
@@ -387,16 +396,30 @@ test("actual first paid load initial/mid/zero strict cold + real viewer, later n
             }finally{history.dispose();}
             const cold=newWorld(s.r);
             try{
-                expect(()=>cold.step(s.row.tick)).toThrow("Cannot restore unit order task unclassified-task");
-                expect(cold.restoreCalls).toEqual({world:1,extension:0});expect(snapshot(cold)).toEqual(s.anchor);
+                cold.step(s.row.tick);
+                expect(cold.restoreCalls).toEqual({world:1,extension:1});expect(snapshot(cold)).toEqual(s.anchor);
                 expect(witness(cold)).toEqual(s.row);
-                console.log("GATHER_CANDIDATE_LATER_HELD "+JSON.stringify({tick:s.row.tick,cargo:s.row.cargo,remaining:s.row.wait.ticks,
-                    callbackCounts:cold.restoreCalls,historyEqual:true,root:s.row.root.type}));
+                const previous=cold.units()[0].unitOrderTrait.getCurrentTask();
+                cold.restore(s.r.worldState);cold.restoreExtension(s.r.extensionState);
+                expect(cold.units()[0].unitOrderTrait.getCurrentTask()).not.toBe(previous);
+                expect(snapshot(cold)).toEqual(s.anchor);expect(witness(cold)).toEqual(s.row);
+                if(s.row.tick===477){naturalToSettled(cold,frames);expect(snapshot(cold)).toEqual(settled);}
+                console.log("GATHER_CANDIDATE_SECOND_STRICT "+JSON.stringify({tick:s.row.tick,cargo:s.row.cargo,remaining:s.row.wait.ticks,
+                    callbackCounts:cold.restoreCalls,historyEqual:true,root:s.row.root.type,priorUnload:s.row.root.receipt.priorUnload}));
             }finally{cold.dispose();}
+            if(s.row.tick===477){
+                const viewer=newWorld(s.r,{viewer:true});
+                try{
+                    expect(viewer.game.localPlayer).toBeUndefined();viewer.step(s.row.tick);viewer.step();
+                    expect(viewer.game.currentTick).toBe(s.row.tick);expect(viewer.restoreCalls).toEqual({world:1,extension:1});
+                    expect(snapshot(viewer)).toEqual(s.anchor);expect(witness(viewer)).toEqual(s.row);
+                }finally{viewer.dispose();}
+            }
         }
     }finally{a.dispose();}
-// Slow CI completed this bounded simulation in 507.1s with all exact evidence rows intact.
-},720_000);
+// Previous first-cycle plus held-later baseline took 507.1s in CI. The
+// newly supported second-cycle restores add actual continuation and viewer work.
+},900_000);
 
 function parts(r:Replay){
     const w=r.worldState as any,e=r.extensionState as any,a=w.objects.find((o:any)=>o.id===9),ore=w.objects.find((o:any)=>o.id===2),
@@ -566,3 +589,65 @@ test("actual first-load paired/direct strict prewrite rejection, no callback or 
         console.log("GATHER_CANDIDATE_NEGATIVE_ONLY "+JSON.stringify({outcomes,unsafeCalls,typedComparisonRejected:true}));
     }finally{hot.dispose();}
 },180000);
+
+// The original real first unload is itself cold-restored before the next
+// automatic gather. Its hidden prior provenance must come from replay, not
+// be manufactured from the unload or second checkpoint payload.
+test("second paid natural gather after actual cold first unload preserves prior payout witness and rejects tampering; third remains held",()=>{
+    const hot=newWorld();let cold:Scenario|undefined;
+    try{
+        hot.step(10);paid(hot);hot.step(339-hot.game.currentTick);
+        expect(hot.view().unit?.descriptor?.type).toBe("ordinary-paid-ore-unload-wait");
+        const originalUnload=save(hot);cold=newWorld(originalUnload);
+        cold.step(339);expect(snapshot(cold)).toEqual(snapshot(hot));
+        expect(cold.restoreCalls).toEqual({world:1,extension:1});
+        // Exactly the original unload fields; neither a synthetic prior
+        // gather descriptor nor a future second-source receipt is serialized.
+        expect((cold.view().unit?.descriptor as any).priorUnload).toBeUndefined();
+        while(hot.game.currentTick<477){
+            hot.step();cold.step();
+            if(hot.game.currentTick===355){expect(hot.local.credits).toBe(925);emptyLinks(hot);emptyLinks(cold);}
+        }
+        const row=witness(hot)!;
+        expect(row.tick).toBe(477);assertQualifiedDescriptor(row);
+        expect(witness(cold)).toEqual(row);
+        const exact=save(hot),anchor=snapshot(hot);
+        expect(snapshot(cold)).toEqual(anchor);exclusiveQualified(exact.worldState,row);
+        const mutations:Bad[]=[
+            (_r,x)=>{delete x.root.receipt.priorUnload;},
+            (_r,x)=>{x.root.receipt.priorUnload.beforeCredits++;},
+            (_r,x)=>{x.root.receipt.priorUnload.afterCredits--;},
+            (_r,x)=>{x.root.receipt.priorUnload.payout++;},
+            (_r,x)=>{x.root.receipt.priorUnload.payoutTick++;},
+            (_r,x)=>{x.root.receipt.priorUnload.firstCollection.currentBails++;},
+            (_r,x)=>{x.root.receipt.priorUnload.returned.bails--;},
+            (_r,x)=>{x.root.receipt.priorUnload.dock.tick++;},
+            (_r,x)=>{x.owner.buildLimitState.limitedUnitsBuiltByFamily={};},
+            (_r,x)=>{x.root.receipt.initialBails++;},
+            (_r,x)=>{x.other.credits+=73;},
+        ];
+        for(const mutate of mutations){
+            const bad=unpack(exact.serialize());mutate(bad,parts(bad));
+            expect(()=>cold!.restore(bad.worldState)).toThrow();
+            expect(snapshot(cold)).toEqual(anchor);emptyLinks(cold);
+        }
+        const bad=unpack(exact.serialize());parts(bad).root.receipt.priorUnload.payout++;
+        const forged=newWorld(bad);
+        try{
+            expect(()=>forged.step(477)).toThrow();
+            expect(forged.restoreCalls).toEqual({world:0,extension:0});
+            expect(snapshot(forged)).toEqual(anchor);
+        }finally{forged.dispose();}
+        // No second payout provenance can qualify the following cycle.
+        hot.until(()=>hot.local.credits===975&&!!witness(hot),1200);
+        const third=witness(hot)!;expect(third.initialBails).toBe(5);
+        expect(third.credits).toBe(975);expect(third.root.type).toBe("unclassified-task");
+        const held=save(hot);exclusiveUnknown(held.worldState,third);
+        const thirdCold=newWorld(held);
+        try{
+            expect(()=>thirdCold.step(third.tick)).toThrow("Cannot restore unit order task unclassified-task");
+            expect(thirdCold.restoreCalls).toEqual({world:1,extension:0});
+            expect(witness(thirdCold)).toEqual(third);
+        }finally{thirdCold.dispose();}
+    }finally{cold?.dispose();hot.dispose();}
+},180_000);
