@@ -7,6 +7,9 @@ import { LocomotorType } from "@/game/type/LocomotorType";
 import { SpeedType } from "@/game/type/SpeedType";
 import { MovementZone } from "@/game/type/MovementZone";
 import type {WarheadRules} from "@/game/rules/WarheadRules";
+import {StanceType} from "@/game/gameobject/infantry/StanceType";
+import {VeteranAbility} from "@/game/gameobject/unit/VeteranAbility";
+import {hasSpecialOrdinaryCrushTypeRules} from "./AresCrushScope";
 
 /**
  * Antares 3.0p1 `CrushDamage.*` and `CrushDamage.Warhead`.
@@ -39,6 +42,25 @@ export function resolveAresCrushDamage(
     return selectAresPromotableValue(damage, rank);
 }
 
+/** Some traits are factory-installed only on special types, others are on
+ * ordinary types too and therefore must be checked for actual active state. */
+function plainCrushActor(actor:any):boolean {
+    const r=actor?.rules;
+    return !!r&&!hasSpecialOrdinaryCrushTypeRules(r.ini)&&
+        !r.deployer&&!r.harvester&&!r.slaved&&!r.poweredUnit&&!r.operatorAny&&!r.operator?.length&&
+        !r.cloakable&&!r.aresAntaresType?.convert&&!r.ares?.poweredBy?.providers?.length&&
+        !r.aresAttachEffect&&!r.canDisguise&&!r.isGattling&&!r.explodes&&!r.crashable&&!r.engineer&&!r.agent&&
+        !actor.deployerTrait&&!actor.harvesterTrait&&!actor.aresConvertTrait&&!actor.robotControlTrait&&
+        !actor.aresPoweredByTrait&&!actor.poweredTrait&&!actor.operatorTrait&&!actor.cloakableTrait&&
+        !actor.aresAttachEffectTrait&&!actor.disguiseTrait&&!actor.crashableTrait&&!actor.phobosShieldTrait&&
+        !actor.parasiteableTrait?.isInfested?.()&&!actor.magnetizedTrait?.isActive?.()&&
+        !actor.berserkTrait?.isActive?.()&&!actor.invulnerableTrait?.isActive?.()&&
+        !(actor.empTrait?.getRemainingFrames?.()>0)&&!actor.aresDriverTrait?.isDriverKilled?.()&&
+        actor.aresVehicleHijackerTrait?.captureState?.().hijackerId==null&&
+        ![VeteranAbility.CLOAK,VeteranAbility.EXPLODES,VeteranAbility.C4,VeteranAbility.CRUSHER]
+            .some(ability=>actor.veteranTrait?.hasVeteranAbility?.(ability));
+}
+
 /** Only genuine ordinary ground walkover, not teleport/bridge/hover or
  * mixed/special unit combinations. Keep unsupported legacy paths untouched. */
 function isOrdinaryCrushPair(victim:any,crusher:any,game:any,ordinaryMovement:boolean):boolean {
@@ -46,6 +68,8 @@ function isOrdinaryCrushPair(victim:any,crusher:any,game:any,ordinaryMovement:bo
     const omniCrusher=c?.ini?.get?.("OmniCrusher");
     return ordinaryMovement&&game.rules?.npatchEdition==="none"&&game.rules?.phobosEdition==="none"&&
         victim?.isInfantry?.()===true&&crusher?.isVehicle?.()===true&&victim.isSpawned&&crusher.isSpawned&&
+        victim.stance!==StanceType.Deployed&&victim.stance!==StanceType.Paradrop&&
+        plainCrushActor(victim)&&plainCrushActor(crusher)&&
         !victim.isDestroyed&&!crusher.isDestroyed&&!victim.isDisposed&&!crusher.isDisposed&&!victim.isCrashing&&!crusher.isCrashing&&
         victim.zone===ZoneType.Ground&&crusher.zone===ZoneType.Ground&&!victim.onBridge&&!crusher.onBridge&&
         !victim.limboData&&!crusher.limboData&&!victim.bunkerLinkedItem&&!crusher.bunkerLinkedItem&&

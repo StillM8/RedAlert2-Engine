@@ -1,6 +1,7 @@
 import type { IniFile } from "@/data/IniFile";
 import type { IniSection } from "@/data/IniSection";
 import { LocomotorType, resolveLocomotorType } from "@/game/type/LocomotorType";
+import { hasSpecialOrdinaryCrushTypeRules } from "./AresCrushScope";
 
 const BOUNTY_VETERANCY_VALUE_KEYS = [
     "Bounty.RookieValue",
@@ -49,6 +50,7 @@ function ordinaryCrushVictim(earlier: IniSection, later: IniSection): boolean {
     // Hold inherited/special and malformed authored configurations rather
     // than change their old effective rank values.
     return !earlier.has("$Inherits") && !later.has("$Inherits") &&
+        !hasSpecialOrdinaryCrushTypeRules(earlier) && !hasSpecialOrdinaryCrushTypeRules(later) &&
         resolveLocomotorType(scalar("Locomotor")) === LocomotorType.Infantry &&
         scalar("MovementZone") === "Infantry" &&
         (speed === undefined || scalar("SpeedType")?.toLowerCase() === "foot") &&
