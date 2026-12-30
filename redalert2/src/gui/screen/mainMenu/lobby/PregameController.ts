@@ -1,5 +1,6 @@
 import { StorageKey } from '@/LocalPrefs';
 import { GameOpts, AiDifficulty } from '@/game/gameopts/GameOpts';
+import { isUnsupportedLanAi } from '@/game/gameopts/LanAiPolicy';
 import {
     RANDOM_COUNTRY_ID,
     RANDOM_COLOR_ID,
@@ -85,6 +86,8 @@ export interface PregameSnapshot {
 
 export interface PregameLobbyFormOptions {
     lobbyType: LobbyType;
+    /** Explicit LAN presentation policy; ordinary/offline lobbies unchanged. */
+    lanBuiltInAiOnly?: boolean;
     activeSlotIndex: number;
     selectedGameServer?: string;
     messages?: any[];
@@ -351,7 +354,7 @@ export class PregameController {
         this.saveBotSettings();
     }
 
-    private buildAvailableAiNames(): Map<string, string> {
+    private buildAvailableAiNames(lanBuiltInAiOnly=false): Map<string, string> {
         const names = new Map<string, string>();
         // Normal first, so new AI slots default to a real opponent. Easy/Normal/
         // Brutal are the built-in bot at different profiles; Medium is the
@@ -360,6 +363,7 @@ export class PregameController {
         names.set('Easy', aiUiNames.get(AiDifficulty.Easy)!);
         names.set('Brutal', aiUiNames.get(AiDifficulty.Brutal)!);
         names.set('Medium', aiUiNames.get(AiDifficulty.Medium)!);
+        if (lanBuiltInAiOnly) return names;
         const uploadedBots = BotRegistry.getInstance().getUploadedBots();
         if (uploadedBots.length > 0) {
             for (const bot of uploadedBots) {
@@ -380,6 +384,17 @@ export class PregameController {
         const mpDialogSettings = this.getEffectiveMpDialogSettings(gameOpts.gameMode);
         const onStateChange = () => options.onStateChange?.();
         const playerSlots = this.buildPlayerSlots(options.decoratePlayerSlot);
+        if (options.lanBuiltInAiOnly) {
+            playerSlots.forEach((playerSlot,i)=>{
+                if (playerSlot?.type!==UiSlotType.Ai) return;
+                const ai=gameOpts.aiPlayers[i],slot=slotsInfo[i];
+                if ((ai && isUnsupportedLanAi(ai.difficulty,ai.customBotId)) ||
+                    (slot && isUnsupportedLanAi(slot.difficulty,slot.customBotId))) {
+                    playerSlot.lanUnsupportedCustomAi=true;
+                    playerSlot.lanCustomAiId=ai?.customBotId!==undefined?ai.customBotId:slot?.customBotId;
+                }
+            });
+        }
 
         return {
             strings: this.strings,
@@ -402,7 +417,8 @@ export class PregameController {
             ),
             availablePlayerCountries: [RANDOM_COUNTRY_NAME, OBS_COUNTRY_NAME].concat(this.getAvailablePlayerCountries()),
             availablePlayerColors: this.getSelectablePlayerColors(playerSlots),
-            availableAiNames: this.buildAvailableAiNames(),
+            availableAiNames: this.buildAvailableAiNames(options.lanBuiltInAiOnly),
+            lanBuiltInAiOnly: options.lanBuiltInAiOnly,
             availableStartPositions: this.getSelectableStartPositions(playerSlots, gameOpts.maxSlots),
             maxTeams: 4,
             lobbyType: options.lobbyType,
@@ -452,6 +468,8 @@ export class PregameController {
                 onStateChange();
             },
             onSlotChange: (occupation: SlotOccupation, slotIndex: number, aiDifficulty?: AiDifficulty, customBotId?: string) => {
+                if (options.lanBuiltInAiOnly && occupation===SlotOccupation.Occupied &&
+                    isUnsupportedLanAi(aiDifficulty,customBotId)) return;
                 this.handleSlotChange(occupation, slotIndex, aiDifficulty, customBotId);
                 onStateChange();
             },

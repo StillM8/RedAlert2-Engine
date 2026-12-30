@@ -394,7 +394,7 @@ export class LanSetupScreen extends MainMenuScreen {
             return;
         }
         if (!roomSnapshot.canStart) {
-            this.messageBoxApi.show('Some members have not finished connecting or syncing the map yet.');
+            this.messageBoxApi.show(roomSnapshot.startBlockedReason ?? 'Some members have not finished connecting or syncing the map yet.');
             return;
         }
         this.roomSession.startGame({
@@ -465,7 +465,7 @@ export class LanSetupScreen extends MainMenuScreen {
             tooltip: roomSnapshot.isHost
                 ? roomSnapshot.canStart
                     ? 'Broadcast the game start to all members'
-                    : 'Waiting for connections and map sync to finish'
+                    : roomSnapshot.startBlockedReason ?? 'Waiting for connections and map sync to finish'
                 : 'Only the host can start the game',
             disabled: !roomSnapshot.isHost || !roomSnapshot.canStart,
             onClick: () => {
