@@ -108,10 +108,65 @@ export class ReplayManager {
                 const dataString = typeof replayData === "string"
                     ? replayData
                     : await replayData.text();
-                await this.storage.deleteReplayData(existingEntry);
-                await this.storage.saveReplayData(updatedEntry, dataString);
-                Object.assign(existingEntry, updatedEntry);
-                await this.storage.saveManifest(manifest);
+                const nextManifest = manifest.map(entry => entry === existingEntry ? updatedEntry : entry);
+                const sameManifest = (current: ReplayManifestEntry[], expected: ReplayManifestEntry[]) =>
+                    JSON.stringify(current) === JSON.stringify(expected);
+                const readDestination = async () => {
+                    const data = await this.storage.getReplayData(updatedEntry);
+                    return typeof data === "string" ? data : await data.text();
+                };
+                let manifestWriteStarted = false;
+                try {
+                    // Keep the only existing recording until both the new
+                    // bytes and their index entry have been verified.
+                    await this.storage.saveReplayData(updatedEntry, dataString);
+                    if (await readDestination() !== dataString) {
+                        throw new ReplayStorageError("The copied replay could not be verified.");
+                    }
+                    manifestWriteStarted = true;
+                    await this.storage.saveManifest(nextManifest);
+                    if (!sameManifest(await this.loadList(), nextManifest)) {
+                        throw new ReplayStorageError("The updated replay index could not be verified.");
+                    }
+                }
+                catch (error) {
+                    try {
+                        // The filesystem can fail after replacing the index.
+                        // Restore the original index before removing a copy,
+                        // and never remove anything if restoration is uncertain.
+                        if (manifestWriteStarted && !sameManifest(await this.loadList(), manifest)) {
+                            await this.storage.saveManifest(manifest);
+                        }
+                        if (!sameManifest(await this.loadList(), manifest)) {
+                            throw new ReplayStorageError("The original replay index could not be verified.");
+                        }
+                        // The destination was absent on admission. Only remove
+                        // a byte-identical copy made by this serialized mutation.
+                        if (await this.storage.hasReplayData(updatedEntry)) {
+                            if (await readDestination() !== dataString) {
+                                throw new ReplayStorageError("The destination replay could not be identified safely.");
+                            }
+                            await this.storage.deleteReplayData(updatedEntry);
+                        }
+                    }
+                    catch {
+                        throw new ReplayStorageError(
+                            "The original replay file was kept, but the rename could not be fully rolled back. Refresh the replay list before trying again.",
+                            { cause: error as Error });
+                    }
+                    throw error;
+                }
+                try {
+                    await this.storage.deleteReplayData(existingEntry);
+                }
+                catch (error) {
+                    // The new index and recording are already verified. Do
+                    // not undo them when removing the old copy fails (the
+                    // removal itself may even have succeeded before throwing).
+                    throw new ReplayStorageError(
+                        "The replay was saved under its new name, but removal of the old copy could not be confirmed. Refresh the replay list.",
+                        { cause: error as Error });
+                }
             }
         });
     }
