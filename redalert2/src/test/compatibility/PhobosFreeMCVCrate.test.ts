@@ -87,7 +87,7 @@ Theater=SNOW
 [OverlayDataPack]
 1=${solidOverlayPack(0)}
 [Waypoints]
-0=26018
+0=30023
 1=41039
 2=25027
 [Structures]
