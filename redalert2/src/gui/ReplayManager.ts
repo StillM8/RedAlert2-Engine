@@ -1,5 +1,6 @@
 import { Replay } from "../network/gamestate/Replay";
 import { ReplayExistsError } from "./replay/ReplayExistsError";
+import { ReplayStorageError } from "./replay/ReplayStorageError";
 
 function generateId(): string {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -115,14 +116,21 @@ export class ReplayManager {
         });
     }
     async deleteReplay(entry: ReplayManifestEntry): Promise<void> {
+        // The filesystem storage derives its path from name and keep. Capture
+        // the requested row before queueing, and verify it against the actual
+        // manifest inside the serialized mutation, before touching any bytes.
+        const requested = { ...entry };
         return this.mutate(async () => {
-            await this.storage.deleteReplayData(entry);
             const manifest = await this.loadList();
-            const entryIndex = manifest.findIndex((manifestEntry) => manifestEntry.id === entry.id);
-            if (entryIndex !== -1) {
-                manifest.splice(entryIndex, 1);
-                await this.storage.saveManifest(manifest);
+            const matching = manifest.filter(candidate => candidate.id === requested.id);
+            const current = matching[0];
+            if (matching.length !== 1 || !current || current.name !== requested.name ||
+                current.keep !== requested.keep || current.timestamp !== requested.timestamp) {
+                throw new ReplayStorageError("Replay changed or no longer exists; refresh the replay list before deleting.");
             }
+            await this.storage.deleteReplayData(current);
+            manifest.splice(manifest.indexOf(current), 1);
+            await this.storage.saveManifest(manifest);
         });
     }
     async importReplay(file: File): Promise<Replay> {
