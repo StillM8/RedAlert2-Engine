@@ -227,7 +227,7 @@ function cloneSlotsInfo(slotsInfo: SlotInfo[]): SlotInfo[] {
         type: slot.type,
         name: slot.name,
         difficulty: slot.difficulty,
-        ...(slot.customBotId!==undefined?{customBotId:slot.customBotId}:{}),
+        ...(slot.type===NetSlotType.Ai&&slot.customBotId!==undefined?{customBotId:slot.customBotId}:{}),
     }));
 }
 

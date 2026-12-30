@@ -124,15 +124,24 @@ test("real local LAN retains unsupported custom AI choice across map changes and
                 expect(f.guest.getResolvedCustomMapFile()?.filename).toBe("b.map");
             }
             const blocked=f.host.getSnapshot().roomState!,builtIn=[...blocked.gameOpts.aiPlayers],builtInSlots=[...blocked.slotsInfo];
-            builtIn[2]={...builtIn[2]!,difficulty:AiDifficulty.Normal,customBotId:undefined};
-            builtInSlots[2]={type:SlotType.Ai,difficulty:AiDifficulty.Normal};
+            const closeSlot=variant.customBotId===null;
+            builtIn[2]=closeSlot?undefined:{...builtIn[2]!,difficulty:AiDifficulty.Normal,customBotId:undefined};
+            // Closing a previously selected custom slot can leave the old
+            // ID in a Pregame slot record; it is not active AI any longer.
+            builtInSlots[2]=closeSlot?{...builtInSlots[2],type:SlotType.Closed}:{type:SlotType.Ai,difficulty:AiDifficulty.Normal};
             f.host.applyHostPregameSnapshot({gameOpts:{...blocked.gameOpts,aiPlayers:builtIn},slotsInfo:builtInSlots,currentMapFile:f.host.getResolvedMapFile()});
             await f.flush();
             expect(f.host.getSnapshot().startBlockedReason).toBeUndefined();expect(f.host.getSnapshot().canStart).toBe(true);
             const launches:any[]=[];f.guest.onLaunch.subscribe(d=>launches.push(d));
             const launched=f.host.startGame({screenType:0});await f.flush();
-            expect(launches).toHaveLength(1);expect(launched.gameOpts.aiPlayers[2]?.difficulty).toBe(AiDifficulty.Normal);
-            expect(Object.prototype.hasOwnProperty.call(launched.gameOpts.aiPlayers[2],"customBotId")).toBe(false);
+            expect(launches).toHaveLength(1);
+            if(closeSlot){
+                expect(launched.gameOpts.aiPlayers[2]).toBeUndefined();
+                expect(f.guest.getSnapshot().roomState!.slotsInfo[2].customBotId).toBeUndefined();
+            }else{
+                expect(launched.gameOpts.aiPlayers[2]?.difficulty).toBe(AiDifficulty.Normal);
+                expect(Object.prototype.hasOwnProperty.call(launched.gameOpts.aiPlayers[2],"customBotId")).toBe(false);
+            }
         }finally{f.dispose();}
     }
 });
