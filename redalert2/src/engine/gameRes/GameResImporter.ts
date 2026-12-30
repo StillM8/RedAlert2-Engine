@@ -16,6 +16,7 @@ import { FileNotFoundError as VfsFileNotFoundError } from '../../data/vfs/FileNo
 import { IOError } from '../../data/vfs/IOError';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
 import { detectContentProfile, getGameProfile, type GameProfileId } from '../GameProfile';
+import { gamePathKey, tryNormalizeGamePath } from "../GamePath";
 import { NoWebAssemblyError } from './importError/NoWebAssemblyError';
 import { HttpRequest, DownloadError } from '../../network/HttpRequest';
 import { ArchiveDownloadError } from './importError/ArchiveDownloadError';
@@ -115,6 +116,105 @@ export async function copyRootLooseGameFiles(
         imported.add(key);
     }
     return [...imported];
+}
+
+interface PlannedRootRuleArt {
+    key: string;
+    file: VirtualFile;
+}
+
+/** The runtime already declares these two aliases. Only explicit root INI
+ * overrides, not arbitrary INIs or implicit retail filenames, are eligible. */
+function declaredRootRuleArtKeys(profile: GameProfileId): Set<string> {
+    const overrides = getGameProfile(profile).fileNameOverrides;
+    const result = new Set<string>();
+    for (const canonical of ["rules.ini", "art.ini"]) {
+        const alias = overrides?.[canonical];
+        if (alias && isRootFileName(alias) && tryNormalizeGamePath(alias) && /\.ini$/i.test(alias)) {
+            result.add(gamePathKey(alias));
+        }
+    }
+    return result;
+}
+
+/** Read the actual root namespace, never a nested suffix alias. Case-fold
+ * duplicates are ambiguous simulation data and must not be chosen silently. */
+async function findRootRuleArtEntries(
+    root: RealFileSystemDir, declared: ReadonlySet<string>, filesOnly: boolean,
+): Promise<Map<string, FileSystemHandle>> {
+    const entries = new Map<string, FileSystemHandle>();
+    for await (const [name, entry] of root.getNativeHandle().entries()) {
+        if (!isRootFileName(name) || !tryNormalizeGamePath(name) || (filesOnly && entry.kind !== "file")) continue;
+        const key = gamePathKey(name);
+        if (!declared.has(key)) continue;
+        if (entries.has(key)) throw new Error(`Ambiguous root profile INI "${key}"`);
+        entries.set(key, entry);
+    }
+    return entries;
+}
+
+/** Existing identical destination bytes are already imported; never replace a
+ * conflicting root file or directory with newly imported rules or artwork. */
+async function rootRuleArtAlreadyPresent(target: RealFileSystemDir, planned: PlannedRootRuleArt): Promise<boolean> {
+    const existing = (await findRootRuleArtEntries(target, new Set([planned.key]), false)).get(planned.key);
+    if (!existing) return false;
+    if (existing.kind === "file") {
+        const bytes = new Uint8Array(await (await (existing as FileSystemFileHandle).getFile()).arrayBuffer());
+        const wanted = planned.file.getBytes();
+        if (bytes.length === wanted.length && bytes.every((byte, i) => byte === wanted[i])) return true;
+    }
+    throw new Error(`Existing root profile INI conflicts with import: "${planned.key}"`);
+}
+
+/** Preflight before the legacy directory importer mutates destination files. */
+async function planRootRuleArtImport(
+    selectedProfile: GameProfileId, source: RealFileSystemDir, target: RealFileSystemDir,
+): Promise<PlannedRootRuleArt[]> {
+    const rootFiles: string[] = [];
+    for await (const handle of source.getFileHandles()) rootFiles.push(handle.name);
+    const detected = detectContentProfile(rootFiles);
+    // Complete installation imports may carry another runtime profile's
+    // declared aliases. Copy its own named files without selecting it;
+    // explicit startup/Mods preferences remain the caller's responsibility.
+    const detectedKeys = declaredRootRuleArtKeys(detected);
+    const keys = detectedKeys.size ? detectedKeys : declaredRootRuleArtKeys(selectedProfile);
+    if (!keys.size) return [];
+    const entries = await findRootRuleArtEntries(source, keys, true);
+    const plan: PlannedRootRuleArt[] = [];
+    for (const [key, entry] of [...entries.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+        const file = await VirtualFile.fromRealFile(await (entry as FileSystemFileHandle).getFile(), key);
+        const candidate = { key, file };
+        await rootRuleArtAlreadyPresent(target, candidate);
+        plan.push(candidate);
+    }
+    return plan;
+}
+
+/** Write only new alias files at the end of this serialized legacy import.
+ * This small group rolls back only its newly attempted files on failure; it
+ * neither replaces existing root INIs nor changes the package transaction
+ * workflow or the older legacy import's broader semantics. */
+async function commitRootRuleArtImport(
+    plan: readonly PlannedRootRuleArt[], target: RealFileSystemDir, onProgress: ImportProgressCallback,
+): Promise<void> {
+    const attempted: string[] = [];
+    try {
+        for (const candidate of plan) {
+            if (await rootRuleArtAlreadyPresent(target, candidate)) continue;
+            onProgress(`Importing ${candidate.key}...`);
+            attempted.push(candidate.key);
+            await target.writeFile(candidate.file, candidate.key);
+        }
+    }
+    catch (error) {
+        const cleanupErrors: unknown[] = [];
+        for (const key of attempted.reverse()) {
+            try { await target.deleteFile(key); }
+            catch (cleanupError) { cleanupErrors.push(cleanupError); }
+        }
+        if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], "Root profile INI import and cleanup failed");
+        throw error;
+    }
 }
 
 /** Copy profile-declared loose support files beside imported game archives. */
@@ -415,6 +515,7 @@ export class GameResImporter {
         else {
             const sourceDirWrapper = new RealFileSystemDir(source as FileSystemDirectoryHandle, true);
             const sourceEntries = await sourceDirWrapper.listEntries();
+            const ruleArtPlan = await planRootRuleArtImport(this.profileId, sourceDirWrapper, targetRfsRootDir);
             const rootMixes = collectRootResourceNames(sourceEntries);
             for (const mixName of rootMixes) {
                 onProgress(S.get("ts:import_importing", mixName));
@@ -479,6 +580,7 @@ export class GameResImporter {
                 }
             }
             await this.ensureTauntsDirectory(targetRfsRootDir, tauntsDirName);
+            await commitRootRuleArtImport(ruleArtPlan, targetRfsRootDir, onProgress);
         }
         onProgress("Game assets successfully imported.");
     }
