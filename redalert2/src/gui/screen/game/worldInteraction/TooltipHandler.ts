@@ -110,9 +110,16 @@ export class TooltipHandler {
     }
     private getTooltipText(hover: HoverTarget): string | undefined {
         if (!hover.entity) {
+            const root = this.uiScene.get3DObject();
+            let attached = false;
             for (let target = hover.uiObject; target; target = target.parent) {
                 if (target.visible === false) return undefined;
+                if (target === root) {
+                    attached = true;
+                    break;
+                }
             }
+            if (!attached) return undefined;
         }
         const text = resolveHoverTooltipText(hover, this.strings, this.debugText.value, this.localPlayer, this.alliances);
         return !hover.entity && !text ? undefined : text;

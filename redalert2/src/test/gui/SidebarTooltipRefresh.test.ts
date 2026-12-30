@@ -39,6 +39,8 @@ test("same UI cell cleared or hidden immediately removes old tooltip and can bec
         f.cell.userData.tooltip="Infantry";f.at(730);f.at(1150);expect(f.visible.map(x=>x.text)).toEqual(["Infantry"]);
         f.cell.parent!.visible=false;f.at(1230);expect(f.visible.length).toBe(0);
         f.cell.parent!.visible=true;f.at(1330);f.at(1800);expect(f.visible.map(x=>x.text)).toEqual(["Infantry"]);
+        const root=f.cell.parent!;root.remove(f.cell);f.at(1880);expect(f.visible.length).toBe(0);
+        root.add(f.cell);f.at(1980);f.at(2400);expect(f.visible.map(x=>x.text)).toEqual(["Infantry"]);
     }finally{f.dispose();}
 });
 
