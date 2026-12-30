@@ -177,7 +177,7 @@ Foot=100%`));
     } finally {close();}
 }
 
-/** Ground Drive/Track vehicle performs an ordinary Move order. Observe
+/** Ground Drive/Track or Wheel vehicle performs an ordinary Move order. Observe
  * a physical tile change and consecutive real moving ticks, then settle. */
 export function runCloakStop(tagValue:StealthTag,profile:StealthProfile="ordinary",selfCloak=true,extra:"none"|"cursor"|"conversion"="none",wheel=false) {
     const config=rules.clone().mergeWith(new IniFile(`[General]
@@ -214,8 +214,7 @@ MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}`:""}
 [Clear]
 Track=100%
-Wheel=100%
-Foot=100%`));
+${wheel?"Wheel=100%\n":""}Foot=100%`));
     const graphics=art.clone().mergeWith(new IniFile("[STEALTHDRIVE]\nVoxel=yes"+(extra==="conversion"?"\n[STEALTHALT]\nVoxel=yes":"")));
     const f=start(config,graphics,`${mapHeader}\n[Structures]\n${structure(0,"Blue","DEPOT",20,20)}\n${structure(1,"Amber","DEPOT",27,22)}\n[Units]\n0=Blue,STEALTHDRIVE,256,22,22,0,Guard,None,0,0,0,0,0,0`,profile);
     const {actions,get,advance,tick,sample,cloakEvents,close}=f;
