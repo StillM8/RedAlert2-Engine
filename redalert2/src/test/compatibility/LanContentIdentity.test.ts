@@ -20,6 +20,7 @@ import { b91ShipPaidUnionIdentityCases } from "../helpers/B91ShipPaidUnionIdenti
 import { ordinaryAiConyardPackIdentityCases } from "../helpers/OrdinaryAiConyardPackIdentity";
 import { stockTeamTransportIdentityCases } from "../helpers/StockTeamTransportIdentity";
 import { stockTeamInfantryDeployIdentityCases } from "../helpers/StockTeamInfantryDeployIdentity";
+import { stockTeamWaypointLoopIdentityCases } from "../helpers/StockTeamWaypointLoopIdentity";
 import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 function createMeshSession(initialRoom = true) {
@@ -396,7 +397,7 @@ test("otherwise matching local rooms with the older or omitted ordinary paid nav
 
 
 test("otherwise matching local rooms with either parent or an omitted combined compatibility marker cannot launch",async()=>{
-    for(const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases, ...stockTeamInfantryDeployIdentityCases]) for(const identity of [...incompatible,current]){
+    for(const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases, ...stockTeamInfantryDeployIdentityCases, ...stockTeamWaypointLoopIdentityCases]) for(const identity of [...incompatible,current]){
         const matching=identity===current;
         const f=createLanMapFixture([current,identity]);
         try{

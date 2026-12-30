@@ -5,6 +5,7 @@ import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
 import { stockTeamTransportPair, canStartStockTeamBoarding } from "./StockTeamTransport";
 import { stockTeamDeployMember, canStartStockTeamDeploy } from "./StockTeamInfantryDeploy";
+import { stockTeamLoopMember, canStartStockTeamLoopMove } from "./StockTeamWaypointLoop";
 import { copyTeamScript, hasReplayBoundTeamStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
@@ -76,6 +77,10 @@ export class TeamRuntime {
         if (steps.some(step => step.action === 9)) {
             const unit = stockTeamDeployMember(context, team, memberObjects);
             if (!unit || !canStartStockTeamDeploy(unit)) return false;
+        }
+        if (steps.some(step => step.action === 6)) {
+            const unit=stockTeamLoopMember(context,team,memberObjects);
+            if(!unit||!canStartStockTeamLoopMove(unit))return false;
         }
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
         if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
@@ -215,6 +220,8 @@ export class TeamRuntime {
             throw new Error("Unsupported unclassified-task: active stock team boarding");
         if (actual.some(run => run.steps[run.pc]?.action === 9 && run.lastOrderTick !== null))
             throw new Error("Unsupported unclassified-task: active stock team infantry deployment");
+        if (actual.some(run => run.steps.some(step=>step.action===6) && run.lastOrderTick !== null))
+            throw new Error("Unsupported active stock team waypoint loop");
         return actual.flatMap(run => run.members);
     }
 

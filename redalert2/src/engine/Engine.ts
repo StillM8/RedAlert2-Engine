@@ -804,6 +804,7 @@ export class Engine {
         // deterministic graph; old same-version runtimes must not resume it.
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-transport-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-infantry-deploy-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-waypoint-loop-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }

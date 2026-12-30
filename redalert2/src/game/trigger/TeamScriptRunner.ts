@@ -3,6 +3,7 @@ import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportT
 import { EnterTransportTask } from "@/game/gameobject/task/EnterTransportTask";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { stockTeamDeployMember, issueStockTeamDeploy, consumeStockTeamDeployReceipt } from "./StockTeamInfantryDeploy";
+import { tickStockTeamWaypointLoop } from "./StockTeamWaypointLoop";
 import { stockTeamTransportPair, stockTeamRiderLoaded, canStartStockTeamBoarding } from "./StockTeamTransport";
 import { resolveHousePlayer } from "./HouseReference";
 import { resolveTeamType, teamScriptSteps } from "./TeamReference";
@@ -24,7 +25,7 @@ export function copyTeamScript(run: TeamScriptState): TeamScriptState {
 
 export const hasReplayBoundTeamStep = (run: unknown): run is TeamScriptState =>
     !!run && Array.isArray((run as TeamScriptState).steps) &&
-    (run as TeamScriptState).steps.some(step => step?.action === 4 || step?.action === 9 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
+    (run as TeamScriptState).steps.some(step => step?.action === 4 || step?.action === 6 || step?.action === 9 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
 
 export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
@@ -33,7 +34,7 @@ export function validateTeamScript(run: TeamScriptState, used: Set<number>, inst
         !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
             [3, 4, 8, 9, 14].includes(run.steps[run.pc].action)) ||
         !Array.isArray(run.members) || !run.members.length ||
-        run.steps.some(step => step.action === 9) && run.members.length !== 1) throw new Error("Invalid campaign team script state");
+        run.steps.some(step => step.action === 6 || step.action === 9) && run.members.length !== 1) throw new Error("Invalid campaign team script state");
     if (hasReplayBoundTeamStep(run)) {
         const authored = resolveTeamType(context, run.team);
         const steps = authored && teamScriptSteps(context, authored);
@@ -69,6 +70,7 @@ function resolve(context: any, id: number): any {
 export function tickTeamScript(context: any, run: TeamScriptState): boolean {
     const live = run.members.map(id => resolve(context, id)).filter(u => u && !u.isDestroyed && !u.isDisposed);
     run.members = live.map(u => u.id);
+    if(run.steps.some(step=>step.action===6))return tickStockTeamWaypointLoop(context,run,live);
     if (!live.length) return true;
     const spawned = live.filter(u => u.isSpawned);
     if (!spawned.length) return run.steps.some(step => step.action === 9);

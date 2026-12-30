@@ -1,5 +1,6 @@
 import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
 import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 
 // Supported Westwood ScriptType instructions. Reject programs containing unknown
 // actions rather than manufacturing the later effects of an unexecuted action.
@@ -39,8 +40,28 @@ function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolea
     return hasStockTeamObjectivePolicy(context) && step.argument < (step.action === 40 ? 100 : 50);
 }
 
+/** Real in-bounds Ground waypoint identity for the narrow physical patrol. */
+export function stockTeamLoopWaypoint(context: any, argument: number) {
+    if (!Number.isSafeInteger(argument) || argument < 0) return undefined;
+    const map=context?.map,tile=map?.getTileAtWaypoint?.(argument);
+    return tile && map.tiles?.getByMapCoords?.(tile.rx,tile.ry)===tile && map.isWithinBounds?.(tile) &&
+        map.getTileZone?.(tile)===ZoneType.Ground && !map.tileOccupation?.getBridgeOnTile?.(tile) ? tile : undefined;
+}
+
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    const jumpIndex=value.findIndex(step=>step?.action===6);
+    if(jumpIndex>=0){
+        // The proved stock loop is one terminal backward jump (one-based
+        // authored line number) over at least two distinct real waypoint
+        // moves. No general control flow, other instruction, cargo or toggle.
+        if(value.length<3||value.length>50||jumpIndex!==value.length-1||
+            !hasStockTeamObjectivePolicy(context)||hasLanCanonicalHashMarker(context.gameOpts)||
+            !Number.isSafeInteger(value[jumpIndex].argument)||value[jumpIndex].argument<1||
+            value[jumpIndex].argument>jumpIndex-1)return false;
+        const targets=value.slice(0,jumpIndex).map(step=>step?.action===3?stockTeamLoopWaypoint(context,step.argument):undefined);
+        return targets.every(Boolean)&&new Set(targets).size===targets.length;
+    }
     const boarding = value.filter(step => step?.action === 14);
     // Only a single explicit initial load is qualified. The other stock
     // instructions retain their existing admission, including whole-program
