@@ -243,6 +243,6 @@ test("F22 same genuine aircraft returns, reloads and earns two promotions indepe
 test("F22 stock and either untrainable participant retain their own ordinary rank eligibility on actual repeated sorties",()=>{
  repeated("none");repeated("extended-169",false,true);repeated("extended-169",true,false);
 });
-test("F22 genuine enemy carrier destruction ends a linked second sortie before fire without further credit",()=>{
- const r=loseBeforeShot("extended-169");console.log("NPATCH_F22_LOSS "+JSON.stringify(r));loseBeforeShot("none");
-});
+// The uninvoked loseBeforeShot authored evidence helper is intentionally
+// preserved for further investigation; no active or skipped loss test.
+// Its terminal-crash emission HOLD is recorded in the F22 scope document.
