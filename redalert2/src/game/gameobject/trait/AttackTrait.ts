@@ -606,11 +606,15 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
             Number.isFinite(w?.damage) && w.damage > 0 && w.burst === 1 &&
             !w.areaFire && !w.limboLaunch && !w.spawner && !w.suicide && !w.isSonic && !w.isLaser &&
             !w.isMagBeam && !w.isRadBeam && !w.isElectricBolt && !w.ambientDamage && !w.radLevel && !w.aresChronoPrison &&
+            w.aresApplyDamage !== false && !w.useFireParticles && !w.useSparkParticles &&
+            !s.cloakable && !source.cloakableTrait &&
             p?.inviso === true && p.isAntiGround === true && !p.isAntiAir && !p.arcing &&
             !p.airburst && !p.splits && !p.shrapnelCount &&
             !!h && h.cellSpread === 0 && !h.temporal && !h.mindControl && !h.ivanBomb && !h.bombDisarm &&
             !h.airstrike && !h.psychedelic && !h.electricAssault && !h.nukeMaker && !h.parasite &&
-            !h.isLocomotor && !h.makesDisguise && !h.aresAttachEffect;
+            !h.isLocomotor && !h.makesDisguise && !h.aresAttachEffect && !h.radiation && !h.emEffect &&
+            !h.empDuration && !h.ironCurtainDuration && !h.paralyzes && !h.causesDelayKill &&
+            !h.relativeDamage && !h.relativeDamageInfantry && !h.preImpactAnim;
     }
     canPassiveAcquire(e: any, t: any, source?: any, weapon?: any): boolean {
         // Preserve non-neutral CivilianEnemy behavior. Only the narrow
