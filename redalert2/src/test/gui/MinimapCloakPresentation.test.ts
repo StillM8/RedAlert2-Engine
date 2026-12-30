@@ -39,3 +39,12 @@ test("local/shared-intel and observer controls preserve cloaked owner color",()=
     expect(color([unit(opponent,true)],null)).toBe(hex(0xff0000));
     expect(color([unit(opponent,false)])).toBe(hex(0xff0000));
 });
+
+test("stock wall/rubble and visible disguise presentation retain prior priority rules",()=>{
+    const wall={...unit(opponent,true,false,"GASAND"),rules:{wall:true}};
+    expect(color([wall])).toBe(color([{...wall,cloakableTrait:{isCloaked:()=>false}}]));
+    const rubble={...unit(opponent,true),isBuilding:()=>true,isDestroyed:true,rules:{wall:false,leaveRubble:true}};
+    expect(color([rubble])).toBe("#000000");
+    const disguise={...unit(opponent,false),disguiseTrait:{getDisguise:()=>({owner:local})}};
+    expect(color([disguise])).toBe(hex(0x00ff00));
+});

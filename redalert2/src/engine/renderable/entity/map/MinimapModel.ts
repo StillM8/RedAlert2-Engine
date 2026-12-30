@@ -53,7 +53,7 @@ export class MinimapModel {
                 // Apply the already-existing hostile cloak concealment
                 // before ranking. A hidden mover must not suppress a
                 // visible object beneath it or influence shroud flags.
-                const hiddenCloakedTechno = obj.isTechno() && !obj.rules.wall &&
+                const hiddenCloakedTechno = shouldConsider && obj.isTechno() && !obj.rules.wall &&
                     !(obj.isBuilding() && obj.isDestroyed && obj.rules.leaveRubble) &&
                     obj.cloakableTrait?.isCloaked() && this.localPlayer &&
                     !this.alliances.haveSharedIntel(this.localPlayer, obj.owner);
