@@ -4,6 +4,7 @@ import {BuildStatus} from "@/game/gameobject/BuildStatus";
 import {NotifyOwnerChange} from "@/game/gameobject/trait/interface/NotifyOwnerChange";
 import {fnv32aStrings} from "@/util/math";
 import {rollAresSurvivorPercent} from "./AresSurvivors";
+import {resolveAresTunnelType} from "./AresTunnelTypes";
 
 export type OrdinaryBuildingCrewRules=Readonly<{kind:"technician"|"engineer";chance:number}>;
 export const ORDINARY_BUILDING_CREW_STATE_KEY="ares-ordinary-building-crew";
@@ -16,7 +17,8 @@ type CrewState={version:1;phase:CrewPhase};
 export function readOrdinaryBuildingCrewRules(type:any,gameRules:any):OrdinaryBuildingCrewRules|undefined {
     if(gameRules?.npatchEdition!=="none"||gameRules.phobosEdition!=="none"||type?.type!==ObjectType.Building||
         type.crewed!==true||type.constructionYard||type.factory!==FactoryType.None||type.primary||type.secondary||
-        type.canBeOccupied||type.bunker||type.wall||type.gate||type.undeploysInto||type.returnable||
+        type.canBeOccupied||type.bunker||type.wall||type.gate||type.laserFence||type.laserFencePost||
+        resolveAresTunnelType(type,gameRules)||type.undeploysInto||type.returnable||
         type.npatchReturnOnDefeat||type.bridgeRepairHut||type.secretLab||type.cloning||type.grinding||type.hospital||
         type.aresUrbanCombat?.rubbleDestroyed||type.aresUrbanCombat?.rubbleIntact)return undefined;
     const entries=type.ini?.entries;
@@ -47,7 +49,7 @@ export class AresOrdinaryBuildingCrewTrait implements NotifyOwnerChange {
         const observed=this.transition;this.transition=undefined;
         if(observed?.previous!=="original"||observed.oldOwner!==oldOwner||observed.newOwner!==newOwner||oldOwner===newOwner||
             target.owner!==newOwner||target.buildStatus!==BuildStatus.Ready||oldOwner?.isCombatant?.()!==true||newOwner?.isCombatant?.()!==true||
-            target.garrisonTrait||target.transportTrait||target.mindControllableTrait?.isActive?.())return;
+            target.garrisonTrait||target.transportTrait||target.tunnelTrait||target.laserFenceTrait||target.mindControllableTrait?.isActive?.())return;
         this.phase="captured";
     }
     getHash():number{return fnv32aStrings([ORDINARY_BUILDING_CREW_STATE_KEY,this.phase]);}
@@ -59,7 +61,7 @@ export class AresOrdinaryBuildingCrewTrait implements NotifyOwnerChange {
     }
     restoreState(state:unknown):void {this.validateState(state);this.phase=(state as CrewState).phase;this.transition=undefined;}
     private isOrdinaryReady(target:any):boolean {
-        return this.phase!=="held"&&target.owner?.isCombatant?.()===true&&target.buildStatus===BuildStatus.Ready&&!target.garrisonTrait&&!target.transportTrait;
+        return this.phase!=="held"&&target.owner?.isCombatant?.()===true&&target.buildStatus===BuildStatus.Ready&&!target.garrisonTrait&&!target.transportTrait&&!target.tunnelTrait&&!target.laserFenceTrait;
     }
     divisor(target:any,ordinaryDivisor:number):number {
         return this.phase==="captured"&&this.isOrdinaryReady(target)?ordinaryDivisor*2:ordinaryDivisor;
