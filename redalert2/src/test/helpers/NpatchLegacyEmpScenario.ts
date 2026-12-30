@@ -10,6 +10,7 @@ import { SoloPlayTurnManager } from "@/network/gamestate/SoloPlayTurnManager";
 import { art,rules,solidOverlayPack } from "@/test/helpers/AuthoredRelayContent";
 import { startAuthoredNpatchSkirmish } from "@/test/helpers/AuthoredNpatchSkirmish";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
+import type { PhobosEdition } from "@/extensions/phobos/MissionVariables";
 
 export type EmpClass="vehicle"|"infantry"|"building"|"aircraft";
 
@@ -19,6 +20,7 @@ export type EmpClass="vehicle"|"infantry"|"building"|"aircraft";
 export function startNpatchLegacyEmpScenario(
     edition:NpatchEdition, kind:EmpClass="vehicle", targetRules="", area=false,
     verses=100, legacy=true, aresDuration=0, airborne=false,
+    extra:{rules?:string;phobos?:PhobosEdition}={},
 ) {
     const cfg=rules.clone(), graphics=art.clone();
     const typeSection={vehicle:"VehicleTypes",infantry:"InfantryTypes",building:"BuildingTypes",aircraft:"AircraftTypes"}[kind];
@@ -80,6 +82,7 @@ Amphibious=100%
 Track=100%
 Wheel=100%
 `));
+    if(extra.rules)cfg.mergeWith(new IniFile(extra.rules));
     graphics.mergeWith(new IniFile("[TESTTARGET]\n"+(kind==="building"?"Foundation=1x1":kind==="infantry"?"":"Voxel=yes")+"\n"));
     const unitEntry=(x:number,y:number)=>`Amber,TESTTARGET,256,${x},${y},0,Guard,None,0,0,0,0,0,0`;
     const infantryEntry=(x:number,y:number)=>`Amber,TESTTARGET,256,${x},${y},1,Guard,0,None,0,0,0,0,0`;
@@ -114,7 +117,7 @@ ${kind==="infantry"?"0="+infantryEntry(26,22):""}
 [Aircraft]
 ${kind==="aircraft"?"0="+aircraftEntry(26,22):""}
 `);
-    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics);
+    const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,edition,graphics,false,extra.phobos);
     const amber=game.getPlayerByName("Amber");
     const objs=game.world.getAllObjects() as any[];
     const shooter=objs.find(o=>o.name==="VAN"&&o.owner===local);
@@ -154,6 +157,7 @@ ${kind==="aircraft"?"0="+aircraftEntry(26,22):""}
         }
     }
     return {
+        game,local,target,
         read:()=>({tick:game.currentTick,shooterHealth:shooter.healthTrait.getHitPoints(),target:state(target)!,witness:state(witness),shots:shots.slice(),effects:effects.slice(),crashEvents:crashEvents.slice()}),
         attack:()=>actions.orderUnits([shooter.id],OrderType.Attack,target.id),
         reply:()=>amberActions.orderUnits([target.id],OrderType.Attack,shooter.id),
