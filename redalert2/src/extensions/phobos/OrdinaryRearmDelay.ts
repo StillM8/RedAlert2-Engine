@@ -34,7 +34,9 @@ export function ordinaryPhobosRearmDelay(source:any,target:any,weapon:any,engine
     r.deployer||r.deployFire||r.isDesolator||r.isGattling||r.weaponCount||r.gunner||r.naval||r.consideredAircraft||
     source.transportTrait||source.gunnerTrait||source.deployerTrait||source.ammoTrait||
     source.veteranLevel!==VeteranLevel.None||source.warpedOutTrait?.isActive?.()||
-    source.berserkTrait?.isActive?.()||source.cloakableTrait?.isCloaked?.()||source.phobosInnateEffectTrait||
+    // DecloakToFire has already completed at the actual emitted-shot seam.
+    // Hold all cloak-capable / trait-bearing actors, even when just decloaked.
+    source.berserkTrait?.isActive?.()||r.cloakable||source.cloakableTrait||source.phobosInnateEffectTrait||
     source.aresAttachEffectTrait||!target?.isBuilding?.()||!target.owner?.isCombatant?.()||target.rules?.wall||
     target.isDestroyed||target.isDisposed||target.isSpawned!==true||target.tileElevation!==0||
     source.owner===target.owner||typeof engine.areFriendly!=="function"||engine.areFriendly(source,target)||

@@ -29,14 +29,28 @@ for(const [name,c,delay] of cases)test("ordinary Phobos rearm: "+name,()=>{
  }finally{g.dispose();}
 },30000);
 test("ordinary Phobos rearm: fixed choice consumes no added scenario RNG, increasing range uses one deterministic inclusive draw",()=>{
- const stock=ordinaryRearmWorld({}),fixed=ordinaryRearmWorld({local:key+"=7"}),range=ordinaryRearmWorld({local:key+"=2,8"});
- try {
-  for(const g of [stock,fixed,range]){g.shoot();g.waitShots(1);}
-  expect(fixed.shots[0].tick).toBe(stock.shots[0].tick);expect(range.shots[0].tick).toBe(stock.shots[0].tick);
-  expect(fixed.shots[0].rng).toEqual(stock.shots[0].rng);
-  const rng=new Prng(0);rng.restoreState(stock.shots[0].rng);const delay=rng.generateRandomInt(2,8);
-  expect(range.shots[0].delay).toBe(28+delay);expect(range.shots[0].rng).toEqual(rng.captureState());
- }finally{stock.dispose();fixed.dispose();range.dispose();}
+ const first=(c:RearmCase)=>{const g=ordinaryRearmWorld(c);try{g.shoot();g.waitShots(1);return g.shots[0];}finally{g.dispose();}};
+ const stock=first({});
+ for(const [c,delay] of [
+  [{local:key+"=7"},35],[{local:key+"=6,6"},34],[{local:key+"=8,2"},36],[{global:key+"=5",local:key+"=0"},28]
+ ] as const){
+  const fixed=first(c);expect(fixed.tick).toBe(stock.tick);expect(fixed.delay).toBe(delay);expect(fixed.rng).toEqual(stock.rng);
+ }
+ const range=first({local:key+"=2,8"});expect(range.tick).toBe(stock.tick);
+ const rng=new Prng(0);rng.restoreState(stock.rng);const delay=rng.generateRandomInt(2,8);
+ expect(range.delay).toBe(28+delay);expect(range.rng).toEqual(rng.captureState());
+},30000);
+test("ordinary Phobos rearm: real authored cloak acquisition then emitted decloak keeps legacy full rearm",()=>{
+ const g=ordinaryRearmWorld({cloak:true,local:key+"=7"});
+ try{
+  expect(g.host.rules.cloakable).toBe(true);expect(g.host.cloakableTrait.isCloakable()).toBe(true);
+  for(let i=0;i<120&&!g.host.cloakableTrait.isCloaked();i++)g.step();
+  expect(g.host.cloakableTrait.isCloaked()).toBe(true);expect(g.cloakChanges.some(e=>e.active)).toBe(true);
+  g.shoot();g.waitShots(1);const shot=g.shots[0];
+  expect(shot.weapon).toBe("Beacon");expect(shot.delay).toBe(28);
+  expect(g.cloakChanges.some(e=>!e.active&&e.tick===shot.tick)).toBe(true);
+  expect(g.host.cloakableTrait.isCloaked()).toBe(false);
+ }finally{g.dispose();}
 },30000);
 test("ordinary Phobos rearm: held multi-burst never applies explicit full rearm extension",()=>{
  const g=ordinaryRearmWorld({local:key+"=7",burst:3});
