@@ -174,8 +174,11 @@ export class ModImporter {
         if (this.storage?.estimate) {
             try {
                 const estimate = await this.storage.estimate();
-                if (estimate?.quota && estimate.usage) {
-                    const available = estimate.quota - estimate.usage;
+                const quota = estimate?.quota;
+                const usage = estimate?.usage;
+                if (typeof quota === "number" && Number.isFinite(quota) && quota >= 0 &&
+                    typeof usage === "number" && Number.isFinite(usage) && usage >= 0) {
+                    const available = quota - usage;
                     if (available < totalSize + 1024 * 1024) {
                         await this.messageBoxApi.alert(strings.get("GUI:InstallModStorageFull", available / 1024 / 1024, totalSize / 1024 / 1024), strings.get("GUI:OK"));
                         cleanup();
