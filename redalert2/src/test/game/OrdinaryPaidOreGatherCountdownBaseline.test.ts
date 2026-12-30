@@ -4,6 +4,8 @@ import {expect,test} from "bun:test";
 import {createHash} from "node:crypto";
 import {paidHarvestScenario as scenario,type PaidHarvestScenarioOptions} from "../helpers/OrdinaryPaidHarvestScenario";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherType";
+import {firstPaidGatherReturnBinding,startInitialPaidGather} from "@/game/gameobject/task/harvester/OrdinaryPaidOreGatherCheckpoint";
+import {capturePaidHarvestReturnOrigin} from "@/game/gameobject/task/harvester/OrdinaryPaidOreUnloadCheckpoint";
 import {sameOrdinaryPaidGatherWire} from "@/game/gameobject/task/harvester/OrdinaryPaidGatherWireEquality";
 import {ActionType} from "@/game/action/ActionType";
 import {UpdateQueueAction,UpdateType} from "@/game/action/UpdateQueueAction";
@@ -596,17 +598,58 @@ test("actual first-load paired/direct strict prewrite rejection, no callback or 
 test("second paid natural gather after actual cold first unload preserves prior payout witness and rejects tampering; third remains held",()=>{
     const hot=newWorld();let cold:Scenario|undefined;
     try{
-        hot.step(10);paid(hot);hot.step(339-hot.game.currentTick);
+        hot.step(10);paid(hot);
+        // Actual original paid source before first collection. A shallow
+        // frozen copy has all the same live object references and fields,
+        // but cannot act as the real source or as the second factory input.
+        const miner=hot.units()[0],originalTask=miner.unitOrderTrait.getCurrentTask() as any,
+            initialSource=originalTask.initialPaidGatherSource,initialBefore=snapshot(hot);
+        expect(initialSource).toBeDefined();expect(Object.isFrozen(initialSource)).toBe(true);
+        expect(startInitialPaidGather(hot.game,miner,initialSource)).toBe(hot.game.currentTick);
+        const copiedSource=Object.freeze({...initialSource});
+        expect(startInitialPaidGather(hot.game,miner,copiedSource)).toBeUndefined();
+        expect((GatherOreTask.forSecondPaidNaturalGather(hot.game,initialSource) as any).initialPaidGatherSource).toBeUndefined();
+        expect((GatherOreTask.forSecondPaidNaturalGather(hot.game,copiedSource) as any).initialPaidGatherSource).toBeUndefined();
+        expect(snapshot(hot)).toEqual(initialBefore);
+        hot.step(185-hot.game.currentTick);
+        const actualLast=witness(hot)!;expect(actualLast.cargo).toBe(2);expect(actualLast.wait.ticks).toBe(0);
+        const binding=(miner.unitOrderTrait.getCurrentTask() as any).paidGatherCountdown;
+        expect(binding.source).toBe(initialSource);
+        // The origin is the shipping read-only observer of actual full ore,
+        // not a fabricated origin or a dispatched return. The real binding
+        // remains untouched for the next genuine task-runner tick.
+        const observedOrigin=capturePaidHarvestReturnOrigin(hot.game,miner,miner.tile,hot.ore.id,7);
+        expect(observedOrigin).toBeDefined();expect(observedOrigin?.tick).toBe(185);
+        const beforeCopyProbe=snapshot(hot);
+        expect(firstPaidGatherReturnBinding(hot.game,miner,Object.freeze({...binding}),observedOrigin)).toBeUndefined();
+        expect(firstPaidGatherReturnBinding(hot.game,miner,Object.freeze({...binding,source:copiedSource}),observedOrigin)).toBeUndefined();
+        expect(snapshot(hot)).toEqual(beforeCopyProbe);
+        hot.step(339-hot.game.currentTick);
         expect(hot.view().unit?.descriptor?.type).toBe("ordinary-paid-ore-unload-wait");
         const originalUnload=save(hot);cold=newWorld(originalUnload);
         cold.step(339);expect(snapshot(cold)).toEqual(snapshot(hot));
         expect(cold.restoreCalls).toEqual({world:1,extension:1});
+        const priorReturn=cold.units()[0].unitOrderTrait.getCurrentTask() as any,dockReceipt=priorReturn.paidOreDockReceipt;
+        cold.restore(originalUnload.worldState);cold.restoreExtension(originalUnload.extensionState);
+        const rebuiltReturn=cold.units()[0].unitOrderTrait.getCurrentTask() as any;
+        expect(rebuiltReturn).not.toBe(priorReturn);expect(rebuiltReturn.paidOreDockReceipt).toBe(dockReceipt);
+        expect(rebuiltReturn.firstPaidGather).toBe(priorReturn.firstPaidGather);
         // Exactly the original unload fields; neither a synthetic prior
         // gather descriptor nor a future second-source receipt is serialized.
         expect((cold.view().unit?.descriptor as any).priorUnload).toBeUndefined();
         while(hot.game.currentTick<477){
             hot.step();cold.step();
-            if(hot.game.currentTick===355){expect(hot.local.credits).toBe(925);emptyLinks(hot);emptyLinks(cold);}
+            if(hot.game.currentTick===355){
+                expect(hot.local.credits).toBe(925);emptyLinks(hot);emptyLinks(cold);
+                const actualSecond=(miner.unitOrderTrait.getCurrentTask() as any).initialPaidGatherSource;
+                expect(actualSecond.prior.receipt.payoutTick).toBe(354);
+                // Already used by the genuine automatic scheduling; copies
+                // and repeated use cannot create a second authorized task.
+                const before=snapshot(hot);
+                expect((GatherOreTask.forSecondPaidNaturalGather(hot.game,actualSecond) as any).initialPaidGatherSource).toBeUndefined();
+                expect((GatherOreTask.forSecondPaidNaturalGather(hot.game,Object.freeze({...actualSecond})) as any).initialPaidGatherSource).toBeUndefined();
+                expect(snapshot(hot)).toEqual(before);
+            }
         }
         const row=witness(hot)!;
         expect(row.tick).toBe(477);assertQualifiedDescriptor(row);
