@@ -235,3 +235,23 @@ describe("Mods archive storage preflight", () => {
         });
     }
 });
+
+
+test("known insufficient storage remains a refusal if the quota alert rejects", async () => {
+    const dir = new Directory();
+    const old = await dir.getOrCreateDirectory("fixture-pack");
+    await old.writeFile(VirtualFile.fromBytes(encode("keep exact old install"), "marker.txt"));
+    const alerts: string[] = [];
+    const importer = new ModImporter(strings, {
+        alert: async (message) => { alerts.push(message); throw new Error("fixture alert rejected"); },
+        confirm: async () => { throw new Error("SDK package must not need generic confirmation"); },
+    }, { estimate: async () => ({ quota: 1, usage: 0 }) }, await binary);
+    const zip = archive({ "modcd.ini": manifest, "rulesmd.ini": "[General]" });
+    await expect(importer.import(zip, dir, true, () => {})).rejects.toThrow("fixture alert rejected");
+    expect(alerts).toEqual(["GUI:InstallModStorageFull"]);
+    expect(zip.disposed).toBe(1);
+    expect(await dir.listEntries()).toEqual(["fixture-pack"]);
+    expect(await dir.getDirectory("fixture-pack")).toBe(old);
+    expect([...old.files.keys()]).toEqual(["marker.txt"]);
+    expect(await (await old.getRawFile("marker.txt")).text()).toBe("keep exact old install");
+});
