@@ -187,8 +187,14 @@ test("a same-ID list refresh while confirmation is pending invalidates the old r
     expect((await f.manager.loadList()).map(row => row.id)).toEqual([f.a, f.b]);
 });
 
-test("a same-view list refresh begun before an admitted delete cannot resurrect its row", async () => {
-    const f = await fixture(), stale = await f.manager.loadList(), delayed = deferred<typeof stale>();
+test("a pre-delete delayed refresh cannot resurrect A or lose a newly recorded C or selected B", async () => {
+    const f = await fixture();
+    // This actual new recording exists before a pending import/keep-style
+    // list refresh publishes it to the form. The old form still has A/B.
+    const c = await f.manager.saveReplay(authoredReplay("C"), true);
+    const stale = await f.manager.loadList(), delayed = deferred<typeof stale>();
+    expect(stale.map(row => row.id)).toEqual([c, f.a, f.b]);
+    expect(f.form().replays.map((row: any) => row.id)).toEqual([f.a, f.b]);
     const original = f.manager.loadList.bind(f.manager);
     let first = true;
     f.manager.loadList = (forceRefresh = false) => {
@@ -200,15 +206,45 @@ test("a same-view list refresh begun before an admitted delete cannot resurrect 
     const operation = f.delete();
     f.prompts[0].resolve(true);
     await f.storage.entered.promise;
+    f.select(f.b);
+    const selected = f.form().selectedReplay, details = f.form().selectedReplayDetails;
+    const detailCalls = f.detailCalls();
     f.storage.deleteGate.resolve();
     await operation;
+    expect(f.form().replays.map((row: any) => row.id)).toEqual([c, f.b]);
+    expect(f.form().selectedReplay).toBe(selected);
+    expect(f.form().selectedReplayDetails).toBe(details);
+    expect(f.detailCalls()).toBe(detailCalls);
     const n = f.buttonsHistory.length;
     delayed.resolve(stale);
     await reload;
     expect(f.buttonsHistory).toHaveLength(n);
-    expect(f.form().replays.map((row: any) => row.id)).toEqual([f.b]);
-    expect(f.form().selectedReplay).toBeUndefined();
+    expect(f.form().replays.map((row: any) => row.id)).toEqual([c, f.b]);
+    expect(f.form().selectedReplay).toBe(selected);
+    expect(f.form().selectedReplayDetails).toBe(details);
+    expect((await f.manager.loadList()).map(row => row.id)).toEqual([c, f.b]);
+    expect(f.storage.deleted).toEqual([f.a]);
+});
+
+test("a post-delete list read failure is not a deletion failure and keeps the removed row out", async () => {
+    const f = await fixture(), operation = f.delete();
+    f.prompts[0].resolve(true);
+    await f.storage.entered.promise;
+    f.select(f.b);
+    const selected = f.form().selectedReplay, details = f.form().selectedReplayDetails;
+    const original = f.manager.loadList.bind(f.manager);
+    // The manager has already checked the current manifest before it entered
+    // deletion storage. Fail only the subsequent view refresh read.
+    f.manager.loadList = async () => { throw Error("authored post-delete list failure"); };
+    f.storage.deleteGate.resolve();
+    await operation;
+    f.manager.loadList = original;
+    expect(f.storage.deleted).toEqual([f.a]);
     expect((await f.manager.loadList()).map(row => row.id)).toEqual([f.b]);
+    expect(f.form().replays.map((row: any) => row.id)).toEqual([f.b]);
+    expect(f.form().selectedReplay).toBe(selected);
+    expect(f.form().selectedReplayDetails).toBe(details);
+    expect(f.errors).toEqual(["GUI:ReplayListError"]);
 });
 
 test("destroy cancels pending replay confirmation; a stale admitted storage failure is silent", async () => {
