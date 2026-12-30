@@ -113,3 +113,38 @@ describe("Mods active package identity survives library refresh",()=>{
         expect(h.routes).toEqual(["mod:b"]);
     });
 });
+
+
+describe("Mods import before storage is ready", () => {
+    for (const disposalRejects of [false, true]) {
+        test(`disposes the unconsumed archive and reports storage unavailable (cleanup failure: ${disposalRejects})`, async () => {
+            const h = await harness();
+            expect(h.screen.modManager.getModDir()).toBeUndefined();
+            const events: string[] = [];
+            const errors: Array<[string, string]> = [];
+            let disposeCalls = 0, streamCalls = 0;
+            h.screen.messageBoxApi.show = () => events.push("show");
+            h.screen.messageBoxApi.destroy = () => events.push("destroy");
+            h.screen.handleError = (error: Error, message: string) => {
+                errors.push([error.message, message]);
+                events.push("error");
+            };
+            await h.screen.importModFromFile({
+                name: "fixture.zip",
+                stream: () => { streamCalls++; throw new Error("unavailable storage must not read archive"); },
+                dispose: async () => {
+                    disposeCalls++;
+                    events.push("dispose-start");
+                    await Promise.resolve();
+                    events.push("dispose-end");
+                    if (disposalRejects) throw new Error("fixture cleanup failure");
+                },
+            }, false);
+            expect(streamCalls).toBe(0);
+            expect(disposeCalls).toBe(1);
+            expect(events).toEqual(["show", "destroy", "dispose-start", "dispose-end", "error"]);
+            expect(errors).toEqual([["The Android mod storage is not ready yet", "GUI:ImportModError"]]);
+            expect(h.routes).toEqual([]);
+        });
+    }
+});

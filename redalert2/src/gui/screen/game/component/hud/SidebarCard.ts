@@ -118,14 +118,9 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     defineChildren(): any[] {
         const { slots, cameoImages, cameoPalette, cameoPcxImages, sidebarModel, onSlotClick, zIndex, } = this.props;
         const slotSize = this.getSlotSize();
-        const horizontalSpacing = 3;
-        const verticalSpacing = 2;
         const children = [];
         for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
-            const position = {
-                x: (horizontalSpacing + slotSize.width) * (slotIndex % 2),
-                y: (verticalSpacing + slotSize.height) * Math.floor(slotIndex / 2),
-            };
+            const position = this.getSlotPosition(slotIndex);
             children.push(jsx.jsx("container", {
                 x: position.x,
                 y: position.y,
@@ -139,14 +134,8 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
                     }
                 },
                 onMouseEnter: () => {
-                    const item = sidebarModel.activeTab.items[this.getItemIndexAtSlot(slotIndex)];
-                    if (item) {
-                        if (!item.disabled) {
-                            this.slotOutline.setPosition(position.x, position.y);
-                        }
-                        this.slotOutline.setVisible(!item.disabled);
-                        this.hoverSlotIndex = slotIndex;
-                    }
+                    this.hoverSlotIndex = slotIndex;
+                    this.refreshHoverOutline(sidebarModel.activeTab.items);
                 },
                 onMouseLeave: () => {
                     if (this.hoverSlotIndex === slotIndex) {
@@ -273,6 +262,9 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
                 labelObject.get3DObject().visible = false;
                 quantityObject.get3DObject().visible = false;
                 tagObject.get3DObject().visible = false;
+                // The hitbox remains present so the slot can receive a future
+                // item. Clear its content rather than retaining an old price/name.
+                this.slotContainers[slotIndex].setTooltip("");
             }
             else {
                 this.updateCameo(item, slotObject, pcxSlotObject);
@@ -283,6 +275,21 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
                 this.updateTooltip(item, this.slotContainers[slotIndex]);
             }
         }
+        this.refreshHoverOutline(items);
+    }
+    private getSlotPosition(slotIndex: number) {
+        const { width, height } = this.getSlotSize();
+        return { x: (3 + width) * (slotIndex % 2), y: (2 + height) * Math.floor(slotIndex / 2) };
+    }
+    private refreshHoverOutline(items: any[]): void {
+        const index = this.hoverSlotIndex;
+        const item = index === undefined ? undefined : items[this.getItemIndexAtSlot(index)];
+        const visible = this.visible && !!item && !item.disabled;
+        if (visible && index !== undefined) {
+            const { x, y } = this.getSlotPosition(index);
+            this.slotOutline.setPosition(x, y);
+        }
+        this.slotOutline.setVisible(visible);
     }
     updateCameo(item: any, slotObject: any, pcxSlotObject?: any): void {
         const cameoNameToIdMap = this.props.cameoNameToIdMap;
@@ -425,7 +432,7 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     }
     updateTooltip(item: any, container: any): void {
         const tooltip = resolveSidebarItemTooltipText(item, this.props.sidebarModel, this.props.strings);
-        container.setTooltip(tooltip);
+        container.setTooltip(tooltip ?? "");
     }
     ensureTagFrame(text?: string): number {
         const resolvedText = text ?? "";
@@ -530,6 +537,8 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     }
     hide(): void {
         this.visible = false;
+        this.hoverSlotIndex = undefined;
+        this.slotOutline.setVisible(false);
     }
     show(): void {
         this.visible = true;

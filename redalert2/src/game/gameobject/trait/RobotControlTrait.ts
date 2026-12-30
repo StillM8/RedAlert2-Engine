@@ -1,5 +1,6 @@
 import { NotifyTick } from './interface/NotifyTick';
 import { BuildStatus } from '@/game/gameobject/Building';
+import { NpatchRobotPowerCueEvent } from '@/game/event/NpatchRobotPowerCueEvent';
 // Retail YR: units with PoweredUnit=yes (Robot Tank) only operate while their owner
 // has at least one powered building with PowersUnit=<unit name> (Robot Control Center).
 // When the last center dies, sells or the base goes low-power, the unit shuts down in
@@ -10,6 +11,8 @@ export class RobotControlTrait implements NotifyTick {
     private gameObject: any;
     private offline: boolean = false;
     private ticksUntilCheck: number = 0;
+    // B20: presentation state only. No first-load/restore synthetic edge.
+    private cueObservationReady = false;
     constructor(gameObject: any) {
         this.gameObject = gameObject;
     }
@@ -22,6 +25,7 @@ export class RobotControlTrait implements NotifyTick {
             (state as any).ticksUntilCheck < 0) {
             throw new Error("Invalid robot control state");
         }
+        this.cueObservationReady = false;
         this.offline = (state as any).offline;
         this.ticksUntilCheck = (state as any).ticksUntilCheck;
         if (this.offline) {
@@ -39,6 +43,8 @@ export class RobotControlTrait implements NotifyTick {
         }
         this.ticksUntilCheck = CHECK_INTERVAL_TICKS;
         const shouldBeOffline = !this.hasActiveControlCenter(obj);
+        const observedBefore = this.cueObservationReady;
+        this.cueObservationReady = true;
         if (shouldBeOffline !== this.offline) {
             this.offline = shouldBeOffline;
             if (shouldBeOffline) {
@@ -54,6 +60,13 @@ export class RobotControlTrait implements NotifyTick {
                     obj.moveTrait?.setDisabled(false);
                     obj.attackTrait?.setDisabled(false);
                 }
+            }
+            // Emit only real subsequent transitions on the exact selected
+            // unmixed profile. The existing disable/enable timing and flags
+            // are unchanged, including initial state and strict restore.
+            if (observedBefore && gameState?.rules?.npatchEdition === "extended-169" &&
+                gameState.rules.phobosEdition === "none") {
+                gameState.events.dispatch(new NpatchRobotPowerCueEvent(obj, shouldBeOffline));
             }
         }
     }

@@ -324,6 +324,13 @@ export function parseAresSelfHealingRules(section: AresUnitSectionLike): AresSel
     };
 }
 
+/** CloakStop alone must not enable the wider Ares unit payload (which
+ * also creates unrelated tiberium death behavior). Normalize separately. */
+export function parseAresCloakStop(section: AresUnitSectionLike): boolean | undefined {
+    const value = findEntry(section, "CloakStop");
+    return typeof value === "string" ? parseOptionalBool(value) : undefined;
+}
+
 export function parseAresCloakRules(section: AresUnitSectionLike): AresCloakRules {
     return {
         cloakSound: firstScalar(findEntry(section, "CloakSound")),

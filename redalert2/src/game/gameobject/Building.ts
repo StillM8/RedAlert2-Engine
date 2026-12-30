@@ -52,6 +52,7 @@ import { resolveAresBuildingBuildupTime } from "@/extensions/ares/AresBuildingEx
 import { AresGateTrait } from "@/game/gameobject/trait/AresGateTrait";
 import { AresTunnelTrait } from "@/game/gameobject/trait/AresTunnelTrait";
 import { AresSelfHealGrantTrait } from "@/game/gameobject/trait/AresSelfHealGrantTrait";
+import {AresOrdinaryBuildingCrewTrait,readOrdinaryBuildingCrewRules} from "@/extensions/ares/AresOrdinaryBuildingCrew";
 import { BuildStatus } from "./BuildStatus";
 export { BuildStatus } from "./BuildStatus";
 export class Building extends Techno {
@@ -74,6 +75,7 @@ export class Building extends Techno {
     public delayedKillTrait?: DelayedKillTrait;
     public cabHutTrait?: CabHutTrait;
     public crewedTrait?: CrewedTrait;
+    public aresOrdinaryBuildingCrewTrait?: AresOrdinaryBuildingCrewTrait;
     public turretTrait?: TurretTrait;
     public overpoweredTrait?: OverpoweredTrait;
     public poweredTrait?: PoweredTrait;
@@ -167,6 +169,11 @@ export class Building extends Techno {
         if (rules.crewed) {
             building.crewedTrait = new CrewedTrait();
             building.traits.add(building.crewedTrait);
+            const ordinaryCrew=readOrdinaryBuildingCrewRules(rules,gameRules);
+            if(ordinaryCrew){
+                building.aresOrdinaryBuildingCrewTrait=new AresOrdinaryBuildingCrewTrait(ordinaryCrew);
+                building.traits.add(building.aresOrdinaryBuildingCrewTrait);
+            }
         }
         if (rules.turret) {
             building.turretTrait = new TurretTrait();

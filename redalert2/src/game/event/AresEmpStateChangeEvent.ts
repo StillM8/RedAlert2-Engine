@@ -8,5 +8,7 @@ export class AresEmpStateChangeEvent {
         public readonly target: any,
         public readonly underEMP: boolean,
         public readonly sourcePlayer?: any,
+        // Presentation-only provenance of an actually applied legacy pulse.
+        public readonly npatchLegacyCue?: true,
     ) {}
 }

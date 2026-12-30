@@ -1,3 +1,4 @@
+import {phobosAirstrikePermitted} from "@/extensions/phobos/AirstrikeEligibility";
 import { Coords } from "@/game/Coords";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { Warhead } from "@/game/Warhead";
@@ -41,7 +42,7 @@ export class AirstrikeTrait implements NotifyTick {
         return !!this.strike;
     }
     launchStrike(designator: any, target: any, game: any): void {
-        if (this.strike || !target.isBuilding())
+        if (this.strike || !target.isBuilding() || !phobosAirstrikePermitted(designator,target,game))
             return;
         const isElite = !!designator.veteranTrait?.isElite();
         const planeType = isElite

@@ -1,3 +1,5 @@
+import {phobosAirstrikePermitted} from "@/extensions/phobos/AirstrikeEligibility";
+import {ordinaryPhobosTargetPermitted,type OrdinaryPhobosTargetMasks} from "@/extensions/phobos/OrdinaryTargetFilters";
 import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { penetratesShield, type ShieldWarheadFilter } from "@/extensions/phobos/ShieldRules";
@@ -72,10 +74,12 @@ interface ProjectileRules {
     isAntiAir: boolean;
 }
 interface WeaponRules {
+    phobosOrdinaryTargetMasks?:OrdinaryPhobosTargetMasks;
     damage: number;
     limboLaunch?: boolean;
 }
 interface WarheadRules extends ShieldWarheadFilter {
+    airstrike?:boolean;
     npatchDisallowsEnemyTarget?: boolean;
     electricAssault?: boolean;
     bombDisarm?: boolean;
@@ -108,6 +112,8 @@ export class WeaponTargeting {
         this.initConditions();
     }
     private initConditions(): void {
+        if(this.warheadRules.airstrike)this.targetChecks.push((target,_cell,game)=>phobosAirstrikePermitted(this.gameObject,target,game));
+        this.targetChecks.push((target,cell,game)=>ordinaryPhobosTargetPermitted(this.weaponRules.phobosOrdinaryTargetMasks,this.weaponType,this.weaponRules,this.projectileRules,this.warheadRules,this.gameObject,target,cell,game));
         if (this.warheadRules.npatchDisallowsEnemyTarget) {
             // Do not reserve this weapon for a hostile unit. Other weapon
             // slots may still qualify, and an explicit ground shot has no
