@@ -4,6 +4,7 @@ export class ReplayStorageMemStorage {
     private manifest?: string;
     readonly supportsSafeManifestReplacement = true;
     getReplayStorageKey(meta: ReplayMeta): string { return meta.id; }
+    async getManifestExact(): Promise<ReplayMeta[]> { return this.getManifest(); }
     async getManifest(): Promise<ReplayMeta[]> {
         return this.manifest ? JSON.parse(this.manifest) : [];
     }

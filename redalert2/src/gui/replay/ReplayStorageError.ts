@@ -7,7 +7,7 @@ export class ReplayStorageError extends Error {
 export class ReplayKeepRecoveryError extends ReplayStorageError {
     constructor(readonly outcome: "rollback-uncertain" | "saved-cleanup-uncertain", cause: Error) {
         super(outcome === "rollback-uncertain"
-            ? "The original replay file was kept, but the rename could not be fully rolled back. Check the replay list before trying again."
+            ? "The original replay file was kept, but the replay index could not be verified. Do not refresh or reopen the replay list until recovery."
             : "The replay was saved under its new name, but removal of the old copy could not be confirmed. Check the replay list.",
             { cause });
     }
@@ -17,6 +17,6 @@ export class ReplayKeepRecoveryError extends ReplayStorageError {
 // manual save notification; underlying provider details stay in cause.
 export class ReplaySaveRecoveryError extends ReplayStorageError {
     constructor(cause: Error) {
-        super("The new save could not be confirmed. Existing recording files were kept, but the replay index may need recovery. Reopen the replay list before saving again.", { cause });
+        super("The new save could not be confirmed. Existing recording files were kept, but the replay index could not be verified. Do not refresh or reopen the replay list until recovery.", { cause });
     }
 }

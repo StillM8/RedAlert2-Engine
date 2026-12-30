@@ -366,21 +366,21 @@ test("committed Keep or Rename cleanup uncertainty force-refreshes the live list
     expect(f.errors).toEqual(["The replay was saved under its new name, but removal of the old copy could not be confirmed. Check the replay list."]);
 });
 
-test("uncertain Keep or Rename rollback reports preservation even if index refresh fails", async () => {
+test("uncertain Keep or Rename rollback reports preservation without automatically refreshing", async () => {
     const f = await fixture();
     const recovery = new ReplayKeepRecoveryError("rollback-uncertain", Error("private storage path"));
     f.manager.keepReplay = async () => { throw recovery; };
     const reads: boolean[] = [];
     f.manager.loadList = async (force = false) => { reads.push(force); throw Error("private index failure"); };
     await f.keep("Renamed");
-    expect(reads).toEqual([true]);
+    expect(reads).toEqual([]);
     expect(f.form().selectedReplay.name).toBe("A");
-    expect(f.errors).toEqual([recovery.message + " The list could not be refreshed. Leave and reopen the replay list before making further changes."]);
+    expect(f.errors).toEqual([recovery.message]);
 });
 
 test("a departed Keep or Rename recovery cannot refresh another view or show its old error", async () => {
     const f = await fixture(), delayed = deferred<Awaited<ReturnType<ReplayManager["loadList"]>>>(), entered = deferred<void>();
-    const recovery = new ReplayKeepRecoveryError("rollback-uncertain", Error("private storage error"));
+    const recovery = new ReplayKeepRecoveryError("saved-cleanup-uncertain", Error("private storage error"));
     f.manager.keepReplay = async () => { throw recovery; };
     const load = f.manager.loadList.bind(f.manager);
     f.manager.loadList = force => {

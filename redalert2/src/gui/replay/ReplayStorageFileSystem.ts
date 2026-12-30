@@ -36,6 +36,18 @@ export class ReplayStorageFileSystem {
     getReplayStorageKey(meta: ReplayMeta): string {
         return gamePathKey(this.getReplayFileName(meta));
     }
+    async getManifestExact(): Promise<ReplayMeta[]> {
+        if (!await this.dir.containsEntry(ReplayStorageFileSystem.manifestFileName)) {
+            for await (const name of this.dir.getEntries()) {
+                if (name.toLowerCase().endsWith(Replay.extension.toLowerCase())) {
+                    throw new ReplayStorageError("The replay index is missing; recovery is required.");
+                }
+            }
+            return [];
+        }
+        const content = (await this.dir.openFile(ReplayStorageFileSystem.manifestFileName)).readAsString('utf-8');
+        return JSON.parse(content);
+    }
     async getManifest(rebuild: boolean = false): Promise<ReplayMeta[]> {
         if (rebuild) {
             return await this.rebuildManifest();

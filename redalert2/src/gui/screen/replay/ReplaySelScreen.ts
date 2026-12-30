@@ -293,17 +293,18 @@ export class ReplaySelScreen extends MainMenuScreen {
                             if (this.view !== view) return;
                             let message: string;
                             if (error instanceof ReplayKeepRecoveryError) {
-                                // A rename may have committed, or rollback may
-                                // need index recovery. Rebuild through the real
-                                // manager queue and never publish to another view.
                                 message = error.message;
-                                try {
-                                    await this.reloadReplayRows(view!, true, true);
+                                // A failed rollback has no verified index. Never
+                                // invoke the legacy auto-repair path for it.
+                                if (error.outcome === "saved-cleanup-uncertain") {
+                                    try {
+                                        await this.reloadReplayRows(view!, true, true);
+                                    }
+                                    catch {
+                                        message += " The list could not be refreshed. Leave and reopen the replay list before making further changes.";
+                                    }
+                                    if (this.view !== view) return;
                                 }
-                                catch {
-                                    message += " The list could not be refreshed. Leave and reopen the replay list before making further changes.";
-                                }
-                                if (this.view !== view) return;
                             }
                             else if (error instanceof ReplayExistsError) {
                                 message = this.strings!.get("GUI:ReplayExistsError");

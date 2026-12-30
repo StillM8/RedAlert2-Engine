@@ -355,6 +355,8 @@ test("unadvertised preserving capability defers temporary retention without bloc
     const f = await retentionFixture();
     const manager = new ReplayManager({
         getManifest: f.storage.getManifest.bind(f.storage),
+        getManifestExact: f.storage.getManifestExact.bind(f.storage),
+        getReplayStorageKey: f.storage.getReplayStorageKey.bind(f.storage),
         saveManifest: f.storage.saveManifest.bind(f.storage),
         getReplayData: f.storage.getReplayData.bind(f.storage),
         hasReplayData: f.storage.hasReplayData.bind(f.storage),
@@ -455,5 +457,77 @@ test("replay index provider without preserving writer refuses serialization inst
     Object.defineProperty(f.dir, "writeFilePreservingPrevious", { value: undefined });
     await expect(f.storage.saveManifest([])).rejects.toBeInstanceOf(ReplayStorageError);
     expect(f.dir.files.get(ReplayStorageFileSystem.manifestFileName)).toEqual(bytes);
+    expect(f.dir.deleted).toEqual([]);
+});
+
+test("malformed or unreadable initial replay index refuses Save and Keep without implicit destructive repair", async () => {
+    for (const content of ["{not json", "[]", "{\"unexpected\":true}"]) {
+        const f = await fixture();
+        const index = ReplayStorageFileSystem.manifestFileName;
+        if (content === "[]") {
+            // Simulate provider read failure without changing the stored bytes.
+            const open = f.dir.openFile.bind(f.dir);
+            f.dir.openFile = async name => { if (name === index) throw Error("Authored index read refusal"); return open(name); };
+        } else f.dir.files.set(index, new TextEncoder().encode(content));
+        const before = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+        await expect(f.manager.saveReplay(authoredReplay("New", 10), true)).rejects.toBeInstanceOf(Error);
+        await expect(f.manager.keepReplay(f.id, "Renamed")).rejects.toBeInstanceOf(Error);
+        expect([...f.dir.files]).toEqual(before);
+        expect(f.dir.deleted).toEqual([]);
+    }
+});
+
+test("malformed postwrite verification restores the exact old index before cleaning only the new save", async () => {
+    const f = await fixture(), index = ReplayStorageFileSystem.manifestFileName;
+    const previous = f.dir.files.get(index)!.slice(), old = f.dir.files.get(f.storage.getReplayFileName(f.entry))!.slice();
+    const write = f.dir.writeFilePreservingPrevious.bind(f.dir);
+    let attempt = 0;
+    f.dir.writeFilePreservingPrevious = async file => {
+        if (++attempt === 1) { f.dir.files.set(index, new TextEncoder().encode("{malformed")); return; }
+        return write(file);
+    };
+    await expect(f.manager.saveReplay(authoredReplay("New", 10), true)).rejects.toBeInstanceOf(ReplayStorageError);
+    expect(f.dir.files.get(index)).toEqual(previous);
+    expect(f.dir.files.get(f.storage.getReplayFileName(f.entry))).toEqual(old);
+    expect(f.dir.deleted).toEqual([f.storage.getReplayFileName({ ...f.entry, name: "New" })]);
+    expect(await f.storage.getManifestExact()).toEqual([f.entry]);
+});
+
+test("persistent malformed Keep verification retains original and copied files without deleting or regenerating index", async () => {
+    const f = await fixture(), index = ReplayStorageFileSystem.manifestFileName;
+    const source = f.storage.getReplayFileName(f.entry);
+    const dest = f.storage.getReplayFileName({ ...f.entry, name: "Renamed" });
+    const old = f.dir.files.get(source)!.slice();
+    f.dir.writeFilePreservingPrevious = async () => { f.dir.files.set(index, new TextEncoder().encode("{malformed")); };
+    await expect(f.manager.keepReplay(f.id, "Renamed")).rejects.toMatchObject({ outcome: "rollback-uncertain" });
+    expect(f.dir.files.get(source)).toEqual(old);
+    expect(f.dir.files.get(dest)).toEqual(old);
+    expect(f.dir.deleted).toEqual([]);
+    expect(new TextDecoder().decode(f.dir.files.get(index)!)).toBe("{malformed");
+});
+
+test("missing prior replay row reserves its filename and identity before a new save", async () => {
+    const f = await fixture();
+    const oldRow = { ...f.entry, id: "stale-reservation", name: "New" };
+    await f.storage.saveManifest([f.entry, oldRow]);
+    const id = await f.manager.saveReplay(authoredReplay("New", 10), true);
+    const rows = await f.storage.getManifestExact();
+    expect(rows[0].id).toBe(id);
+    expect(rows[0].name).toBe("New (2)");
+    expect(rows.slice(1)).toEqual([f.entry, oldRow]);
+    expect(await f.storage.hasReplayData(oldRow)).toBe(false);
+    expect(await f.storage.hasReplayData(rows[0])).toBe(true);
+});
+
+test("Keep refuses aliased source rows and reserves missing destination rows", async () => {
+    const f = await fixture();
+    const alias = { ...f.entry, id: "alias" };
+    await f.storage.saveManifest([f.entry, alias]);
+    await expect(f.manager.keepReplay(f.id, "Renamed")).rejects.toBeInstanceOf(ReplayStorageError);
+    expect(f.dir.deleted).toEqual([]);
+    const reserved = { ...f.entry, id: "reserved", name: "Renamed" };
+    await f.storage.saveManifest([f.entry, reserved]);
+    await expect(f.manager.keepReplay(f.id, "Renamed")).rejects.toBeInstanceOf(ReplayExistsError);
+    expect(await f.storage.getManifestExact()).toEqual([f.entry, reserved]);
     expect(f.dir.deleted).toEqual([]);
 });

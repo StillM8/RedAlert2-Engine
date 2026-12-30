@@ -22,6 +22,7 @@ interface ReplayStorage {
     readonly supportsSafeManifestReplacement?: boolean;
     getReplayStorageKey?(entry: ReplayManifestEntry): string;
     getManifest(forceRefresh?: boolean): Promise<ReplayManifestEntry[]>;
+    getManifestExact?(): Promise<ReplayManifestEntry[]>;
     getReplayData(entry: ReplayManifestEntry): Promise<string | Blob>;
     hasReplayData(entry: ReplayManifestEntry): Promise<boolean>;
     saveReplayData(entry: ReplayManifestEntry, data: string): Promise<void>;
@@ -72,14 +73,22 @@ export class ReplayManager {
             timestamp: replay.timestamp
         };
         return this.mutate(async () => {
+            const manifest = await this.readManifestExact();
+            const key = this.storage.getReplayStorageKey;
+            if (!key) throw new ReplayStorageError("Replay storage does not support safe filename reservations.");
+            if (manifest.some(row => row.id === id)) throw new ReplayStorageError("Replay ID already exists.");
+            const reserved = new Set(manifest.map(row => key.call(this.storage, row)));
+            const attempted = new Set<string>();
             let counter = 1;
-            while (await this.storage.hasReplayData(entry)) {
+            while (reserved.has(key.call(this.storage, entry)) || await this.storage.hasReplayData(entry)) {
+                const currentKey = key.call(this.storage, entry);
+                if (attempted.has(currentKey)) throw new ReplayStorageError("Replay storage cannot allocate a distinct filename.");
+                attempted.add(currentKey);
                 if (counter > 1) {
                     entry.name = entry.name.replace(/ \(\d+\)$/, "");
                 }
                 entry.name += ` (${++counter})`;
             }
-            const manifest = await this.loadList();
             const committedManifest = [entry, ...manifest];
             let manifestWriteStarted = false;
             try {
@@ -130,9 +139,20 @@ export class ReplayManager {
         const data = await this.storage.getReplayData(entry);
         return typeof data === "string" ? data : await data.text();
     }
+    private async readManifestExact(): Promise<ReplayManifestEntry[]> {
+        if (!this.storage.getManifestExact) throw new ReplayStorageError("Replay storage does not support non-repair index reads.");
+        const rows = await this.storage.getManifestExact();
+        if (!Array.isArray(rows) || rows.some(row => !row || typeof row.id !== "string" ||
+            !row.id || typeof row.name !== "string" || !row.name || typeof row.keep !== "boolean" ||
+            typeof row.timestamp !== "number" || !Number.isFinite(row.timestamp)) ||
+            new Set(rows.map(row => row.id)).size !== rows.length) {
+            throw new ReplayStorageError("The replay index is invalid; recovery is required.");
+        }
+        return rows;
+    }
     private async hasExactManifest(expected: ReplayManifestEntry[]): Promise<boolean> {
         try {
-            return JSON.stringify(await this.loadList()) === JSON.stringify(expected);
+            return JSON.stringify(await this.readManifestExact()) === JSON.stringify(expected);
         }
         catch { return false; }
     }
@@ -176,19 +196,34 @@ export class ReplayManager {
         // provider an index failure leaves the prior committed index intact,
         // so a later force-refresh can remove missing temporary rows without
         // losing surviving IDs. Never delete any additional files here.
-        await this.restoreVerifiedManifest(survivors);
+        try {
+            await this.restoreVerifiedManifest(survivors);
+        }
+        catch (error) {
+            // A provider that did not preserve the committed index cannot
+            // justify any more deletions. Attempt exact primary restoration.
+            await this.restoreVerifiedManifest(committedManifest);
+            throw error;
+        }
     }
     async keepReplay(replayId: string, newName: string): Promise<void> {
         return this.mutate(async () => {
-            const manifest = await this.loadList();
+            const manifest = await this.readManifestExact();
             const existingEntry = manifest.find((entry) => entry.id === replayId);
             if (existingEntry) {
+                const key = this.storage.getReplayStorageKey;
+                if (!key) throw new ReplayStorageError("Replay storage does not support safe filename reservations.");
+                const existingKey = key.call(this.storage, existingEntry);
+                if (manifest.some(row => row !== existingEntry && key.call(this.storage, row) === existingKey)) {
+                    throw new ReplayStorageError("The replay shares its storage filename with another index entry.");
+                }
                 const updatedEntry: ReplayManifestEntry = {
                     ...existingEntry,
                     name: Replay.sanitizeFileName(newName),
                     keep: true,
                 };
-                if (await this.storage.hasReplayData(updatedEntry)) {
+                if (manifest.some(row => key.call(this.storage, row) === key.call(this.storage, updatedEntry)) ||
+                    await this.storage.hasReplayData(updatedEntry)) {
                     throw new ReplayExistsError(`A replay with name "${updatedEntry.name}" already exists`);
                 }
                 const replayData = await this.storage.getReplayData(existingEntry);
@@ -196,8 +231,6 @@ export class ReplayManager {
                     ? replayData
                     : await replayData.text();
                 const nextManifest = manifest.map(entry => entry === existingEntry ? updatedEntry : entry);
-                const sameManifest = (current: ReplayManifestEntry[], expected: ReplayManifestEntry[]) =>
-                    JSON.stringify(current) === JSON.stringify(expected);
                 const readDestination = async () => {
                     const data = await this.storage.getReplayData(updatedEntry);
                     return typeof data === "string" ? data : await data.text();
@@ -212,7 +245,7 @@ export class ReplayManager {
                     }
                     manifestWriteStarted = true;
                     await this.storage.saveManifest(nextManifest);
-                    if (!sameManifest(await this.loadList(), nextManifest)) {
+                    if (!await this.hasExactManifest(nextManifest)) {
                         throw new ReplayStorageError("The updated replay index could not be verified.");
                     }
                 }
@@ -221,10 +254,8 @@ export class ReplayManager {
                         // The filesystem can fail after replacing the index.
                         // Restore the original index before removing a copy,
                         // and never remove anything if restoration is uncertain.
-                        if (manifestWriteStarted && !sameManifest(await this.loadList(), manifest)) {
-                            await this.storage.saveManifest(manifest);
-                        }
-                        if (!sameManifest(await this.loadList(), manifest)) {
+                        if (manifestWriteStarted) await this.restoreVerifiedManifest(manifest);
+                        if (!await this.hasExactManifest(manifest)) {
                             throw new ReplayStorageError("The original replay index could not be verified.");
                         }
                         // The destination was absent on admission. Only remove
