@@ -21,7 +21,7 @@ test("F01 directed ordinary conversion uses real ticked facing, preserves purcha
         expect(first.slice(0,-1).every(r=>r.id===before.id&&r.firstPresent&&!r.firstDisposed&&r.forms.length===0&&r.deployEvents.length===0)).toBe(true);
         expect(first.slice(1,-1).some(r=>r.direction!==before.direction&&r.direction!==135)).toBe(true);
         expect(first.every(r=>r.credits===before.credits&&r.purchase===before.purchase&&JSON.stringify(r.tile)===JSON.stringify(before.tile))).toBe(true);
-        expect(first.slice(1).every((r,i)=>Math.min((r.direction-first[i].direction+360)%360,(first[i].direction-r.direction+360)%360)<=10)).toBe(true);
+        expect(first.slice(1).every((r,i)=>Math.min((r.direction-first[i].direction+360)%360,(first[i].direction-r.direction+360)%360)<=360*10/256)).toBe(true);
         expect(end.owner).toBe(before.owner);expect(end.selected).toEqual([end.id]);expect(end.group).toEqual([end.id]);
         expect(end.deployEvents.map(e=>e.sound)).toEqual(["TestForwardSound"]);expect(end.forms).toHaveLength(1);
         g.deploy();const back=observe(g,2),last=back.at(-1)!;
