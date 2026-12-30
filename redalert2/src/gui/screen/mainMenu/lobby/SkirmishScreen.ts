@@ -80,6 +80,7 @@ export class SkirmishScreen extends MainMenuScreen {
     private disposables: CompositeDisposable = new CompositeDisposable();
     private pregameController?: PregameController;
     private lobbyForm?: any;
+    private startupId = 0;
 
     constructor(
         private readonly rootController: RootController,
@@ -99,7 +100,17 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     async onEnter(): Promise<void> {
-        await Engine.loadMapList();
+        const startupId = ++this.startupId;
+        try {
+            await Engine.loadMapList();
+        }
+        catch (error) {
+            this.handleStartupError(startupId, error);
+            return;
+        }
+        if (this.startupId !== startupId) {
+            return;
+        }
         this.controller.toggleMainVideo(false);
         this.lobbyForm = undefined;
         this.loadPersistedBots();
@@ -112,7 +123,7 @@ export class SkirmishScreen extends MainMenuScreen {
             this.localPrefs,
             this.playerName
         );
-        void this.createGame();
+        void this.createGame(startupId);
     }
 
     onViewportChange(): void {
@@ -131,6 +142,7 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     async onLeave(): Promise<void> {
+        ++this.startupId;
         this.disposables.dispose();
         this.pregameController = undefined;
         const debugRoot = (window as any).__ra2debug;
@@ -141,7 +153,12 @@ export class SkirmishScreen extends MainMenuScreen {
         await this.unrender();
     }
 
-    private async createGame(): Promise<void> {
+    destroy(): void {
+        // The root controller can destroy its screens without calling onLeave.
+        ++this.startupId;
+    }
+
+    private async createGame(startupId: number): Promise<void> {
         const controller = this.pregameController;
         if (!controller) {
             return;
@@ -151,20 +168,12 @@ export class SkirmishScreen extends MainMenuScreen {
             await controller.initialize();
         }
         catch (error) {
-            // The reason belongs in the log: the message the player sees is a
-            // generic string, and the cause is what has to be fixed.
-            console.error('[SkirmishScreen] The game could not be created:', error);
-            this.handleError(
-                error,
-                (error as any)?.name === 'DownloadError'
-                    ? this.strings.get('TXT_DOWNLOAD_FAILED')
-                    : this.strings.get('WOL:MatchErrorCreatingGame')
-            );
+            this.handleStartupError(startupId, error);
             return;
         }
 
         // Bail out if the screen was left or re-entered during initialization
-        if (this.pregameController !== controller) {
+        if (this.startupId !== startupId || this.pregameController !== controller) {
             return;
         }
 
@@ -340,9 +349,20 @@ export class SkirmishScreen extends MainMenuScreen {
         };
     }
 
-    private handleError(error: any, message: string): void {
+    private handleStartupError(startupId: number, error: unknown): void {
+        // Map catalog and initial-map failures use the same native menu dialog.
+        // A dead startup must not display an error or navigate a later screen.
+        if (this.startupId !== startupId) {
+            return;
+        }
+        console.error('[SkirmishScreen] The game could not be created:', error);
+        const message = (error as any)?.name === 'DownloadError'
+            ? this.strings.get('TXT_DOWNLOAD_FAILED')
+            : this.strings.get('WOL:MatchErrorCreatingGame');
         this.errorHandler.handle(error, message, () => {
-            this.controller?.goToScreen(MainMenuScreenType.Home);
+            if (this.startupId === startupId) {
+                this.controller?.goToScreen(MainMenuScreenType.Home);
+            }
         });
     }
 
