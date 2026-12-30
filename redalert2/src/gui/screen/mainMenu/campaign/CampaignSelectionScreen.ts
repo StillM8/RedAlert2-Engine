@@ -25,6 +25,7 @@ interface CampaignSelectionJsxRenderer {
 
 interface CampaignSelectionRootController {
     goToScreen(screenType: ScreenType, params?: any): void;
+    goToScreenBlocking?(screenType: ScreenType, params?: any): Promise<void>;
 }
 
 interface CampaignSelectionSound {
@@ -45,6 +46,8 @@ export class CampaignSelectionScreen extends MainMenuScreen {
     private returnTo?: unknown;
     private lastLaunch?: CampaignLaunch;
     private startupId = 0;
+    private navigationAttempt?: symbol;
+    private navigationPromise?: Promise<void>;
 
     constructor(
         private readonly strings: CampaignStringResolver,
@@ -59,6 +62,8 @@ export class CampaignSelectionScreen extends MainMenuScreen {
 
     async onEnter(params: CampaignSelectionRouteParams = {}): Promise<void> {
         const startupId = ++this.startupId;
+        this.navigationAttempt = undefined;
+        this.navigationPromise = undefined;
         this.catalog = undefined;
         this.session = undefined;
         this.component = undefined;
@@ -146,7 +151,7 @@ export class CampaignSelectionScreen extends MainMenuScreen {
                 onHover: (campaign: CampaignDefinition) => { if (this.startupId === startupId) this.playHoverSound(campaign); },
                 onDifficultyChange: (difficulty: CampaignDifficultyValue) => { if (this.startupId === startupId) this.setDifficulty(difficulty); },
                 onBuildOffAllyChange: (value: boolean) => { if (this.startupId === startupId) this.setBuildOffAlly(value); },
-                onLaunch: () => { if (this.startupId === startupId) this.launchSelected(); },
+                onLaunch: () => { if (this.startupId === startupId) return this.startSelected(); },
             },
         }));
         this.component = component;
@@ -159,19 +164,24 @@ export class CampaignSelectionScreen extends MainMenuScreen {
             {
                 label: this.strings.get("GUI:StartGame") || "Start",
                 tooltip: this.strings.get("STT:CampaignLaunch") || "Launch campaign",
-                disabled: !this.session?.selected,
-                onClick: () => { if (this.startupId === startupId) this.launchSelected(); },
+                disabled: !this.session?.selected || !!this.navigationAttempt,
+                onClick: () => { if (this.startupId === startupId) return this.startSelected(); },
             },
             {
                 label: this.strings.get("GUI:Back") || "Back",
                 isBottom: true,
-                onClick: () => { if (this.startupId === startupId) this.controller?.popScreen(); },
+                disabled: !!this.navigationAttempt,
+                onClick: () => {
+                    if (this.startupId === startupId && !this.navigationAttempt) {
+                        return this.navigate(() => this.controller?.popScreen());
+                    }
+                },
             },
         ]);
     }
 
     selectCampaign(campaign: CampaignDefinition | undefined): void {
-        if (!this.session || !campaign) {
+        if (this.navigationAttempt || !this.session || !campaign) {
             return;
         }
         this.session.select(campaign);
@@ -180,11 +190,13 @@ export class CampaignSelectionScreen extends MainMenuScreen {
     }
 
     setDifficulty(difficulty: CampaignDifficultyValue): void {
+        if (this.navigationAttempt) return;
         this.session?.setDifficulty(difficulty);
         this.renderView();
     }
 
     setBuildOffAlly(value: boolean): void {
+        if (this.navigationAttempt) return;
         this.session?.setBuildOffAlly(value);
         this.renderView();
     }
@@ -200,16 +212,55 @@ export class CampaignSelectionScreen extends MainMenuScreen {
         }
     }
 
+    private reportNavigationError(error: unknown): void {
+        if (this.options.errorHandler) {
+            this.options.errorHandler.handle(error, "Could not leave the campaign menu. Please try again.");
+        } else {
+            console.error("[CampaignSelectionScreen] Campaign navigation failed:", error);
+        }
+    }
+
+    private navigate(task: () => void | Promise<void>): Promise<void> {
+        if (this.navigationAttempt) return this.navigationPromise ?? Promise.resolve();
+        const startupId = this.startupId;
+        const attempt = this.navigationAttempt = Symbol("campaign-navigation");
+        this.refreshSidebarButtons();
+        const pending = (async () => {
+            try {
+                await task();
+            } catch (error) {
+                if (this.startupId === startupId && this.navigationAttempt === attempt) {
+                    this.reportNavigationError(error);
+                }
+            } finally {
+                if (this.startupId === startupId && this.navigationAttempt === attempt) {
+                    this.navigationAttempt = undefined;
+                    this.navigationPromise = undefined;
+                    this.refreshSidebarButtons();
+                }
+            }
+        })();
+        this.navigationPromise = pending;
+        return pending;
+    }
+
+    private startSelected(): Promise<void> | undefined {
+        if (!this.launchSelected()) return;
+        return this.navigationPromise;
+    }
+
     launchSelected(): CampaignLaunch | undefined {
+        if (this.navigationAttempt) return;
         const launch = this.session?.createLaunch();
         if (!launch) {
             return undefined;
         }
         this.lastLaunch = launch;
-        this.rootController?.goToScreen(
-            ScreenType.Game,
-            campaignLaunchToGameScreenParams(launch, { returnTo: this.returnTo }),
-        );
+        const params = campaignLaunchToGameScreenParams(launch, { returnTo: this.returnTo });
+        const root = this.rootController;
+        this.navigate(() => root?.goToScreenBlocking
+            ? root.goToScreenBlocking(ScreenType.Game, params)
+            : root?.goToScreen(ScreenType.Game, params));
         return launch;
     }
 
@@ -223,14 +274,37 @@ export class CampaignSelectionScreen extends MainMenuScreen {
 
     private invalidateStartup(): void {
         ++this.startupId;
+        this.navigationAttempt = undefined;
+        this.navigationPromise = undefined;
         this.catalog = undefined;
         this.session = undefined;
         this.component = undefined;
     }
 
     async onLeave(): Promise<void> {
+        const controller = this.controller;
+        const catalog = this.catalog;
+        const session = this.session;
         this.invalidateStartup();
-        await this.controller?.hideSidebarButtons();
+        const generation = this.startupId;
+        try {
+            await controller?.hideSidebarButtons();
+        } catch (error) {
+            if (catalog && session && this.startupId === generation &&
+                this.controller === controller && controller?.getCurrentScreen?.() === this) {
+                // The controller cleared the content and title before leave.
+                // Restore the exact in-memory campaign selection, but render
+                // fresh callbacks so the departed controls cannot navigate.
+                this.catalog = catalog;
+                this.session = session;
+                this.renderView();
+                this.refreshSidebarButtons();
+                controller.showSidebarButtons();
+                controller.setSidebarTitle?.(this.title);
+                this.reportNavigationError(error);
+            }
+            throw error;
+        }
     }
 
     async onStack(): Promise<void> {
