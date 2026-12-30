@@ -104,18 +104,47 @@ export class MainMenuController extends Controller {
             // event while Android has the WebView hidden behind the lock
             // screen. Do the state change and resolve immediately so screen
             // navigation cannot remain suspended in the background.
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            const visibilityDocument = typeof document !== 'undefined' ? document : undefined;
+            if (visibilityDocument?.visibilityState === 'hidden') {
                 this.mainMenu.hideButtons?.();
                 return;
             }
-            return new Promise((resolve) => {
+            return new Promise((resolve, reject) => {
                 if (this.mainMenu && this.mainMenu.onSidebarToggle) {
-                    const handler = () => {
-                        this.mainMenu!.onSidebarToggle.unsubscribe(handler);
+                    const toggle = this.mainMenu.onSidebarToggle;
+                    let settled = false;
+                    const cleanup = () => {
+                        toggle.unsubscribe(handler);
+                        visibilityDocument?.removeEventListener('visibilitychange', onVisibilityChange);
+                    };
+                    const finish = () => {
+                        if (settled) return;
+                        settled = true;
+                        cleanup();
                         resolve();
                     };
-                    this.mainMenu.onSidebarToggle.subscribe(handler);
-                    this.mainMenu.hideButtons();
+                    const handler = (visible: boolean) => {
+                        if (visible === false) finish();
+                    };
+                    const onVisibilityChange = () => {
+                        // A page can become hidden AFTER slide-out started.
+                        // The original menu is already collapsed by hideButtons;
+                        // RAF may stop before its animation dispatches false.
+                        if (visibilityDocument?.visibilityState === 'hidden') finish();
+                    };
+                    toggle.subscribe(handler);
+                    visibilityDocument?.addEventListener('visibilitychange', onVisibilityChange);
+                    try {
+                        this.mainMenu.hideButtons();
+                        onVisibilityChange();
+                    }
+                    catch (error) {
+                        if (!settled) {
+                            settled = true;
+                            cleanup();
+                            reject(error);
+                        }
+                    }
                 }
                 else {
                     if (this.mainMenu && this.mainMenu.hideButtons) {
