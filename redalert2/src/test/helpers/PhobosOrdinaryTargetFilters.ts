@@ -4,13 +4,14 @@ import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
-export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean};
+export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean;wheelSource?:boolean;wheelTarget?:boolean;passive?:boolean};
 export function runPhobosTargetFilter(c:FilterConfig){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 CloseEnough=0
 [DEPOT]
 Sight=15
 Strength=500
+ThreatPosed=0
 [VehicleTypes]
 1=DRIVER
 2=VICTIM
@@ -21,10 +22,10 @@ Owner=Indigo,Ochre
 Speed=6
 ROT=10
 Sight=15
-SpeedType=Track
+SpeedType=${c.wheelSource?"Wheel":"Track"}
 MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
-CanPassiveAquire=no
+CanPassiveAquire=${c.passive?"yes":"no"}
 CanRetaliate=no
 Primary=Probe
 Secondary=Fallback
@@ -34,7 +35,8 @@ Armor=steel
 Owner=Indigo,Ochre
 Speed=3
 Sight=2
-SpeedType=Track
+ThreatPosed=10
+SpeedType=${c.wheelTarget?"Wheel":"Track"}
 MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 CanPassiveAquire=no
@@ -47,6 +49,7 @@ Armor=none
 Owner=Indigo,Ochre
 Speed=3
 Sight=2
+ThreatPosed=0
 Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
 MovementZone=Infantry
 CanPassiveAquire=no
@@ -114,8 +117,8 @@ Theater=SNOW
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
  const step=(n:number)=>{while(n-->0)if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error("target filter turn failed");};
  try {
-  step(5);const before=target.healthTrait.getHitPoints();
-  actions.orderUnits([shooter.id],c.target==="owner"||c.target==="ally"?OrderType.ForceAttack:OrderType.Attack,target.id);
+  if(!c.passive)step(5);const before=target.healthTrait.getHitPoints();
+  if(!c.passive)actions.orderUnits([shooter.id],c.target==="owner"||c.target==="ally"?OrderType.ForceAttack:OrderType.Attack,target.id);
   step(100);return {before,after:target.healthTrait.getHitPoints(),shots};
  }finally{turns.dispose();game.dispose();}
 }

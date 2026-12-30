@@ -1,5 +1,8 @@
 import {LandType} from "@/game/type/LandType";
 import {ZoneType} from "@/game/gameobject/unit/ZoneType";
+import {LocomotorType} from "@/game/type/LocomotorType";
+import {MovementZone} from "@/game/type/MovementZone";
+import {SpeedType} from "@/game/type/SpeedType";
 import {WeaponType} from "@/game/WeaponType";
 
 const targetBits:Readonly<Record<string,number>>=Object.freeze({none:0,land:1,water:2,empty:4,infantry:8,units:16,buildings:32,all:63});
@@ -16,7 +19,8 @@ function mask(value:unknown,table:Readonly<Record<string,number>>):number|undefi
 export function readOrdinaryPhobosTargetMasks(section:{get(key:string):unknown}):OrdinaryPhobosTargetMasks{
  return {target:mask(section.get("CanTarget"),targetBits),houses:mask(section.get("CanTargetHouses"),houseBits)};
 }
-/** Direct human ordinary primary/secondary ground weapon selection only.
+/** Shared human ordinary primary/secondary ground weapon eligibility.
+ * Explicit orders, passive acquisition and retaliation use this same predicate.
  * This narrows existing eligibility; it never grants force-fire, sight,
  * armor, ammunition, task or special weapon permission. Cell-only shots,
  * aircraft/naval, strange buildings, AI, special and mixed profiles held. */
@@ -25,10 +29,15 @@ export function ordinaryPhobosTargetPermitted(masks:OrdinaryPhobosTargetMasks|un
     game?.rules?.phobosEdition!=="0.4.0.2"||game.rules.npatchEdition!=="none"||
     (weaponType!==WeaponType.Primary&&weaponType!==WeaponType.Secondary)||
     !source?.isVehicle?.()||source.zone!==ZoneType.Ground||source.owner?.isAi!==false||
+    source.rules?.locomotor!==LocomotorType.Vehicle||source.rules?.movementZone!==MovementZone.Normal||
+    source.rules?.speedType!==SpeedType.Track||source.rules?.consideredAircraft||source.rules?.balloonHover||
+    source.rules?.teleporter||source.rules?.organic||source.rules?.spawned||source.rules?.missileSpawn||
     !source.owner?.isCombatant?.()||!target?.owner?.isCombatant?.()||
     (!target.isInfantry?.()&&!target.isVehicle?.()&&!target.isBuilding?.())||
     (!target.isBuilding?.()&&target.zone!==ZoneType.Ground)||source.rules?.naval||target.rules?.naval||
-    target.rules?.consideredVehicle||source.onBridge||target.onBridge||
+    target.rules?.consideredAircraft||target.rules?.balloonHover||target.rules?.consideredVehicle||
+    (target.isVehicle?.()&&(target.rules?.locomotor!==LocomotorType.Vehicle||target.rules?.movementZone!==MovementZone.Normal||
+      target.rules?.speedType!==SpeedType.Track||target.rules?.organic||target.rules?.teleporter))||source.onBridge||target.onBridge||
     source.rules?.isGattling||source.rules?.weaponCount||source.rules?.gunner||source.rules?.deployer||
     source.rules?.deployFire||source.rules?.isDesolator||source.rules?.openTopped||
     source.transportTrait||source.gunnerTrait||source.rules?.aresUnit?.reload?.noAmmoWeapon!==undefined&&source.rules.aresUnit.reload.noAmmoWeapon>=0||

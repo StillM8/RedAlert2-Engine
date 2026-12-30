@@ -25,6 +25,11 @@ for(const [name,config,shot] of [
  ["mixed profile retains prior",{target:"unit",houses:"none",mixed:true},"Probe"],
  ["missing masks",{target:"unit"},"Probe"],
  ["malformed category held",{target:"unit",mask:"mystery"},"Probe"],
+ ["wheel source keeps prior",{target:"unit",mask:"infantry",wheelSource:true},"Probe"],
+ ["wheel victim keeps prior",{target:"unit",mask:"infantry",wheelTarget:true},"Probe"],
+ ["passive acquisition uses masks",{target:"unit",mask:"infantry",passive:true},"Fallback"],
+ ["passive stock retains prior",{target:"unit",mask:"infantry",passive:true,stock:true},"Probe"],
+ ["passive mixed retains prior",{target:"unit",mask:"infantry",passive:true,mixed:true},"Probe"],
  ["malformed house held",{target:"unit",houses:"mystery"},"Probe"],
 ] as const)test("ordinary authored Phobos weapon filter: "+name,()=>{
  const r=runPhobosTargetFilter(config);

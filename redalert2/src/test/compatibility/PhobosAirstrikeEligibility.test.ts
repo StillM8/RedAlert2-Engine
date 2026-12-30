@@ -5,7 +5,7 @@ import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
 import {rules,art,solidOverlayPack} from "../helpers/AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "../helpers/AuthoredNpatchSkirmish";
-type C={allow?:string;c4:string;stock?:boolean;mixed?:boolean};
+type C={allow?:string;c4:string;stock?:boolean;mixed?:boolean;wheelSource?:boolean};
 function battle(c:C){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 CloseEnough=0
@@ -22,7 +22,7 @@ Owner=Indigo,Ochre
 Speed=6
 ROT=10
 Sight=15
-SpeedType=Track
+SpeedType=${c.wheelSource?"Wheel":"Track"}
 MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 CanPassiveAquire=no
@@ -108,6 +108,7 @@ for(const [name,c,active] of [
  ["explicit deny overrides CanC4 yes",{c4:"yes",allow:"no"},false],
  ["stock preserves original route",{c4:"yes",allow:"no",stock:true},true],
  ["mixed preserves original route",{c4:"yes",allow:"no",mixed:true},true],
+ ["wheel designator keeps prior",{c4:"yes",allow:"no",wheelSource:true},true],
  ["malformed remains held",{c4:"yes",allow:"unknown"},true],
 ] as const)test("ordinary Phobos airstrike admission: "+name,()=>{
  const r=battle(c);expect(r.before).toBe(500);expect(r.after).toBe(500);expect(r.c4).toBe(c.c4==="yes");
