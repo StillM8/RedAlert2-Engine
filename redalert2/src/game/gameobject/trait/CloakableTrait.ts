@@ -229,7 +229,7 @@ export class CloakableTrait {
             !this.aresAttachEffectSource && r?.aresCloakStop === true && r.cloakable === true &&
             target.isVehicle?.() === true && target.zone === ZoneType.Ground && !target.onBridge &&
             r.locomotor === LocomotorType.Vehicle && r.movementZone === MovementZone.Normal &&
-            r.speedType === SpeedType.Track &&
+            [SpeedType.Track, SpeedType.Wheel].includes(r.speedType) &&
             !r.naval && !r.consideredAircraft && !r.balloonHover && !r.deployer && !r.deploysInto &&
             !convert?.deploy && !convert?.water && !convert?.land && !convert?.script && !target.transportTrait &&
             !target.veteranTrait?.hasVeteranAbility?.(VeteranAbility.CLOAK) &&
