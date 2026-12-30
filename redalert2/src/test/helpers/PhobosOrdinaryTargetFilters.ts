@@ -4,7 +4,7 @@ import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
-export type FilterConfig={target:"unit"|"building"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean};
+export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean};
 export function runPhobosTargetFilter(c:FilterConfig){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 CloseEnough=0
@@ -39,6 +39,18 @@ MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 CanPassiveAquire=no
 CanRetaliate=no
+[InfantryTypes]
+1=FOOT
+[FOOT]
+Strength=500
+Armor=none
+Owner=Indigo,Ochre
+Speed=3
+Sight=2
+Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
+MovementZone=Infantry
+CanPassiveAquire=no
+CanRetaliate=no
 [Probe]
 Damage=25
 ROF=300
@@ -67,7 +79,7 @@ CellSpread=0
 Wheel=100%
 Track=100%
 Foot=100%`));
- const graphics=art.clone().mergeWith(new IniFile("[DRIVER]\nVoxel=yes\n[VICTIM]\nVoxel=yes"));
+ const graphics=art.clone().mergeWith(new IniFile("[DRIVER]\nVoxel=yes\n[VICTIM]\nVoxel=yes\n[FOOT]"));
  const map=new MapFile().fromString(`[Basic]
 Name=Authored Phobos target filter
 MultiplayerOnly=yes
@@ -91,10 +103,12 @@ Theater=SNOW
 [Units]
 0=Blue,DRIVER,256,19,22,0,Guard,None,0,0,0,0,0,0
 1=${c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber"},VICTIM,256,22,22,0,Guard,None,0,0,0,0,0,0
+[Infantry]
+0=Amber,FOOT,256,21,23,0,Guard,0,None,0,0
 `);
  const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,true,c.stock?"none":"0.4.0.2");
  const shooter=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
- const target=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name==="VICTIM")!;
+ const target=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name===(c.target==="infantry"?"FOOT":"VICTIM"))!;
  if(!shooter||!target)throw Error("missing real authored target filter objects");
  const shots:string[]=[];
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
