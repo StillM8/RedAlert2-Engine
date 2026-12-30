@@ -35,3 +35,27 @@ for(const [name,config,shot] of [
  const r=runPhobosTargetFilter(config);
  expect(r.before).toBe(500);expect(r.shots).toEqual([shot]);expect(r.after).toBe(500-(shot==="Probe"?25:11));
 },30000);
+
+
+for(const [name,config,shot] of [
+ ["category rejects vehicle",{target:"unit",mask:"infantry"},"Fallback"],
+ ["category permits infantry",{target:"infantry",mask:"infantry"},"Probe"],
+ ["category rejects building",{target:"building",mask:"units"},"Fallback"],
+ ["house rejects enemy",{target:"unit",houses:"owner"},"Fallback"],
+ ["house permits enemy",{target:"unit",houses:"enemies"},"Probe"],
+ ["house rejects owner forcefire",{target:"owner",houses:"enemies"},"Fallback"],
+ ["house permits allied forcefire",{target:"ally",houses:"ally"},"Probe"],
+ ["no alternate retains victim HP",{target:"unit",mask:"infantry",noAlternate:true},undefined],
+ ["no alternate admits allowed target",{target:"unit",mask:"units",noAlternate:true},"Probe"],
+ ["passive acquisition uses masks",{target:"unit",mask:"infantry",passive:true},"Fallback"],
+ ["stock retains prior",{target:"unit",mask:"infantry",stock:true},"Probe"],
+ ["mixed profile retains prior",{target:"unit",houses:"none",mixed:true},"Probe"],
+ ["unsupported occupier remains held",{target:"unit",mask:"infantry",occupierSource:true},"Probe"],
+ ["unsupported wheel victim remains held",{target:"unit",mask:"infantry",wheelTarget:true},"Probe"],
+ ["malformed mask retains prior",{target:"unit",mask:"mystery"},"Probe"],
+] as const)test("ordinary authored Phobos infantry weapon filter: "+name,()=>{
+ const r=runPhobosTargetFilter({...config,infantrySource:true});
+ expect(r.before).toBe(500);
+ expect(r.shots).toEqual(shot===undefined?[]:[shot]);
+ expect(r.after).toBe(500-(shot==="Probe"?25:shot==="Fallback"?11:0));
+},30000);

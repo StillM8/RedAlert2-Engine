@@ -2,9 +2,14 @@ import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
 import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
+import {LocomotorType} from "@/game/type/LocomotorType";
+import {MovementZone} from "@/game/type/MovementZone";
+import {SpeedType} from "@/game/type/SpeedType";
+import {ZoneType} from "@/game/gameobject/unit/ZoneType";
+import {StanceType} from "@/game/gameobject/infantry/StanceType";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
-export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean;wheelSource?:boolean;wheelTarget?:boolean;passive?:boolean};
+export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean;wheelSource?:boolean;wheelTarget?:boolean;passive?:boolean;infantrySource?:boolean;noAlternate?:boolean;occupierSource?:boolean};
 export function runPhobosTargetFilter(c:FilterConfig){
  const cfg=rules.clone().mergeWith(new IniFile(`${c.target==="ally"?"[MultiplayerDialogSettings]\nAlliesAllowed=yes\n":""}[General]
 CloseEnough=0
@@ -43,7 +48,7 @@ CanPassiveAquire=no
 CanRetaliate=no
 [InfantryTypes]
 1=FOOT
-[FOOT]
+${c.infantrySource?"2=FOOTSOURCE\n":""}[FOOT]
 Strength=500
 Armor=none
 Owner=Indigo,Ochre
@@ -54,7 +59,22 @@ Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
 MovementZone=Infantry
 CanPassiveAquire=no
 CanRetaliate=no
-[Probe]
+${c.infantrySource?`[FOOTSOURCE]
+Strength=200
+Cost=100
+Armor=none
+Owner=Indigo,Ochre
+Speed=6
+Sight=15
+SpeedType=Foot
+MovementZone=Infantry
+Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
+CanPassiveAquire=${c.passive?"yes":"no"}
+CanRetaliate=no
+Occupier=${c.occupierSource?"yes":"no"}
+Primary=Probe
+${c.noAlternate?"":"Secondary=Fallback"}
+`:""}[Probe]
 Damage=25
 ROF=300
 Range=10
@@ -82,7 +102,7 @@ CellSpread=0
 Wheel=100%
 Track=100%
 Foot=100%`));
- const graphics=art.clone().mergeWith(new IniFile("[DRIVER]\nVoxel=yes\n[VICTIM]\nVoxel=yes\n[FOOT]"));
+ const graphics=art.clone().mergeWith(new IniFile("[DRIVER]\nVoxel=yes\n[VICTIM]\nVoxel=yes\n[FOOT]"+(c.infantrySource?"\n[FOOTSOURCE]":"")));
  const map=new MapFile().fromString(`[Basic]
 Name=Authored Phobos target filter
 MultiplayerOnly=yes
@@ -104,13 +124,12 @@ Theater=SNOW
 1=Amber,DEPOT,256,23,23,0,None,0,0,1,Guard,0,0,0,0,0
 2=Azure,DEPOT,256,28,23,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
-0=Blue,DRIVER,256,19,22,0,Guard,None,0,0,0,0,0,0
-1=${c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber"},VICTIM,256,22,22,0,Guard,None,0,0,0,0,0,0
+${c.infantrySource?"":"0=Blue,DRIVER,256,19,22,0,Guard,None,0,0,0,0,0,0\n"}1=${c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber"},VICTIM,256,22,22,0,Guard,None,0,0,0,0,0,0
 [Infantry]
 0=Amber,FOOT,256,21,23,1,Guard,0,None,0,0,0,0
-`);
+${c.infantrySource?"1=Blue,FOOTSOURCE,256,19,22,1,Guard,0,None,0,0,0,0\n":""}`);
  const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,true,c.stock?"none":"0.4.0.2");
- const shooter:any=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
+ const shooter:any=local.getOwnedObjects().find(o=>o.name===(c.infantrySource?"FOOTSOURCE":"DRIVER"))!;
  const target:any=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name===(c.target==="infantry"?"FOOT":"VICTIM"))!;
  if(!shooter||!target)throw Error("missing real authored target filter objects");
  const shots:string[]=[];
@@ -120,6 +139,12 @@ Theater=SNOW
   // Lobby team IDs alone do not form alliances unless the authored rules
   // enable initial teams. Witness actual ownership and mutual diplomacy
   // before the ordinary queued order; never mock or replace the relation.
+  if(c.infantrySource&&(!shooter.isInfantry()||shooter.zone!==ZoneType.Ground||shooter.onBridge||
+      shooter.stance===StanceType.Deployed||shooter.stance===StanceType.Paradrop||
+      shooter.rules.locomotor!==LocomotorType.Infantry||shooter.rules.speedType!==SpeedType.Foot||
+      shooter.rules.movementZone!==MovementZone.Infantry||shooter.rules.organic!==true||
+      shooter.rules.occupier!==!!c.occupierSource||!!shooter.secondaryWeapon===!!c.noAlternate))
+    throw Error("target filter ordinary placed infantry source precondition");
   const expectedOwner=c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber";
   if(shooter.owner!==local||target.owner!==game.getPlayerByName(expectedOwner))throw Error("target filter owner precondition");
   const allied=c.target==="ally";
