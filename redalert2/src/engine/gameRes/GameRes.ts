@@ -507,7 +507,26 @@ export class GameRes {
             // Require every declared base archive at the actual root and reuse
             // the mount readiness predicate for runtime profile-specific files.
             if (!GAME_PROFILES[detected].requiredFiles.every(file => names.has(gamePathKey(file)))) return this.profile;
-            if ((await this.getMissingGameFiles(root, undefined, detected, true)).length) return this.profile;
+            // The detector accepts loose profile signatures, but readiness
+            // must not treat arbitrary nested downloads/archives as installed
+            // root resources. Only actual declared scenario directories can
+            // supply nested scenario files; never nested rules or MIX files.
+            const descriptor = GAME_PROFILES[detected];
+            const scenarioRoots = new Set([
+                ...(descriptor.looseMapDirectories ?? []),
+                ...(descriptor.campaignRoots ?? []),
+            ].map(gamePathKey));
+            const readinessFiles = [...files];
+            if (scenarioRoots.size) {
+                for await (const [name, entry] of root.getNativeHandle().entries()) {
+                    if (entry.kind !== "directory" || !scenarioRoots.has(gamePathKey(name))) continue;
+                    const scenarioDir = new RealFileSystemDir(entry as FileSystemDirectoryHandle);
+                    for await (const path of scenarioDir.getEntriesRecursive(name)) {
+                        if (/\.(?:map|mpr|yrm|yro)$/i.test(path)) readinessFiles.push(path);
+                    }
+                }
+            }
+            if ((await this.getMissingGameFiles(root, readinessFiles, detected)).length) return this.profile;
             return detected;
         }
         catch (error) {
@@ -602,20 +621,12 @@ export class GameRes {
     private getRequiredGameFiles(): string[] {
         return GAME_PROFILES[this.profile].requiredFiles;
     }
-    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[], profile = this.profile,
-        importedRootOnly = false): Promise<string[]> {
+    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[], profile = this.profile): Promise<string[]> {
         const entries = knownEntries ?? await rfsDir.listEntries();
         let entriesToCheck = entries;
         if (profile === "mental-omega" && knownEntries === undefined) {
             const recursiveEntries: string[] = [];
-            // Match the base RFS exclusion policy for first-import detection:
-            // loose authored profile directories count, but cache, unrelated
-            // mods and application-managed namespaces cannot prove readiness.
-            const skipRootDirectories = importedRootOnly ? new Set([
-                Engine.rfsSettings.modDir, Engine.rfsSettings.mapDir, Engine.rfsSettings.cacheDir,
-                Engine.rfsSettings.replayDir, Engine.rfsSettings.musicDir, Engine.rfsSettings.tauntsDir,
-            ].map(gamePathKey)) : undefined;
-            for await (const entry of rfsDir.getEntriesRecursive("", { skipRootDirectories })) {
+            for await (const entry of rfsDir.getEntriesRecursive()) {
                 recursiveEntries.push(entry);
             }
             entriesToCheck = recursiveEntries;

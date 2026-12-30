@@ -101,7 +101,7 @@ describe("automatic first-import profile refresh", () => {
         });
     });
 
-    test("root loose rules and authored nested maps qualify, but unrelated nested cache/mods cannot supply readiness", async () => {
+    test("root loose rules and declared nested maps qualify, but unrelated nested files cannot supply readiness", async () => {
         const loose = [...expansion, "rulesmo.ini", "artmo.ini"];
         await withEngine("ra2", async () => {
             const f = fixture("ra2", loose, { nestedFiles: ["MapsMO/Standard/Authored.map"] });
@@ -109,9 +109,22 @@ describe("automatic first-import profile refresh", () => {
             expect(f.mounts).toEqual([{ profile: "mental-omega", engine: EngineType.YurisRevenge }]);
             expect(f.g.profile).toBe("mental-omega");
         });
-        for (const dir of ["Cache", "mods"]) {
+        for (const dir of ["Cache", "mods", "Unrelated", "Downloads"]) {
             await withEngine("ra2", async () => {
                 const f = fixture("ra2", loose, { nestedFiles: [`${dir}/other/MapsMO/Standard/NotInstalled.map`, `${dir}/expandmo99.mix`] });
+                await f.run();
+                expect(f.mounts).toEqual([{ profile: "ra2", engine: EngineType.RedAlert2 }]);
+                expect(f.g.profile).toBe("ra2");
+            });
+        }
+        // Even underneath an actual declared scenario directory, a nested
+        // archive or rules file does not substitute for a root archive/rules.
+        for (const [files, nestedFiles] of [
+            [loose, ["MapsMO/Standard/expandmo99.mix"]],
+            [[...expansion, "rulesmo.ini"], ["MapsMO/Standard/artmo.ini", "MapsMO/Standard/Authored.map"]],
+        ]) {
+            await withEngine("ra2", async () => {
+                const f = fixture("ra2", files, { nestedFiles });
                 await f.run();
                 expect(f.mounts).toEqual([{ profile: "ra2", engine: EngineType.RedAlert2 }]);
                 expect(f.g.profile).toBe("ra2");
