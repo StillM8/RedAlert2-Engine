@@ -195,6 +195,18 @@ export class SoundHandler {
                 }
                 break;
             }
+            case EventType.NpatchRobotPowerCue: {
+                const target = event.target;
+                if (target?.isVehicle?.() && target.zone === ZoneType.Ground && !target.rules?.naval &&
+                    target.robotControlTrait?.isOffline?.() === event.offline &&
+                    !target.empTrait?.isUnderEMP?.() && !target.aresPoweredByTrait &&
+                    !target.operatorTrait && !target.magnetizedTrait?.isActive?.() &&
+                    !target.parasiteableTrait?.isParalyzed?.()) {
+                    const cue = resolveNpatchPowerCue(this.game, target, event.offline ? "DeactivateSound" : "ActivateSound");
+                    if (cue) this.worldSound.playEffect(cue, target, target.owner);
+                }
+                break;
+            }
             case EventType.NpatchMindCleared: {
                 const sound = this.game.rules.audioVisual.mindClearedSound;
                 if (sound && this.game.rules.npatchEdition === "extended-169" && this.player && !this.player.isObserver &&
