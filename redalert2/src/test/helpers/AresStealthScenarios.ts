@@ -1,0 +1,128 @@
+import {IniFile} from "@/data/IniFile";
+import {MapFile} from "@/data/MapFile";
+import {ObjectType} from "@/engine/type/ObjectType";
+import {EventType} from "@/game/event/EventType";
+import {OrderType} from "@/game/order/OrderType";
+import {QueueStatus,QueueType} from "@/game/player/production/ProductionQueue";
+import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
+import {art,rules,solidOverlayPack} from "./AuthoredRelayContent";
+import type {NpatchEdition} from "@/extensions/npatch/Edition";
+import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
+
+export type StealthProfile="ordinary"|"npatch"|"phobos"|"mixed";
+export type StealthTag="yes"|"no"|"malformed"|"omitted";
+const editions=(profile:StealthProfile):[NpatchEdition,PhobosEdition]=>[
+    profile==="npatch"||profile==="mixed"?"extended-169":"none",
+    profile==="phobos"||profile==="mixed"?"0.4.0.2":"none",
+];
+const tag=(name:string,value:StealthTag)=>value==="omitted"?"":`${name}=${value}`;
+const mapHeader=`[Basic]
+Name=Authored stealth conditions
+MultiplayerOnly=yes
+[Map]
+Size=0,0,24,24
+LocalSize=2,3,19,18
+Theater=SNOW
+[IsoMapPack5]
+[OverlayPack]
+1=${solidOverlayPack(255)}
+[OverlayDataPack]
+1=${solidOverlayPack(0)}
+[Waypoints]
+0=19019
+1=26026`;
+const structure=(i:number,owner:string,name:string,x:number,y:number)=>`${i}=${owner},${name},256,${x},${y},0,None,0,0,1,Guard,0,0,0,0,0`;
+function start(config:IniFile,graphics:IniFile,mapText:string,profile:StealthProfile) {
+    const [np,ph]=editions(profile);
+    const f=startAuthoredNpatchSkirmish(config,new MapFile().fromString(mapText),np,graphics,false,ph,2000);
+    const {game,local,turns}=f;
+    if(game.rules.npatchEdition!==np||game.rules.phobosEdition!==ph) throw Error("Exact authored stealth profile mismatch");
+    const tick=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
+    const advance=(n:number)=>{for(let i=0;i<n;i++)tick();};
+    const wait=(predicate:()=>boolean,label:string,limit=600)=>{
+        for(let i=0;i<limit&&!predicate();i++)tick();
+        if(!predicate())throw Error(`Authored ${label} not reached at tick ${game.currentTick}`);
+    };
+    const get=(name:string):any=>{
+        const o=local.getOwnedObjects(true).find(o=>o.name===name);
+        if(!o||!o.isSpawned||o.isDestroyed)throw Error(`Missing actual live ${name}`);
+        return o;
+    };
+    const cloakEvents:{id:number,tick:number,active:boolean}[]=[];
+    game.events.subscribe(EventType.ObjectCloakChange,(e:any)=>{
+        if(e.target.owner===local) cloakEvents.push({id:e.target.id,tick:game.currentTick,active:e.target.cloakableTrait.isCloaked()});
+    });
+    const sample=(o:any)=>({tick:game.currentTick,id:o.id,active:o.cloakableTrait?.isCloaked()===true,
+        spawned:o.isSpawned,hp:o.healthTrait.getHitPoints(),tile:[o.tile.rx,o.tile.ry],hash:game.getHash()});
+    const close=()=>{turns.dispose();game.dispose();};
+    return {...f,tick,advance,wait,get,cloakEvents,sample,close};
+}
+
+/** Real map building begins powered, player sells the actual producer, then
+ * buys and places a replacement through ordinary production/placement. */
+export function runPoweredCloak(tagValue:StealthTag,profile:StealthProfile="ordinary") {
+    const config=rules.clone().mergeWith(new IniFile(`[General]
+CloakDelay=0.01
+BuildSpeed=0.01
+MaximumQueuedObjects=5
+MultipleFactory=1
+RefundPercent=50%
+LowPowerPenaltyModifier=1
+MinLowPowerProductionSpeed=0.25
+MaxLowPowerProductionSpeed=0.9
+Degrade.Enabled=no
+[DEPOT]
+ConstructionYard=yes
+Factory=BuildingType
+BaseNormal=yes
+TechLevel=-1
+[BuildingTypes]
+1=GEN
+2=STEALTHPOST
+[GEN]
+Strength=250
+Armor=steel
+Owner=Indigo,Ochre
+Power=400
+Cost=100
+TechLevel=1
+BaseNormal=yes
+Adjacent=8
+BuildCat=Tech
+[STEALTHPOST]
+Strength=200
+Armor=steel
+Owner=Indigo,Ochre
+Power=-100
+Powered=yes
+Cloakable=yes
+${tag("Cloakable.Powered",tagValue)}
+TechLevel=-1
+`));
+    const graphics=art.clone().mergeWith(new IniFile("[GEN]\nFoundation=1x1\n[STEALTHPOST]\nFoundation=1x1"));
+    const f=start(config,graphics,`${mapHeader}\n[Structures]\n${structure(0,"Blue","DEPOT",20,22)}\n${structure(1,"Blue","GEN",19,21)}\n${structure(2,"Blue","STEALTHPOST",20,20)}\n${structure(3,"Amber","DEPOT",27,22)}`,profile);
+    const {game,local,actions,get,advance,wait,sample,cloakEvents,close}=f;
+    try {
+        const post=get("STEALTHPOST"),plant=get("GEN");
+        if(!post.poweredTrait?.isPoweredOn()||!post.cloakableTrait||local.powerTrait.isLowPower())throw Error("Initial powered cloak prerequisite missing");
+        const read=()=>({...sample(post),powered:post.poweredTrait.isPoweredOn(),low:local.powerTrait.isLowPower(),credits:local.credits});
+        wait(()=>post.cloakableTrait.isCloaked(),"initial self-cloak",90);
+        const initial=read();
+        actions.sellBuilding(plant.id);
+        wait(()=>!game.world.hasObjectId(plant.id)&&local.powerTrait.isLowPower(),"sold producer / low power");
+        advance(25);const low=read(),eventsAfterLoss=cloakEvents.filter(e=>e.id===post.id).map(e=>e.active);
+        const beforePaid=local.credits,rule=game.rules.getObject("GEN",ObjectType.Building),q=local.production.getQueue(QueueType.Structures);
+        if(!local.production.getAvailableObjects().includes(rule))throw Error("Paid recovery producer unavailable");
+        actions.queueForProduction(QueueType.Structures,ObjectType.Building,"GEN",1);
+        wait(()=>q.status===QueueStatus.Ready,"paid producer ready");
+        const tile=game.map.tiles.getByMapCoords(21,22);
+        if(!game.getConstructionWorker(local).canPlaceAt("GEN",tile))throw Error("Paid power recovery cell invalid");
+        actions.placeBuilding("GEN",tile.rx,tile.ry);advance(1);
+        const recovery=get("GEN");
+        wait(()=>post.poweredTrait.isPoweredOn()&&!local.powerTrait.isLowPower(),"restored real power");
+        wait(()=>post.cloakableTrait.isCloaked(),"recovered cloak",90);
+        advance(10);const restored=read();
+        return {initial,low,restored,eventsAfterLoss,events:cloakEvents.filter(e=>e.id===post.id),
+            paid:{before:beforePaid,after:local.credits,newId:recovery.id,oldId:plant.id,purchaseValue:recovery.purchaseValue,queue:q.currentSize}};
+    } finally {close();}
+}

@@ -198,6 +198,19 @@ export class CloakableTrait {
         if (this.cloakSkipTicks > 0) {
             this.cloakSkipTicks--;
         }
+        // Ares self-cloak state gates also invalidate an already active
+        // cloak. Keep the existing acquire gate and temporary AttachEffect
+        // source behavior, and do not change selected alternate extensions.
+        const ordinaryProfile = context?.rules?.npatchEdition === "none" &&
+            context.rules.phobosEdition === "none";
+        if (ordinaryProfile && this.isActive && this.initiallyCloakable &&
+            !this.aresAttachEffectSource && target.rules?.cloakable === true &&
+            this.aresRules?.powered === true && target.isBuilding?.() === true &&
+            target.rules.powered === true && !target.rules.needsEngineer &&
+            target.poweredTrait && !target.empTrait?.isUnderEMP?.() &&
+            !target.poweredTrait.isPoweredOn()) {
+            this.uncloak(context);
+        }
         if (this.cooldownTicks <= 0 &&
             this.cloakSkipTicks <= 0 &&
             this.isCloakable() &&
