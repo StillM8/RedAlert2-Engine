@@ -124,3 +124,42 @@ test("an exception during synchronous collapse rejects and removes both attached
         expect(f.document.listeners.size).toBe(0);
     } finally { f.dispose(); }
 });
+
+test("destroying the controller during a visible pending slide rejects navigation and detaches both listeners", async () => {
+    const f = fixture();
+    try {
+        const visits: string[] = [];
+        f.controller.addScreen(MainMenuScreenType.Home, {
+            onEnter() { visits.push("home"); },
+            async onLeave() { await f.controller.hideSidebarButtons(); visits.push("left"); },
+            destroy() { visits.push("home-destroyed"); },
+        });
+        f.controller.addScreen(MainMenuScreenType.ModSelection, {
+            onEnter() { visits.push("next"); }, onLeave() {},
+            destroy() { visits.push("next-destroyed"); },
+        });
+        await f.controller.goToScreenBlocking(MainMenuScreenType.Home);
+        let outcome: unknown;
+        const route = f.controller.goToScreenBlocking(MainMenuScreenType.ModSelection).then(
+            () => { outcome = "resolved"; }, error => { outcome = error; },
+        );
+        await drain();
+        expect(f.count()).toBe(1);
+        expect(f.listeners.size).toBe(1);
+        expect(f.document.listeners.size).toBe(1);
+        f.controller.destroy();
+        await drain();
+        expect(outcome).toBeInstanceOf(Error);
+        expect((outcome as Error).message).toBe("Main menu destroyed during sidebar hide");
+        await route;
+        expect(f.listeners.size).toBe(0);
+        expect(f.document.listeners.size).toBe(0);
+        expect(f.controller.getCurrentScreenType()).toBeUndefined();
+        f.document.change("hidden");
+        f.toggle(false);
+        await drain();
+        expect(visits).toEqual(["home", "home-destroyed", "next-destroyed"]);
+        expect(f.controller.getCurrentScreenType()).toBeUndefined();
+        expect(f.count()).toBe(1);
+    } finally { f.dispose(); }
+});

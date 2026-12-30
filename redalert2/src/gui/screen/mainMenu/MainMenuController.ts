@@ -9,6 +9,7 @@ export class MainMenuController extends Controller {
     private music?: any;
     private uiSoundSuppressionDepth: number = 0;
     private rerenderQueue: Promise<void> = Promise.resolve();
+    private pendingSidebarHideCancellations = new Set<() => void>();
     constructor(mainMenu: any, sound?: any, music?: any) {
         super();
         this.mainMenu = mainMenu;
@@ -116,6 +117,7 @@ export class MainMenuController extends Controller {
                     const cleanup = () => {
                         toggle.unsubscribe(handler);
                         visibilityDocument?.removeEventListener('visibilitychange', onVisibilityChange);
+                        this.pendingSidebarHideCancellations.delete(cancel);
                     };
                     const finish = () => {
                         if (settled) return;
@@ -123,6 +125,13 @@ export class MainMenuController extends Controller {
                         cleanup();
                         resolve();
                     };
+                    const fail = (error: unknown) => {
+                        if (settled) return;
+                        settled = true;
+                        cleanup();
+                        reject(error);
+                    };
+                    const cancel = () => fail(new Error('Main menu destroyed during sidebar hide'));
                     const handler = (visible: boolean) => {
                         if (visible === false) finish();
                     };
@@ -132,18 +141,15 @@ export class MainMenuController extends Controller {
                         // RAF may stop before its animation dispatches false.
                         if (visibilityDocument?.visibilityState === 'hidden') finish();
                     };
-                    toggle.subscribe(handler);
-                    visibilityDocument?.addEventListener('visibilitychange', onVisibilityChange);
+                    this.pendingSidebarHideCancellations.add(cancel);
                     try {
+                        toggle.subscribe(handler);
+                        visibilityDocument?.addEventListener('visibilitychange', onVisibilityChange);
                         this.mainMenu.hideButtons();
                         onVisibilityChange();
                     }
                     catch (error) {
-                        if (!settled) {
-                            settled = true;
-                            cleanup();
-                            reject(error);
-                        }
+                        fail(error);
                     }
                 }
                 else {
@@ -231,6 +237,9 @@ export class MainMenuController extends Controller {
     }
     destroy(): void {
         console.log('[MainMenuController] Destroying');
+        // Reject before destroying screens: resuming an awaiting route would
+        // re-enter a controller whose screen registry is already disposed.
+        this.pendingSidebarHideCancellations.forEach(cancel => cancel());
         super.destroy();
     }
 }
