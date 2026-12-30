@@ -14,7 +14,6 @@ export interface PrerequisiteSection {
     has(key: string): boolean;
     getArray(key: string): string[];
     getNumber(key: string, defaultValue?: number): number;
-    get?(key: string): unknown;
     getNumberArray(key: string): number[];
     entries?: Map<string, unknown>;
 }
@@ -137,16 +136,20 @@ export function parseAresPrerequisiteRules(
             : section.getArray("Prerequisites");
     alternativeLists.push(normalizeList(baseList));
 
-    const rawCount = section.get?.("Prerequisite.Lists");
-    const validCount = typeof rawCount === "string" && /^\d+$/.test(rawCount.trim()) &&
-        Number.isSafeInteger(Number(rawCount)) && Number(rawCount) <= 0x7fffffff ? Number(rawCount) : undefined;
-    // A later explicit count is the maximum number of additional lists.
-    // The ordinary merged INI can retain earlier ListN keys after lowering
-    // that count. Do not let those inactive alternatives unlock a type.
-    // Keep other edition and absent/malformed-count semantics as before.
-    const enumerableOrdinaryIni = section instanceof IniSection && !section.has("$Inherits");
-    const countLimit = ordinaryCountAuthority && enumerableOrdinaryIni ? validCount : undefined;
-    if (enumerableOrdinaryIni) {
+    if (section instanceof IniSection && !section.has("$Inherits")) {
+        // A later explicit count is the maximum number of additional lists.
+        // The ordinary merged INI can retain earlier ListN keys after lowering
+        // that count. Do not let those inactive alternatives unlock a type.
+        // Only this exact ordinary, real, non-inherited path inspects raw
+        // count spelling. Held adapters/profiles keep their previous accessors.
+        let countLimit: number | undefined;
+        if (ordinaryCountAuthority) {
+            const rawCount = section.get("Prerequisite.Lists");
+            if (typeof rawCount === "string" && /^\d+$/.test(rawCount.trim()) &&
+                Number.isSafeInteger(Number(rawCount)) && Number(rawCount) <= 0x7fffffff) {
+                countLimit = Number(rawCount);
+            }
+        }
         // Ordinary enumerable INIs never need to visit missing indexes.
         // Only canonical positive decimal keys can have matched the old
         // generated List1, List2, ... lookups. Numeric sorting preserves

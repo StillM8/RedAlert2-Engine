@@ -147,14 +147,16 @@ test("Ares prerequisite authored inheritance lookup stays on held accessor path"
 test("Ares prerequisite non-enumerable adapter retains finite declared accessor semantics",()=>{
     // The generic public parser also accepts adapters whose entries are
     // incomplete. A real IniSection is required for the sparse enumeration.
+    let rawReads=0;
     const adapter={
         entries:new Map<string,unknown>([["Prerequisite.Lists","2"]]),
         has:(key:string)=>["Prerequisite","Prerequisite.Lists","Prerequisite.List2"].includes(key),
-        get:(key:string)=>key==="Prerequisite.Lists"?"2":undefined,
+        get:(_key:string)=>{rawReads++;throw Error("Held structural adapter raw getter must not be used");},
         getArray:(key:string)=>key==="Prerequisite"?["LAB"]:key==="Prerequisite.List2"?["ALT"]:[],
         getNumber:(key:string,defaultValue=0)=>key==="Prerequisite.Lists"?2:defaultValue,
         getNumberArray:(_key:string)=>[],
     };
     expect(parseAresPrerequisiteRules(adapter).alternativeLists).toEqual([["LAB"],["ALT"]]);
     expect(parseAresPrerequisiteRules(adapter,true).alternativeLists).toEqual([["LAB"],["ALT"]]);
+    expect(rawReads).toBe(0);
 });
