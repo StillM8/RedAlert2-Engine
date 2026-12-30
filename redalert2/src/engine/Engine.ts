@@ -553,10 +553,11 @@ export class Engine {
         }
         art.mergeWith(artCustom);
         const rules = rulesBase.clone();
+        const ordinaryCrushRankReset = this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none";
         if (rulesFileName !== baseRulesFileName) {
-            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections);
+            mergeAresProfileRuleLayer(rules, rulesProfile, this.activeProfile.replaceRuleSections, ordinaryCrushRankReset);
         }
-        mergeAresBountyRuleLayer(rules, rulesCustom);
+        mergeAresBountyRuleLayer(rules, rulesCustom, ordinaryCrushRankReset);
         const ai = aiBase.clone();
         if (aiFileName !== baseAiFileName) {
             ai.mergeWith(aiProfile);
