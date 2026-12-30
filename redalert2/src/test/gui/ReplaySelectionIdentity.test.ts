@@ -166,7 +166,7 @@ test("marked same-version replays with the old or omitted Ares crew rubble scope
     });
 });
 
-test("marked same-version replays with either pre-merge stream or omitted crew scope cannot enter the current prepared match",async()=>{
+test("marked same-version replays with either pre-merge stream or omitted merged marker cannot enter the current prepared match",async()=>{
     for (const { current, incompatible } of b90MergedIdentityCases) await withIdentity(current,async calls=>{
         for(const identity of [...incompatible,current]){
             const matching=identity===current;

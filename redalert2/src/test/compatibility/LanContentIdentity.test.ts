@@ -316,7 +316,7 @@ test("otherwise matching local rooms with the old or omitted Ares crew rubble sc
 });
 
 
-test("otherwise matching local rooms with either pre-merge stream or omitted crew scope cannot launch",async()=>{
+test("otherwise matching local rooms with either pre-merge stream or omitted merged marker cannot launch",async()=>{
     for(const { current, incompatible } of b90MergedIdentityCases) for(const identity of [...incompatible,current]){
         const matching=identity===current;
         const f=createLanMapFixture([current,identity]);

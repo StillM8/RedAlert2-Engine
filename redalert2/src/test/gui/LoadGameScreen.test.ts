@@ -289,7 +289,7 @@ describe('Load Game verifies the serialized replay identity', () => {
     });
 
 
-    test('same-version saves with either pre-merge stream or omitted crew scope cannot enter the current prepared match', async () => {
+    test('same-version saves with either pre-merge stream or omitted merged marker cannot enter the current prepared match', async () => {
         for (const { current, incompatible } of b90MergedIdentityCases) for (const identity of [...incompatible, current]) {
             const matching = identity === current;
             await withIdentity(async events => {
