@@ -734,6 +734,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-cell-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|player-neutral-ground-garrison-approach-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-gather-wait-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-gather-second-cycle-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-easy-neutral-garrison-approach-v2"));
         // Persisted regular trait identifiers are independent of bundle class names.
         crc.append(stringUtils.binaryStringToUint8Array("|stable-regular-world-trait-keys-v1"));
