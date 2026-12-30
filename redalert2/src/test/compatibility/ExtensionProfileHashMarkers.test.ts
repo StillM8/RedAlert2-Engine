@@ -48,6 +48,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const freeMcvActual:number[]=[],combinedActual:number[]=[],combinedPhobosVariants:number[][]=[];
         const b98Projected:number[]=[],b99Actual:number[]=[],b99NoOre:number[]=[],b99NoTargetV2:number[]=[],b99TargetV1:number[]=[];
         const b100Actual:number[]=[],b100NoCivilian:number[]=[],b100NoOre:number[]=[],b100NoCivilianOrOre:number[]=[];
+        const b102Actual:number[]=[],b102NoRadiation:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -65,15 +66,18 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const b99Markers=b98Markers.flatMap(m=>m==="|ordinary-paid-ore-gather-wait-v1"?[m,oreMarker]:[m]);
             const civilianEnemy="|ares-ordinary-civilian-enemy-v1";
             const ordinaryCivilian=!selected.includes(np)&&!selected.includes(vars);
-            const currentMarkers=b99Markers.flatMap(m=>m===aiCountryWeight&&ordinaryCivilian?[m,civilianEnemy]:[m]);
+            const b100Markers=b99Markers.flatMap(m=>m===aiCountryWeight&&ordinaryCivilian?[m,civilianEnemy]:[m]);
+            const radiationImmunity="|npatch-ordinary-radiation-target-immunity-v1";
+            const pureNpatch=selected.includes(np)&&!selected.includes(vars);
+            const currentMarkers=b100Markers.flatMap(m=>m===np&&pureNpatch?[m,radiationImmunity]:[m]);
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
             expect(observedHash).toBe(crc(prefix,currentMarkers));
             const combinedHash=crc(prefix,combinedMarkers);
             const infantryMasks=selected.includes(targetMasks);
-            // Retain the exact historical B98 and B99 source projections;
-            // only the B100 stream was observed from the current engine.
+            // Retain exact historical B98, B99 and B100 projections;
+            // only the B102 stream is observed from the current engine.
             const b98Hash=crc(prefix,b98Markers),b99Hash=crc(prefix,b99Markers),
                 noOre=crc(prefix,b99Markers.filter(m=>m!==oreMarker));
             b98Projected.push(b98Hash);b99Actual.push(b99Hash);b99NoOre.push(noOre);
@@ -85,14 +89,19 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             b99NoTargetV2.push(noTargetV2);b99TargetV1.push(oldTarget);
             expect(b99Hash===noTargetV2).toBe(!infantryMasks);
             expect(b99Hash===oldTarget).toBe(!infantryMasks);
-            const noCivilian=crc(prefix,currentMarkers.filter(m=>m!==civilianEnemy));
-            const currentNoOre=crc(prefix,currentMarkers.filter(m=>m!==oreMarker));
-            const noCivilianOrOre=crc(prefix,currentMarkers.filter(m=>m!==civilianEnemy&&m!==oreMarker));
-            b100Actual.push(observedHash);b100NoCivilian.push(noCivilian);
+            const b100Hash=crc(prefix,b100Markers);
+            const noCivilian=crc(prefix,b100Markers.filter(m=>m!==civilianEnemy));
+            const currentNoOre=crc(prefix,b100Markers.filter(m=>m!==oreMarker));
+            const noCivilianOrOre=crc(prefix,b100Markers.filter(m=>m!==civilianEnemy&&m!==oreMarker));
+            b100Actual.push(b100Hash);b100NoCivilian.push(noCivilian);
             b100NoOre.push(currentNoOre);b100NoCivilianOrOre.push(noCivilianOrOre);
             expect(noCivilian).toBe(b99Hash);expect(noCivilianOrOre).toBe(b98Hash);
-            expect(observedHash===b99Hash).toBe(!ordinaryCivilian);
-            expect(observedHash).not.toBe(currentNoOre);
+            expect(b100Hash===b99Hash).toBe(!ordinaryCivilian);
+            expect(b100Hash).not.toBe(currentNoOre);
+            const noRadiation=crc(prefix,currentMarkers.filter(m=>m!==radiationImmunity));
+            b102Actual.push(observedHash);b102NoRadiation.push(noRadiation);
+            expect(noRadiation).toBe(b100Hash);
+            expect(observedHash===b100Hash).toBe(!pureNpatch);
             const shipHash=crc(prefix,shipMarkers);
             const freeMcvHash=crc(prefix,withFreeMcv(unionMarkers));
             const phobos=selected.includes(vars);
@@ -304,6 +313,8 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b99NoOre).toEqual(b98Projected);
         expect(b100Actual).toEqual([0x41324abd,0x41324abd,0x999238df,0x5d46b68f,0x806b0af5,0x02d91ffc,0xbbab1096]);
         expect(b100NoCivilian).toEqual(b99Actual);
+        expect(b102Actual).toEqual([0x41324abd,0x41324abd,0x0ab7181c,0x5d46b68f,0x806b0af5,0x02d91ffc,0xbbab1096]);
+        expect(b102NoRadiation).toEqual(b100Actual);
         expect(b100NoOre).toEqual([0xade82666,0xade82666,0xd85235ff,0xb68c5680,0xeb0080ff,0xddaf6b72,0x09b62b2a]);
         expect(b100NoCivilianOrOre).toEqual(b98Projected);
         expect(b99Actual).toEqual([0xc9d6a91c,0xc9d6a91c,0x999238df,0x5d46b68f,0x806b0af5,0x02d91ffc,0xbbab1096]);
@@ -345,6 +356,6 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(b100Actual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(b102Actual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });
