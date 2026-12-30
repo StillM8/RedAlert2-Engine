@@ -17,13 +17,18 @@ import {QueueType,QueueStatus} from '@/game/player/production/ProductionQueue';
 import {FactoryType} from '@/game/rules/TechnoRules';
 import {EventType} from '@/game/event/EventType';
 import {SoloPlayTurnManager} from '@/network/gamestate/SoloPlayTurnManager';
+import {ReplayTurnManager} from '@/network/gamestate/ReplayTurnManager';
+import {ReplayRecorder} from '@/network/gamestate/ReplayRecorder';
+import {Replay} from '@/network/gamestate/Replay';
+import {version} from '@/version';
 import {SpeedType} from '@/game/type/SpeedType';
 import {rules,art,solidOverlayPack} from './AuthoredRelayContent';
 import type {NpatchEdition} from '@/extensions/npatch/Edition';
 
 export type NavalHoldOptions={edition:NpatchEdition,phobos?:boolean,limit:number,factories?:1|2,human?:boolean,
-    mode:'hold'|'open'|'cancel'|'switch'|'wide',limitSwitch?:boolean,gate?:boolean};
-export function runOrdinaryNavalReadyHold({edition,phobos=false,limit,factories=2,human=false,mode,limitSwitch=true,gate=false}:NavalHoldOptions){
+    mode:'hold'|'open'|'cancel'|'switch'|'wide'|'zero',limitSwitch?:boolean,gate?:boolean,underwater?:boolean};
+export function runOrdinaryNavalReadyHold({edition,phobos=false,limit,factories=2,human=false,mode,limitSwitch=true,gate=false,underwater=false}:NavalHoldOptions,replayInput?:Replay){
+    if(replayInput&&!underwater)throw Error("The record-only viewer fixture is underwater-only");
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=3000;
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.5
@@ -129,6 +134,9 @@ Float=100%
 Track=0%
 Wheel=0%
 Foot=0%`));
+    // Authored ordinary submarine: no alternate locomotor, payload, spawner,
+    // transport or extension. Natural SubmergibleTrait cooldown is observable.
+    if(underwater) cfg.mergeWith(new IniFile('[General]\nCloakDelay=0.01\n[SKIFF]\nUnderwater=yes\n[VAN]\nNavalTargeting=5\nSensors=yes\nSensorsSight=20'));
     graphics.mergeWith(new IniFile('[FIELD_A]\nFoundation=1x1\n[FIELD_B]\nFoundation=1x1\n[SKIFF]\nVoxel=yes\n[SEA_GATE]\nFoundation=1x1'));
     const paying=human?'Blue':'Spawn2',opponent=human?'Spawn2':'Blue';
     const objects=[[opponent,'DEPOT',17,16],[opponent,'FIELD_A',19,23],[opponent,'FIELD_B',22,23],
@@ -138,28 +146,69 @@ Foot=0%`));
 [OverlayDataPack]\n1=${solidOverlayPack(0)}\n[Waypoints]\n0=${human?20029:15017}\n1=${human?15017:20029}
 [Structures]\n${objects.map(([house,type,x,y],i)=>`${i}=${house},${type},256,${x},${y},0,None,0,0,1,Guard,0,0,0,0,0`).join('\n')}
 [Units]\n${mode==='open'?`0=${opponent},VAN,256,22,20,0,Guard,None,0,0,0,0,0,0`:''}\n`);
-    const water=[[19,23],[20,23],[22,23],[23,23],[24,26],[25,26],[28,26],[29,26],...(mode==='switch'?[[34,26]]:[])];
+    const water=mode==='zero'?[[19,23],[22,23],[24,26],[28,26]]:[[19,23],[20,23],[22,23],[23,23],[24,26],[25,26],[28,26],[29,26],...(mode==='switch'?[[34,26]]:[])];
     for(const t of map.tiles)if(t&&t.ry>=22&&(mode==='wide'||water.some(([x,y])=>t.rx===x&&t.ry===y)))t.tileNum=1;
     const terrain={getTileImage:(n:number)=>({terrainType:n===1?TerrainType.Water:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const modes=new GameModes(new IniFile('[Battle]\n0=Battle,Authored naval factory,fixture.ini,standard,yes'),()=>cfg);
     const aiPlayers=[{countryId:1,colorId:1,startPos:1,teamId:1,difficulty:AiDifficulty.Brutal}],commands:string[]=[];
-    const game=GameFactory.create(map as any,terrain,cfg,graphics,new IniFile(),new IniFile(),[],71,1,
-        {gameSpeed:5,gameMode:0,credits:bank,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
-            humanPlayers:[{name:'Blue',countryId:0,colorId:0,startPos:0,teamId:0}],aiPlayers} as any,
+    const opts=replayInput?JSON.parse(JSON.stringify(replayInput.gameOpts)):{gameSpeed:5,gameMode:0,credits:bank,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
+        humanPlayers:[{name:'Blue',countryId:0,colorId:0,startPos:0,teamId:0}],aiPlayers};
+    const game=GameFactory.create(map as any,terrain,cfg,graphics,new IniFile(),new IniFile(),[],71,1,opts as any,
         modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),{debug:(text:string)=>commands.push(text)},'legacy',edition,phobos?'0.4.0.2':'none');
-    const blue=game.getPlayerByName('Blue'),bot=game.getPlayerByName(game.getAiPlayerName(aiPlayers[0]));game.init(blue);game.start();
+    const blue=game.getPlayerByName('Blue'),bot=game.getPlayerByName(game.getAiPlayerName(opts.aiPlayers[0]));game.init(replayInput?undefined:blue);game.start();
     const player=human?blue:bot,enemy=human?bot:blue;
+    const submarine=underwater?{rules:{} as any,turns:[] as any[],hashes:[] as any[],shots:[] as any[],hits:[] as any[],
+        target:null as any,zeroProbe:null as any,replayWire:'',checkpoints:[] as any[],settledObstacles:[] as any[],probeInvariant:false}:undefined;
+    const replay=underwater?(replayInput??new Replay()):undefined;
+    if(replay&&!replayInput) {
+        replay.gameOpts=JSON.parse(JSON.stringify(opts));replay.gameId='71';replay.gameTimestamp=1;
+        replay.name='Authored paid underwater placement';replay.engineVersion=version;replay.modHash='authored-paid-underwater-v4';
+    }
+    const recorder=replay&&!replayInput?new ReplayRecorder(game,replay):undefined;
+    let viewerTurns:ReplayTurnManager|undefined;
+    if(replayInput){
+        const factory=new ActionFactory();new ActionFactoryReg().register(factory,game,undefined);
+        viewerTurns=new ReplayTurnManager(game,replayInput,factory);viewerTurns.init();
+        submarine!.turns=replayInput.actionRecords.map(a=>({tick:a.tick,player:a.playerId,type:a.actionType,wire:Array.from(a.data)}));
+    }
     const setup=(p:any)=>{const q=new ActionQueue(),f=new ActionFactory();new ActionFactoryReg().register(f,game,p.name);
-        const turns=new SoloPlayTurnManager(game,p,q,undefined,{recordActions(){}});turns.init();return {q,f,turns,api:new ActionsApi(game as any,f,q,p)};};
+        const turns=new SoloPlayTurnManager(game,p,q,undefined,{recordActions(tick,actions){
+            if(submarine) for(const a of actions) submarine.turns.push({tick,player:p.playerListIndex,type:a.actionType,wire:Array.from(a.serialize())});
+            recorder?.recordActions(tick,actions);
+        },recordPreTurn(tick){recorder?.recordPreTurn(tick);}});turns.init();return {q,f,turns,api:new ActionsApi(game as any,f,q,p)};};
     const own=setup(player),other=setup(enemy),type=game.rules.getObject('SKIFF',ObjectType.Vehicle),queue=player.production.getQueue(QueueType.Ships);
     let heldTicket:ReturnType<typeof queue.getFirst>;
+    let currentProbe:any,preHead:ReturnType<typeof queue.getFirst>;
+    const cell=(t:any)=>t?[t.rx,t.ry]:null;
+    const heads=()=>({status:queue.status,size:queue.currentSize,quantity:queue.getFirst()?.quantity??null,paid:queue.getFirst()?.creditsSpent??null,
+        progress:queue.getFirst()?.progress??null,bank:player.credits,nextId:game.nextObjectId.value,built:player.getUnitsBuilt(ObjectType.Vehicle)});
+    function placementProbe(){
+        const f=player.production.getPrimaryFactory(FactoryType.NavalUnitType);
+        const rally=f?.rallyTrait?.getRallyPoint(),internal=rally&&f.factoryTrait.computeInternalRallyPoint(f,FactoryType.NavalUnitType,rally,game.map);
+        const legal=internal&&f.rallyTrait.findOrdinaryNavalSpawnTile(internal,game.map,f.tile.z);
+        return {tick:game.currentTick,...heads(),factory:f?.id??null,ready:f?.buildStatus??null,
+            rally:cell(rally),internal:cell(internal),legal:cell(legal),available:player.production.isAvailableForProduction(type)};
+    }
+    if(submarine) {
+        submarine.rules={underwater:type.underwater,naval:type.naval,locomotor:type.locomotor,speedType:type.speedType,movementZone:type.movementZone,
+            organic:type.organic,spawns:type.spawns??null,passengers:type.passengers};
+        game.events.subscribe(EventType.WeaponFire,(e:any)=>{
+            if(e.gameObject?.owner===enemy&&e.gameObject.name==='VAN') submarine.shots.push({tick:game.currentTick,source:e.gameObject.id,weapon:e.weapon.rules.name});
+        });
+        game.events.subscribe(EventType.InflictDamage,(e:any)=>{
+            if(e.target?.owner===player&&e.target.name==='SKIFF') submarine.hits.push({tick:game.currentTick,target:e.target.id,source:e.attacker?.obj?.id??null,
+                weapon:e.attacker?.weapon?.rules?.name??null,damage:e.damageHitPoints,prev:e.prevHealth,current:e.currentHealth});
+        });
+    }
     const births:any[]=[],deaths:any[]=[],wire:any[]=[],obstacles={checked:0,blocked:0,open:0,reserved:0,static:0,gate:0,disagreements:[] as any[]};
     game.events.subscribe(EventType.FactoryProduceUnit,(e:any)=>{
         const unit=e.target;if(unit.name!=='SKIFF'||unit.owner!==player)return;
         const existing=game.map.terrain.findObstacles({tile:unit.tile,onBridge:undefined},unit);
         births.push({id:unit.id,tick:game.currentTick,at:[unit.tile.rx,unit.tile.ry],terrain:unit.tile.terrainType,paid:queue.getFirst()?.creditsSpent??null,
             value:unit.purchaseValue,bankAtBirth:player.credits,fromHeldTicket:!!heldTicket&&queue.getFirst()===heldTicket,obstacleIds:existing.map(x=>(x.obj as any).id),passableSpeed:game.map.terrain.getPassableSpeed(unit.tile,SpeedType.Float,false,false),
-            primary:player.production.getPrimaryFactory(FactoryType.NavalUnitType)?.id});
+            primary:player.production.getPrimaryFactory(FactoryType.NavalUnitType)?.id,
+            ...(submarine?{submarine:{hasTrait:!!unit.submergibleTrait,atBirth:unit.submergibleTrait?.isSubmerged()??null,zone:unit.zone,
+                pre:currentProbe,samePreHead:!!preHead&&preHead===queue.getFirst(),event:heads()}}:{})});
         // The freshly born real ordinary mover has not acquired a movement
         // task/reservation yet. Omit its own cell (existing query skips its
         // own identity, pure pre-allocation query sees all live occupants).
@@ -176,32 +225,69 @@ Foot=0%`));
         }
     });
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target?.owner===player&&e.target.name==='SKIFF')deaths.push({id:e.target.id,tick:game.currentTick});});
-    function tick(which=own){const i=births.length;which.turns.doGameTurn(game.currentTick*which.turns.getTurnMillis());for(const b of births.slice(i)){
-        const f=[...player.buildings].find((x:any)=>x.factoryTrait?.deliveringUnit?.id===b.id);b.actualFactory=f?.id??null;b.factoryName=f?.name??null;}}
+    function tick(which=own){const i=births.length;
+        if(submarine){preHead=queue.getFirst();currentProbe=placementProbe();}
+        const turns=viewerTurns??which.turns;
+        if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error('Actual authored turn did not commit');for(const b of births.slice(i)){
+        const f=[...player.buildings].find((x:any)=>x.factoryTrait?.deliveringUnit?.id===b.id);b.actualFactory=f?.id??null;b.factoryName=f?.name??null;
+        if(submarine)b.submarine.post=heads();}
+        if(submarine)submarine.hashes.push({tick:game.currentTick,hash:game.getHash(),prng:game.prng.getHash()});
+    }
     function step(n:number){while(n-->0)tick();}
     function submit(kind:UpdateType,quantity:number){const out=own.f.create(ActionType.UpdateQueue);out.queueType=QueueType.Ships;out.updateType=kind;out.item=type;out.quantity=quantity;
-        const incoming=own.f.create(ActionType.UpdateQueue);incoming.unserialize(out.serialize());own.q.push(incoming);tick();wire.push({kind,quantity,tick:game.currentTick,size:queue.currentSize,status:queue.status});}
-    function owned(){return player.getOwnedObjects().filter(o=>o.name==='SKIFF'&&!o.isDestroyed&&!o.isDisposed).map(o=>({id:o.id,at:[o.tile.rx,o.tile.ry],terrain:o.tile.terrainType,spawned:o.isSpawned}));}
+        const incoming=own.f.create(ActionType.UpdateQueue);incoming.unserialize(out.serialize());if(!viewerTurns)own.q.push(incoming);tick();wire.push({kind,quantity,tick:game.currentTick,size:queue.currentSize,status:queue.status});}
+    function owned(){return player.getOwnedObjects().filter(o=>o.name==='SKIFF'&&!o.isDestroyed&&!o.isDisposed).map(o=>({id:o.id,at:[o.tile.rx,o.tile.ry],terrain:o.tile.terrainType,spawned:o.isSpawned,
+            ...(submarine?{hasSubmergible:!!o.submergibleTrait,submerged:o.submergibleTrait?.isSubmerged()??null,zone:o.zone}:{})}));}
     const yards=()=>[...player.buildings].filter((b:any)=>b.factoryTrait?.type===FactoryType.NavalUnitType);
     const watch=()=>({tick:game.currentTick,credits:player.credits,nextObjectId:game.nextObjectId.value,built:player.getUnitsBuilt(ObjectType.Vehicle),history:player.getLimitedUnitsBuilt('SKIFF'),
         owned:owned(),queue:queue.captureState(),primary:player.production.getPrimaryFactory(FactoryType.NavalUnitType)?.id,
         yards:yards().map((f:any)=>({id:f.id,name:f.name,at:[f.tile.rx,f.tile.ry],status:f.buildStatus,health:f.healthTrait.getHitPoints(),rally:[f.rallyTrait.getRallyPoint()?.rx,f.rallyTrait.getRallyPoint()?.ry]})),births:births.slice(),deaths:deaths.slice(),enemyKills:enemy.getUnitsKilled(ObjectType.Vehicle)});
     try{
-        step(1);const initial=watch();submit(UpdateType.Add,3);submit(UpdateType.AddNext,9);const admitted=watch();step(factories===1?850:450);
+        step(1);const initial=watch();if(submarine&&mode==='zero')submarine.zeroProbe=placementProbe();submit(UpdateType.Add,3);submit(UpdateType.AddNext,9);const admitted=watch();step(factories===1?850:450);
         const before=watch(),ticket=heldTicket=queue.getFirst();step(100);const held=watch(),sameHeldTicket=!!ticket&&queue.getFirst()===ticket;
+        if(submarine) {
+            const stamp=()=>[game.getHash(),game.prng.getHash(),game.nextObjectId.value,player.credits,game.world.getAllObjects().length];
+            const initialStamp=stamp();placementProbe();
+            // Already naturally submerged live movers have the same Float
+            // ground-occupancy and reserved-path predicate. Skip the actual
+            // mover's own location/reservations, since the preallocation
+            // query intentionally has no self identity to omit.
+            for(const u of player.getOwnedObjects().filter((x:any)=>x.name==='SKIFF'&&x.isSpawned&&!x.isDestroyed&&x.submergibleTrait?.isSubmerged())) {
+                let checked=0,blocked=0,open=0;const disagreement:any[]=[];
+                for(const tile of game.map.tiles.getAll()) {
+                    const onBridge=game.map.tileOccupation.getBridgeOnTile(tile),node={tile,onBridge};
+                    if((tile===u.tile&&!!u.onBridge===!!onBridge)||u.moveTrait.reservedPathNodes.some((r:any)=>r.tile===tile&&!!r.onBridge===!!onBridge))continue;
+                    const actual=game.map.terrain.findObstacles(node,u),pure=game.map.terrain.hasOrdinaryNavalSpawnObstacle(node);
+                    checked++;if(actual.length)blocked++;else open++;
+                    if(pure!==!!actual.length)disagreement.push({at:cell(tile),actual:actual.map(x=>(x.obj as any).id),pure});
+                }
+                submarine.settledObstacles.push({id:u.id,submerged:u.submergibleTrait.isSubmerged(),checked,blocked,open,disagreement});
+            }
+            submarine.probeInvariant=JSON.stringify(stamp())===JSON.stringify(initialStamp);
+        }
         let afterAction=held,sameBeforeActionTicket=false;let lost:number|null=null;
         if(mode==='open'){
             sameBeforeActionTicket=!!ticket&&ticket===queue.getFirst();const target=player.getOwnedObjects().find(o=>o.name==='SKIFF'&&!o.isDestroyed);const attacker=enemy.getOwnedObjects().find(o=>o.name==='VAN');
-            if(!target||!attacker)throw Error('Missing actual naval loss actors');lost=target.id;other.api.orderUnits([attacker.id],OrderType.Attack,target.id);
+            if(!target||!attacker)throw Error('Missing actual naval loss actors');lost=target.id;
+            if(submarine)submarine.target={id:target.id,attacker:attacker.id,submerged:target.submergibleTrait?.isSubmerged()??null,
+                visible:!game.mapShroudTrait.getPlayerShroud(enemy)?.isShrouded(target.tile,target.tileElevation),
+                x:target.tile.rx,y:target.tile.ry,zone:target.zone,hp:target.healthTrait.getHitPoints(),tick:game.currentTick};
+            if(!viewerTurns)other.api.orderUnits([attacker.id],OrderType.Attack,target.id);
             tick(other);for(let n=0;n<300&&!target.isDestroyed;n++)tick();if(!target.isDestroyed)throw Error('Actual hostile loss did not occur');
             for(let n=0;n<60&&births.length===held.births.length;n++)tick();afterAction=watch();step(150);
         }else if(mode==='cancel'){
             sameBeforeActionTicket=!!ticket&&ticket===queue.getFirst();submit(UpdateType.Cancel,queue.currentSize);afterAction=watch();step(100);
         }else if(mode==='switch'){
             sameBeforeActionTicket=!!ticket&&ticket===queue.getFirst();const alternate=yards().find(f=>f.name==='FIELD_B');if(!alternate)throw Error('No alternate shipyard');
-            own.api.orderUnits([alternate.id],OrderType.DeploySelected);tick();for(let n=0;n<60&&births.length===held.births.length;n++)tick();afterAction=watch();step(150);
+            if(!viewerTurns)own.api.orderUnits([alternate.id],OrderType.DeploySelected);tick();for(let n=0;n<60&&births.length===held.births.length;n++)tick();afterAction=watch();step(150);
         }
-        return {initial,admitted,before,held,afterAction,after:watch(),sameHeldTicket,sameBeforeActionTicket,lost,wire,obstacles,waterCount:[...map.tiles].filter(t=>t&&t.tileNum===1).length,ai:player.isAi,
+        if(replay&&submarine){
+            if(!replayInput)replay.finish(game.currentTick);
+            else if(game.currentTick!==replay.finishedTick||viewerTurns!.doGameTurn(game.currentTick*viewerTurns!.getTurnMillis())!==false||
+                !viewerTurns!.isFinished()||viewerTurns!.getErrorState())throw Error('Record-only viewer failed at exact committed frontier');
+            submarine.replayWire=replay.serialize();submarine.checkpoints=replay.hashCheckpoints.map(h=>({...h}));
+        }
+        return {initial,admitted,before,held,afterAction,after:watch(),sameHeldTicket,sameBeforeActionTicket,lost,wire,obstacles,...(submarine?{submarine}:{}),waterCount:[...map.tiles].filter(t=>t&&t.tileNum===1).length,ai:player.isAi,
             autonomousShipOrders:commands.filter(c=>c.includes('Add to queue SKIFF'))};
-    }finally{own.turns.dispose();other.turns.dispose();game.dispose();}
+    }finally{viewerTurns?.dispose();own.turns.dispose();other.turns.dispose();game.dispose();}
 }

@@ -11,6 +11,7 @@ import { aresSimpleDeployDirIdentityAfter, aresSimpleDeployDirIncompatibleIdenti
 import { b87BulkIdentityCases } from "../helpers/B87BulkCompatibilityIdentity";
 import { b88BulkIdentityCases } from "../helpers/B88BulkCompatibilityIdentity";
 import { aresCrewLeaveRubbleIdentityCases } from "../helpers/AresCrewLeaveRubbleIdentity";
+import { ordinaryPaidUnderwaterIdentityCases } from "../helpers/OrdinaryPaidUnderwaterIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
 const opts={mapName:"map.map",mapTitle:"Map",mapDigest:"aabbccdd",humanPlayers:[{name:"Player",countryId:0}],aiPlayers:[{difficulty:2}]};
@@ -158,6 +159,24 @@ test("marked same-version replays with the old or omitted Ares crew rubble scope
             expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
             expect(f.errors).toEqual([]);
             if(matching)expect(f.routes[0].replay.modHash).toBe(current);
+        }
+        expect(calls()).toBe(incompatible.length+1);
+    });
+});
+
+test("marked same-version replays with the older or omitted ordinary paid naval placement revision cannot enter the current prepared match",async()=>{
+    for (const { current, incompatible } of ordinaryPaidUnderwaterIdentityCases) await withIdentity(current,async calls=>{
+        for(const identity of [...incompatible,current]){
+            const matching=identity===current;
+            const r=create(true,identity);r.engineVersion=appVersion;
+            const wire=r.serialize();const f=selector(r);f.scr.engineVersion=appVersion;
+            expect(await new Replay().parseHeader(r.serialize())).toMatchObject({engineVersion:appVersion,modHash:identity});
+            await f.scr.loadSelectedReplay();
+            expect(f.routes).toHaveLength(matching?1:0);
+            expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
+            expect(f.errors).toEqual([]);
+            if(matching)expect(f.routes[0].replay.modHash).toBe(current);
+            expect(r.serialize()).toBe(wire);
         }
         expect(calls()).toBe(incompatible.length+1);
     });

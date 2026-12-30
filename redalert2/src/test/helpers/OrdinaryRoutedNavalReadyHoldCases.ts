@@ -19,6 +19,7 @@ routedNavalCases.push({edition:'extended-169',limit:-7,limitSwitch:false,mode:'o
 routedNavalCases.push({edition:'none',limit:-7,mode:'cancel'});
 routedNavalCases.push({edition:'none',phobos:true,limit:-7,mode:'cancel'});
 function production(s:Snapshot){return {credits:s.credits,built:s.built,history:s.history,nextId:s.nextId,owned:s.owned,queue:s.queue,births:s.births,spawns:s.spawns,createCues:s.createCues,paidCues:s.paidCues,deaths:s.deaths,enemyKills:s.enemyKills};}
+routedNavalCases.push({edition:'none',limit:7,human:true,mode:'hold',underwater:true});
 function physical(r:Result,o:RoutedNavalHoldOptions){
  const a=r.after;assert.equal(r.ai,!o.human);assert.deepEqual(r.autonomousOrders,[]);
  assert.deepEqual(r.wire.slice(0,2).map(w=>[w.kind,w.quantity,w.size,w.max]),[[UpdateType.Add,3,3,7],[UpdateType.AddNext,9,7,7]]);
@@ -27,6 +28,7 @@ function physical(r:Result,o:RoutedNavalHoldOptions){
  assert.equal(new Set(a.births.map(b=>b.id)).size,a.built);assert.equal(new Set(a.owned.map(u=>u.at.join(','))).size,a.owned.length);
  assert(a.owned.every(u=>u.terrain===TerrainType.Water));assert.equal(a.owned.length,a.built-a.deaths.length);
  assert(a.births.every(b=>b.terrain===TerrainType.Water&&b.passable>0&&b.obstacles.length===0&&b.paid&&b.cost===300&&b.value===300&&b.actualFactory===a.a.id&&b.actualFactoryStatus===BuildStatus.Ready));
+ if(o.underwater){assert(a.births.every(b=>b.submergible&&b.submergedAtBirth===false));assert(a.owned.every(u=>u.submerged===true));}
  assert.deepEqual(a.spawns,a.births.map(b=>({id:b.id,tick:b.tick,at:b.at})));
  // The actual production/spawn SoundHandler callbacks emit symbolic keys;
  // never assert PCM, device playback or audible native parity.

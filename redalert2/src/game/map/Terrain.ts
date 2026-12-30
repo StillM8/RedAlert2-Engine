@@ -521,7 +521,7 @@ export class Terrain {
         const inReservedPath = obj.moveTrait.reservedPathNodes.find((node: PathNode) => node.tile === pathNode.tile && !!node.onBridge === !!pathNode.onBridge);
         return sameLocation || !!inReservedPath;
     }
-    /** Pre-allocation obstacle query for the ordinary surface Float vehicle
+    /** Pre-allocation obstacle query for the ordinary surface or basic submergible Float vehicle
      * (Water zone, no infantry subcell, ground-gate friendship, or crushing).
      * This mirrors findObstacles for precisely that mover, with no live
      * object to omit and no object ID, owner registration or path mutation. */
