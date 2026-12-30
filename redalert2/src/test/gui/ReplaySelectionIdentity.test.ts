@@ -19,6 +19,7 @@ import { ordinaryPaidUnderwaterIdentityCases } from "../helpers/OrdinaryPaidUnde
 import { b91UnderwaterUnionIdentityCases } from "../helpers/B91UnderwaterUnionIdentity";
 import { b91ShipPaidUnionIdentityCases } from "../helpers/B91ShipPaidUnionIdentity";
 import { ordinaryAiConyardPackIdentityCases } from "../helpers/OrdinaryAiConyardPackIdentity";
+import { stockTeamTransportIdentityCases } from "../helpers/StockTeamTransportIdentity";
 import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
@@ -243,7 +244,7 @@ test("marked same-version replays with the older or omitted ordinary paid naval 
 
 
 test("marked same-version replays with either parent or an omitted combined compatibility marker cannot enter the current prepared match",async()=>{
-    for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases]) await withIdentity(current,async calls=>{
+    for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases]) await withIdentity(current,async calls=>{
         for(const identity of [...incompatible,current]){
             const matching=identity===current;
             const r=create(true,identity);r.engineVersion=appVersion;

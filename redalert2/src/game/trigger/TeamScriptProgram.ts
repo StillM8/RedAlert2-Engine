@@ -1,4 +1,5 @@
 import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
+import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 
 // Supported Westwood ScriptType instructions. Reject programs containing unknown
 // actions rather than manufacturing the later effects of an unexecuted action.
@@ -27,19 +28,28 @@ export function isStockTeamObjectiveAction(action: number): boolean {
     return action === 12 || action === 38 || action === 40;
 }
 
-function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolean {
+function hasStockTeamObjectivePolicy(context: any): boolean {
     return context?.gameOpts?.stockTeamObjectiveScripts === true &&
         context.campaignMode === true && context.soloCampaignSelection === true &&
         context.rules?.multiEngineerPolicy === "legacy" &&
         context.rules?.phobosEdition === "none" && context.rules?.npatchEdition === "none" &&
-        isOfflineSoloCampaignReplayOpts(context.gameOpts) &&
-        step.argument < (step.action === 40 ? 100 : 50);
+        isOfflineSoloCampaignReplayOpts(context.gameOpts);
+}
+function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolean {
+    return hasStockTeamObjectivePolicy(context) && step.argument < (step.action === 40 ? 100 : 50);
 }
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    const boarding = value.filter(step => step?.action === 14);
+    // Only a single explicit initial load is qualified. The other stock
+    // instructions retain their existing admission, including whole-program
+    // refusal for any unfamiliar argument or instruction.
+    if (boarding.length && (boarding.length !== 1 || value[0]?.action !== 14 ||
+        !hasStockTeamObjectivePolicy(context) || hasLanCanonicalHashMarker(context.gameOpts))) return false;
     return value.every(step => step && Number.isSafeInteger(step.argument) && step.argument >= 0 &&
-        (step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
+        (step.action === 14 ? step.argument === 0 :
+            step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
             isStockTeamObjectiveAction(step.action) ? validStockTeamObjectiveStep(context, step) :
             [3, 8, 20, 39, 50].includes(step.action) && (step.action !== 8 || step.argument <= 3)));
 }

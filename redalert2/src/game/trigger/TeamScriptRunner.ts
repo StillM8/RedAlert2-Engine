@@ -1,5 +1,7 @@
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
+import { EnterTransportTask } from "@/game/gameobject/task/EnterTransportTask";
+import { stockTeamTransportPair, stockTeamRiderLoaded, canStartStockTeamBoarding } from "./StockTeamTransport";
 import { resolveHousePlayer } from "./HouseReference";
 import { resolveTeamType, teamScriptSteps } from "./TeamReference";
 
@@ -20,14 +22,14 @@ export function copyTeamScript(run: TeamScriptState): TeamScriptState {
 
 export const hasReplayBoundTeamStep = (run: unknown): run is TeamScriptState =>
     !!run && Array.isArray((run as TeamScriptState).steps) &&
-    (run as TeamScriptState).steps.some(step => step?.action === 4 || isStockTeamObjectiveAction(step?.action));
+    (run as TeamScriptState).steps.some(step => step?.action === 4 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
 
 export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
         typeof run.team !== "string" || !run.team || !validTeamProgram(run.steps, context) ||
         !Number.isSafeInteger(run.pc) || run.pc < 0 || run.pc >= run.steps.length ||
         !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
-            [3, 4, 8].includes(run.steps[run.pc].action)) ||
+            [3, 4, 8, 14].includes(run.steps[run.pc].action)) ||
         !Array.isArray(run.members) || !run.members.length) throw new Error("Invalid campaign team script state");
     if (hasReplayBoundTeamStep(run)) {
         const authored = resolveTeamType(context, run.team);
@@ -68,7 +70,38 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
     const spawned = live.filter(u => u.isSpawned);
     if (!spawned.length) return false;
     const step = run.steps[run.pc];
+    // After explicit boarding, require the same real surviving pair through
+    // the first unload. A loss or unexpected disembarkation does not run the
+    // rest of a delivery script as if its cargo arrived.
+    if (run.steps[0].action === 14 && run.pc > 0) {
+        const unloadIndex = run.steps.findIndex(s => s.action === 8);
+        if (unloadIndex < 0 || run.pc <= unloadIndex) {
+            const pair = stockTeamTransportPair(context, live);
+            if (!pair || (!stockTeamRiderLoaded(context, pair) &&
+                !(step.action === 8 && run.lastOrderTick !== null && pair.rider.isSpawned))) return true;
+        }
+    }
     switch (step.action) {
+        case 14: {
+            const pair = stockTeamTransportPair(context, live);
+            if (!pair) return true;
+            if (stockTeamRiderLoaded(context, pair)) {
+                if (run.lastOrderTick === null) return true;
+                break;
+            }
+            const {host,rider}=pair;
+            if (run.lastOrderTick === null) {
+                if (!canStartStockTeamBoarding(context, pair)) return true;
+                // Deliberately not forPlayerOrder: this is an autonomous
+                // script task, whose active strict snapshot remains held.
+                rider.unitOrderTrait.addTask(new EnterTransportTask(context, host));
+                run.lastOrderTick = context.currentTick;
+            } else if (!rider.unitOrderTrait.getTasks().some((task: any) =>
+                task instanceof EnterTransportTask && task.target === host)) {
+                return true; // entry was interrupted or failed, no false goal
+            }
+            return false;
+        }
         case 3:
         case 4: { // Move to authored waypoint or stock absolute cell. Cargo travels with its carrier.
             const tile = step.action === 3 ? context.map?.getTileAtWaypoint?.(step.argument) :

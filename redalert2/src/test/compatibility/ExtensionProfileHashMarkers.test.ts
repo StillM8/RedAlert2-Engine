@@ -15,6 +15,7 @@ import {binaryStringToUint8Array} from "@/util/string";
 import {b91ShipPaidUnionIdentityCases} from "../helpers/B91ShipPaidUnionIdentity";
 import {ordinaryAiConyardPackIdentityBefore,ordinaryAiConyardPackIdentityAfter,ordinaryAiConyardPackV2IdentityBefore,ordinaryAiConyardPackV2IdentityAfter,ordinaryAiConyardPackAircraftParentIdentity,ordinaryAiConyardPackAircraftUnionIdentity} from "../helpers/OrdinaryAiConyardPackIdentity";
 import {b95CrateShipUnionIdentityCases} from "../helpers/B95CrateShipUnionIdentity";
+import { stockTeamTransportIdentityBefore, stockTeamTransportIdentityAfter } from "../helpers/StockTeamTransportIdentity";
 
 test("the combined opted-in profile fingerprints every independent edition/switch marker in canonical order",()=>{
     const e=Engine as any,oldEngine=Engine.getActiveEngine(),oldTheaters=Engine.theaterSettings.get(EngineType.YurisRevenge);
@@ -55,6 +56,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const b106Actual:number[]=[],b106NoCloakStop:number[]=[];
         const b108Actual:number[]=[],b108NoRefund:number[]=[];
         const packV2Projected:number[]=[],composedActual:number[]=[],composedNoRefund:number[]=[],composedPriorPack:number[]=[],composedPriorBoth:number[]=[];
+        const transportActual:number[]=[],transportOmitted:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -87,7 +89,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const b108Markers=[...b106Markers,aircraftCapacityRefund];
             const packAdmissionV2="|ordinary-ai-conyard-pack-admission-v2";
             const packV2Markers=b106Markers.map(m=>m===packAdmission?packAdmissionV2:m);
-            const currentMarkers=[...packV2Markers,aircraftCapacityRefund];
+            const composedMarkers=[...packV2Markers,aircraftCapacityRefund];
+            const transportMarker="|stock-team-transport-script-v1";
+            const currentMarkers=[...composedMarkers,transportMarker];
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -159,18 +163,24 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(profileIdentity(b108Hash)).not.toBe(profileIdentity(b106Hash));
             // Independently retain both single-policy parents: aircraft is
             // unconditional, whereas only the implicit pack revision differs.
-            const packV2Hash=crc(prefix,packV2Markers),mergedNoRefund=crc(prefix,currentMarkers.filter(m=>m!==aircraftCapacityRefund)),
-                mergedPriorPack=crc(prefix,currentMarkers.map(m=>m===packAdmissionV2?packAdmission:m)),
-                mergedPriorBoth=crc(prefix,currentMarkers.filter(m=>m!==aircraftCapacityRefund).map(m=>m===packAdmissionV2?packAdmission:m));
-            packV2Projected.push(packV2Hash);composedActual.push(observedHash);composedNoRefund.push(mergedNoRefund);
+            const packV2Hash=crc(prefix,packV2Markers),composedHash=crc(prefix,composedMarkers),
+                mergedNoRefund=crc(prefix,composedMarkers.filter(m=>m!==aircraftCapacityRefund)),
+                mergedPriorPack=crc(prefix,composedMarkers.map(m=>m===packAdmissionV2?packAdmission:m)),
+                mergedPriorBoth=crc(prefix,composedMarkers.filter(m=>m!==aircraftCapacityRefund).map(m=>m===packAdmissionV2?packAdmission:m));
+            const omittedTransport=crc(prefix,currentMarkers.filter(m=>m!==transportMarker));
+            transportActual.push(observedHash);transportOmitted.push(omittedTransport);
+            expect(omittedTransport).toBe(composedHash);
+            expect(observedHash).not.toBe(composedHash);
+            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(composedHash));
+            packV2Projected.push(packV2Hash);composedActual.push(composedHash);composedNoRefund.push(mergedNoRefund);
             composedPriorPack.push(mergedPriorPack);composedPriorBoth.push(mergedPriorBoth);
             expect(mergedNoRefund).toBe(packV2Hash);
             expect(mergedPriorPack).toBe(b108Hash);
             expect(mergedPriorBoth).toBe(b106Hash);
-            expect(observedHash===b108Hash).toBe(!ordinaryCivilian);
-            expect(profileIdentity(observedHash)===profileIdentity(b108Hash)).toBe(!ordinaryCivilian);
-            expect(observedHash).not.toBe(packV2Hash);
-            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(packV2Hash));
+            expect(composedHash===b108Hash).toBe(!ordinaryCivilian);
+            expect(profileIdentity(composedHash)===profileIdentity(b108Hash)).toBe(!ordinaryCivilian);
+            expect(composedHash).not.toBe(packV2Hash);
+            expect(profileIdentity(composedHash)).not.toBe(profileIdentity(packV2Hash));
             const shipHash=crc(prefix,shipMarkers);
             const freeMcvHash=crc(prefix,withFreeMcv(unionMarkers));
             const phobos=selected.includes(vars);
@@ -399,6 +409,12 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         // remove/reapply final version bytes and append the existing B108 marker.
         expect(packV2Projected).toEqual([0x7d4f7438,0x7d4f7438,0x0ab7181c,0x0a697145,0xc9a114f1,0x956b2cda,0x35b87170]);
         expect(composedActual).toEqual([0x2e063b7a,0x2e063b7a,0x0dd6d3c8,0x1049c3da,0xc96992bd,0xa511ab76,0x4025195e]);
+        // Independently reverse/reapply the final 0.1 CRC bytes, append the
+        // unconditional transport marker, and preserve every historical vector.
+        expect(transportActual).toEqual([0x6fdd76a9,0x6fdd76a9,0x5c4651db,0xf9993d8e,0xfbd3bbf7,0xc333a602,0xeaec02f9]);
+        expect(transportOmitted).toEqual(composedActual);
+        expect(composeContentIdentity(transportOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTransportIdentityBefore);
+        expect(composeContentIdentity(transportActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTransportIdentityAfter);
         expect(composedNoRefund).toEqual(packV2Projected);
         expect(composedPriorPack).toEqual(b108Actual);
         expect(composedPriorBoth).toEqual(b106Actual);
@@ -450,6 +466,6 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(composedActual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(transportActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });

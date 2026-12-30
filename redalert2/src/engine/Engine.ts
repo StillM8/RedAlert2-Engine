@@ -800,6 +800,9 @@ export class Engine {
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         // Physical aircraft queue capacity loss refunds a removed paid front across profiles.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-aircraft-capacity-refund-v1"));
+        // New explicit ordinary stock solo team boarding changes the prepared
+        // deterministic graph; old same-version runtimes must not resume it.
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-transport-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
