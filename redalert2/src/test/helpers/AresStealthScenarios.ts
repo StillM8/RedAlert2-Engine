@@ -4,6 +4,7 @@ import {ObjectType} from "@/engine/type/ObjectType";
 import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
 import {QueueStatus,QueueType} from "@/game/player/production/ProductionQueue";
+import {PowerupType} from "@/game/type/PowerupType";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {art,rules,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
@@ -223,5 +224,85 @@ Foot=100%`));
         if(settledMoving.length<2||!settledMoving.some(r=>r.tile[0]!==initial.tile[0]||r.tile[1]!==initial.tile[1]))throw Error("No physical moving witness");
         advance(25);const settled=read();
         return {initial,arrival,settled,moving: settledMoving,events:cloakEvents.filter(e=>e.id===actor.id),hasCloakTrait:!!actor.cloakableTrait};
+    } finally {close();}
+}
+
+/** The inherited stock CreateCrate trigger (action108, cloak selector3)
+ * makes one real generated crate. An ordinary Move picks it up and the
+ * real crate dispatcher reports its actual selected/fallback powerup. */
+export function runCloakCrate(pickerTag:StealthTag,nearTag:StealthTag,profile:StealthProfile="ordinary") {
+    const config=rules.clone().mergeWith(new IniFile(`[General]
+CloakDelay=0.01
+[VehicleTypes]
+1=CRATEPICKER
+2=CRATENEIGHBOR
+[CRATEPICKER]
+Strength=200
+Armor=steel
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=8
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Cloakable=no
+${tag("Cloakable.Allowed",pickerTag)}
+CanPassiveAquire=no
+CanRetaliate=no
+MoveToShroud=yes
+[CRATENEIGHBOR]
+Strength=210
+Armor=steel
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=8
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Cloakable=no
+${tag("Cloakable.Allowed",nearTag)}
+CanPassiveAquire=no
+CanRetaliate=no
+[CrateRules]
+CrateMaximum=8
+CrateMinimum=0
+CrateRadius=6
+CrateRegen=20
+CrateImg=TileOverlay0
+WaterCrateImg=TileOverlay0
+RandomCrateMoney=0
+[Powerups]
+Money=100,<none>,no,460
+Cloak=100,<none>,no,0
+[TileOverlay0]
+Crate=yes
+Land=Clear
+[Clear]
+Track=100%
+Foot=100%`));
+    const graphics=art.clone().mergeWith(new IniFile("[CRATEPICKER]\nVoxel=yes\n[CRATENEIGHBOR]\nVoxel=yes\n[TileOverlay0]"));
+    const f=start(config,graphics,`${mapHeader}\n2=24024\n[Structures]\n${structure(0,"Blue","DEPOT",20,20)}\n${structure(1,"Amber","DEPOT",27,22)}\n[Units]\n0=Blue,CRATEPICKER,256,22,22,0,Guard,None,0,0,0,0,0,0\n1=Blue,CRATENEIGHBOR,256,25,24,0,Guard,None,0,0,0,0,0,0\n[Tags]\nCRATES=0,Authored cloak crate,CRATES\n[Triggers]\nCRATES=Blue,<none>,Authored cloak crate,0,1,1,1,0\n[Events]\nCRATES=1,13,0,1\n[Actions]\nCRATES=1,108,0,3,0,0,0,0,C`,profile);
+    const {game,local,actions,get,advance,wait,sample,cloakEvents,close}=f;
+    try {
+        const picker=get("CRATEPICKER"),near=get("CRATENEIGHBOR");
+        if(picker.cloakableTrait||near.cloakableTrait)throw Error("Cloak crate starts with two uncloaked unbonused units");
+        const pickups:{type:number;source:number;credits:number;tile:number[];tick:number}[]=[];
+        game.events.subscribe(EventType.CratePickup,(e:any)=>{
+            if(e.player===local)pickups.push({type:e.target.type,source:e.source.id,credits:e.player.credits,tile:[e.tile.rx,e.tile.ry],tick:game.currentTick});
+        });
+        const crates=()=>game.world.getAllObjects().filter(o=>o.isOverlay()&&(o as any).rules.crate);
+        wait(()=>crates().length===1,"scripted cloak crate",100);
+        const crate=crates()[0],crateId=crate.id,cell:[number,number]=[crate.tile.rx,crate.tile.ry];
+        if(game.crateGeneratorTrait.peekInsideCrate(crate)!==PowerupType.Cloak)throw Error("Actual generated crate not authored cloak");
+        const before={credits:local.credits,picked:local.cratesPickedUp,otherCredits:game.getPlayerByName("Amber").credits,picker:sample(picker),near:sample(near)};
+        actions.orderUnits([picker.id],OrderType.Move,...cell);
+        wait(()=>pickups.length===1,"ordinary actual cloak crate pickup",300);
+        advance(25);
+        const after={credits:local.credits,picked:local.cratesPickedUp,otherCredits:game.getPlayerByName("Amber").credits,picker:sample(picker),near:sample(near),
+            pickerTrait:!!picker.cloakableTrait,nearTrait:!!near.cloakableTrait};
+        return {crateId,cell,before,after,pickups,removed:!game.world.hasObjectId(crateId)&&!crates().length,
+            events:cloakEvents.filter(e=>e.id===picker.id||e.id===near.id)};
     } finally {close();}
 }
