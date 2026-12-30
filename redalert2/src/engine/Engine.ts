@@ -751,6 +751,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-positive-generator-temporal-warp-output-v1"));
         // Map-authored ordinary unanimated simple tracked deployment retains facing in the shared simulation.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-simple-ground-unanimated-deploy-dir-v1"));
+        // Shared authored ordinary stealth and crate behavior changes.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-stealth-conditions-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
@@ -761,6 +763,10 @@ export class Engine {
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-deploy-ammo-delta-v1"));
         if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none")
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-secondary-fallback-v1"));
+        if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none") {
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-direct-target-masks-v1"));
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-airstrike-admission-v1"));
+        }
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();

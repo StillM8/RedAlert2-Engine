@@ -30,22 +30,28 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const crc=(prefix:Uint8Array[],markers:string[])=>{const c=new Crc32();for(const value of prefix)append.call(c,value);for(const value of [...markers,Engine.getVersion()])append.call(c,binaryStringToUint8Array(value));return c.get();};
         const np="|npatch-v53:extended-169",ph="|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2:deploy-ammo-unlock-v1:spawn-veterancy-floor-v1",vars="|phobos-integer-vars-v2:0.4.0.2",inc="|phobos-include-v1",inherit="|phobos-inheritance-v1";
         const delta="|phobos-deploy-ammo-delta-v1",secondaryFallback="|phobos-ordinary-secondary-fallback-v1";
+        const stealth="|ares-ordinary-stealth-conditions-v1",targetMasks="|phobos-ordinary-direct-target-masks-v1",airstrike="|phobos-ordinary-airstrike-admission-v1";
+        const historicalActual:number[]=[];const actualOmissions:number[][]=[];
         const cases:[string[],string[]][]=[
             [[],[]],[["npatch","phobos","phobos-include","phobos-inheritance"],[]],
-            [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,delta,secondaryFallback,vars]],
-            [["phobos-0.4.0.2","phobos-include"],[inc,ph,delta,secondaryFallback,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,delta,secondaryFallback,vars]],
+            [["npatch-extended-169"],[np]],[["phobos-0.4.0.2"],[ph,delta,secondaryFallback,targetMasks,airstrike,vars]],
+            [["phobos-0.4.0.2","phobos-include"],[inc,ph,delta,secondaryFallback,targetMasks,airstrike,vars]],[["phobos-0.4.0.2","phobos-inheritance"],[inherit,ph,delta,secondaryFallback,targetMasks,airstrike,vars]],
             [["npatch-extended-169","phobos-0.4.0.2","phobos-include","phobos-inheritance"],[np,inc,inherit,ph,vars]],
         ];
-        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1","|ares-country-ai-powerplants-v1","|ordinary-naval-paid-ready-hold-v3","|ordinary-paid-ore-unload-wait-v1","|ares-low-power-degrade-v3","|ordinary-paid-depot-repair-clock-v1","|ares-ordinary-apply-damage-v2","|ordinary-paid-building-buildup-v1","|ordinary-paid-building-buildup-normal-ai-v1","|stock-team-cell-script-v1","|player-neutral-ground-garrison-approach-v1","|ordinary-paid-ore-gather-wait-v1","|ordinary-easy-neutral-garrison-approach-v2","|stable-regular-world-trait-keys-v1","|ordinary-refinery-staging-recovery-v1","|ordinary-blocked-infantry-exit-retry-v1",...powerWeaponMarkers,temporalWarpPowerMarker,aresSimpleDeployDirMarker,...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
+        const actual=cases.map(([extensions,selected])=>{const markers=["|refinery-occupancy-v1","|secret-lab-plans-v1","|operator-none-v1:building-fire-v1","|factory-exit-geometry-v1","|player-ground-scatter-v1","|mobile-spotlight-v2","|player-ground-scatter-turn-v1","|house-tunnel-networks-v1","|scripted-house-loss-v1","|garrison-negative-assault-v1","|garrison-hostile-assault-v1","|gunner-empty-rearm-v1","|settled-garrison-primary-checkpoint-v1","|money-crate-additive-v1","|transport-destroy-queue-v1","|trigger-reference-case-v1","|attached-animation-regeneration-v1","|positive-superweapon-recharge-frames-v1","|powered-charge-drain-v1","|campaign-shell-isolation-v1","|authored-tag-identity-v1","|authored-infantry-subcell-tag-v1","|campaign-selection-action-v1","|pending-campaign-owner-proof-v1","|authored-campaign-trigger-house-v1","|authored-campaign-map-house-v1","|pending-campaign-infantry-death-proof-v1","|pending-solo-campaign-selection-v1","|assigned-airport-descent-checkpoint-v1","|solo-campaign-ordinary-action-identity-v1","|organic-parasite-rocking-cadence-v1","|solo-campaign-outcome-identity-v1","|solo-campaign-automatic-defeat-v1","|ares-independent-armor-flags-v1","|ares-independent-armor-mode-runtime-v1","|building-survivor-side-v1","|grounded-technician-pilot-v1","|player-ground-transport-approach-v1","|player-ground-garrison-approach-v1","|generated-crate-origin-v2","|map-fake-discovery-v1:chrono-harvester-reservation-v1","|player-engineer-repair-approach-v1","|map-gate-passage-v1","|player-neutral-capture-approach-v2","|self-healing-pulse-v1","|paid-infantry-default-exit-v3","|self-healing-percent-cap-v1","|paid-vehicle-default-moving-exit-v2","|initial-payload-entry-filter-v1","|paid-infantry-default-postclear-exit-v2","|ares-bounty-impact-owner-v1","|paid-vehicle-default-postclear-exit-v1","|ares-harvester-no-refinery-v1","|self-healing-combat-checkpoint-v2","|player-ordinary-approach-movement-witness-v1","|ares-country-ai-powerplants-v1","|ordinary-naval-paid-ready-hold-v3","|ordinary-paid-ore-unload-wait-v1","|ares-low-power-degrade-v3","|ordinary-paid-depot-repair-clock-v1","|ares-ordinary-apply-damage-v2","|ordinary-paid-building-buildup-v1","|ordinary-paid-building-buildup-normal-ai-v1","|stock-team-cell-script-v1","|player-neutral-ground-garrison-approach-v1","|ordinary-paid-ore-gather-wait-v1","|ordinary-easy-neutral-garrison-approach-v2","|stable-regular-world-trait-keys-v1","|ordinary-refinery-staging-recovery-v1","|ordinary-blocked-infantry-exit-retry-v1",...powerWeaponMarkers,temporalWarpPowerMarker,aresSimpleDeployDirMarker,stealth,...selected];Engine.setActiveMod("authored-profile",extensions);writes=[];const hash=Engine.computeModHash();
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(markers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-markers.length-1);expect(hash).toBe(crc(prefix,markers));
+            const preB87Markers=markers.filter(marker=>![stealth,targetMasks,airstrike].includes(marker)).map(marker=>marker===np?"|npatch-v52:extended-169":marker);
+            historicalActual.push(crc(prefix,preB87Markers));
+            actualOmissions.push([crc(prefix,markers.filter(m=>m!==stealth)),crc(prefix,markers.filter(m=>m!==targetMasks)),crc(prefix,markers.filter(m=>m!==airstrike)),crc(prefix,markers.map(m=>m===np?"|npatch-v52:extended-169":m))]);
             if(extensions.length===0){
                 // This independent golden uses eight empty authored INIs and the old marker list;
                 // the profile, mod, runtime and engine's compatibility version are unchanged.
                 expect(Engine.getVersion()).toBe("0.1");
                 expect(prefix.map(bytes=>new TextDecoder().decode(bytes))).toEqual(Array(8).fill("[__ROOT__]\r\n"));
-                const preAresMarkers=markers.filter(marker=>marker!==aresSimpleDeployDirMarker);
+                const preB87Hash=crc(prefix,preB87Markers);
+                const preAresMarkers=preB87Markers.filter(marker=>marker!==aresSimpleDeployDirMarker);
                 const preWarpMarkers=preAresMarkers.filter(marker=>marker!==temporalWarpPowerMarker);
                 const historicalMarkers=preWarpMarkers.filter(marker=>!powerWeaponMarkers.includes(marker));
                 const prior=crc(prefix,historicalMarkers.filter(marker=>marker!=="|ordinary-blocked-infantry-exit-retry-v1"));
@@ -56,7 +62,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 const preWarpHash=crc(prefix,preWarpMarkers);
                 expect(preWarpHash).toBe(0x70dc864a);
                 const preAresHash=crc(prefix,preAresMarkers);
-                expect(preAresHash).toBe(0xfa0cba56);expect(hash).toBe(0x8c2c9eab);
+                expect(preAresHash).toBe(0xfa0cba56);expect(preB87Hash).toBe(0x8c2c9eab);expect(hash).toBe(0x01242e12);
                 const previousHash=e.modHash;
                 try{
                     e.modHash=historicalHash;expect(Engine.getContentIdentity()).toBe(blockedExitIdentityAfter);
@@ -65,7 +71,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                     expect(Engine.getContentIdentity()).toBe(temporalWarpPowerIdentityBefore);
                     e.modHash=preAresHash;expect(Engine.getContentIdentity()).toBe(temporalWarpPowerIdentityAfter);
                     expect(Engine.getContentIdentity()).toBe(aresSimpleDeployDirIdentityBefore);
-                    e.modHash=hash;expect(Engine.getContentIdentity()).toBe(aresSimpleDeployDirIdentityAfter);
+                    e.modHash=preB87Hash;expect(Engine.getContentIdentity()).toBe(aresSimpleDeployDirIdentityAfter);
                 }finally{e.modHash=previousHash;}
                 expect(blockedExitIdentityBefore).not.toBe(blockedExitIdentityAfter);
                 expect(powerWeaponIdentityBefore).not.toBe(powerWeaponIdentityAfter);
@@ -82,7 +88,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 }
                 expect(aresSimpleDeployDirIdentityBefore).not.toBe(aresSimpleDeployDirIdentityAfter);
                 for(const [marker,identity] of aresSimpleDeployDirMarkerOmissions){
-                    const omitted=crc(prefix,markers.filter(value=>value!==marker));
+                    const omitted=crc(prefix,preB87Markers.filter(value=>value!==marker));
                     expect(composeContentIdentity(omitted.toString(16),"yr","authored-profile",undefined)).toBe(identity);
                     expect(identity).not.toBe(aresSimpleDeployDirIdentityAfter);
                 }
@@ -170,7 +176,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(hash).not.toBe(crc(prefix,markers.map(m=>m==="|ordinary-naval-paid-ready-hold-v3"?"|ordinary-naval-paid-ready-hold-v2":m)));
             return hash;});
         expect(actual[1]).toBe(actual[0]);expect(new Set([actual[0],...actual.slice(2)]).size).toBe(6);
-        expect(actual).toEqual([0x8c2c9eab,0x8c2c9eab,0xdc1c3d62,0x4a4781a0,0x820ea92d,0x9c0f8c73,0x67b341c2]);
+        expect(historicalActual).toEqual([0x8c2c9eab,0x8c2c9eab,0xdc1c3d62,0x4a4781a0,0x820ea92d,0x9c0f8c73,0x67b341c2]);
+        expect(actual).toEqual([0x01242e12,0x01242e12,0xefb456d1,0x3befb276,0x2ec22966,0x4519e3b5,0x21fbd8cb]);
+        expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(actual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
