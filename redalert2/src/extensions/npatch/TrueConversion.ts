@@ -21,8 +21,8 @@ export function unresolvedNpatchConversionTarget(game: any, unit: any): string |
         ? undefined : (name || "<missing UnloadingClass>");
 }
 
-/** Native animation/explicit-facing/complex live-state semantics are not
- * established. Limit the candidate to the documented idle ground case;
+/** Native animation/complex live-state semantics are not established.
+ * Limit the candidate to the documented idle ground case;
  * refuse other cases before removing the original instead of creating
  * partial conversions or silently falling back to an image toggle.
  */
@@ -47,6 +47,22 @@ function hasComplexLiveState(unit: any): boolean {
         unit.phobosInnateEffectTrait || unit.phobosShieldTrait || unit.aresConvertTrait ||
         unit.tag || unit.rocking);
 }
+/** Existing engine's eight-way deploy-facings use 0..7 -> 0..315°.
+ * null is the existing any-facing sentinel; undefined is a still-held tag.
+ * Only selected-unmixed ordinary ground conversion expands numeric facing.
+ */
+export function npatchGroundConversionFacing(game: any, unit: any): number | null | undefined {
+    const ini = unit?.rules?.ini;
+    if (!ini) return undefined;
+    const facing = ini.getNumber("DeployingFacing", -1);
+    if (facing === -1 || facing === -2) return null;
+    if (game?.rules?.phobosEdition !== "none" ||
+        !/^[0-7]$/.test(ini.getString("DeployingFacing").trim()) ||
+        unit.rules.aresAntaresType?.deployDir !== undefined ||
+        !Number.isFinite(unit.rules.rot) || unit.rules.rot <= 0 || unit.rules.rot > 360 ||
+        !Number.isFinite(unit.direction) || unit.direction < 0 || unit.direction >= 360) return undefined;
+    return facing * 45;
+}
 export function resolveNpatchGroundConversion(game: any, unit: any): any | undefined {
     if (!wantsNpatchTrueConversion(game, unit) || unresolvedNpatchConversionTarget(game, unit) !== undefined ||
         !unit.isSpawned || unit.isDestroyed || unit.isDisposed || unit.isCrashing ||
@@ -61,8 +77,7 @@ export function resolveNpatchGroundConversion(game: any, unit: any): any | undef
         return undefined;
     }
     const ini = unit.rules.ini;
-    const facing = ini.getNumber("DeployingFacing", -1);
-    if ((facing !== -1 && facing !== -2) || ini.getString("DeployingAnim")?.trim()) return undefined;
+    if (npatchGroundConversionFacing(game, unit) === undefined || ini.getString("DeployingAnim")?.trim()) return undefined;
 
     const name = unit.rules.unloadingClass.trim();
     const target = game.rules.getObject(name, ObjectType.Vehicle);
@@ -86,7 +101,8 @@ export function resolveNpatchGroundConversion(game: any, unit: any): any | undef
  */
 export function applyNpatchGroundConversion(game: any, unit: any): boolean {
     const targetRules = resolveNpatchGroundConversion(game, unit);
-    if (!targetRules) return false;
+    const facing = npatchGroundConversionFacing(game, unit);
+    if (!targetRules || (typeof facing === "number" && unit.direction !== facing)) return false;
     const owner = unit.owner, tile = unit.tile;
     const selection = game.getUnitSelection();
     const selected = selection.isSelected(unit);

@@ -71,7 +71,7 @@ try{
         assert.equal(after.id,before.id);assert.equal(after.type,"VAN");assert.equal(after.deployed,false);
         assert.equal(after.denials.length,1);assert.equal(after.denials[0].code,"UNRESOLVED_DEPLOY_TARGET");
     }
-    for(const [source,target] of [["DeployingAnim=TESTANIM",""],["DeployingFacing=3",""],["","SpeedType=Float"],["Passengers=1",""]]){
+    for(const [source,target] of [["DeployingAnim=TESTANIM",""],["DeployingFacing=8",""],["","SpeedType=Float"],["Passengers=1",""]]){
         const {before,after}=await mount(["extended-169",true,false,"ALTFORM",true,source,target]);
         assert.equal(after.id,before.id);assert.equal(after.type,"VAN");assert.equal(after.deployed,false);
         assert.deepEqual(after.forms,[]);assert.equal(after.denials.length,1);
