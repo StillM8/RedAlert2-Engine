@@ -5,6 +5,11 @@ import { NotifyDamage, type DamageNotificationPolicy } from "@/game/gameobject/t
 import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import type { AresCloakRules } from "@/extensions/ares/AresTechnoUnitRules";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { MovementZone } from "@/game/type/MovementZone";
+import { SpeedType } from "@/game/type/SpeedType";
+import { VeteranAbility } from "@/game/gameobject/unit/VeteranAbility";
 export class CloakableTrait {
     readonly deterministicStateKey: string = "CloakableTrait";
     private gameObject: any;
@@ -214,8 +219,23 @@ export class CloakableTrait {
                 !target.deployerTrait.isDeployed()))) {
             this.uncloak(context);
         }
+        // Restored CloakStop is limited to the type's own ordinary ground
+        // Drive cloak. Veteran CLOAK, temporary effects and special movement
+        // are distinct sources/routes and retain the previous behavior.
+        const r = target.rules;
+        const cloakStopBlocked = ordinaryProfile && this.initiallyCloakable &&
+            !this.aresAttachEffectSource && this.aresRules?.stop === true && r?.cloakable === true &&
+            target.isVehicle?.() === true && target.zone === ZoneType.Ground && !target.onBridge &&
+            r.locomotor === LocomotorType.Vehicle && r.movementZone === MovementZone.Normal &&
+            (r.speedType === SpeedType.Track || r.speedType === SpeedType.Wheel) &&
+            !r.naval && !r.consideredAircraft && !r.balloonHover && !r.deployer && !r.deploysInto &&
+            !r.aresAntaresType?.convert && !target.transportTrait &&
+            !target.veteranTrait?.hasVeteranAbility?.(VeteranAbility.CLOAK) &&
+            target.moveTrait?.isMoving?.() === true;
+        if (this.isActive && cloakStopBlocked) this.uncloak(context);
         if (this.cooldownTicks <= 0 &&
             this.cloakSkipTicks <= 0 &&
+            !cloakStopBlocked &&
             this.isCloakable() &&
             this.canSelfCloakNow() &&
             !this.isActive &&

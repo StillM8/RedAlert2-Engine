@@ -61,6 +61,8 @@ export interface AresCloakRules {
     deployed: boolean;
     /** Whether this type may cloak at all. */
     allowed: boolean;
+    /** Type-owned cloak is available only while this ordinary unit stands still. */
+    stop?: boolean;
     /** Number of discrete cloak stages; undefined means use the global value. */
     stages?: number;
 }
@@ -331,6 +333,7 @@ export function parseAresCloakRules(section: AresUnitSectionLike): AresCloakRule
         powered: parseBool(firstScalar(findEntry(section, "Cloakable.Powered")), false),
         deployed: parseBool(firstScalar(findEntry(section, "Cloakable.Deployed")), false),
         allowed: parseBool(firstScalar(findEntry(section, "Cloakable.Allowed")), true),
+        stop: parseOptionalBool(firstScalar(findEntry(section, "CloakStop"))),
         stages: parseOptionalNumber(firstScalar(findEntry(section, "Cloakable.Stages"))),
     };
 }
@@ -486,7 +489,7 @@ function isPassiveAcquireKey(normalized: string): boolean {
 const ARES_TECHNO_UNIT_KEYS: ((normalized: string) => boolean)[] = [
     (key) => key.startsWith("selfhealing."),
     (key) => key === "cloaksound" || key === "decloaksound",
-    (key) => key.startsWith("cloakable."),
+    (key) => key.startsWith("cloakable.") || key === "cloakstop",
     (key) => key.startsWith("fallrate."),
     (key) => key === "tiberiumproof" || key === "tiberiumremains" ||
         key === "tiberiumspill" || key === "tiberiumtransmogrify",
