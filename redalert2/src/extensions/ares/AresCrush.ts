@@ -6,7 +6,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { LocomotorType } from "@/game/type/LocomotorType";
 import { SpeedType } from "@/game/type/SpeedType";
 import { MovementZone } from "@/game/type/MovementZone";
-import type {WarheadRules} from "@/game/rules/WarheadRules";
+import {WarheadRules} from "@/game/rules/WarheadRules";
 import {StanceType} from "@/game/gameobject/infantry/StanceType";
 import {VeteranAbility} from "@/game/gameobject/unit/VeteranAbility";
 import {hasSpecialOrdinaryCrushTypeRules} from "./AresCrushScope";
@@ -97,7 +97,11 @@ function hasOrdinaryScalarCrushDamage(type:any):boolean {
 /** Plain body damage only. A spread radius is safe here precisely because
  * native ReceiveDamage is direct, not a detonation. Authored special effects
  * and their sequencing remain outside this slice. */
-function ordinaryBacklashWarhead(w:WarheadRules):boolean {
+function ordinaryBacklashWarhead(w:unknown):boolean {
+    // The existing Warhead runtime constructor retains its parsed rule
+    // object. Admit only the real Rules.getWarhead result, not an invented
+    // structural runtime shape or weapon-owned radiation value.
+    if(!(w instanceof WarheadRules))return false;
     return !w.allowZeroDamage&&!w.aresAttachEffect&&!w.aresExtension&&!w.animList?.length&&!w.preImpactAnim&&!w.infDeathAnim&&
         w.rippleRadius===0&&!(w.flashDuration>0)&&!w.sonic&&!w.parasite&&!w.ivanBomb&&!w.bombDisarm&&!w.mindControl&&
         !w.isLocomotor&&!w.airstrike&&!w.psychedelic&&!w.temporal&&!w.makesDisguise&&!w.electricAssault&&!w.nukeMaker&&
@@ -119,11 +123,11 @@ function tryOrdinaryCrusherBacklash(victim:any,crusher:any,game:any,ordinaryMove
     if(amount===0)return true;
     const name=victim.rules.aresUnit?.crush?.warhead??game.rules.combatDamage.c4Warhead;
     if(!name||(!game.rules.warheadRules?.has(name.toLowerCase())&&!game.rules.getIni?.().getSection(name)))return true;
-    let rules:WarheadRules;
-    try { rules=game.rules.getWarhead(name); }
+    let warhead:Warhead;
+    try { warhead=new Warhead(game.rules.getWarhead(name)); }
     catch { return true; }
-    if(!ordinaryBacklashWarhead(rules))return false;
-    const warhead=new Warhead(rules),effective=warhead.computeDamage(amount,crusher,game);
+    if(!ordinaryBacklashWarhead(warhead.rules))return false;
+    const effective=warhead.computeDamage(amount,crusher,game);
     if(!Number.isSafeInteger(effective)||effective<0||effective>=crusher.healthTrait.getHitPoints())return false;
     if(effective>0)warhead.inflictDamage(effective,crusher,undefined,game,false,{fixedAmount:true});
     return true;
