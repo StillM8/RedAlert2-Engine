@@ -63,11 +63,14 @@ export class MissionBriefingScreen extends GameMenuScreen {
         this.controller?.toggleContentAreaVisibility(true);
         this.controller?.setSidebarButtons([{label:backLabel,isBottom:true,onClick:onBack}]);
         this.controller?.showSidebarButtons();
-        const [component]=this.jsxRenderer.render(jsx(HtmlView,{
-            width:"100%",height:"100%",component:MissionBriefingPanel,
-            props:{title,mapTitle:params.mapTitle,mapName:params.mapName,text:params.text,backLabel,onBack},
-        }));
-        this.controller?.setMainComponent(component);
+        const controller=this.controller;
+        if(controller)controller.setMainViewFactory(()=>{
+            const [component]=this.jsxRenderer.render(jsx(HtmlView,{
+                width:"100%",height:"100%",component:MissionBriefingPanel,
+                props:{title,mapTitle:params.mapTitle,mapName:params.mapName,text:params.text,backLabel,onBack:controller.captureViewAction(onBack)},
+            }));
+            return component;
+        });
     }
 
     onLeave(): void {

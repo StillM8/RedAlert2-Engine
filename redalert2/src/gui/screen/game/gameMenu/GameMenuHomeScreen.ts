@@ -28,7 +28,8 @@ interface GameMenuController {
     setSidebarButtons(buttons: SidebarButton[]): void;
     showSidebarButtons(): void;
     hideSidebarButtons(): void;
-    setMainComponent?(component?: any): void;
+    setMainViewFactory(factory: () => any): void;
+    captureViewAction(action: () => void): () => void;
     pushScreen?(screenType: ScreenType, params?: any): Promise<void>;
 }
 export class GameMenuHomeScreen extends GameMenuScreen {
@@ -84,16 +85,21 @@ export class GameMenuHomeScreen extends GameMenuScreen {
         ];
         this.controller?.setSidebarButtons(buttons);
         this.controller?.showSidebarButtons();
-        if (params.missionBriefing && this.jsxRenderer) {
-            const [component] = this.jsxRenderer.render(jsx(HtmlView, {
-                width: "100%", height: "100%", component: MissionBriefingShortcut,
-                props: {label: strings.get("GUI:MissionBriefing"), onOpen: () => {
+        if (params.missionBriefing && this.jsxRenderer && this.controller) {
+            const renderer = this.jsxRenderer;
+            const controller = this.controller;
+            controller.setMainViewFactory(() => {
+                const onOpen = controller.captureViewAction(() => {
                     if (this.briefingOpening) return;
                     this.briefingOpening = true;
-                    this.controller?.pushScreen?.(ScreenType.MissionBriefing, params.missionBriefing);
-                }},
-            }));
-            this.controller?.setMainComponent?.(component);
+                    controller.pushScreen?.(ScreenType.MissionBriefing, params.missionBriefing);
+                });
+                const [component] = renderer.render(jsx(HtmlView, {
+                    width: "100%", height: "100%", component: MissionBriefingShortcut,
+                    props: {label: strings.get("GUI:MissionBriefing"), onOpen},
+                }));
+                return component;
+            });
         }
     }
     async onLeave(): Promise<void> {
