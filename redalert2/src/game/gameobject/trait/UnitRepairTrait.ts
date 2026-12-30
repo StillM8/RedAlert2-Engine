@@ -119,13 +119,14 @@ export class UnitRepairTrait {
         const repairStep = Math.floor(repairRules.repairStep);
         const repairPercent = repairRules.repairPercent;
         let repairAmount: number;
+        let repairCost = 0;
         if (repairPercent) {
             const costPerHP = (repairPercent * unit.purchaseValue) / unit.healthTrait.maxHitPoints;
             const maxCost = Math.min(unit.owner.credits, Math.max(1, Math.floor(costPerHP * repairStep)));
             repairAmount = costPerHP && maxCost ? Math.floor(maxCost / costPerHP) : repairStep;
             if (!maxCost)
                 return false;
-            unit.owner.credits -= maxCost;
+            repairCost = maxCost;
         }
         else {
             repairAmount = repairStep;
@@ -133,6 +134,10 @@ export class UnitRepairTrait {
         repairAmount = Math.min(repairAmount, unit.healthTrait.maxHitPoints - unit.healthTrait.getHitPoints());
         if (!repairAmount)
             return false;
+        // A paid depot pulse that cannot afford one whole HP must not
+        // consume the wallet without repairing anything. Keep the existing
+        // successful-pulse fee and rounding.
+        if (repairCost) unit.owner.credits -= repairCost;
         unit.healthTrait.healBy(repairAmount, repairBuilding, world);
         return true;
     }
