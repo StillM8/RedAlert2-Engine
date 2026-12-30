@@ -24,6 +24,7 @@ export interface PaidGatherCollectionBinding {
     readonly source:InitialPaidGatherSource;readonly ore:any;readonly tile:any;readonly receipt:PaidGatherCollectionReceipt;
 }
 const initial=new WeakSet<object>();
+const initialSources=new WeakSet<object>();
 const children=new WeakMap<object,PaidGatherCollectionBinding>();
 /** Only called from the original spawn-scheduled Gather creation, after the
  * existing real same-turn paid factory origin was recorded. Factory delivery
@@ -37,8 +38,14 @@ export function takeInitialPaidGatherSource(game:any,actor:any,paid:PaidHarveste
             actor.purchaseValue!==paid.price||!actor.isSpawned||!game.world.hasObjectId(actor.id)||
             game.world.getObjectById(actor.id)!==actor)return undefined;
         initial.add(paid);
-        return Object.freeze({game,actor,paid,spawnTick:game.currentTick});
+        const source=Object.freeze({game,actor,paid,spawnTick:game.currentTick});
+        initialSources.add(source);
+        return source;
     }catch{return undefined;}
+}
+/** Actual first-spawn source identity cannot be reconstructed from its wire shape. */
+export function isInitialPaidGatherSource(source:InitialPaidGatherSource):boolean{
+    return initialSources.has(source);
 }
 export function bindPaidGatherChild(child:object,binding:PaidGatherCollectionBinding):void{
     children.set(child,binding);

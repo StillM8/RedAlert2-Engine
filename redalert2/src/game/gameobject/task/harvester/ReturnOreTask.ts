@@ -80,7 +80,7 @@ export class ReturnOreTask extends Task {
         // incoming snapshot data. Older/later ordinary return remains unmarked.
         const task=ReturnOreTask.forOrdinaryPaidFullHarvest(context.game,actor,origin,live.firstPaidGather);
         task.target=host;task.paidHarvestRefineryId=host.id;
-        task.paidOreDockReceipt=Object.freeze({...payload.receipt});
+        task.paidOreDockReceipt=live.paidOreDockReceipt;
         // Replay already takes and holds both real lease references. Rebuild
         // only the detached continuation; do not dock or credit here.
         return task;

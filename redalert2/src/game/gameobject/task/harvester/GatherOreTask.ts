@@ -1,5 +1,5 @@
 import {capturePaidHarvestReturnOrigin} from "./OrdinaryPaidOreUnloadCheckpoint";
-import {captureOrdinaryPaidGatherIdentity,firstPaidGatherReturnBinding,mintPaidGatherCountdown,startInitialPaidGather,supportedOrdinaryGatherWait,validateOrdinaryGatherParent} from "./OrdinaryPaidOreGatherCheckpoint";
+import {captureOrdinaryPaidGatherIdentity,firstPaidGatherReturnBinding,mintPaidGatherCountdown,startInitialPaidGather,takeSecondPaidGatherSource,supportedOrdinaryGatherWait,validateOrdinaryGatherParent} from "./OrdinaryPaidOreGatherCheckpoint";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD,takeInitialPaidGatherSource,bindPaidGatherChild,getPaidGatherChildBinding,
     type InitialPaidGatherSource,type PaidGatherCollectionBinding} from "./OrdinaryPaidOreGatherType";
 import type {PaidHarvesterOrigin} from "./OrdinaryPaidOreUnloadType";
@@ -64,7 +64,7 @@ export class GatherOreTask extends Task {
      * Both automatic and explicit ordinary gathers still use the same task. */
     static forSecondPaidNaturalGather(game:any,source:InitialPaidGatherSource):GatherOreTask{
         const task=new GatherOreTask(game,undefined,false);
-        task.initialPaidGatherSource=source;
+        task.initialPaidGatherSource=takeSecondPaidGatherSource(game,source);
         return task;
     }
     hasOrdinaryPaidGatherCountdownOrigin():boolean{return !!this.paidGatherCountdown;}
