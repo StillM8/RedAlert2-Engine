@@ -17,8 +17,15 @@ const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 const strings = {get: (key: string) => key};
 class Home extends GameMenuHomeScreen {
     leaves = 0;
+    stacks = 0;
     gates: Gate[] = [];
+    stackGates: Gate[] = [];
     constructor() { super(strings, {isAvailable: () => true, toggle() {}} as any); }
+    async onStack() {
+        ++this.stacks;
+        await super.onStack();
+        await this.stackGates.shift()?.promise;
+    }
     async onLeave() {
         ++this.leaves;
         await super.onLeave();
@@ -81,7 +88,8 @@ test("one pause Quit closes the real nested confirmation once, then admits one t
         f.hud.options();
         await settle();
         const oldSave = f.hud.button("GUI:SaveGame"), oldResume = f.hud.button("GUI:ResumeMission");
-        f.hud.button("GUI:AbortMission")();
+        const oldAbort = f.hud.button("GUI:AbortMission");
+        oldAbort();
         await settle();
         expect(f.menu.getCurrentScreen()).toBe(f.quit);
         // A Home Save retained under QuitConfirm cannot start a save.
@@ -89,7 +97,7 @@ test("one pause Quit closes the real nested confirmation once, then admits one t
         expect(f.events).toEqual(["open"]);
         const gate = deferred(); f.quit.gates.push(gate);
         const quit = f.hud.button("GUI:Quit"), resume = f.hud.button("GUI:ResumeMission");
-        quit(); quit(); resume(); oldResume(); oldSave(); f.menu.close();
+        quit(); quit(); resume(); oldResume(); oldSave(); oldAbort(); f.menu.close();
         f.hud.options(); f.hud.diplo();
         await settle();
         expect(f.quit.leaves).toBe(1);
@@ -230,5 +238,27 @@ test("failed opening without a screen releases only the pause and permits a late
         expect(f.menu.getCurrentScreen()).toBe(f.diplo);
         f.hud.button("GUI:ResumeMission")(); await settle();
         expect(f.events).toEqual(["open", "cancel", "open", "cancel"]);
+    } finally { f.close(); }
+});
+
+
+test("retained Save/Resume and repeated Abort cannot overlap a pending real menu stack transition", async () => {
+    const f = fixture();
+    try {
+        f.hud.options(); await settle();
+        const stackGate = deferred(); f.home.stackGates.push(stackGate);
+        const abort = f.hud.button("GUI:AbortMission"), save = f.hud.button("GUI:SaveGame"), resume = f.hud.button("GUI:ResumeMission");
+        abort(); abort(); save(); resume(); f.menu.close();
+        await settle();
+        expect(f.home.stacks).toBe(1);
+        expect(f.home.leaves).toBe(0);
+        expect(f.events).toEqual(["open"]);
+        stackGate.resolve(); await settle();
+        expect(f.menu.getCurrentScreen()).toBe(f.quit);
+        save(); expect(f.events).toEqual(["open"]);
+        f.hud.button("GUI:ResumeMission")(); await settle();
+        expect(f.quit.leaves).toBe(1);
+        expect(f.home.leaves).toBe(1);
+        expect(f.events).toEqual(["open", "cancel"]);
     } finally { f.close(); }
 });
