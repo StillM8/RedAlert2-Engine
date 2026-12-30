@@ -36,7 +36,6 @@ export class GameMenuHomeScreen extends GameMenuScreen {
     private strings: Strings;
     private fullScreen: FullScreen;
     private params?: GameMenuHomeParams;
-    private briefingOpening = false;
     declare controller?: GameMenuController;
     constructor(strings: Strings, fullScreen: FullScreen, private jsxRenderer?: {render(element:any):any[]}) {
         super();
@@ -45,7 +44,6 @@ export class GameMenuHomeScreen extends GameMenuScreen {
     }
     onEnter(params: GameMenuHomeParams): void {
         this.params = params;
-        this.briefingOpening = false;
         this.controller?.toggleContentAreaVisibility(true);
         this.initView(params);
     }
@@ -90,8 +88,9 @@ export class GameMenuHomeScreen extends GameMenuScreen {
             const controller = this.controller;
             controller.setMainViewFactory(() => {
                 const onOpen = controller.captureViewAction(() => {
-                    if (this.briefingOpening) return;
-                    this.briefingOpening = true;
+                    // The controller claims this exact view synchronously
+                    // before awaiting navigation; a failed transition can
+                    // therefore expose a fresh retry without a local latch.
                     controller.pushScreen?.(ScreenType.MissionBriefing, params.missionBriefing);
                 });
                 const [component] = renderer.render(jsx(HtmlView, {
@@ -110,7 +109,6 @@ export class GameMenuHomeScreen extends GameMenuScreen {
         this.controller?.hideSidebarButtons();
     }
     onUnstack(): void {
-        this.briefingOpening = false;
         if (this.params) {
             this.initView(this.params);
         }
