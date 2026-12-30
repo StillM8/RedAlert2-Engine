@@ -6,6 +6,8 @@ import { Engine } from "@/engine/Engine";
 import { MapList } from "@/engine/MapList";
 import { GameModes } from "@/game/ini/GameModes";
 import { MainMenuScreenType } from "@/gui/screen/ScreenType";
+import { SlotOccupation } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 if (!previousWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
@@ -30,7 +32,12 @@ async function fixture(run: (f: {
     routes: MainMenuScreenType[];
     video: boolean[];
     buttons: string[][];
-}) => Promise<void>) {
+    buttonViews: { label: string; onClick: () => void }[][];
+    forms: any[];
+    launchAttempts: any[][];
+    launches: any[][];
+    launchFailures: Error[];
+}) => Promise<void>, allowLaunch = false) {
     const beforeWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: {} });
     const modes = new GameModes(new IniFile("[Battle]\n1=Standard,desc,std.ini,standard,yes"), () => new IniFile());
@@ -44,6 +51,11 @@ async function fixture(run: (f: {
     const routes: MainMenuScreenType[] = [];
     const video: boolean[] = [];
     const buttons: string[][] = [];
+    const buttonViews: { label: string; onClick: () => void }[][] = [];
+    const forms: any[] = [];
+    const launchAttempts: any[][] = [];
+    const launches: any[][] = [];
+    const launchFailures: Error[] = [];
     const catalogLoad = spyOn(Engine, "loadMapList").mockImplementation(() => {
         const next = deferred<MapList>(); catalogs.push(next); return next.promise;
     });
@@ -53,10 +65,19 @@ async function fixture(run: (f: {
         confirm: async () => true,
     };
     const screen = new SkirmishScreen(
-        { createGame: () => { throw new Error("unexpected match launch"); } },
+        { createGame: (...args: any[]) => {
+            if (!allowLaunch) throw new Error("unexpected match launch");
+            launchAttempts.push(args);
+            const failure = launchFailures.shift();
+            if (failure) throw failure;
+            launches.push(args);
+        } },
         new ErrorHandler(box, strings), box, strings,
         { mpDialogSettings: {}, getMultiplayerCountries: () => [], getMultiplayerColors: () => new Map() },
-        { render: () => [{}] },
+        { render: (element: any) => {
+            forms.push(element.props.props);
+            return [{}];
+        } },
         { load: () => { const next = deferred<VirtualFile>(); maps.push(next); return next.promise; } },
         catalog, modes, { getItem: () => undefined, setItem: () => {}, removeItem: () => {} },
     );
@@ -65,12 +86,23 @@ async function fixture(run: (f: {
         toggleSidebarPreview: () => {}, setSidebarPreview: () => {},
         getSidebarPreviewSize: () => ({ width: 0, height: 0 }),
         setMainComponent: () => {}, setSidebarMpContent: () => {},
-        setSidebarButtons: (items: { label: string }[]) => buttons.push(items.map(item => item.label)),
+        setSidebarButtons: (items: { label: string; onClick: () => void }[]) => {
+            buttons.push(items.map(item => item.label));
+            buttonViews.push(items);
+        },
         showSidebarButtons: () => {}, hideSidebarButtons: async () => {},
-        goToScreen: (type: MainMenuScreenType) => routes.push(type),
+        goToScreen: (type: MainMenuScreenType) => {
+            routes.push(type);
+            if (allowLaunch) void screen.onLeave();
+        },
+        pushScreen: (type: MainMenuScreenType) => {
+            routes.push(type);
+            if (allowLaunch) void screen.onStack();
+        },
     });
     try {
-        await run({ screen, catalogs, maps, catalog, map, dialogs, routes, video, buttons });
+        await run({ screen, catalogs, maps, catalog, map, dialogs, routes, video, buttons,
+            buttonViews, forms, launchAttempts, launches, launchFailures });
     } finally {
         await screen.onLeave();
         catalogLoad.mockRestore();
@@ -185,3 +217,120 @@ test("destroy invalidates outstanding initialization even without onLeave", asyn
         await settle();
         expect([f.dialogs.length, f.routes.length, f.buttons.length]).toEqual([0, 0, 0]);
     }));
+
+
+type StartupFixture = Parameters<Parameters<typeof fixture>[0]>[0];
+async function enterPlayable(f: StartupFixture): Promise<void> {
+    const enter = f.screen.onEnter();
+    f.catalogs.at(-1)!.resolve(f.catalog);
+    await enter;
+    f.maps.at(-1)!.resolve(f.map);
+    await settle();
+}
+function button(f: StartupFixture, label: string, index = f.buttonViews.length - 1) {
+    return f.buttonViews[index].find(b => b.label === label)!.onClick;
+}
+
+test("one current skirmish lobby admits exactly one launch across repeated Start and retained debug callbacks", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const start = button(f, "GUI:StartGame");
+        const debugStart = (window as any).__ra2debug.skirmishLobby.startGame;
+        start();
+        start();
+        debugStart();
+        button(f, "GUI:ChooseMap")();
+        button(f, "GUI:Back")();
+        expect(f.launchAttempts).toHaveLength(1);
+        expect(f.launches).toHaveLength(1);
+        expect(f.routes).toEqual([]);
+        const [id, time, server, player, opts, solo, tournament, transfer, privateGame] = f.launches[0];
+        expect([id, server, player, solo, tournament, transfer, privateGame]).toEqual(
+            ["0", "", "Player 1", true, false, false, false]);
+        expect(time % 1000).toBe(0);
+        expect(opts.mapName).toBe("startup.map");
+        expect(opts.aiPlayers.filter(Boolean)).toHaveLength(1);
+    }, true));
+
+test("map chooser stacking invalidates the old Start and only the fresh returned lobby can launch", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const oldStart = button(f, "GUI:StartGame");
+        const oldDebug = (window as any).__ra2debug.skirmishLobby.startGame;
+        button(f, "GUI:ChooseMap")();
+        oldStart();
+        oldDebug();
+        await settle();
+        expect(f.routes).toEqual([MainMenuScreenType.MapSelection]);
+        expect(f.launchAttempts).toEqual([]);
+        f.screen.onUnstack();
+        oldStart();
+        oldDebug();
+        expect(f.launchAttempts).toEqual([]);
+        button(f, "GUI:StartGame")();
+        expect(f.launches).toHaveLength(1);
+    }, true));
+
+test("Back and re-entry discard retained callbacks but permit a fresh valid launch", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const oldStart = button(f, "GUI:StartGame");
+        const oldDebug = (window as any).__ra2debug.skirmishLobby.startGame;
+        button(f, "GUI:Back")();
+        oldStart();
+        oldDebug();
+        await settle();
+        expect(f.routes).toEqual([MainMenuScreenType.Home]);
+        expect(f.launchAttempts).toEqual([]);
+        await enterPlayable(f);
+        oldStart();
+        oldDebug();
+        expect(f.launchAttempts).toEqual([]);
+        button(f, "GUI:StartGame")();
+        button(f, "GUI:StartGame")();
+        expect(f.launches).toHaveLength(1);
+    }, true));
+
+test("invalid AI count does not consume Start admission and the corrected lobby can launch", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const form = f.forms.at(-1);
+        form.onSlotChange(SlotOccupation.Open, 1);
+        const start = button(f, "GUI:StartGame");
+        start();
+        expect(f.launchAttempts).toEqual([]);
+        expect(f.dialogs.map(d => d.message)).toEqual(["TXT_NEED_AT_LEAST_TWO_PLAYERS"]);
+        form.onSlotChange(SlotOccupation.Occupied, 1, AiDifficulty.Medium);
+        start();
+        start();
+        expect(f.launches).toHaveLength(1);
+        expect(f.launchAttempts).toHaveLength(1);
+    }, true));
+
+test("a synchronous root launch exception reports the error and releases only the same lobby for retry", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const start = button(f, "GUI:StartGame");
+        f.launchFailures.push(new Error("authored synchronous transition rejection"));
+        start();
+        expect(f.launchAttempts).toHaveLength(1);
+        expect(f.launches).toEqual([]);
+        expect(f.dialogs.map(d => [d.message, d.button])).toEqual([["WOL:MatchErrorCreatingGame", "GUI:Ok"]]);
+        f.dialogs[0].dismiss!();
+        expect(f.routes).toEqual([]);
+        start();
+        start();
+        expect(f.launchAttempts).toHaveLength(2);
+        expect(f.launches).toHaveLength(1);
+    }, true));
+
+test("destroyed lobby Start from a retained sidebar or debug callback cannot launch", async () =>
+    fixture(async f => {
+        await enterPlayable(f);
+        const start = button(f, "GUI:StartGame");
+        const debugStart = (window as any).__ra2debug.skirmishLobby.startGame;
+        f.screen.destroy();
+        start();
+        debugStart();
+        expect(f.launchAttempts).toEqual([]);
+    }, true));
