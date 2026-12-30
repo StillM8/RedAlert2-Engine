@@ -1,5 +1,7 @@
+import {readOrdinaryRearmDelay,type OrdinaryRearmDelay} from "@/extensions/phobos/OrdinaryRearmDelay";
 import {readOrganicProtectionEffect,type OrganicProtectionEffect} from "@/extensions/phobos/OrganicProtectionRules";
 export class CombatDamageRules {
+    public phobosOrdinaryRearmDelay: OrdinaryRearmDelay;
     private ballisticScatter: number = 0;
     private bridgeStrength: number = 0;
     private c4Delay: number = 0;
@@ -40,6 +42,7 @@ export class CombatDamageRules {
     private v3EliteWarhead: string = '';
     private v3Warhead: string = '';
     readIni(ini: any): CombatDamageRules {
+        this.phobosOrdinaryRearmDelay=readOrdinaryRearmDelay(ini.get("ROF.RandomDelay"));
         this.ballisticScatter = ini.getNumber("BallisticScatter");
         this.bridgeStrength = ini.getNumber("BridgeStrength");
         this.c4Delay = ini.getNumber("C4Delay");

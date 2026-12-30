@@ -1,3 +1,4 @@
+import {ordinaryPhobosRearmDelay} from "@/extensions/phobos/OrdinaryRearmDelay";
 import { suppressAresOrdinaryShotDamage } from "@/extensions/ares/AresOrdinaryShotDamage";
 import type { WeaponRules as ParsedWeaponRules } from "@/game/rules/WeaponRules";
 import type { ProjectileRules as ParsedProjectileRules } from "@/game/rules/ProjectileRules";
@@ -620,6 +621,9 @@ export class Weapon {
         if (this.rules.decloakToFire) {
             gameObject.cloakableTrait?.uncloak(engine);
         }
+        // Only a genuinely emitted ordinary final shot; cancellation and
+        // resetBursts/resetCooldown callers do not consume a Phobos RNG draw.
+        if(this.burstsLeft===0) this.cooldownTicks+=ordinaryPhobosRearmDelay(gameObject,target.obj,this,engine,this.isOwnAuthoredOrdinarySlot(),this.cooldownTicks);
         engine.events.dispatch(new WeaponFireEvent(this, gameObject));
         if (gameObject.isAircraft()) {
             (gameObject as any).transportTrait?.dropPassengersForWeaponFire?.(gameObject, engine);

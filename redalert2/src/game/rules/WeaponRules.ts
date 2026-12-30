@@ -1,3 +1,4 @@
+import {readOrdinaryRearmDelay,type OrdinaryRearmDelay} from "@/extensions/phobos/OrdinaryRearmDelay";
 import {readOrdinaryPhobosTargetMasks,type OrdinaryPhobosTargetMasks} from "@/extensions/phobos/OrdinaryTargetFilters";
 import { ObjectRules } from './ObjectRules';
 import { parseAresApplyDamage } from '@/extensions/ares/AresOrdinaryShotDamage';
@@ -17,12 +18,13 @@ import {
 import { parseAresRgb, type AresRgb } from '@/extensions/ares/AresWeaponVisuals';
 export class WeaponRules {
     private rules: any;
+    public phobosOrdinaryRearmDelay: OrdinaryRearmDelay;
     public phobosOrdinaryTargetMasks!: OrdinaryPhobosTargetMasks;
     /**
      * Antares `[CombatDamage] BerserkROFMultiplier`: the global fallback for
      * the per-type `Berserk.ROFMultiplier`.
      */
-    public combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number };
+    public combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number; phobosOrdinaryRearmDelay?: OrdinaryRearmDelay };
     public ambientDamage!: number;
     public anim!: string[];
     public areaFire!: boolean;
@@ -75,7 +77,7 @@ export class WeaponRules {
     public aresWeaponVisuals!: AresWeaponVisualRules;
     /** Ares weapon-local Ivan Bomb settings, resolved when a charge is planted. */
     public aresIvanBomb!: AresIvanBombRules;
-    constructor(rules: any, combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number }) {
+    constructor(rules: any, combatDamage?: { berserkRofMultiplier?: number; openToppedDamageMultiplier?: number; phobosOrdinaryRearmDelay?: OrdinaryRearmDelay }) {
         this.rules = rules;
         this.combatDamage = combatDamage;
         this.parse();
@@ -89,6 +91,7 @@ export class WeaponRules {
         });
     }
     private parse(): void {
+        this.phobosOrdinaryRearmDelay=readOrdinaryRearmDelay(this.rules.get("ROF.RandomDelay"));
         this.phobosOrdinaryTargetMasks=readOrdinaryPhobosTargetMasks(this.rules);
         this.ambientDamage = this.rules.getNumber("AmbientDamage");
         this.anim = this.rules.getArray("Anim");
