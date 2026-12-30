@@ -5,7 +5,8 @@ import { VirtualFile } from "@/data/vfs/VirtualFile";
 import { Engine } from "@/engine/Engine";
 import { MapList } from "@/engine/MapList";
 import { GameModes } from "@/game/ini/GameModes";
-import { MainMenuScreenType } from "@/gui/screen/ScreenType";
+import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import { RootController } from "@/gui/screen/RootController";
 import { SlotOccupation } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
 import { AiDifficulty } from "@/game/gameopts/GameOpts";
 
@@ -37,7 +38,7 @@ async function fixture(run: (f: {
     launchAttempts: any[][];
     launches: any[][];
     launchFailures: Error[];
-}) => Promise<void>, allowLaunch = false) {
+}) => Promise<void>, allowLaunch = false, actualRoot?: RootController) {
     const beforeWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: {} });
     const modes = new GameModes(new IniFile("[Battle]\n1=Standard,desc,std.ini,standard,yes"), () => new IniFile());
@@ -65,12 +66,13 @@ async function fixture(run: (f: {
         confirm: async () => true,
     };
     const screen = new SkirmishScreen(
-        { createGame: (...args: any[]) => {
+        actualRoot ?? { createGameBlocking: (...args: any[]) => {
             if (!allowLaunch) throw new Error("unexpected match launch");
             launchAttempts.push(args);
             const failure = launchFailures.shift();
             if (failure) throw failure;
             launches.push(args);
+            return Promise.resolve();
         } },
         new ErrorHandler(box, strings), box, strings,
         { mpDialogSettings: {}, getMultiplayerCountries: () => [], getMultiplayerColors: () => new Map() },
@@ -334,3 +336,92 @@ test("destroyed lobby Start from a retained sidebar or debug callback cannot lau
         debugStart();
         expect(f.launchAttempts).toEqual([]);
     }, true));
+
+
+test("real root-controller pre-leave asynchronous rejection releases the same skirmish lobby for retry", async () => {
+    const root = new RootController({});
+    try {
+        await fixture(async f => {
+            const leaveGate = deferred<void>();
+            const entered: any[] = [];
+            let leaves = 0;
+            root.addScreen(ScreenType.MainMenuRoot, {
+                onEnter() {},
+                onLeave: () => ++leaves === 1 ? leaveGate.promise : f.screen.onLeave(),
+            });
+            root.addScreen(ScreenType.Game, { onEnter: params => { entered.push(params); }, onLeave() {} });
+            await root.pushScreen(ScreenType.MainMenuRoot);
+            await enterPlayable(f);
+            const start = button(f, "GUI:StartGame");
+            start();
+            start();
+            expect(leaves).toBe(1);
+            expect(entered).toEqual([]);
+            leaveGate.reject(new Error("authored asynchronous root leave rejection"));
+            await settle();
+            expect(f.dialogs.map(d => [d.message, d.button])).toEqual([["WOL:MatchErrorCreatingGame", "GUI:Ok"]]);
+            expect(root.getCurrentScreenType()).toBe(ScreenType.MainMenuRoot);
+            f.dialogs[0].dismiss!();
+            start();
+            start();
+            await settle();
+            expect(leaves).toBe(2);
+            expect(entered).toHaveLength(1);
+            expect(entered[0]).toMatchObject({ create: true, gameId: "0", gservUrl: "", playerName: "Player 1", singlePlayer: true, tournament: false, mapTransfer: false, createPrivateGame: false });
+            expect(entered[0].gameOpts.mapName).toBe("startup.map");
+            expect(root.getCurrentScreenType()).toBe(ScreenType.Game);
+        }, true, root);
+    } finally {
+        root.destroy();
+    }
+});
+
+test("real root-controller rejection after old Skirmish leaves cannot release or report against a newly admitted view", async () => {
+    const root = new RootController({});
+    try {
+        await fixture(async f => {
+            const oldGate = deferred<void>();
+            const newGate = deferred<void>();
+            const entered: any[] = [];
+            let leaves = 0;
+            root.addScreen(ScreenType.MainMenuRoot, {
+                onEnter() {},
+                onLeave: async () => {
+                    if (++leaves === 1) {
+                        await f.screen.onLeave();
+                        await oldGate.promise;
+                    }
+                    else {
+                        await newGate.promise;
+                        await f.screen.onLeave();
+                    }
+                },
+            });
+            root.addScreen(ScreenType.Game, { onEnter: params => { entered.push(params); }, onLeave() {} });
+            await root.pushScreen(ScreenType.MainMenuRoot);
+            await enterPlayable(f);
+            const oldStart = button(f, "GUI:StartGame");
+            oldStart();
+            await settle();
+            expect(leaves).toBe(1);
+            // A fresh lobby view exists while the old outer leave is pending.
+            await enterPlayable(f);
+            const currentStart = button(f, "GUI:StartGame");
+            currentStart();
+            expect(leaves).toBe(2);
+            oldGate.reject(new Error("authored delayed rejection after old lobby left"));
+            await settle();
+            oldStart();
+            currentStart();
+            expect(leaves).toBe(2);
+            expect(f.dialogs).toEqual([]);
+            expect(entered).toEqual([]);
+            newGate.resolve();
+            await settle();
+            expect(entered).toHaveLength(1);
+            expect(root.getCurrentScreenType()).toBe(ScreenType.Game);
+        }, true, root);
+    } finally {
+        root.destroy();
+    }
+});

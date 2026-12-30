@@ -87,20 +87,21 @@ try {
             const nav = document.querySelector("nav")!;
             nav.replaceChildren();
             if (lobby === "Singleplayer") {
-                const host = { createGame: (_id: string, _at: number, _server: string, _name: string,
+                const host = { createGameBlocking: async (_id: string, _at: number, _server: string, _name: string,
                     options: { multiEngineer: boolean }, singlePlayer: boolean) => {
                     ui.probeLaunch = { requested: options.multiEngineer, singlePlayer,
                         effective: resolveMultiEngineerMode(policy, singlePlayer ? "skirmish" : "network", options.multiEngineer) };
                 } };
                 const scr = new SkirmishScreen(host, {}, { show: (m: string) => { throw new Error(m); } },
-                    strings, rules, {}, loader, maps, modes, prefs);
+                    strings, rules, { render: () => [{}] }, loader, maps, modes, prefs);
                 scr.pregameController = model;
-                scr.setController({ setSidebarButtons(buttons: { label: string; onClick: () => void }[]) {
+                scr.setController({ setMainComponent() {}, setSidebarMpContent() {}, showSidebarButtons() {},
+                    setSidebarButtons(buttons: { label: string; onClick: () => void }[]) {
                     const start = buttons.find(b => b.label === "GUI:StartGame")!;
                     const button = document.createElement("button");
                     button.textContent = start.label; button.onclick = start.onClick; nav.appendChild(button);
                 } });
-                scr.refreshSidebarButtons();
+                scr.initView();
             }
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return state!;
