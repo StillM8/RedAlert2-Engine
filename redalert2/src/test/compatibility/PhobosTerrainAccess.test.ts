@@ -85,3 +85,45 @@ for(const [text,expected] of [["on",false],["Tcustom",true],["0",false],["1",tru
         b.step(5);b.buy();expect(b.preview().can).toBe(expected);const placed=b.place();expect(placed.terrain.disposed).toBe(expected);expect(placed.building.length).toBe(expected?1:0);
     }finally{b.dispose();}
 });
+
+// These cases exercise the existing actual human Drive/Normal fixture with
+// authored Wheel speed. Terrain geometry remains shared (not AI-specific).
+for (const [name, cfg, pass] of [
+    ["selected", {passable:"yes"}, true],
+    ["selected mixed", {passable:"yes",npatch:true}, true],
+    ["explicit false", {passable:"no"}, false],
+    ["stock", {passable:"yes",stock:true}, false],
+] as [string,TerrainAccessConfig,boolean][]) test("Wheel "+name+": actual click and full-occupation terrain identity",()=>{
+    const b=terrainAccessBattle({...cfg,wheel:true});try{
+        b.step(5);const before=b.read();expect(b.cursor()).toBe(pass?"Move":"AttackRange");expect(b.cursor(true)).toBe("AttackRange");
+        expect(b.speed()).toBe(pass?1:0);expect(b.obstacles()).toEqual(pass?[]:[{name:"GROVE",static:true}]);
+        expect(b.click()).toBe(true);const positions:number[][]=[];for(let t=0;t<180;t++){b.step();const p=[b.actor.tile.rx,b.actor.tile.ry];if(JSON.stringify(p)!==JSON.stringify(positions.at(-1)))positions.push(p);}
+        const after=b.read();expect(after.clicks[0].order).toBe(pass?"Move":"Attack");expect(after.at).toEqual(pass?[22,22]:before.at);
+        expect(after.terrain).toEqual({...before.terrain,hp:pass?300:275});expect(after.wallet).toBe(before.wallet);
+        if(pass)expect(positions.length).toBeGreaterThan(2);
+    }finally{b.dispose();}
+},10000);
+for(const passable of ["yes","no"])test("Wheel ordinary tile move "+passable,()=>{
+    const b=terrainAccessBattle({wheel:true,passable});try{
+        b.step(5);const before=b.read();b.moveOnto();b.step(180);const after=b.read();
+        if(passable==="yes")expect(after.at).toEqual([22,22]);else expect(after.at).not.toEqual([22,22]);
+        expect(after.terrain).toEqual(before.terrain);
+    }finally{b.dispose();}
+});
+test("Wheel forced click still attacks selected passable terrain",()=>{
+    const b=terrainAccessBattle({wheel:true,passable:"yes"});try{
+        b.step(5);expect(b.cursor(true)).toBe("AttackRange");expect(b.click(true)).toBe(true);b.step(80);
+        expect(b.read().clicks[0].order).toBe("ForceAttack");expect(b.read().terrain.hp).toBe(275);expect(b.read().at).toEqual([19,22]);
+    }finally{b.dispose();}
+});
+test("Wheel selected terrain does not bypass NoManualMove",()=>{
+    const b=terrainAccessBattle({wheel:true,passable:"yes",noManual:true});try{
+        b.step(5);expect(b.cursor()).toBe("NoMove");b.click();b.step(180);expect(b.read().at).toEqual([19,22]);expect(b.read().terrain.hp).toBe(300);
+    }finally{b.dispose();}
+});
+test("Wheel selected terrain does not make underlying water passable",()=>{
+    const b=terrainAccessBattle({wheel:true,passable:"yes",waterTile:true});try{
+        b.step(5);const before=b.read();expect(b.speed()).toBe(0);expect(b.cursor()).toBe("NoMove");b.click();b.step(180);
+        expect(b.read().at).not.toEqual([22,22]);expect(b.read().terrain).toEqual(before.terrain);
+    }finally{b.dispose();}
+});
