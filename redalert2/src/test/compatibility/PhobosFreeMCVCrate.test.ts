@@ -5,6 +5,7 @@ import { MapFile } from "@/data/MapFile";
 import { OrderType } from "@/game/order/OrderType";
 import { EventType } from "@/game/event/EventType";
 import { PowerupType } from "@/game/type/PowerupType";
+import { BuildStatus } from "@/game/gameobject/BuildStatus";
 import { CrateRules, DEFAULT_PHOBOS_FREE_MCV_CREDITS_THRESHOLD } from "@/game/rules/CrateRules";
 import { rules, art, solidOverlayPack } from "../helpers/AuthoredRelayContent";
 import { startAuthoredNpatchSkirmish } from "../helpers/AuthoredNpatchSkirmish";
@@ -109,7 +110,9 @@ CRATES=1,108,0,1,0,0,0,0,C`);
     const tick=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
     const count=(name:string)=>blue.getOwnedObjects(true).filter(o=>o.name===name).length;
     const events:{type:PowerupType;credits:number;owner:string;draw:number;source:number}[]=[];
+    const sales:{id:number;credits:number}[]=[];
     const off=game.events.subscribe((event:any)=>{
+        if(event.type===EventType.ObjectSell)sales.push({id:event.target.id,credits:blue.credits});
         if(event.type===EventType.CratePickup)events.push({type:event.target.type,credits:event.player.credits,owner:event.player.name,
             draw:game.prng.captureState().index,source:event.source.id});
     });
@@ -117,10 +120,19 @@ CRATES=1,108,0,1,0,0,0,0,C`);
         const collector=blue.getOwnedObjects(true).find(o=>o.name==="COLLECTOR")!;
         if(!collector)throw Error("missing normal collector");
         if(sellYard){
-            const yard=[...blue.buildings].find(o=>o.name==="DEPOT")!;
+            const yard=[...blue.buildings].find(o=>o.name==="DEPOT") as any;
             if(!yard)throw Error("missing initial yard");
+            // A constructed starting yard begins BuildUp. The real Sell
+            // action rejects it until Ready; wait for that state first.
+            for(let i=0;i<240&&yard.buildStatus!==BuildStatus.Ready;i++)tick();
+            if(yard.buildStatus!==BuildStatus.Ready||!yard.isSpawned)throw Error("initial yard did not finish normal buildup");
+            const bankBeforeSale=blue.credits;
             actions.sellBuilding(yard.id);
-            for(let i=0;i<240&&game.world.hasObjectId(yard.id);i++)tick();
+            for(let i=0;i<240&&!sales.some(s=>s.id===yard.id);i++)tick();
+            const matchingSales=sales.filter(s=>s.id===yard.id),sale=matchingSales[0];
+            if(matchingSales.length!==1||!sale||game.world.hasObjectId(yard.id)||blue.buildings.has(yard)||
+                sale.credits-bankBeforeSale!==1||sale.credits!==credits||blue.credits!==credits)
+                throw Error("normal yard sale did not settle target wallet and remove host");
         }
         const before={credits:blue.credits,buildings:blue.buildings.size,van:count("VAN"),spare:count("SPARE"),picked:blue.cratesPickedUp};
         const crates=()=>game.world.getAllObjects().filter(o=>o.isOverlay()&&(o as any).rules.crate);
