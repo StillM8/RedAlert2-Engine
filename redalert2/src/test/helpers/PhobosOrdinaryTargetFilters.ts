@@ -104,7 +104,7 @@ Theater=SNOW
 0=Blue,DRIVER,256,19,22,0,Guard,None,0,0,0,0,0,0
 1=${c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber"},VICTIM,256,22,22,0,Guard,None,0,0,0,0,0,0
 [Infantry]
-0=Amber,FOOT,256,21,23,0,Guard,0,None,0,0
+0=Amber,FOOT,256,21,23,1,Guard,0,None,0,0,0,0
 `);
  const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,true,c.stock?"none":"0.4.0.2");
  const shooter=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
