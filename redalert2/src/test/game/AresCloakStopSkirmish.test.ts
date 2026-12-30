@@ -3,7 +3,7 @@ import {runCloakStop,type StealthTag,type StealthProfile} from "../helpers/AresS
 
 const cases:[StealthTag,StealthProfile,boolean,boolean,("none"|"cursor"|"conversion")?][]=[
     ["yes","ordinary",true,false],["no","ordinary",true,true],["omitted","ordinary",true,true],
-    ["malformed","ordinary",true,true],["yes","npatch",true,true],["yes","phobos",true,true],
+    ["malformed","ordinary",true,true],["list","ordinary",true,true],["yes","npatch",true,true],["yes","phobos",true,true],
     ["yes","mixed",true,true],["yes","ordinary",false,false],
     ["yes","ordinary",true,false,"cursor"],["yes","ordinary",true,true,"conversion"],
 ];

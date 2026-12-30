@@ -11,12 +11,12 @@ import type {NpatchEdition} from "@/extensions/npatch/Edition";
 import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
 
 export type StealthProfile="ordinary"|"npatch"|"phobos"|"mixed";
-export type StealthTag="yes"|"no"|"malformed"|"omitted";
+export type StealthTag="yes"|"no"|"malformed"|"omitted"|"list";
 const editions=(profile:StealthProfile):[NpatchEdition,PhobosEdition]=>[
     profile==="npatch"||profile==="mixed"?"extended-169":"none",
     profile==="phobos"||profile==="mixed"?"0.4.0.2":"none",
 ];
-const tag=(name:string,value:StealthTag)=>value==="omitted"?"":`${name}=${value}`;
+const tag=(name:string,value:StealthTag)=>value==="omitted"?"":value==="list"?`${name}[]=yes\n${name}[]=no`:`${name}=${value}`;
 const mapHeader=`[Basic]
 Name=Authored stealth conditions
 MultiplayerOnly=yes
@@ -38,7 +38,7 @@ function start(config:IniFile,graphics:IniFile,mapText:string,profile:StealthPro
     const f=startAuthoredNpatchSkirmish(config,new MapFile().fromString(mapText),np,graphics,false,ph,2000);
     const {game,local,turns}=f;
     if(game.rules.npatchEdition!==np||game.rules.phobosEdition!==ph) throw Error("Exact authored stealth profile mismatch");
-    const tick=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
+    const tick=()=>{if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error("Actual authored stealth turn refused");};
     const advance=(n:number)=>{for(let i=0;i<n;i++)tick();};
     const wait=(predicate:()=>boolean,label:string,limit=600)=>{
         for(let i=0;i<limit&&!predicate();i++)tick();
@@ -222,6 +222,7 @@ Foot=100%`));
         if(!actor.isVehicle()||!actor.moveTrait||actor.rules.cloakable!==selfCloak)throw Error("Ordinary cloak move setup invalid");
         const parsedStop=actor.rules.aresCloakStop,hasUnrelatedUnitPayload=actor.rules.aresUnit!==undefined,
             hasUnrelatedTiberiumTrait=!!actor.aresTiberiumTrait;
+        if(tagValue==="list"&&!Array.isArray(actor.rules.ini.get("CloakStop")))throw Error("Actual repeated CloakStop list not parsed as non-scalar");
         if(extra==="cursor"&&actor.rules.aresAntaresType?.cursor.move!=="Move")throw Error("Actual unrelated cursor declaration missing");
         if(extra==="conversion"&&(!actor.aresConvertTrait||actor.rules.aresAntaresType?.convert.script!=="STEALTHALT"||
             !f.game.rules.hasObject("STEALTHALT",ObjectType.Vehicle)))throw Error("Actual registered script-conversion control missing");
