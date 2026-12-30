@@ -79,9 +79,9 @@ export class UnitSelectionHandler {
         }
         this.unitSelection.addToSelection(unit);
     }
-    selectSingleUnit(unit: any): void {
+    selectSingleUnit(unit: any): boolean {
         if (!this.isSelectable(unit)) {
-            return;
+            return false;
         }
         const previousSelection = this.unitSelection.getSelectedUnits();
         if (previousSelection.length) {
@@ -94,6 +94,7 @@ export class UnitSelectionHandler {
             this._onUserSelectionChange.dispatch(this, event);
         }
         this._onUserSelectionUpdate.dispatch(this, event);
+        return currentSelection.length === 1 && currentSelection[0] === unit;
     }
     toggleSelection(unit: any): void {
         if (!this.isSelectable(unit)) {

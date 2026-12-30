@@ -29,7 +29,7 @@ export class SelectNextUnitCmd {
         for (let offset = 1; offset <= units.length; offset++) {
             const index = (start + direction * offset + units.length) % units.length;
             const unit = units[index];
-            this.unitSelectionHandler.selectSingleUnit(unit);
+            if (!this.unitSelectionHandler.selectSingleUnit(unit)) continue;
             const selected = this.unitSelectionHandler.getSelectedUnits();
             if (selected.length !== 1 || selected[0] !== unit) continue;
             const tile = unit.tile;
