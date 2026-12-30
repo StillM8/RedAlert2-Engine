@@ -10,7 +10,7 @@ import {
     resolveNextCampaignLaunch,
 } from "@/campaign/CampaignLaunch";
 import type { CampaignCatalog, CampaignLaunch } from "@/campaign/CampaignTypes";
-import { ScoreScreen, getScoreCampaignVictory } from "@/gui/screen/mainMenu/score/ScoreScreen";
+import { ScoreScreen, getScoreCampaignVictory, type ScoreScreenOptions } from "@/gui/screen/mainMenu/score/ScoreScreen";
 import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
 import { MainMenu, type ButtonConfig } from "@/gui/screen/mainMenu/component/MainMenu";
 import { MenuButtonState } from "@/gui/screen/mainMenu/component/MenuSlotAnimationRunner";
@@ -36,7 +36,11 @@ function launch(catalogValue: CampaignCatalog = catalog()): CampaignLaunch {
     })!;
 }
 
-function screenHarness(catalogValue: CampaignCatalog = catalog()) {
+function screenHarness(catalogValue: CampaignCatalog = catalog(), options: {
+    catalogLoader?: ScoreScreenOptions["catalogLoader"];
+    rootTransition?: () => Promise<void>;
+    menuTransition?: () => Promise<void>;
+} = {}) {
     const buttons: any[] = [];
     const mainMenuCalls: any[] = [];
     const rootCalls: any[] = [];
@@ -48,9 +52,21 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
         setMainComponent: () => undefined,
         goToScreen: (screenType: MainMenuScreenType, params?: any) => mainMenuCalls.push({ screenType, params }),
         hideSidebarButtons: async () => undefined,
+        ...(options.menuTransition ? {
+            goToScreenBlocking: (screenType: MainMenuScreenType, params?: any) => {
+                mainMenuCalls.push({ screenType, params });
+                return options.menuTransition!();
+            },
+        } : {}),
     };
     const rootController = {
         goToScreen: (screenType: ScreenType, params?: any) => rootCalls.push({ screenType, params }),
+        ...(options.rootTransition ? {
+            goToScreenBlocking: (screenType: ScreenType, params?: any) => {
+                rootCalls.push({ screenType, params });
+                return options.rootTransition!();
+            },
+        } : {}),
     };
     const strings = {
         get: (key: string) => key,
@@ -61,14 +77,14 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
         undefined,
         undefined,
         rootController,
-        { catalog: catalogValue },
+        options.catalogLoader ? { catalogLoader: options.catalogLoader } : { catalog: catalogValue },
     );
     screen.setController(controller);
     const tableProps = () => {
         const children = rendered.at(-1)?.props.children;
         return (Array.isArray(children) ? children : [children]).find(node => node?.props?.component?.name === "ScoreTable")?.props.props;
     };
-    return { screen, buttons, mainMenuCalls, rootCalls, tableProps };
+    return { screen, buttons, mainMenuCalls, rootCalls, tableProps, rendered };
 }
 
 function player(defeated = false): any {
@@ -416,5 +432,171 @@ describe("score continuation through a mapsel sequence with one selectable battl
         const next = resolveNextCampaignLaunch(current, source)!;
         expect([next.battleId, next.nextScenario]).toEqual(["PASS_BATTLE", "custom.map"]);
         expect(resolveNextCampaignLaunch(current, source, {nextScenario:"diversion.map"})?.nextScenario).toBeUndefined();
+    });
+});
+
+
+function deferredScore<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+}
+
+describe("campaign score entry ownership", () => {
+    test("late catalog success or failure from score A cannot replace live score B", async () => {
+        for (const fail of [false, true]) {
+            const source = catalog();
+            const old = deferredScore<CampaignCatalog>();
+            let loads = 0;
+            const h = screenHarness(source, { catalogLoader: () => ++loads === 1 ? old.promise : source });
+            const a = h.screen.onEnter(params(launch(source), { victory: true, scripted: true }));
+            expect(loads).toBe(1);
+            await h.screen.onLeave();
+            const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+            await h.screen.onEnter(params(fresh, { victory: true, scripted: true }));
+            expect(loads).toBe(2);
+            const current = h.buttons[0];
+            expect(current.label).toBe("GUI:NextMission");
+            const renderCount = h.rendered.length;
+            if (fail) old.reject(new Error("old catalog unreadable"));
+            else old.resolve(source);
+            await a;
+            expect(h.rendered).toHaveLength(renderCount);
+            expect(h.buttons[0]).toBe(current);
+            expect(h.rootCalls).toHaveLength(0);
+            current.onClick();
+            expect(h.rootCalls).toHaveLength(1);
+            expect(h.rootCalls[0].params.campaignLaunch.mapFile).toBe("three.map");
+            expect(h.rootCalls[0].params.gameOpts.difficulty).toBe("easy");
+            expect(h.rootCalls[0].params.saveMissionStart).toBe(true);
+        }
+    });
+
+    test("abandoned automatic SkipScore cannot start a mission after leave stack or destroy", async () => {
+        for (const event of ["leave", "stack", "destroy"] as const) {
+            for (const fail of [false, true]) {
+                const source = catalog(), old = deferredScore<CampaignCatalog>();
+                let loads = 0;
+                const h = screenHarness(source, { catalogLoader: () => { ++loads; return old.promise; } });
+                const pending = h.screen.onEnter(params(launch(source), { victory: true, scripted: true }, { skipScore: true }));
+                expect(loads).toBe(1);
+                if (event === "leave") await h.screen.onLeave();
+                else if (event === "stack") await h.screen.onStack();
+                else h.screen.destroy();
+                if (fail) old.reject(new Error("old load failed"));
+                else old.resolve(source);
+                await pending;
+                expect(h.rootCalls).toHaveLength(0);
+                expect(h.mainMenuCalls).toHaveLength(0);
+                expect(h.buttons).toHaveLength(0);
+                expect(h.rendered).toHaveLength(0);
+            }
+        }
+    });
+
+    test("retained score actions cannot launch or navigate a newer entry", async () => {
+        const source = catalog(), current = launch(source);
+        const h = screenHarness(source);
+        await h.screen.onEnter(params(current, { victory: true, scripted: true }));
+        const obsoleteNext = h.buttons[0].onClick;
+        await h.screen.onLeave();
+        await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+        const obsoleteRetry = h.buttons[0].onClick, obsoleteReturn = h.buttons[1].onClick;
+        // A direct reentry also revokes the previous entry, even before leave.
+        const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+        await h.screen.onEnter(params(fresh, { victory: false, scripted: true }));
+        obsoleteNext();
+        obsoleteRetry();
+        obsoleteReturn();
+        expect(h.rootCalls).toHaveLength(0);
+        expect(h.mainMenuCalls).toHaveLength(0);
+        h.buttons[0].onClick();
+        expect(h.rootCalls).toHaveLength(1);
+        expect(h.rootCalls[0].params.campaignLaunch).toBe(fresh);
+        expect(h.rootCalls[0].params.gameOpts.difficulty).toBe("easy");
+        expect(h.rootCalls[0].params.saveMissionStart).toBeUndefined();
+    });
+
+    test("live Retry Return and Next each admit only a single transition", async () => {
+        const source = catalog(), current = launch(source);
+        for (const choice of ["Retry", "Return", "Next"] as const) {
+            const pending = deferredScore<void>();
+            const h = screenHarness(source, {
+                rootTransition: () => pending.promise,
+                menuTransition: () => pending.promise,
+            });
+            const victory = choice === "Next";
+            await h.screen.onEnter(params(current, { victory, scripted: true }));
+            const first = h.buttons[choice === "Return" ? 1 : 0];
+            first.onClick();
+            first.onClick();
+            if (!victory) h.buttons[choice === "Return" ? 0 : 1].onClick();
+            expect(h.rootCalls).toHaveLength(choice === "Return" ? 0 : 1);
+            expect(h.mainMenuCalls).toHaveLength(choice === "Return" ? 1 : 0);
+            pending.resolve(undefined);
+            await pending.promise;
+            first.onClick();
+            expect(h.rootCalls).toHaveLength(choice === "Return" ? 0 : 1);
+            expect(h.mainMenuCalls).toHaveLength(choice === "Return" ? 1 : 0);
+        }
+    });
+
+    test("failed live campaign navigation allows retry without duplicating fallback", async () => {
+        const source = catalog(), current = launch(source);
+        let transitions = 0;
+        const old = deferredScore<void>();
+        const h = screenHarness(source, { rootTransition: () => {
+            ++transitions;
+            if (transitions === 1) throw new Error("synchronous pre-leave failure");
+            if (transitions === 2) return old.promise;
+            return Promise.resolve();
+        } });
+        await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+        h.buttons[0].onClick();
+        expect(transitions).toBe(1);
+        h.buttons[0].onClick();
+        h.buttons[1].onClick();
+        expect(transitions).toBe(2);
+        expect(h.mainMenuCalls).toHaveLength(0);
+        old.reject(new Error("asynchronous pre-leave failure"));
+        await old.promise.catch(() => undefined);
+        h.buttons[0].onClick();
+        h.buttons[0].onClick();
+        expect(transitions).toBe(3);
+        expect(h.rootCalls).toHaveLength(3);
+        expect(h.rootCalls.every(call => call.params.campaignLaunch === current)).toBe(true);
+        expect(h.mainMenuCalls).toHaveLength(0);
+    });
+
+    test("automatic SkipScore failure restores manual Next only while its view remains live", async () => {
+        const source = catalog(), current = launch(source);
+        for (const abandoned of [false, true]) {
+            const pending = deferredScore<void>();
+            let transitions = 0;
+            const h = screenHarness(source, { rootTransition: () => ++transitions === 1 ? pending.promise : Promise.resolve() });
+            await h.screen.onEnter(params(current, { victory: true, scripted: true }, { skipScore: true }));
+            expect(transitions).toBe(1);
+            expect(h.buttons).toHaveLength(0);
+            if (abandoned) {
+                await h.screen.onLeave();
+                await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+            }
+            pending.reject(new Error("automatic transition unavailable"));
+            await pending.promise.catch(() => undefined);
+            if (abandoned) {
+                expect(h.buttons.map(button => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
+                expect(h.rendered).toHaveLength(1);
+                expect(transitions).toBe(1);
+                continue;
+            }
+            expect(h.buttons.map(button => button.label)).toEqual(["GUI:NextMission"]);
+            h.buttons[0].onClick();
+            h.buttons[0].onClick();
+            expect(transitions).toBe(2);
+            expect(h.rootCalls[1].params.campaignLaunch.mapFile).toBe("two.map");
+            expect(h.rootCalls[1].params.gameOpts.difficulty).toBe("hard");
+            expect(h.rootCalls[1].params.saveMissionStart).toBe(true);
+        }
     });
 });
