@@ -172,22 +172,29 @@ export class ModImporter {
             totalSize += sevenZipModule.FS.stat(filename).size;
         }
         if (this.storage?.estimate) {
+            let estimate: { quota?: number; usage?: number } | undefined;
             try {
-                const estimate = await this.storage.estimate();
-                const quota = estimate?.quota;
-                const usage = estimate?.usage;
-                if (typeof quota === "number" && Number.isFinite(quota) && quota >= 0 &&
-                    typeof usage === "number" && Number.isFinite(usage) && usage >= 0) {
-                    const available = quota - usage;
-                    if (available < totalSize + 1024 * 1024) {
-                        await this.messageBoxApi.alert(strings.get("GUI:InstallModStorageFull", available / 1024 / 1024, totalSize / 1024 / 1024), strings.get("GUI:OK"));
-                        cleanup();
-                        return undefined;
-                    }
-                }
+                estimate = await this.storage.estimate();
             }
             catch (error) {
                 console.warn("Couldn't get storage estimate", [error]);
+            }
+            const quota = estimate?.quota;
+            const usage = estimate?.usage;
+            if (typeof quota === "number" && Number.isFinite(quota) && quota >= 0 &&
+                typeof usage === "number" && Number.isFinite(usage) && usage >= 0) {
+                const available = quota - usage;
+                if (available < totalSize + 1024 * 1024) {
+                    // An alert failure is not a missing estimate and must
+                    // never turn this known refusal into an installation.
+                    try {
+                        await this.messageBoxApi.alert(strings.get("GUI:InstallModStorageFull", available / 1024 / 1024, totalSize / 1024 / 1024), strings.get("GUI:OK"));
+                    }
+                    finally {
+                        cleanup();
+                    }
+                    return undefined;
+                }
             }
         }
         try {
