@@ -44,6 +44,7 @@ ${indigo}
 ListIndex=200
 ${ochre}
 [Civilian]
+Multiplay=yes
 RandomSelectionWeight=999
 AIRandomSelectionWeight=2147483647
 [Countries]
