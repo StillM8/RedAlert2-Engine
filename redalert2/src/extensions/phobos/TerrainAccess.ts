@@ -9,7 +9,7 @@ export function isPhobosPassableTerrainMove(source: any, target: any): boolean {
         source?.owner?.isAi === false && !source.rules?.spawned &&
         (source.isInfantry?.() || source.isVehicle?.()) && source.zone === ZoneType.Ground &&
         !source.rules?.naval && !source.rules?.consideredAircraft &&
-        [SpeedType.Track, SpeedType.Foot].includes(source.rules?.speedType);
+        [SpeedType.Track, SpeedType.Foot, SpeedType.Wheel].includes(source.rules?.speedType);
 }
 
 /** Ordinary paid land structures only; deploy/initial spawns, wall/fence,

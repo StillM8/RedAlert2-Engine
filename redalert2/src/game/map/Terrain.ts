@@ -471,7 +471,7 @@ export class Terrain {
     }
     private isBlockerObject(obj: GameObject, tile: Tile, bridgeLevel: boolean, speedType: SpeedType, isInfantry: boolean): boolean {
         if (obj.isTerrain() && obj.rules.phobosIsPassable &&
-            [SpeedType.Track, SpeedType.Foot].includes(speedType)) return false;
+            [SpeedType.Track, SpeedType.Foot, SpeedType.Wheel].includes(speedType)) return false;
         if (obj.isTerrain() && isInfantry &&
             obj.rules.getOccupationBits(this.theaterType) !== OccupationBits.All) {
             return false;
@@ -538,7 +538,7 @@ export class Terrain {
             if (obj === unit)
                 continue;
             if (obj.isTerrain() && obj.rules.phobosIsPassable &&
-                [SpeedType.Track, SpeedType.Foot].includes(speedType)) continue;
+                [SpeedType.Track, SpeedType.Foot, SpeedType.Wheel].includes(speedType)) continue;
             if (obj.isBuilding() && obj.rules.gate &&
                 (unit.isVehicle() || unit.isInfantry()) && unit.zone === ZoneType.Ground &&
                 this.gateFriendshipCheck?.(obj, unit)) continue;
