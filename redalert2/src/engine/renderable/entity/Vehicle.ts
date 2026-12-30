@@ -29,7 +29,7 @@ import * as RotorHelper from "@/engine/renderable/entity/unit/RotorHelper";
 import * as ExtraLightHelper from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as GfxMathUtils from "@/engine/gfx/MathUtils";
-import { resolveNpatchWaterBodyArt, isNpatchOnWaterSurface } from "@/extensions/npatch/WaterArt";
+import { resolveVehicleWaterBodyArt, isVehicleWaterBodyVisible, type VehicleWaterArtFamily } from "@/extensions/ares/AresWaterImage";
 import { AlphaRenderable } from "@/engine/renderable/AlphaRenderable";
 import * as THREE from "three";
 const o = LiangBarsky;
@@ -218,6 +218,7 @@ export class Vehicle {
     mainVxl?: any;
     noSpawnAltVxl?: any;
     waterAltVxl?: any;
+    private waterAltFamily?: VehicleWaterArtFamily;
     harvesterAltVxl?: any;
     turret?: any;
     allTurrets?: any[];
@@ -868,17 +869,19 @@ export class Vehicle {
             else
                 console.warn(`VXL missing for vehicle ${this.objectRules.name}. Vxl file ${t} not found. `),
                     n.add(this.createPlaceholder());
-            // NPatch #169 F18: authored alternate VXL body. Missing or
-            // conflicting resources must leave the normal body selected.
-            const waterArt = this.mainVxl && resolveNpatchWaterBodyArt(this.rules, this.artCatalog, this.objectRules, this.objectArt);
-            if (waterArt) {
-                const name = waterArt.imageName.toLowerCase();
+            // Ares WaterImage / NPatch #169 F18: authored alternate VXL
+            // body. Resolve the identical registered art as the prewarmer;
+            // missing or conflicting resources leave the normal body intact.
+            const waterBody = this.mainVxl && resolveVehicleWaterBodyArt(this.rules, this.artCatalog, this.objectRules, this.objectArt);
+            if (waterBody) {
+                const name = waterBody.art.imageName.toLowerCase();
                 const data = this.voxels.get(name + ".vxl");
                 if (data) {
-                    const animation = waterArt.noHva ? undefined : this.voxelAnims.get(name + ".hva");
+                    const animation = waterBody.art.noHva ? undefined : this.voxelAnims.get(name + ".hva");
                     const builder = this.vxlBuilderFactory.create(data, animation, this.paletteRemaps, this.palette);
                     this.vxlBuilders.push(builder);
                     this.waterAltVxl = builder.build();
+                    this.waterAltFamily = waterBody.family;
                     n.add(this.waterAltVxl);
                     this.updateBodyVxl();
                 }
@@ -1021,7 +1024,7 @@ export class Vehicle {
                 r.HarvesterStatus.PreparingToUnload,
                 r.HarvesterStatus.Unloading,
             ].includes(this.gameObject.harvesterTrait.status);
-        const water = !!this.waterAltVxl && !e && !t && isNpatchOnWaterSurface(this.gameObject);
+        const water = !!this.waterAltVxl && !e && !t && isVehicleWaterBodyVisible(this.waterAltFamily,this.gameObject);
         if (this.waterAltVxl) this.waterAltVxl.visible = water;
         this.noSpawnAltVxl && (this.noSpawnAltVxl.visible = e),
             this.harvesterAltVxl && (this.harvesterAltVxl.visible = t),
