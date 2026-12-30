@@ -11,6 +11,7 @@ import { b89BulkIdentityCases } from "../helpers/B89BulkCompatibilityIdentity";
 import { b90BulkIdentityCases } from "../helpers/B90BulkCompatibilityIdentity";
 import { aresCrewLeaveRubbleIdentityCases } from "../helpers/AresCrewLeaveRubbleIdentity";
 import { b90MergedIdentityCases } from "../helpers/B90MergedCompatibilityIdentity";
+import { b91BulkIdentityCases } from "../helpers/B91BulkCompatibilityIdentity";
 
 function createMeshSession(initialRoom = true) {
     let inRoom = initialRoom;
@@ -352,6 +353,23 @@ test("otherwise matching local rooms missing B89 behavior revisions cannot launc
 
 test("otherwise matching local rooms missing B90 behavior revisions cannot launch",async()=>{
     for(const { current, incompatible } of b90BulkIdentityCases) for(const identity of [...incompatible,current]){
+        const matching=identity===current;
+        const f=createLanMapFixture([current,identity]);
+        try{
+            const file=authoredLanFile("prepared.map","same");
+            f.cache[1].set(file.filename,file);f.initial(file,true);f.connect();await f.flush();
+            const launches:any[]=[];f.host.onLaunch.subscribe(d=>launches.push(d));f.guest.onLaunch.subscribe(d=>launches.push(d));
+            expect(f.host.getSnapshot().canStart).toBe(matching);
+            expect(f.guest.getSnapshot().roomState?.contentIdentity).toBe(matching?current:undefined);
+            if(matching){f.host.startGame({screenType:0});await f.flush();expect(launches).toHaveLength(2);
+                expect(launches.every(d=>d.contentIdentity===current)).toBe(true);}
+            else expect(launches).toHaveLength(0);
+        }finally{f.dispose();}
+    }
+});
+
+test("otherwise matching local rooms missing B91 behavior revisions cannot launch",async()=>{
+    for(const { current, incompatible } of b91BulkIdentityCases) for(const identity of [...incompatible,current]){
         const matching=identity===current;
         const f=createLanMapFixture([current,identity]);
         try{
