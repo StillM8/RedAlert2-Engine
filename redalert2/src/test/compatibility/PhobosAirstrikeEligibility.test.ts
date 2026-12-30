@@ -90,7 +90,7 @@ Theater=SNOW
 0=Blue,DESIGNATOR,256,19,22,0,Guard,None,0,0,0,0,0,0
 `);
  const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,false,c.stock?"none":"0.4.0.2");
- const shooter=local.getOwnedObjects().find(o=>o.name==="DESIGNATOR")!;const target=game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!;
+ const shooter:any=local.getOwnedObjects().find(o=>o.name==="DESIGNATOR")!;const target:any=game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!;
  if(!shooter?.airstrikeTrait||!target)throw Error("missing actual designator/target");
  const shots:string[]=[];game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
  const tick=()=>{if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error("airstrike turn failed");};

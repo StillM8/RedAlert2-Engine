@@ -107,8 +107,8 @@ Theater=SNOW
 0=Amber,FOOT,256,21,23,1,Guard,0,None,0,0,0,0
 `);
  const {game,local,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,c.mixed?"extended-169":"none",graphics,true,c.stock?"none":"0.4.0.2");
- const shooter=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
- const target=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name===(c.target==="infantry"?"FOOT":"VICTIM"))!;
+ const shooter:any=local.getOwnedObjects().find(o=>o.name==="DRIVER")!;
+ const target:any=c.target==="building"?game.getPlayerByName("Amber").getOwnedObjects().find(o=>o.name==="DEPOT")!:game.world.getAllObjects().find(o=>o.name===(c.target==="infantry"?"FOOT":"VICTIM"))!;
  if(!shooter||!target)throw Error("missing real authored target filter objects");
  const shots:string[]=[];
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
