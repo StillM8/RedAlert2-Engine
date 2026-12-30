@@ -63,8 +63,15 @@ export class GameMenu {
         if (!this.controller || this.session) return;
         const session: MenuSession = {controller: this.controller, phase: 'opening'};
         this.session = session;
-        this._onOpen.dispatch(this);
-        return session;
+        try {
+            this._onOpen.dispatch(this);
+            return session;
+        }
+        catch (error) {
+            console.error('[GameMenu] Unable to pause for menu:', error);
+            if (this.owns(session)) this.dispatchClosedAction(session, 'cancel');
+            return undefined;
+        }
     }
     private async showSession(session: MenuSession, screenType: ScreenType, params: any): Promise<void> {
         if (!this.owns(session)) return;
