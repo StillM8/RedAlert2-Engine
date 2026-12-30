@@ -182,3 +182,56 @@ test("SDK profile declarations override filename-only detection without enabling
     }), dir, true, () => {})).rejects.toBeInstanceOf(PackageProfileError);
     expect(await (await (await dir.getDirectory("fixture-pack")).getRawFile("Other.ini")).text()).toBe("[Fixture]");
 });
+
+
+// The real archive importer must honor known low storage before it touches
+// an existing installation. A fresh browser profile legitimately reports 0.
+describe("Mods archive storage preflight", () => {
+    const fixture = { "modcd.ini": manifest, "rulesmd.ini": "[General]" };
+    const reserve = 1024 * 1024;
+    const extractedBytes = Object.values(fixture).reduce((sum, text) => sum + encode(text).byteLength, 0);
+    const required = extractedBytes + reserve;
+    const cases = [
+        { name: "zero usage, insufficient quota", estimate: { quota: required - 1, usage: 0 }, refused: true },
+        { name: "zero quota and zero usage", estimate: { quota: 0, usage: 0 }, refused: true },
+        { name: "positive usage, insufficient available space", estimate: { quota: required, usage: 1 }, refused: true },
+        { name: "exact reserve boundary", estimate: { quota: required, usage: 0 }, refused: false },
+        { name: "known sufficient available space", estimate: { quota: required + 2, usage: 1 }, refused: false },
+        { name: "unknown usage", estimate: { quota: 1 }, refused: false },
+        { name: "unknown quota", estimate: { usage: 1 }, refused: false },
+        { name: "invalid negative quota", estimate: { quota: -1, usage: 1 }, refused: false },
+        { name: "invalid nonfinite quota", estimate: { quota: -Infinity, usage: 1 }, refused: false },
+    ];
+    for (const { name, estimate, refused } of cases) {
+        test(name, async () => {
+            const dir = new Directory();
+            const old = await dir.getOrCreateDirectory("fixture-pack");
+            await old.writeFile(VirtualFile.fromBytes(encode("keep me"), "marker.txt"));
+            const alerts: Array<[string, string]> = [];
+            let estimates = 0;
+            const importer = new ModImporter(strings, {
+                alert: async (message, button) => { alerts.push([message, button]); },
+                confirm: async () => { throw new Error("SDK package must not need generic confirmation"); },
+            }, { estimate: async () => { estimates++; return estimate; } }, await binary);
+            const zip = archive(fixture);
+            const imported = await importer.import(zip, dir, true, () => {});
+            expect(estimates).toBe(1);
+            expect(zip.disposed).toBe(1);
+            expect(await dir.listEntries()).toEqual(["fixture-pack"]);
+            if (refused) {
+                expect(imported).toBeUndefined();
+                expect(alerts).toEqual([["GUI:InstallModStorageFull", "GUI:OK"]]);
+                expect(await dir.getDirectory("fixture-pack")).toBe(old);
+                expect([...old.files.keys()]).toEqual(["marker.txt"]);
+                expect(await (await old.getRawFile("marker.txt")).text()).toBe("keep me");
+            } else {
+                expect(imported?.id).toBe("fixture-pack");
+                expect(alerts).toEqual([]);
+                const installed = await dir.getDirectory("fixture-pack");
+                expect(installed).not.toBe(old);
+                expect(await installed.containsEntry("rulesmd.ini")).toBe(true);
+                expect(await installed.containsEntry("marker.txt")).toBe(false);
+            }
+        });
+    }
+});
