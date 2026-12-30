@@ -22,7 +22,7 @@ A mounted installation can contain a leftover native `spawn.ini` from another la
 | Lobby identity, IRC room / login, host, options, ready/start | Not implemented as an official-compatible lobby flow. The existing project-local transport is not the CnCNet lobby. |
 | XNA launch contract | Reads a bounded subset of launcher INI and compares two perspectives. Peer slot IDs come from the local and remote `Port` fields; they are not names, addresses or proof of authorization. |
 | Local game-facing bridge | For the modern YR spawner, implemented the envelope to/from the launcher's literal IPv4-loopback bridge: sender and receiver uint16 in network byte order, then 1–1024 bytes of **opaque game data**. Offline tests include a real round trip over local UDP. The application is not transmitting these packets to the official service. |
-| Transport outside that bridge | Explicit **static V3** local reference experiment now validates the host start roster and composes both wrappers over actual local WebSocket/UDP sockets against an authored fake launcher/game. Not connected to the application or CnCNet. Dynamic V3 negotiation, sequence handling and failover, legacy V2 and a native live game protocol are not qualified. `[Settings]Protocol` remains an in-game protocol choice, **not** the tunnel mode. |
+| Transport outside that bridge | Explicit **static V3** local reference experiment validates the host start roster and composes both wrappers over actual local WebSocket/UDP sockets against an authored fake launcher/game. A separate **Legacy V2** local reference handles the official YR package default's signed allocation and single datagram wrapper. Neither is connected to the application or CnCNet. Dynamic V3 negotiation, failover and an actual native live game protocol are not qualified. `[Settings]Protocol` remains an in-game protocol choice, **not** the tunnel mode. |
 | Retail simulation / mods | Original command/event byte streams, seed/RNG progression, timing, order of updates, and per-frame simulation agreement remain unproven. Matching launch files, map bytes or successful UDP echo do not prove this. Each targeted mod build needs its own gameplay replay evidence; no native extension is loaded and no existing integrity check is replaced. |
 
 ### Primary references
@@ -285,6 +285,108 @@ full Game FNV hash cannot stand in for native startup randomizer/state or
 frame CRC. The opaque transport tests prove none of these simulation
 requirements. The local native recording/observation and private
 mixed-client qualification steps below remain mandatory.
+
+## Legacy V2: separate local allocation and native datagram reference
+
+The generic XNA client supports dynamic/static V3 and legacy V2. The official
+YR package release [`yr-9.5.4`](https://github.com/CnCNet/cncnet-yr-client-package/tree/62c2efdb6e72e2c8932f6cb049094691bfeeea9c)
+instead sets [the default tunnel mode to 2](https://github.com/CnCNet/cncnet-yr-client-package/blob/62c2efdb6e72e2c8932f6cb049094691bfeeea9c/package/Resources/UserDefaults.ini#L4-L6)
+(Legacy V2; [upstream change](https://github.com/CnCNet/cncnet-yr-client-package/pull/979)).
+It is a default, not proof of every user's selected mode. The package's
+[client definitions](https://github.com/CnCNet/cncnet-yr-client-package/blob/62c2efdb6e72e2c8932f6cb049094691bfeeea9c/package/Resources/ClientDefinitions.ini#L7-L29)
+launch the YR game executable with its spawner, Ares and Phobos, and its
+[game options](https://github.com/CnCNet/cncnet-yr-client-package/blob/62c2efdb6e72e2c8932f6cb049094691bfeeea9c/ForcedOptions.md#L28-L31)
+offer RA2 mode. The latter is a compatibility mode of that YR installation,
+not a claim of equivalence to original RA2 1.006's separate executable,
+our original-stock RA2 profile, or any Mental Omega build.
+
+Pinned **public reference source** for this branch of the transport:
+[XNA `aaace622`](https://github.com/CnCNet/xna-cncnet-client/tree/aaace622f55b63e31ab41af42ff16a265d513d84),
+[YR spawner `d442aed`](https://github.com/CnCNet/yrpp-spawner/tree/d442aed24d688a38208b3ef3899c64cf0117f835)
+and [CnCNet server `3c2a5e2`](https://github.com/CnCNet/cncnet-server/tree/3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0).
+These are independently inspected source references, not assertions that
+the deployed server or any installed native package contains these exact
+binaries. The independently authored implementation uses protocol facts
+only; XNA and current server use GPLv3 and spawner GPLv3-or-later.
+No upstream implementation or game assets are incorporated.
+
+- The XNA host
+  [requests 2–8 player slots using HTTP](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/CnCNetTunnel.cs#L262-L290),
+  at the selected tunnel's actual TCP/UDP port. The pinned server
+  [allocates a bracketed list of signed short IDs](https://github.com/CnCNet/cncnet-server/blob/3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0/CnCNet/Net/Tunnel/TunnelV2.cs#L165-L218).
+  Its random allocation includes -32768 through 32766, with exclusive
+  upper bound 32767. Thus -1 and zero can be allocations, not V3's
+  reserved identities. One player's signed allocation is not their
+  physical socket or a cryptographic credential.
+- The host
+  [STARTV2 payload writer](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/DXGUI/Multiplayer/GameLobby/CnCNetGameLobby.cs#L1215-L1230)
+  preserves the allocation order and associates each player with
+  tunnel IP plus signed slot after the colon. That colon suffix is
+  **not** the server UDP port. The separate
+  [native launch writer](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/ClientCore/Launch/Spawner/SpawnIniWriter.cs#L238-L257)
+  records the actual tunnel endpoint and the local slot in distinct
+  fields, and each [OtherN slot](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/ClientCore/Launch/Spawner/SpawnIniWriter.cs#L352-L370)
+  is written as an integer. The spawner
+  [converts signed port/ID bits to unsigned and network byte order](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/Spawner.cpp#L378-L389).
+- The V2 datagram consists of the existing native game-facing four-byte
+  header, source/destination signed slot bits in big-endian order,
+  then the opaque body. It goes directly to the selected V2 tunnel,
+  with **no V3 outer header, V3 registration, V3 sequence trailer or
+  ID derivation**. The
+  [pinned server receive/forward path](https://github.com/CnCNet/cncnet-server/blob/3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0/CnCNet/Net/Tunnel/TunnelV2.cs#L226-L284)
+  binds the allocated source to the first sender endpoint, rejects a
+  changed endpoint, and can only forward to an already bound
+  recipient. No synthetic empty introduction or game-ready ACK.
+  Zero-to-zero 50-byte ping and its short reply are separate server
+  traffic, not a game registration. The pinned receive buffer is
+  1024 bytes total, though the spawner's inner-body limit is 1024
+  before the header. This narrow reference uses 5–1024 total bytes
+  (1–1020 body) and makes no claim that larger datagrams are reliably
+  supported by that V2 server.
+
+The optional `legacy-v2` launch interpretation is explicit; ordinary
+positive-port reading and static V3 admission keep their original
+semantics. Neither a signed number, Protocol, nor a loopback IP is itself
+evidence of a tunnel mode. The Legacy V2 reference validates the ordered
+allocated signed slots, actual host STARTV2 mapping and fixed local
+endpoint against every distinct launch view, one host, common version
+label/seed/options/roster and exact original/generated map bytes.
+Unrecognized or incomplete launch evidence is refused. The old V3
+local bridge builder does not admit an explicitly interpreted V2 launch.
+No ordinary game or replay starts from this lab admission.
+
+`CnCNetV2LegacyBridge` requests allocation only from a separately explicit
+literal loopback port (bounded HTTP GET, no redirects or arbitrary address),
+validates the signed response and single wrapper and preserves opaque data.
+`CnCNetV2LegacyTransport` and the programmatic
+`scripts/cncnet-legacy-v2-local-relay.ts` are a distinct one-use loopback
+WebSocket/UDP route: exact Origin, private random local capability path,
+fixed connected endpoint, bounds and source/recipient checks. Opening the
+socket writes no automatic packet; the first actual game data may bind the
+source at the tunnel. Local sent state is not remote readiness. No live
+CnCNet service, public endpoint, arbitrary destination query, UI or
+automatic package/start integration, and no modification of static V3.
+
+Developer-only authored qualification:
+
+```sh
+bun test src/test/network/CnCNetV2LegacyBridge.test.ts src/test/network/CnCNetV2LegacyLocalRelay.test.ts
+```
+
+The intended actual local gate uses an independently authored fake allocator
+and relay with HTTP and UDP on the same numeric loopback port, separate
+WebSocket/UDP and fake native UDP endpoints, literal signed-slot packets,
+first-data binding/drop-before-destination-binding, changed-source rejection,
+and bounded invalid/oversize/queue/close cases. The official published V2
+server rejects loopback UDP senders in its receive path; this is deliberately
+not that server binary, a public connection, a workaround to connect to an
+official service, a map/game archive import or a native match. The lab
+restricts the exact allocated group and does not imitate arbitrary global
+slot routing. Routing checks, actual local wire exchange and allocation
+schema are independent from determining the native game's opaque reliable
+commands, simulation phase/RNG/state and corresponding true frame sync.
+Neither this V2 default-target reference nor the static V3 lab establishes
+a native gameplay or public crossplay claim.
 
 ## Remaining evidence before claiming stock-client multiplayer
 
