@@ -22,6 +22,9 @@ export function readOrdinaryRearmDelay(value:unknown):OrdinaryRearmDelay{
  * cooldown, using the existing serialized scenario PRNG only for a true range. */
 export function ordinaryPhobosRearmDelay(source:any,target:any,weapon:any,engine:any,ownSlot:boolean,cooldown:number):number{
  const w=weapon?.rules,p=weapon?.projectileRules,h=weapon?.warhead?.rules,r=source?.rules;
+ const authored=w?.phobosOrdinaryRearmDelay;
+ const setting=authored===undefined?w?.combatDamage?.phobosOrdinaryRearmDelay:authored;
+ if(!setting)return 0;
  if(engine?.rules?.phobosEdition!=="0.4.0.2"||engine.rules.npatchEdition!=="none"||!ownSlot||
     !source?.isInfantry?.()||source.owner?.isAi!==false||!source.owner?.isCombatant?.()||
     source.isSpawned!==true||source.isDestroyed||source.isDisposed||source.limboData||
@@ -42,9 +45,6 @@ export function ordinaryPhobosRearmDelay(source:any,target:any,weapon:any,engine
     !h||h.cellSpread!==0||h.temporal||h.mindControl||h.ivanBomb||h.bombDisarm||h.airstrike||h.psychedelic||
     h.electricAssault||h.nukeMaker||h.parasite||h.isLocomotor||h.makesDisguise||h.aresAttachEffect||
     !Number.isSafeInteger(cooldown)||cooldown<=0)return 0;
- const authored=w.phobosOrdinaryRearmDelay;
- const setting=authored===undefined?w.combatDamage?.phobosOrdinaryRearmDelay:authored;
- if(!setting)return 0;
  const [a,b]=setting;
  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<0||Math.max(a,b)+cooldown>0x7fffffff)return 0;
  return a>=b?a:engine.generateRandomInt(a,b);

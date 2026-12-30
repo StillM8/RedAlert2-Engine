@@ -623,7 +623,7 @@ export class Weapon {
         }
         // Only a genuinely emitted ordinary final shot; cancellation and
         // resetBursts/resetCooldown callers do not consume a Phobos RNG draw.
-        if(this.burstsLeft===0) this.cooldownTicks+=ordinaryPhobosRearmDelay(gameObject,target.obj,this,engine,this.isOwnAuthoredOrdinarySlot(),this.cooldownTicks);
+        if(this.burstsLeft===0&&engine.rules?.phobosEdition==="0.4.0.2"&&engine.rules.npatchEdition==="none") this.cooldownTicks+=ordinaryPhobosRearmDelay(gameObject,target.obj,this,engine,this.isOwnAuthoredOrdinarySlot(),this.cooldownTicks);
         engine.events.dispatch(new WeaponFireEvent(this, gameObject));
         if (gameObject.isAircraft()) {
             (gameObject as any).transportTrait?.dropPassengersForWeaponFire?.(gameObject, engine);

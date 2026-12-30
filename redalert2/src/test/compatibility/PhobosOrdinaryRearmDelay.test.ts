@@ -21,7 +21,10 @@ for(const [name,c,delay] of cases)test("ordinary Phobos rearm: "+name,()=>{
  const g=ordinaryRearmWorld(c);try{
   g.shoot();g.waitShots(3);expect(g.shots.map(s=>s.weapon)).toEqual(["Beacon","Beacon","Beacon"]);
   expect(g.shots.map(s=>s.delay)).toEqual([delay,delay,delay]);
-  expect(g.shots.map(s=>s.burst)).toEqual([0,0,0]);expect(g.state().hp).toBe(967);
+  expect(g.shots.map(s=>s.burst)).toEqual([0,0,0]);
+  // A projected invisible impact may settle after the WeaponFire event.
+  for(let i=0;i<5&&g.state().hp!==967;i++)g.step();
+  expect(g.shots.length).toBe(3);expect(g.state().hp).toBe(967);
   expect(g.shots[1].tick-g.shots[0].tick).toBeGreaterThanOrEqual(delay-1);
  }finally{g.dispose();}
 },30000);
