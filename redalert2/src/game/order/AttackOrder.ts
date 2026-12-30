@@ -11,6 +11,8 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { MovementZone } from "@/game/type/MovementZone";
 import { LocomotorType } from "@/game/type/LocomotorType";
+import { SpeedType } from "@/game/type/SpeedType";
+import { StanceType } from "@/game/gameobject/infantry/StanceType";
 interface AttackOrderOptions {
     forceAttack?: boolean;
     noIvanBomb?: boolean;
@@ -85,8 +87,53 @@ export class AttackOrder extends Order {
         const weapon = this.selectWeaponForOrder(this.sourceObject);
         return this.isNpatchIronCurtainTarget(weapon);
     }
+    /** NPatch Extended #169 B92, restricted to ordinary new human
+     * direct attacks whose primary would otherwise legitimately target the
+     * hostile infantry. The existing radiation damage veto is unchanged;
+     * reject this admission before any alternate weapon or fallback order.
+     * No new ForceAttack, AI, passive or already-active task policy. */
+    rejectsNpatchRadiationImmunity(): boolean {
+        const source = this.sourceObject, target = this.target?.obj;
+        const a = source?.rules, b = target?.rules, primary = source?.primaryWeapon;
+        const w = primary?.rules, p = primary?.projectileRules, h = primary?.warhead?.rules;
+        return this.constructor === AttackOrder && this.orderType === OrderType.Attack &&
+            !this.forceAttack && !this.ivanBombAllowed &&
+            this.game.rules?.npatchEdition === "extended-169" && this.game.rules.phobosEdition === "none" &&
+            this.game.campaignMode === false &&
+            source?.isVehicle?.() === true && source.owner?.isAi === false && source.owner.isCombatant?.() === true &&
+            source.isSpawned === true && !source.isDestroyed && !source.isDisposed && !source.limboData &&
+            !source.warpedOutTrait?.isActive?.() && source.unitOrderTrait?.hasTasks?.() === false &&
+            source.zone === ZoneType.Ground && !source.onBridge &&
+            a.locomotor === LocomotorType.Vehicle && a.movementZone === MovementZone.Normal && a.speedType === SpeedType.Track &&
+            !a.naval && !a.organic && !a.consideredAircraft && !a.balloonHover && !a.teleporter && !a.spawned &&
+            !a.deployer && !a.deployFire && !a.isDesolator && !a.isGattling && !a.weaponCount &&
+            !a.gunner && !a.openTopped && !source.transportTrait && !source.gunnerTrait &&
+            !source.ammoTrait && !a.cloakable && !source.cloakableTrait && !source.c4 &&
+            !source.attackTrait?.isDisabled?.() && !(a.aresUnit?.reload?.noAmmoWeapon >= 0) &&
+            target?.isInfantry?.() === true && target.owner?.isCombatant?.() === true &&
+            !this.game.areFriendly(source,target) && target.isSpawned === true && !target.isDestroyed &&
+            !target.isDisposed && !target.limboData && !target.onBridge && target.zone === ZoneType.Ground &&
+            b.locomotor === LocomotorType.Infantry && b.movementZone === MovementZone.Infantry && b.speedType === SpeedType.Foot &&
+            target.stance !== StanceType.Paradrop && target.stance !== StanceType.Deployed && target.stance !== StanceType.Cheer &&
+            !b.naval && !b.consideredAircraft && !b.balloonHover && !b.teleporter && !b.deployer &&
+            !b.engineer && !b.agent && !b.infiltrate && !b.occupier && !b.c4 && !b.harvester &&
+            b.immuneToRadiation === true && !target.disguiseTrait && this.game.isValidTarget(target) &&
+            Number.isFinite(w?.damage) && w.damage > 0 && w.burst === 1 && !w.neverUse &&
+            !w.areaFire && !w.limboLaunch && !w.spawner && !w.suicide && !w.isSonic && !w.isLaser &&
+            !w.isMagBeam && !w.isRadBeam && !w.isElectricBolt && !w.ambientDamage && !w.radLevel &&
+            !w.aresChronoPrison && w.aresApplyDamage !== false && !w.useFireParticles && !w.useSparkParticles &&
+            p?.inviso === true && p.isAntiGround === true && !p.isAntiAir && !p.arcing &&
+            !p.airburst && !p.splits && !p.shrapnelCount &&
+            h?.radiation === true && h.cellSpread === 0 && !h.temporal && !h.mindControl && !h.ivanBomb &&
+            !h.bombDisarm && !h.airstrike && !h.psychedelic && !h.electricAssault && !h.nukeMaker &&
+            !h.parasite && !h.isLocomotor && !h.makesDisguise && !h.aresAttachEffect && !h.emEffect &&
+            !h.empDuration && !h.ironCurtainDuration && !h.paralyzes && !h.causesDelayKill &&
+            !h.relativeDamage && !h.relativeDamageInfantry && !h.preImpactAnim &&
+            primary.targeting.canTarget(target,this.target.tile,this.game,false,false) === true &&
+            source.attackTrait?.canTargetArmor(h,target,{forceFire:false,passiveAcquire:false,retaliate:false}) === true;
+    }
     getPointerType(isMini: boolean, units: any[]): PointerType {
-        if (!this.isAllowed()) {
+        if (!this.isAllowed() || this.rejectsNpatchRadiationImmunity()) {
             return isMini ? PointerType.NoActionMini : PointerType.NoAction;
         }
         if (this.isC4) {
@@ -125,7 +172,7 @@ export class AttackOrder extends Order {
         return allUnitsInRange ? PointerType.AttackRange : PointerType.AttackNoRange;
     }
     isValid(onPhobosOrdinaryFallbackHeld?: () => void): boolean {
-        if (!this.sourceObject.attackTrait)
+        if (!this.sourceObject.attackTrait || this.rejectsNpatchRadiationImmunity())
             return false;
         if (this.forceAttack &&
             this.game.mapShroudTrait

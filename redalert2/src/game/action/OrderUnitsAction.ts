@@ -293,6 +293,10 @@ export class OrderUnitsAction extends Action {
             if (baseOrder instanceof AttackOrder &&
                 (this.orderType === OrderType.Attack || this.orderType === OrderType.ForceAttack) &&
                 baseOrder.rejectsNpatchIronCurtain()) continue;
+            // A recognized #169 B92 direct radiation-immunity refusal must
+            // not fall through to another priority order or approach move.
+            if (baseOrder instanceof AttackOrder && this.orderType === OrderType.Attack &&
+                baseOrder.rejectsNpatchRadiationImmunity()) continue;
             if (baseOrder instanceof DeployOrder && baseOrder.isValid()) {
                 const target = baseOrder.unresolvedMorphTarget();
                 if (target !== undefined) {
