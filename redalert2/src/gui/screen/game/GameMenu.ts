@@ -6,6 +6,12 @@ import { Engine } from '@/engine/Engine';
 import { CampaignCatalogService } from '@/campaign/CampaignService';
 import { resolveCampaignGeneralBriefing } from '@/campaign/CampaignLoadingBriefing';
 import type { CampaignMissionDefinition } from '@/campaign/CampaignTypes';
+
+type MenuAction = 'cancel' | 'save' | 'observe' | 'quit';
+interface MenuSession {
+    controller: GameMenuController;
+    phase: 'opening' | 'active' | 'closing' | 'quitting';
+}
 export class GameMenu {
     private _onOpen = new EventDispatcher<GameMenu, void>();
     private _onQuit = new EventDispatcher<GameMenu, void>();
@@ -15,7 +21,9 @@ export class GameMenu {
     private _onToggleAlliance = new EventDispatcher<GameMenu, any>();
     private _onSendMessage = new EventDispatcher<GameMenu, any>();
     private disposables = new CompositeDisposable();
+    private hudDisposables = new CompositeDisposable();
     private controller?: GameMenuController;
+    private session?: MenuSession;
     private briefingMissionCache?: {scenario: string; mission?: CampaignMissionDefinition};
     get onOpen() {
         return this._onOpen.asEvent();
@@ -48,15 +56,92 @@ export class GameMenu {
         this.disposables.add(controller, () => (this.controller = undefined));
         this.bindHudEvents(hud);
     }
-    open(): void {
-        if (!this.controller)
-            return;
+    private owns(session: MenuSession): boolean {
+        return this.session === session && this.controller === session.controller;
+    }
+    private beginSession(): MenuSession | undefined {
+        if (!this.controller || this.session) return;
+        const session: MenuSession = {controller: this.controller, phase: 'opening'};
+        this.session = session;
         this._onOpen.dispatch(this);
+        return session;
+    }
+    private async showSession(session: MenuSession, screenType: ScreenType, params: any): Promise<void> {
+        if (!this.owns(session)) return;
+        try {
+            await session.controller.goToScreenBlocking(screenType, params);
+            if (this.owns(session)) session.phase = 'active';
+        }
+        catch (error) {
+            console.error('[GameMenu] Unable to open menu:', error);
+            if (!this.owns(session)) return;
+            // onOpen has already paused input. If a partly opened screen
+            // exists, unwind it before releasing the pause.
+            session.phase = 'active';
+            if (session.controller.getCurrentScreen()) this.requestAction(session, 'cancel');
+            else this.dispatchClosedAction(session, 'cancel');
+        }
+    }
+    private requestAction(session: MenuSession, action: MenuAction, screens?: ScreenType[]): void {
+        if (!this.owns(session) || session.phase !== 'active') return;
+        if (screens && !screens.includes(session.controller.getCurrentScreenType() as ScreenType)) return;
+        // Claim before the async close starts. Every callback from the same
+        // menu (including a retained rendered button) now sees it closing.
+        session.phase = 'closing';
+        void this.closeSession(session, action);
+    }
+    private async closeSession(session: MenuSession, action: MenuAction): Promise<void> {
+        try {
+            await session.controller.close();
+        }
+        catch (error) {
+            console.error('[GameMenu] Unable to close menu:', error);
+            if (!this.owns(session)) return;
+            if (session.controller.getCurrentScreen()) {
+                // The live menu is still there. A new choice can retry
+                // safely, without having admitted any gameplay action.
+                session.phase = 'active';
+            }
+            else {
+                // The menu is gone despite the rejection. Release the pause,
+                // but do not claim that Save, Observe or Quit was admitted.
+                this.dispatchClosedAction(session, 'cancel');
+            }
+            return;
+        }
+        if (this.owns(session)) this.dispatchClosedAction(session, action);
+    }
+    private dispatchClosedAction(session: MenuSession, action: MenuAction): void {
+        if (!this.owns(session)) return;
+        // Quit listeners may take time (e.g. the Score transition). Prevent a
+        // new pause/open or another Quit during that terminal interval.
+        session.phase = action === 'quit' ? 'quitting' : 'closing';
+        try {
+            if (action === 'quit') this._onQuit.dispatch(this);
+            else if (action === 'observe') this._onObserve.dispatch(this);
+            else {
+                // Existing GameScreen Save contract: release the pause first,
+                // then construct the checkpoint, once, in this same session.
+                this._onCancel.dispatch(this);
+                if (action === 'save' && this.owns(session)) this._onSave.dispatch(this);
+            }
+        }
+        catch (error) {
+            console.error('[GameMenu] Menu action failed:', error);
+        }
+        finally {
+            if (action !== 'quit' && this.owns(session)) this.session = undefined;
+        }
+    }
+    open(): void {
+        if (!this.controller || this.session) return;
         const missionBriefing = this.screens.has(ScreenType.MissionBriefing)
             ? resolveCampaignGeneralBriefing(this.game, this.localPlayer, this.isSinglePlayer,
                 scenario => this.getBriefingMission(scenario))
             : undefined;
-        this.controller.goToScreen(ScreenType.Home, {
+        const session = this.beginSession();
+        if (!session) return;
+        void this.showSession(session, ScreenType.Home, {
             missionBriefing: missionBriefing === undefined ? undefined : {
                 mapTitle: this.game.gameOpts.mapTitle || this.game.gameOpts.mapName,
                 mapName: this.game.gameOpts.mapName,
@@ -67,24 +152,11 @@ export class GameMenu {
                 this.localPlayer === undefined ||
                 this.localPlayer.isObserver ||
                 this.localPlayer.defeated),
-            onQuit: async () => {
-                this.controller!.close();
-                this._onQuit.dispatch(this);
-            },
-            onObserve: () => {
-                this.controller!.close();
-                this._onObserve.dispatch(this);
-            },
-            onCancel: () => {
-                this.controller!.close();
-                this._onCancel.dispatch(this);
-            },
+            onQuit: () => this.requestAction(session, 'quit', [ScreenType.QuitConfirm]),
+            onObserve: () => this.requestAction(session, 'observe', [ScreenType.QuitConfirm]),
+            onCancel: () => this.requestAction(session, 'cancel', [ScreenType.Home, ScreenType.QuitConfirm]),
             onSave: this.isSinglePlayer
-                ? () => {
-                    this.controller!.close();
-                    this._onCancel.dispatch(this);
-                    this._onSave.dispatch(this);
-                }
+                ? () => this.requestAction(session, 'save', [ScreenType.Home])
                 : undefined
         });
     }
@@ -96,47 +168,37 @@ export class GameMenu {
         return this.briefingMissionCache.mission;
     }
     close(): void {
-        if (!this.controller)
-            return;
-        if (this.controller.getCurrentScreen()) {
-            this.controller.close();
-            this._onCancel.dispatch(this);
-        }
+        const session = this.session;
+        if (session?.controller.getCurrentScreen()) this.requestAction(session, 'cancel');
     }
     openDiplo(): void {
-        if (!this.controller)
-            return;
-        this._onOpen.dispatch(this);
-        this.controller.goToScreen(ScreenType.Diplo, {
+        const session = this.beginSession();
+        if (!session) return;
+        void this.showSession(session, ScreenType.Diplo, {
             game: this.game,
             localPlayer: this.localPlayer,
             isSinglePlayer: this.isSinglePlayer,
             chatHistory: this.chatHistory,
             gservCon: this.gservCon,
             onToggleAlliance: (player: any, enabled: boolean) => {
-                this._onToggleAlliance.dispatch(player, enabled);
+                if (this.owns(session) && session.phase === 'active') this._onToggleAlliance.dispatch(player, enabled);
             },
-            onSendMessage: (message: any) => this._onSendMessage.dispatch(this, message),
-            onCancel: () => {
-                this.controller!.close();
-                this._onCancel.dispatch(this);
-            }
+            onSendMessage: (message: any) => {
+                if (this.owns(session) && session.phase === 'active') this._onSendMessage.dispatch(this, message);
+            },
+            onCancel: () => this.requestAction(session, 'cancel', [ScreenType.Diplo])
         });
     }
     openConnectionInfo(combatants: any, gservCon: any, chatNetHandler: any): void {
-        if (!this.controller)
-            return;
-        this._onOpen.dispatch(this);
-        this.controller.goToScreen(ScreenType.ConnectionInfo, {
+        const session = this.beginSession();
+        if (!session) return;
+        void this.showSession(session, ScreenType.ConnectionInfo, {
             players: combatants,
             localPlayer: this.localPlayer,
             chatHistory: this.chatHistory,
-            chatNetHandler: chatNetHandler,
             gservCon: gservCon,
-            onQuit: async () => {
-                this.controller!.close();
-                this._onQuit.dispatch(this);
-            }
+            chatNetHandler: chatNetHandler,
+            onQuit: () => this.requestAction(session, 'quit', [ScreenType.QuitConfirm])
         });
     }
     handleHudChange(hud: any): void {
@@ -150,10 +212,19 @@ export class GameMenu {
         return this.controller?.getCurrentScreen();
     }
     dispose(): void {
+        this.session = undefined;
+        this.hudDisposables.dispose();
         this.disposables.dispose();
     }
     private bindHudEvents(hud: any): void {
-        hud.onOptButtonClick.subscribe(() => this.open());
-        hud.onDiploButtonClick.subscribe(() => this.openDiplo());
+        this.hudDisposables.dispose();
+        const onOptions = () => this.open();
+        const onDiplo = () => this.openDiplo();
+        hud.onOptButtonClick.subscribe(onOptions);
+        hud.onDiploButtonClick.subscribe(onDiplo);
+        this.hudDisposables.add(
+            () => hud.onOptButtonClick.unsubscribe(onOptions),
+            () => hud.onDiploButtonClick.unsubscribe(onDiplo),
+        );
     }
 }

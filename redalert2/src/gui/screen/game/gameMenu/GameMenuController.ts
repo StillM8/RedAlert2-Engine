@@ -36,7 +36,21 @@ export class GameMenuController extends Controller {
     }
     async close(): Promise<void> {
         while (this.getCurrentScreen() || this.screenStack.length) {
-            await this.popScreen();
+            const screen = this.getCurrentScreen();
+            const buttons = this.sidebarButtons;
+            try {
+                await this.popScreen();
+            }
+            catch (error) {
+                // An onLeave failure can hide the live screen's buttons
+                // before rejecting. Restore only its own retry controls;
+                // never restore a departed screen or destroyed controller.
+                if (screen && this.getCurrentScreen() === screen && buttons && this.sidebarButtons !== buttons) {
+                    this.setSidebarButtons(buttons);
+                    this.showSidebarButtons();
+                }
+                throw error;
+            }
         }
     }
     setHud(hud: Hud): void {
