@@ -179,6 +179,7 @@ Theater=SNOW
         read,
         selectAndGroup:()=>{handler.selectSingleUnit(current);handler.createGroup(3);},
         deploy:()=>actions.orderUnits([current.id],OrderType.DeploySelected),
+        stop:()=>actions.orderUnits([current.id],OrderType.Stop),
         attack:()=>actions.orderUnits([current.id],OrderType.Attack,target.id),
         step:()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis()),
         dispose(){turns.dispose();game.dispose();}
