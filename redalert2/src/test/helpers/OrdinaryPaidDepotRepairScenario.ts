@@ -21,12 +21,12 @@ import {captureExtensionState,restoreExtensionState} from "@/game/state/Extensio
 import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 
-export function ordinaryPaidDepotRepairScenario(resume?:Replay,mode:"ordinary"|"free"|"multidock"|"insufficient"|"custom-rally"|"preplaced"="ordinary",limit?:number){
+export function ordinaryPaidDepotRepairScenario(resume?:Replay,mode:"ordinary"|"free"|"multidock"|"insufficient"|"custom-rally"|"preplaced"|"unaffordable-whole-hp"|"affordable-whole-hp"="ordinary",limit?:number){
     const cfg=rules.clone(),ar=art.clone();
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.01
 MaximumQueuedObjects=5
-RepairPercent=${mode==="free"?"0%":"25%"}
+RepairPercent=${mode==="free"?"0%":mode==="unaffordable-whole-hp"||mode==="affordable-whole-hp"?"250%":"25%"}
 RepairRate=1
 RepairStep=10
 URepairRate=0.01
@@ -129,7 +129,7 @@ ${mode==="preplaced"?"1=Blue,MAINTVAN,128,31,23,0,Guard,None,0,0,0,0,0,0":""}`);
     const terrain={getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const modes=new GameModes(new IniFile("[Battle]\n0=Battle,Repair,fixture.ini,standard,yes"),()=>cfg);
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
-    const opts={gameSpeed:5,gameMode:0,credits:mode==="insufficient"?241:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]};
+    const opts={gameSpeed:5,gameMode:0,credits:mode==="insufficient"||mode==="unaffordable-whole-hp"?241:mode==="affordable-whole-hp"?242:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]};
     const game=GameFactory.create(map as any,terrain,cfg,ar,new IniFile(),new IniFile(),[],71,1,opts as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
     const local=game.getPlayerByName("Blue");game.init(local);game.start();
     const replay=new Replay();replay.gameOpts=opts;replay.name="Ordinary paid depot repair";
