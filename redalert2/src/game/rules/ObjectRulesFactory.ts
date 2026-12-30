@@ -10,7 +10,7 @@ import type { AresSideRegistry } from '@/extensions/ares/AresSides';
 import type { AresParticleSystemRules, AresParticleTypeRules } from '@/extensions/ares/AresParticleSystems';
 import { registerAresPassengerRules } from '@/extensions/ares/AresPassengers';
 export class ObjectRulesFactory {
-    create(type: ObjectType, ini: any, generalRules: any, index: number = -1, armorRegistry?: ArmorRegistry, sideRegistry?: AresSideRegistry, particleSystemRules?: ReadonlyMap<string, AresParticleSystemRules>, particleTypeRules?: ReadonlyMap<string, AresParticleTypeRules>, phobosEdition: string = "none") {
+    create(type: ObjectType, ini: any, generalRules: any, index: number = -1, armorRegistry?: ArmorRegistry, sideRegistry?: AresSideRegistry, particleSystemRules?: ReadonlyMap<string, AresParticleSystemRules>, particleTypeRules?: ReadonlyMap<string, AresParticleTypeRules>, phobosEdition: string = "none", ordinaryAresPrerequisiteListCount = false) {
         switch (type) {
             case ObjectType.Aircraft:
             case ObjectType.Building:
@@ -20,6 +20,7 @@ export class ObjectRulesFactory {
                     ...generalRules,
                     aresParticleSystemRules: particleSystemRules,
                     aresParticleTypeRules: particleTypeRules,
+                    ordinaryAresPrerequisiteListCount,
                 }, armorRegistry, sideRegistry);
                 // Passenger extensions are normalized once at rule creation.
                 // Transport/order runtime code never has to re-read raw INI.

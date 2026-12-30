@@ -69,8 +69,17 @@ export class MapScrollHandler {
             this.worldScene.onBeforeCameraUpdate.subscribe(this.onFrame);
         }
     }
-    cancelForceScroll(): void {
-        this.forceScrollCancelRequested = true;
+    cancelForceScroll(immediate = false): void {
+        // Preserve a short key tap's deferred one-frame motion only while
+        // there is an active frame listener. At a blocked edge it has
+        // already stopped; retaining the direction would resurrect it later.
+        if (immediate || !this.isActive) {
+            this.forceScrollDirection = undefined;
+            this.forceScrollCancelRequested = false;
+        }
+        else {
+            this.forceScrollCancelRequested = true;
+        }
     }
     update(pointer: {
         x: number;
@@ -106,7 +115,8 @@ export class MapScrollHandler {
         }
     }
     cancel(): void {
-        this.cancelForceScroll();
+        this.cancelForceScroll(true);
+        this.panDirection = undefined;
         if (this.isActive) {
             this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
             this.isActive = false;
