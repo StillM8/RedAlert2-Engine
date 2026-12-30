@@ -14,7 +14,8 @@ import type {
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { jsx } from "@/gui/jsx/jsx";
 import { MainMenuScreen } from "@/gui/screen/mainMenu/MainMenuScreen";
-import { ScreenType } from "@/gui/screen/ScreenType";
+import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import type { ErrorHandler } from "@/ErrorHandler";
 import { CampaignSelection } from "./CampaignSelection";
 import type { CampaignSelectionRouteParams } from "./CampaignRoute";
 
@@ -33,6 +34,7 @@ interface CampaignSelectionSound {
 export interface CampaignSelectionScreenOptions {
     catalog?: CampaignCatalog;
     service?: CampaignCatalogService;
+    errorHandler?: Pick<ErrorHandler, "handle">;
 }
 
 export class CampaignSelectionScreen extends MainMenuScreen {
@@ -42,6 +44,7 @@ export class CampaignSelectionScreen extends MainMenuScreen {
     private component?: { applyOptions?: (callback: (options: any) => void) => void };
     private returnTo?: unknown;
     private lastLaunch?: CampaignLaunch;
+    private startupId = 0;
 
     constructor(
         private readonly strings: CampaignStringResolver,
@@ -55,9 +58,53 @@ export class CampaignSelectionScreen extends MainMenuScreen {
     }
 
     async onEnter(params: CampaignSelectionRouteParams = {}): Promise<void> {
+        const startupId = ++this.startupId;
+        this.catalog = undefined;
+        this.session = undefined;
+        this.component = undefined;
+        this.lastLaunch = undefined;
         this.returnTo = params.returnTo;
-        this.catalog = await this.resolveCatalog(params.catalog);
-        this.session = createCampaignSession(this.catalog);
+        // MainMenuController clears the content pane before entering; clear
+        // only stale sidebar actions here (also when retrying in-place).
+        this.controller?.setSidebarButtons([]);
+        let catalog: CampaignCatalog;
+        try {
+            catalog = await this.resolveCatalog(params.catalog);
+        }
+        catch (error) {
+            // A catalog failure is not an empty catalog. Keep the native
+            // menu usable, but never launch an incomplete or previous catalog.
+            if (this.startupId !== startupId) return;
+            this.controller?.toggleMainVideo(false);
+            this.controller?.setSidebarButtons([
+                {
+                    label: this.strings.get("GUI:Retry") || "Retry",
+                    onClick: () => {
+                        if (this.startupId === startupId) return this.onEnter(params);
+                    },
+                },
+                {
+                    label: this.strings.get("GUI:Back") || "Back",
+                    isBottom: true,
+                    onClick: () => {
+                        if (this.startupId === startupId) this.controller?.goToScreen(MainMenuScreenType.Home);
+                    },
+                },
+            ]);
+            this.controller?.showSidebarButtons();
+            // Acknowledgment only dismisses the existing menu dialog. Retry
+            // and Back own navigation, so an old OK cannot leave a new route.
+            if (this.options.errorHandler) {
+                this.options.errorHandler.handle(error, this.strings.get("GUI:CampaignLoadError"));
+            }
+            else {
+                console.error("[CampaignSelectionScreen] Could not load campaigns:", error);
+            }
+            return;
+        }
+        if (this.startupId !== startupId) return;
+        this.catalog = catalog;
+        this.session = createCampaignSession(catalog);
         this.controller?.toggleMainVideo(false);
         this.renderView();
         this.refreshSidebarButtons();
@@ -85,20 +132,21 @@ export class CampaignSelectionScreen extends MainMenuScreen {
         if (!this.catalog || !this.session || !this.jsxRenderer) {
             return;
         }
+        const startupId = this.startupId;
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
             component: CampaignSelection,
-            innerRef: (ref: any) => (this.component = ref),
+            innerRef: (ref: any) => { if (this.startupId === startupId) this.component = ref; },
             props: {
                 campaigns: this.catalog.campaigns,
                 selected: this.session.selected,
                 difficulty: this.session.difficulty,
                 buildOffAlly: this.session.buildOffAlly,
                 strings: this.strings,
-                onSelect: (campaign: CampaignDefinition) => this.selectCampaign(campaign),
-                onHover: (campaign: CampaignDefinition) => this.playHoverSound(campaign),
-                onDifficultyChange: (difficulty: CampaignDifficultyValue) => this.setDifficulty(difficulty),
-                onBuildOffAllyChange: (value: boolean) => this.setBuildOffAlly(value),
-                onLaunch: () => this.launchSelected(),
+                onSelect: (campaign: CampaignDefinition) => { if (this.startupId === startupId) this.selectCampaign(campaign); },
+                onHover: (campaign: CampaignDefinition) => { if (this.startupId === startupId) this.playHoverSound(campaign); },
+                onDifficultyChange: (difficulty: CampaignDifficultyValue) => { if (this.startupId === startupId) this.setDifficulty(difficulty); },
+                onBuildOffAllyChange: (value: boolean) => { if (this.startupId === startupId) this.setBuildOffAlly(value); },
+                onLaunch: () => { if (this.startupId === startupId) this.launchSelected(); },
             },
         }));
         this.component = component;
@@ -106,17 +154,18 @@ export class CampaignSelectionScreen extends MainMenuScreen {
     }
 
     private refreshSidebarButtons(): void {
+        const startupId = this.startupId;
         this.controller?.setSidebarButtons([
             {
                 label: this.strings.get("GUI:StartGame") || "Start",
                 tooltip: this.strings.get("STT:CampaignLaunch") || "Launch campaign",
                 disabled: !this.session?.selected,
-                onClick: () => this.launchSelected(),
+                onClick: () => { if (this.startupId === startupId) this.launchSelected(); },
             },
             {
                 label: this.strings.get("GUI:Back") || "Back",
                 isBottom: true,
-                onClick: () => this.controller?.popScreen(),
+                onClick: () => { if (this.startupId === startupId) this.controller?.popScreen(); },
             },
         ]);
     }
@@ -172,16 +221,27 @@ export class CampaignSelectionScreen extends MainMenuScreen {
         return this.catalog;
     }
 
-    async onLeave(): Promise<void> {
-        await this.controller?.hideSidebarButtons();
+    private invalidateStartup(): void {
+        ++this.startupId;
+        this.catalog = undefined;
+        this.session = undefined;
         this.component = undefined;
+    }
+
+    async onLeave(): Promise<void> {
+        this.invalidateStartup();
+        await this.controller?.hideSidebarButtons();
     }
 
     async onStack(): Promise<void> {
         await this.onLeave();
     }
 
-    onUnstack(params?: CampaignSelectionRouteParams): void {
-        void this.onEnter(params);
+    onUnstack(params?: CampaignSelectionRouteParams): Promise<void> {
+        return this.onEnter(params);
+    }
+
+    destroy(): void {
+        this.invalidateStartup();
     }
 }

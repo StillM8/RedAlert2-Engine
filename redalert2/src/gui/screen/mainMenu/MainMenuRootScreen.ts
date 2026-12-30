@@ -282,7 +282,9 @@ export class MainMenuRootScreen extends RootScreen {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, true, false, this.fullScreen);
         }
         else if (screenType === MainMenuScreenType.CampaignSelection) {
-            screen = new screenClass(this.strings, this.jsxRenderer, this.rootController, this.sound);
+            const { ErrorHandler } = await import('../../../ErrorHandler.js');
+            const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
+            screen = new screenClass(this.strings, this.jsxRenderer, this.rootController, this.sound, { errorHandler });
         }
         else {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false);

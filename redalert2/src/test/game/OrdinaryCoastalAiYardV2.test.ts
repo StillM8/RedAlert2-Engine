@@ -1,5 +1,6 @@
 import {expect,test} from "bun:test";
 import {QueueType} from "@/game/player/production/ProductionQueue";
+import {LocomotorType} from "@/game/type/LocomotorType";
 import {ORDINARY_COASTAL_YARD_AI_POLICY as policy,ORDINARY_NAVAL_AI_POLICY as prior} from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import {observeAiNavalBaseline} from "@/test/helpers/OrdinaryStockAiNavalBaseline";
 for(const side of ["allied","soviet"] as const){
@@ -65,6 +66,7 @@ for(const [name,extra] of Object.entries({
     "surface spawner is not a viable ordinary hull":{mode:"no-yard",hullVariant:"spawner"},
     "underwater candidate excluded":{mode:"no-yard",hullVariant:"underwater"},
     "passenger candidate excluded":{mode:"no-yard",hullVariant:"passenger"},
+    "Ship-locomotor surface candidate remains excluded":{mode:"no-yard",hullVariant:"ship"},
     "no ready refinery core":{mode:"no-yard",omitRefinery:true},
 })){
     test("V2 declines without disturbing existing AI history: "+name,()=>{
@@ -75,6 +77,7 @@ for(const [name,extra] of Object.entries({
         if(s.mode==="no-yard-no-berth"){expect(r.initial.canPlace).toBe(true);expect(r.initial.freeFloatBerths).toHaveLength(0);}
         if(s.yardAdjacent===0||s.coreSight===1){expect(r.initial.canPlace).toBe(false);expect(r.initial.structures).toContain(r.yard);}
         if(s.yardForbidden)expect(r.initial.structures).not.toContain(r.yard);
+        if(s.hullVariant==="ship")expect(r.initial.hull.locomotor).toBe(LocomotorType.Ship);
         unchanged(r,old);
     },60000);
 }

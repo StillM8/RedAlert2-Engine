@@ -29,7 +29,7 @@ import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
 import { inGameViewportActive } from './gui/inGameViewport';
 import { getGameProfile } from './engine/GameProfile';
-import { ContentRegistry, type ContentSelection } from './content/ContentRegistry';
+import { ContentRegistry, hasExplicitContentPreference, type ContentSelection } from './content/ContentRegistry';
 import { rejectedPackageText } from './gui/screen/mainMenu/modSel/ModProfileDiagnostics';
 import { isNativeShell, isTauriDesktopShell } from './shell/nativeShell';
 import { syncAndroidLauncherIcon } from './shell/androidLauncherIcon';
@@ -605,10 +605,12 @@ export class Application {
             .catch(e => this.sentry?.captureException(e));
         this.fsAccessLib = browserFileSystemAccess;
         const contentRegistry = new ContentRegistry();
-        const contentSelection = await contentRegistry.resolveSelection({
+        // Capture preferences before resolveSelection can clear a rejected route.
+        const allowImportedProfileRefresh = !hasExplicitContentPreference(window.location);
+        let contentSelection = await contentRegistry.resolveSelection({
             location: window.location,
         });
-        const profile = contentSelection.profileId;
+        let profile = contentSelection.profileId;
         syncAndroidLauncherIcon(contentSelection.profileId);
         const modName = contentSelection.kind === 'mod' ? contentSelection.modId : undefined;
         Engine.setActiveEngine(profile === "ra2" ? EngineType.RedAlert2 : EngineType.YurisRevenge);
@@ -617,8 +619,15 @@ export class Application {
             // Tauri serves the frontend from a custom WebView origin. Keep
             // bundled application resources root-relative so they cannot be
             // resolved below a route or the shell's current document path.
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile, contentSelection.packageProfile?.extensions);
-            const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "/res/", this.sentry, profile, contentSelection.packageProfile?.extensions, allowImportedProfileRefresh && contentSelection.kind === "builtin");
+            const { configToPersist, cdnResLoader, profileId } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
+            // GameRes only returns a refreshed profile after its completed
+            // import has mounted the matching VFS successfully.
+            const profileRefreshed = profileId !== profile;
+            if (profileRefreshed) {
+                profile = profileId;
+                contentSelection = { ...contentSelection, id: `builtin:${profile}`, profileId: profile };
+            }
             this.refreshShellCss = () => gameRes.refreshShellCss();
             try {
                 const vfsAny: any = (Engine as any).vfs;
@@ -679,6 +688,7 @@ export class Application {
                 // Ares-compatibility failure from the user.
                 throw err;
             }
+            if (profileRefreshed) syncAndroidLauncherIcon(profile);
             if (typeof window.gtag === 'function') {
                 window.gtag('event', 'app_init', {
                     res: this.gameResConfig?.source || 'unknown',

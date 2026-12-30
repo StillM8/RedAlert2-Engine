@@ -20,3 +20,8 @@ navalBuildUpCases['explicit-control-mixed']={edition:'extended-169',phobos:true,
 
 navalBuildUpCases['underwater-hold-human-stock']={edition:'none',human:true,limit:7,mode:'hold',underwater:true};
 navalBuildUpCases['underwater-legal-open-human-stock']={edition:'none',human:true,limit:7,mode:'legal-open',underwater:true};
+
+for(const underwater of [false,true])for(const mode of ['hold','legal-open','explicit-control'] as const){
+    navalBuildUpCases[`ship-locomotor-${underwater?'underwater':'surface'}-${mode}`]={
+        edition:'none',human:true,limit:7,mode,underwater,shipLocomotor:true};
+}

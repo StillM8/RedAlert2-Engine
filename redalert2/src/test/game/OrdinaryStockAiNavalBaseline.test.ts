@@ -1,6 +1,7 @@
 import {expect,test} from "bun:test";
 import {createHash} from "node:crypto";
 import {QueueType} from "@/game/player/production/ProductionQueue";
+import {LocomotorType} from "@/game/type/LocomotorType";
 import {Replay} from "@/network/gamestate/Replay";
 import {ORDINARY_NAVAL_AI_POLICY as policy} from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import {observeAiNavalBaseline,type AiNavalBaselineScenario} from "@/test/helpers/OrdinaryStockAiNavalBaseline";
@@ -184,7 +185,7 @@ test("same-pass weighted ordinary ground order wins before a discretionary navy 
     expect(r.final.ownedLand).toBe(2);expect(r.final.ownedShips).toBe(2);
 },60000);
 
-for(const hullVariant of ["spawner","underwater","passenger"] as const)test("marked ready yard does not request a genuinely offered excluded stock-name hull: "+hullVariant,()=>{
+for(const hullVariant of ["spawner","underwater","passenger","ship"] as const)test("marked ready yard does not request a genuinely offered excluded stock-name hull: "+hullVariant,()=>{
     const scenario={side:"allied",mode:"ready-yard",hullVariant} as const;
     const old=result(scenario),marked=result({...scenario,policy});
     expect(marked.initial.ships).toContain(marked.ship);expect(marked.readyWitness.shipAvailable).toBe(true);
@@ -192,6 +193,7 @@ for(const hullVariant of ["spawner","underwater","passenger"] as const)test("mar
     if(hullVariant==="spawner")expect(marked.initial.hull.spawns).toBe("TESTNAVALFLYER");
     if(hullVariant==="underwater")expect(marked.initial.hull.underwater).toBe(true);
     if(hullVariant==="passenger")expect(marked.initial.hull.passengers).toBe(1);
+    if(hullVariant==="ship")expect(marked.initial.hull.locomotor).toBe(LocomotorType.Ship);
     expect(marked.queueCommands.filter(a=>a.queue===QueueType.Ships)).toHaveLength(0);
     expect(marked.final.ownedShips).toBe(0);expect(marked.pending).toEqual(old.pending);expect(marked.hashes).toEqual(old.hashes);
 },60000);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {LocomotorType} from '@/game/type/LocomotorType';
 import {TerrainType} from '@/engine/type/TerrainType';
 import {QueueStatus} from '@/game/player/production/ProductionQueue';
 import {BuildStatus} from '@/game/gameobject/Building';
@@ -20,8 +21,10 @@ routedNavalCases.push({edition:'none',limit:-7,mode:'cancel'});
 routedNavalCases.push({edition:'none',phobos:true,limit:-7,mode:'cancel'});
 function production(s:Snapshot){return {credits:s.credits,built:s.built,history:s.history,nextId:s.nextId,owned:s.owned,queue:s.queue,births:s.births,spawns:s.spawns,createCues:s.createCues,paidCues:s.paidCues,deaths:s.deaths,enemyKills:s.enemyKills};}
 routedNavalCases.push({edition:'none',limit:7,human:true,mode:'hold',underwater:true});
+for(const underwater of [false,true])for(const mode of ['hold','open','cancel'] as const)routedNavalCases.push({edition:'none',human:true,limit:7,mode,underwater,shipLocomotor:true});
 function physical(r:Result,o:RoutedNavalHoldOptions){
- const a=r.after;assert.equal(r.ai,!o.human);assert.deepEqual(r.autonomousOrders,[]);
+ const a=r.after;assert.equal(r.ai,!o.human);
+ if(o.shipLocomotor)assert.equal(r.parsedShipLocomotor,LocomotorType.Ship);assert.deepEqual(r.autonomousOrders,[]);
  assert.deepEqual(r.wire.slice(0,2).map(w=>[w.kind,w.quantity,w.size,w.max]),[[UpdateType.Add,3,3,7],[UpdateType.AddNext,9,7,7]]);
  assert.equal(a.built,a.births.length);assert.equal(a.history,o.limit<0?a.built:0);assert.equal(a.credits,3000-300*a.built-(a.queue.items[0]?.creditsSpent??0));
  assert.equal(a.a.status,BuildStatus.Ready);assert.equal(a.b.status,BuildStatus.Ready);assert.equal(a.a.health,10000);assert.equal(a.b.health,10000);

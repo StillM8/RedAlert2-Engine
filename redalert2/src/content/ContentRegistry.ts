@@ -187,6 +187,19 @@ export function readPersistedContentSelection(storage = getDefaultSelectionStora
     }
 }
 
+/** A first-import refresh is only an automatic startup selection, never
+ * an override of the user's route or last successful Mods menu choice. */
+export function hasExplicitContentPreference(
+    location: Pick<Location, "href">,
+    storage = getDefaultSelectionStorage(),
+): boolean {
+    const params = new URL(location.href).searchParams;
+    const legacyMod = params.get("mod");
+    return !!(parseContentSelectionId(params.get("content"))
+        ?? (legacyMod ? parseContentSelectionId(`mod:${legacyMod}`) : undefined)
+        ?? readPersistedContentSelection(storage));
+}
+
 export function persistContentSelection(
     id: ContentSelectionId | undefined,
     storage = getDefaultSelectionStorage(),

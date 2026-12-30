@@ -14,6 +14,8 @@ import { b90MergedIdentityCases } from "../helpers/B90MergedCompatibilityIdentit
 import { b91BulkIdentityCases } from "../helpers/B91BulkCompatibilityIdentity";
 import { ordinaryPaidUnderwaterIdentityCases } from "../helpers/OrdinaryPaidUnderwaterIdentity";
 import { b91UnderwaterUnionIdentityCases } from "../helpers/B91UnderwaterUnionIdentity";
+import { b91ShipPaidUnionIdentityCases } from "../helpers/B91ShipPaidUnionIdentity";
+import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 function createMeshSession(initialRoom = true) {
     let inRoom = initialRoom;
@@ -389,7 +391,7 @@ test("otherwise matching local rooms with the older or omitted ordinary paid nav
 
 
 test("otherwise matching local rooms with either parent or an omitted combined compatibility marker cannot launch",async()=>{
-    for(const { current, incompatible } of b91UnderwaterUnionIdentityCases) for(const identity of [...incompatible,current]){
+    for(const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases]) for(const identity of [...incompatible,current]){
         const matching=identity===current;
         const f=createLanMapFixture([current,identity]);
         try{

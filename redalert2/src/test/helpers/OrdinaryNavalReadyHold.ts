@@ -26,9 +26,10 @@ import {rules,art,solidOverlayPack} from './AuthoredRelayContent';
 import type {NpatchEdition} from '@/extensions/npatch/Edition';
 
 export type NavalHoldOptions={edition:NpatchEdition,phobos?:boolean,limit:number,factories?:1|2,human?:boolean,
-    mode:'hold'|'open'|'cancel'|'switch'|'wide'|'zero',limitSwitch?:boolean,gate?:boolean,underwater?:boolean};
-export function runOrdinaryNavalReadyHold({edition,phobos=false,limit,factories=2,human=false,mode,limitSwitch=true,gate=false,underwater=false}:NavalHoldOptions,replayInput?:Replay){
-    if(replayInput&&!underwater)throw Error("The record-only viewer fixture is underwater-only");
+    mode:'hold'|'open'|'cancel'|'switch'|'wide'|'zero',limitSwitch?:boolean,gate?:boolean,underwater?:boolean,shipLocomotor?:boolean};
+export function runOrdinaryNavalReadyHold({edition,phobos=false,limit,factories=2,human=false,mode,limitSwitch=true,gate=false,underwater=false,shipLocomotor=false}:NavalHoldOptions,replayInput?:Replay){
+    const inspectPlacement=underwater||shipLocomotor;
+    if(replayInput&&!inspectPlacement)throw Error("The record-only viewer fixture is underwater or Ship-locomotor only");
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=3000;
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.5
@@ -105,7 +106,7 @@ ROT=10
 Sight=8
 MovementZone=Water
 SpeedType=Float
-Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Locomotor=${shipLocomotor?"{2BEA74E1-7CCA-11d3-BE14-00104B62A16C}":"{4A582741-9839-11d1-B709-00A024DDAFD1}"}
 Naval=yes
 Primary=UnitProbe
 CanPassiveAquire=no
@@ -134,7 +135,7 @@ Float=100%
 Track=0%
 Wheel=0%
 Foot=0%`));
-    // Authored ordinary submarine: no alternate locomotor, payload, spawner,
+    // Authored ordinary submarine: no payload, spawner,
     // transport or extension. Natural SubmergibleTrait cooldown is observable.
     if(underwater) cfg.mergeWith(new IniFile('[General]\nCloakDelay=0.01\n[SKIFF]\nUnderwater=yes\n[VAN]\nNavalTargeting=5\nSensors=yes\nSensorsSight=20'));
     graphics.mergeWith(new IniFile('[FIELD_A]\nFoundation=1x1\n[FIELD_B]\nFoundation=1x1\n[SKIFF]\nVoxel=yes\n[SEA_GATE]\nFoundation=1x1'));
@@ -157,12 +158,12 @@ Foot=0%`));
         modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),{debug:(text:string)=>commands.push(text)},'legacy',edition,phobos?'0.4.0.2':'none');
     const blue=game.getPlayerByName('Blue'),bot=game.getPlayerByName(game.getAiPlayerName(opts.aiPlayers[0]));game.init(replayInput?undefined:blue);game.start();
     const player=human?blue:bot,enemy=human?bot:blue;
-    const submarine=underwater?{rules:{} as any,turns:[] as any[],hashes:[] as any[],shots:[] as any[],hits:[] as any[],
+    const submarine=inspectPlacement?{rules:{} as any,turns:[] as any[],hashes:[] as any[],shots:[] as any[],hits:[] as any[],
         target:null as any,zeroProbe:null as any,replayWire:'',checkpoints:[] as any[],settledObstacles:[] as any[],probeInvariant:false}:undefined;
-    const replay=underwater?(replayInput??new Replay()):undefined;
+    const replay=inspectPlacement?(replayInput??new Replay()):undefined;
     if(replay&&!replayInput) {
         replay.gameOpts=JSON.parse(JSON.stringify(opts));replay.gameId='71';replay.gameTimestamp=1;
-        replay.name='Authored paid underwater placement';replay.engineVersion=version;replay.modHash='authored-paid-underwater-v4';
+        replay.name=shipLocomotor?'Authored paid Ship-locomotor placement':'Authored paid underwater placement';replay.engineVersion=version;replay.modHash=shipLocomotor?'authored-paid-ship-locomotor-v5':'authored-paid-underwater-v4';
     }
     const recorder=replay&&!replayInput?new ReplayRecorder(game,replay):undefined;
     let viewerTurns:ReplayTurnManager|undefined;
@@ -191,7 +192,7 @@ Foot=0%`));
     }
     if(submarine) {
         submarine.rules={underwater:type.underwater,naval:type.naval,locomotor:type.locomotor,speedType:type.speedType,movementZone:type.movementZone,
-            organic:type.organic,spawns:type.spawns??null,passengers:type.passengers};
+            organic:type.organic,spawns:type.spawns??null,passengers:type.passengers,...(shipLocomotor?{locomotorClsId:type.locomotorClsId}:{})};
         game.events.subscribe(EventType.WeaponFire,(e:any)=>{
             if(e.gameObject?.owner===enemy&&e.gameObject.name==='VAN') submarine.shots.push({tick:game.currentTick,source:e.gameObject.id,weapon:e.weapon.rules.name});
         });
@@ -252,7 +253,7 @@ Foot=0%`));
             // ground-occupancy and reserved-path predicate. Skip the actual
             // mover's own location/reservations, since the preallocation
             // query intentionally has no self identity to omit.
-            for(const u of player.getOwnedObjects().filter((x:any)=>x.name==='SKIFF'&&x.isSpawned&&!x.isDestroyed&&x.submergibleTrait?.isSubmerged())) {
+            for(const u of player.getOwnedObjects().filter((x:any)=>x.name==='SKIFF'&&x.isSpawned&&!x.isDestroyed&&(x.submergibleTrait?.isSubmerged()||(shipLocomotor&&!underwater)))) {
                 let checked=0,blocked=0,open=0;const disagreement:any[]=[];
                 for(const tile of game.map.tiles.getAll()) {
                     const onBridge=game.map.tileOccupation.getBridgeOnTile(tile),node={tile,onBridge};
@@ -261,7 +262,7 @@ Foot=0%`));
                     checked++;if(actual.length)blocked++;else open++;
                     if(pure!==!!actual.length)disagreement.push({at:cell(tile),actual:actual.map(x=>(x.obj as any).id),pure});
                 }
-                submarine.settledObstacles.push({id:u.id,submerged:u.submergibleTrait.isSubmerged(),checked,blocked,open,disagreement});
+                submarine.settledObstacles.push({id:u.id,submerged:u.submergibleTrait?.isSubmerged()??null,checked,blocked,open,disagreement});
             }
             submarine.probeInvariant=JSON.stringify(stamp())===JSON.stringify(initialStamp);
         }

@@ -40,9 +40,10 @@ import type { Config } from '../../Config';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
 import { MemArchive } from '../../data/vfs/MemArchive';
 import { VirtualFile } from '../../data/vfs/VirtualFile';
-import { GAME_PROFILES, type GameProfileId } from '../GameProfile';
+import { detectContentProfile, GAME_PROFILES, type GameProfileId } from '../GameProfile';
 import { ResourceLayer } from '../../data/vfs/ResourceLayer';
 import { gamePathKey, normalizeGamePath, tryNormalizeGamePath } from '../GamePath';
+import { CONTENT_IMPORT_IN_PROGRESS_FILE } from "../../content/ContentIdentity";
 import type { ContentImportSource } from '../../content/PlatformContentProvider';
 interface FsAccessLibrary {
     support: {
@@ -59,6 +60,7 @@ interface FsAccessLibrary {
     getOriginPrivateDirectory: (module?: any) => Promise<FileSystemDirectoryHandle>;
 }
 interface InitResult {
+    profileId: GameProfileId;
     configToPersist?: GameResConfig;
     cdnResLoader?: CdnResourceLoader;
 }
@@ -129,7 +131,7 @@ export class GameRes {
     private appResPath: string;
     private sentry?: any;
     private profile: GameProfileId;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2", private readonly packageExtensions: readonly string[] = []) {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any, profile: GameProfileId = "ra2", private readonly packageExtensions: readonly string[] = [], private readonly allowImportedProfileRefresh = false) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -354,6 +356,7 @@ export class GameRes {
                 selectedSource = canUseCdn ? GameResSource.Cdn : GameResSource.Local;
             }
             currentConfig.source = selectedSource;
+            let completedImport = false;
             if (selectedSource !== GameResSource.Cdn) {
                 try {
                     if (isContentImportSource(userSelection)) {
@@ -403,6 +406,7 @@ export class GameRes {
                                 console.info(text);
                         });
                     }
+                    completedImport = true;
                     console.info("Game assets successfully imported.");
                 }
                 catch (e: any) {
@@ -442,7 +446,7 @@ export class GameRes {
             }
             try {
                 this.splashScreen.setLoadingText(this.strings.get("GUI:LoadingEx"));
-                cdnResourceLoader = await this.loadResources(rfs, currentConfig, updateSplashScreen);
+                cdnResourceLoader = await this.loadResourcesAfterImport(rfs, currentConfig, updateSplashScreen, completedImport);
                 resourcesLoadedSuccessfully = true;
             }
             catch (e: any) {
@@ -461,7 +465,76 @@ export class GameRes {
         }
         if (createdBlobUrl)
             URL.revokeObjectURL(createdBlobUrl);
-        return { configToPersist: configRequiresSave ? currentConfig : undefined, cdnResLoader: cdnResourceLoader };
+        return { configToPersist: configRequiresSave ? currentConfig : undefined, cdnResLoader: cdnResourceLoader, profileId: this.profile };
+    }
+    private async loadResourcesAfterImport(rfs: RealFileSystem | undefined, config: GameResConfig,
+        onProgress: LoadProgressCallback, completedImport: boolean): Promise<CdnResourceLoader | undefined> {
+        const previousProfile = this.profile;
+        if (completedImport && !config.isCdn()) {
+            const root = rfs?.getRootDirectory();
+            if (root) this.profile = await this.detectCompletedImportProfile(root);
+        }
+        try {
+            if (this.profile !== previousProfile) {
+                Engine.setActiveEngine(GAME_PROFILES[this.profile].engine);
+            }
+            return await this.loadResources(rfs, config, onProgress);
+        }
+        catch (error) {
+            // A failed VFS mount can have partially initialized engine
+            // resources. This startup path does not restore those resources
+            // atomically; it restores the selection used by the next prompt.
+            // Application receives no success result and cannot publish the
+            // failed selection. The next successful load rebuilds the VFS.
+            if (this.profile !== previousProfile) {
+                this.profile = previousProfile;
+                Engine.setActiveEngine(GAME_PROFILES[previousProfile].engine);
+            }
+            throw error;
+        }
+    }
+    /** Re-read the actual imported root after all importer cleanup completes.
+     * Do not inspect the selected source, nested caches or unrelated mod folders. */
+    private async detectCompletedImportProfile(root: RealFileSystemDir): Promise<GameProfileId> {
+        if (!this.allowImportedProfileRefresh || this.modName) return this.profile;
+        try {
+            const files: string[] = [];
+            for await (const file of root.getFileHandles()) files.push(file.name);
+            const names = new Set(files.map(gamePathKey));
+            if (names.has(gamePathKey(CONTENT_IMPORT_IN_PROGRESS_FILE))) return this.profile;
+            const detected = detectContentProfile(files);
+            if (detected === this.profile) return this.profile;
+            // Require every declared base archive at the actual root and reuse
+            // the mount readiness predicate for runtime profile-specific files.
+            if (!GAME_PROFILES[detected].requiredFiles.every(file => names.has(gamePathKey(file)))) return this.profile;
+            // The detector accepts loose profile signatures, but readiness
+            // must not treat arbitrary nested downloads/archives as installed
+            // root resources. Only actual declared scenario directories can
+            // supply nested scenario files; never nested rules or MIX files.
+            const descriptor = GAME_PROFILES[detected];
+            const scenarioRoots = new Set([
+                ...(descriptor.looseMapDirectories ?? []),
+                ...(descriptor.campaignRoots ?? []),
+            ].map(gamePathKey));
+            const readinessFiles = [...files];
+            if (scenarioRoots.size) {
+                for await (const [name, entry] of root.getNativeHandle().entries()) {
+                    if (entry.kind !== "directory" || !scenarioRoots.has(gamePathKey(name))) continue;
+                    const scenarioDir = new RealFileSystemDir(entry as FileSystemDirectoryHandle);
+                    for await (const path of scenarioDir.getEntriesRecursive(name)) {
+                        if (/\.(?:map|mpr|yrm|yro)$/i.test(path)) readinessFiles.push(path);
+                    }
+                }
+            }
+            if ((await this.getMissingGameFiles(root, readinessFiles, detected)).length) return this.profile;
+            return detected;
+        }
+        catch (error) {
+            // Some storage adapters may be unable to enumerate the root. Keep
+            // the user's prior startup selection rather than guessing.
+            console.warn("[GameRes] Unable to refresh imported profile:", error);
+            return this.profile;
+        }
     }
     private async stageContentImportSource(
         source: ContentImportSource,
@@ -548,10 +621,10 @@ export class GameRes {
     private getRequiredGameFiles(): string[] {
         return GAME_PROFILES[this.profile].requiredFiles;
     }
-    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[]): Promise<string[]> {
+    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[], profile = this.profile): Promise<string[]> {
         const entries = knownEntries ?? await rfsDir.listEntries();
         let entriesToCheck = entries;
-        if (this.profile === "mental-omega" && knownEntries === undefined) {
+        if (profile === "mental-omega" && knownEntries === undefined) {
             const recursiveEntries: string[] = [];
             for await (const entry of rfsDir.getEntriesRecursive()) {
                 recursiveEntries.push(entry);
@@ -560,9 +633,9 @@ export class GameRes {
         }
         const lowerEntries = new Set(entriesToCheck.map((entry) => entry.toLowerCase()));
         const leafEntries = new Set(entriesToCheck.map((entry) => entry.split(/[\\/]/).pop()!.toLowerCase()));
-        const missing = this.getRequiredGameFiles().filter((fileName) =>
+        const missing = GAME_PROFILES[profile].requiredFiles.filter((fileName) =>
             !lowerEntries.has(fileName.toLowerCase()) && !leafEntries.has(fileName.toLowerCase()));
-        if (this.profile === "mental-omega") {
+        if (profile === "mental-omega") {
             const hasMoArchive = [...leafEntries].some((entry) => /^expandmo\d{2}\.mix$/i.test(entry));
             const hasMoLooseContent = [...lowerEntries].some((entry) =>
                 /(?:^|\/)mapsmo\//i.test(entry) || /(?:^|\/)missionsmo\//i.test(entry) ||

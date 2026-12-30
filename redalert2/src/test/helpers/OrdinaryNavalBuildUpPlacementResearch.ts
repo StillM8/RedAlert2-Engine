@@ -24,14 +24,14 @@ import type {NpatchEdition} from '@/extensions/npatch/Edition';
 
 export type NavalBuildUpResearchMode='hold'|'legal-open'|'cancel-buildup'|'cancel-ready'|'loss-ready'|'loss-buildup'|'alternate'|'keep-primary'|'explicit-control';
 export interface NavalBuildUpResearchOptions {
-    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:NavalBuildUpResearchMode;underwater?:boolean;
+    edition:NpatchEdition;phobos?:boolean;human?:boolean;limit:number;limitSwitch?:boolean;mode:NavalBuildUpResearchMode;underwater?:boolean;shipLocomotor?:boolean;
 }
 /** Fixture-only raw observer. Actual paid structure/ship actions, placement,
  * ordinary DeploySelected, BuildStatus transitions, hostile Attack and paid
  * symbolic event seam; no direct primary, terrain, health or ledger mutation
  * after game creation. No runtime code or asserted candidate behavior here. */
 export function observeOrdinaryNavalBuildUpPlacement(o:NavalBuildUpResearchOptions){
-    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode,underwater=false}=o;
+    const {edition,phobos=false,human=false,limit,limitSwitch=true,mode,underwater=false,shipLocomotor=false}=o;
     const paying=human?'Blue':'Spawn2',opponent=human?'Spawn2':'Blue';
     const hasLoss=mode==='loss-ready'||mode==='loss-buildup'||mode==='alternate';
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=3000;
@@ -130,7 +130,7 @@ ROT=10
 Sight=8
 MovementZone=Water
 SpeedType=Float
-Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Locomotor=${shipLocomotor?"{2BEA74E1-7CCA-11d3-BE14-00104B62A16C}":"{4A582741-9839-11d1-B709-00A024DDAFD1}"}
 Naval=yes
 CreateSound=AuthoredNavalCreateCue
 VoiceCreated=AuthoredNavalPaidCue
@@ -293,6 +293,6 @@ Foot=0%`));
         }else {step(100);snap('afterCompletionHold');}
         return result();
     }finally{for(const handler of handlers)handler.dispose();other.turns.dispose();own.turns.dispose();game.dispose();}
-    function result(){return {opts:o,waterTiles:water.length,actor:payer.name,enemy:enemy.name,ai:payer.isAi,errors,capture,final:watch(),births,spawns,createCues,paidCues,deaths,wire,
+    function result(){return {...(shipLocomotor?{parsedShipLocomotor:type.locomotor}:{}),opts:o,waterTiles:water.length,actor:payer.name,enemy:enemy.name,ai:payer.isAi,errors,capture,final:watch(),births,spawns,createCues,paidCues,deaths,wire,
         primaryEvents,placementEvents,statusEvents,lost,lossCell,openingBirthObserved,autonomousOrders:commands.filter(c=>c.includes('Add to queue SKIFF'))};}
 }
