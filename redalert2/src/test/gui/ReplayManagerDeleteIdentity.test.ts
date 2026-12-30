@@ -531,3 +531,47 @@ test("Keep refuses aliased source rows and reserves missing destination rows", a
     expect(await f.storage.getManifestExact()).toEqual([f.entry, reserved]);
     expect(f.dir.deleted).toEqual([]);
 });
+
+test("anomalous malformed retention index restores committed primary identities and stops further deletions", async () => {
+    const f = await retentionFixture(), index = ReplayStorageFileSystem.manifestFileName;
+    const write = f.dir.writeFilePreservingPrevious.bind(f.dir);
+    let writes = 0;
+    f.dir.writeFilePreservingPrevious = async file => {
+        if (++writes === 2) { f.dir.files.set(index, new TextEncoder().encode("{malformed")); return; }
+        return write(file);
+    };
+    // The preserving provider can return without committing, so inject an
+    // anomalous malformed survivor write and persistent refusal to retry it.
+    const storageWrite = f.storage.saveManifest.bind(f.storage);
+    let survivorRetry = false;
+    f.storage.saveManifest = async rows => {
+        if (writes === 2 && !survivorRetry) { survivorRetry = true; throw Error("Authored survivor retry refusal"); }
+        return storageWrite(rows);
+    };
+    const id = await f.manager.saveReplay(authoredReplay(newSaveName, 90), true);
+    const rows = await f.storage.getManifestExact();
+    expect(rows[0].id).toBe(id);
+    expect(rows.slice(1)).toEqual(f.rows);
+    expect(f.dir.deleted).toEqual([f.storage.getReplayFileName(f.temporary.at(-1)!)]);
+    expect(await f.storage.hasReplayData(f.entry)).toBe(true);
+});
+
+test("provider without exact reads or canonical keys refuses save before writing any bytes", async () => {
+    for (const missing of ["read", "key"]) {
+        const f = await fixture();
+        const before = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+        const storage = {
+            getManifest: f.storage.getManifest.bind(f.storage),
+            getManifestExact: missing === "read" ? undefined : f.storage.getManifestExact.bind(f.storage),
+            getReplayStorageKey: missing === "key" ? undefined : f.storage.getReplayStorageKey.bind(f.storage),
+            saveManifest: f.storage.saveManifest.bind(f.storage),
+            getReplayData: f.storage.getReplayData.bind(f.storage),
+            hasReplayData: f.storage.hasReplayData.bind(f.storage),
+            saveReplayData: f.storage.saveReplayData.bind(f.storage),
+            deleteReplayData: f.storage.deleteReplayData.bind(f.storage),
+        };
+        await expect(new ReplayManager(storage).saveReplay(authoredReplay("New", 10), true)).rejects.toBeInstanceOf(ReplayStorageError);
+        expect([...f.dir.files]).toEqual(before);
+        expect(f.dir.deleted).toEqual([]);
+    }
+});
