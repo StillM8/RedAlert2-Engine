@@ -1,6 +1,6 @@
 import { Replay } from "../network/gamestate/Replay";
 import { ReplayExistsError } from "./replay/ReplayExistsError";
-import { ReplayStorageError } from "./replay/ReplayStorageError";
+import { ReplayKeepRecoveryError, ReplayStorageError } from "./replay/ReplayStorageError";
 
 function generateId(): string {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -150,9 +150,7 @@ export class ReplayManager {
                         }
                     }
                     catch {
-                        throw new ReplayStorageError(
-                            "The original replay file was kept, but the rename could not be fully rolled back. Refresh the replay list before trying again.",
-                            { cause: error as Error });
+                        throw new ReplayKeepRecoveryError("rollback-uncertain", error as Error);
                     }
                     throw error;
                 }
@@ -163,9 +161,7 @@ export class ReplayManager {
                     // The new index and recording are already verified. Do
                     // not undo them when removing the old copy fails (the
                     // removal itself may even have succeeded before throwing).
-                    throw new ReplayStorageError(
-                        "The replay was saved under its new name, but removal of the old copy could not be confirmed. Refresh the replay list.",
-                        { cause: error as Error });
+                    throw new ReplayKeepRecoveryError("saved-cleanup-uncertain", error as Error);
                 }
             }
         });

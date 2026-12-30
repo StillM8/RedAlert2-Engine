@@ -6,7 +6,7 @@ import { Replay } from '@/network/gamestate/Replay';
 import { ScreenType } from '@/gui/screen/ScreenType';
 import { KeepReplayBox } from '@/gui/screen/replay/KeepReplayBox';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
-import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
+import { ReplayKeepRecoveryError, ReplayStorageError } from '@/gui/replay/ReplayStorageError';
 import { ResourceLoader } from '@/engine/ResourceLoader';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
@@ -217,11 +217,11 @@ export class ReplaySelScreen extends MainMenuScreen {
             if (this.fileInput === input) this.fileInput = undefined;
         });
     }
-    private async reloadReplayRows(view: symbol, preserveUnchangedSelection = false): Promise<void> {
+    private async reloadReplayRows(view: symbol, preserveUnchangedSelection = false, forceRefresh = false): Promise<void> {
         if (this.view !== view) return;
         const refresh = this.listRefresh = Symbol("replay-list-refresh");
         try {
-            const list = await this.replayManager!.loadList();
+            const list = await this.replayManager!.loadList(forceRefresh);
             if (this.view === view && this.listRefresh === refresh) {
                 this.refreshReplayRows(view, list, preserveUnchangedSelection);
             }
@@ -282,24 +282,37 @@ export class ReplaySelScreen extends MainMenuScreen {
                 disabled: !this.selectedReplay,
                 onClick: () => {
                     if (!isCurrentRow()) return;
-                    this.showKeepReplayBox(replayMeta!.name, (name: string) => {
+                    this.showKeepReplayBox(replayMeta!.name, async (name: string) => {
                         if (!isCurrentRow()) return;
-                        this.replayManager!.keepReplay(replayMeta!.id, name)
-                            .then(async () => {
+                        try {
+                            await this.replayManager!.keepReplay(replayMeta!.id, name);
                             if (this.view !== view) return;
                             await this.reloadReplayRows(view!);
-                        })
-                            .catch((error: any) => {
+                        }
+                        catch (error: any) {
                             if (this.view !== view) return;
                             let message: string;
-                            if (error instanceof ReplayExistsError) {
+                            if (error instanceof ReplayKeepRecoveryError) {
+                                // A rename may have committed, or rollback may
+                                // need index recovery. Rebuild through the real
+                                // manager queue and never publish to another view.
+                                message = error.message;
+                                try {
+                                    await this.reloadReplayRows(view!, true, true);
+                                }
+                                catch {
+                                    message += " The list could not be refreshed. Leave and reopen the replay list before making further changes.";
+                                }
+                                if (this.view !== view) return;
+                            }
+                            else if (error instanceof ReplayExistsError) {
                                 message = this.strings!.get("GUI:ReplayExistsError");
                             }
                             else {
                                 message = this.strings!.get("GUI:SaveReplayError");
                             }
                             this.errorHandler!.handle(error, message, () => { });
-                        });
+                        }
                     });
                 }
             },

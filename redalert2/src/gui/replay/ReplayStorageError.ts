@@ -1,2 +1,14 @@
 export class ReplayStorageError extends Error {
 }
+
+// Raised only when Keep/Rename needs reconciliation rather than an ordinary
+// failed save. The fixed text is safe for a user-facing fallback; storage
+// paths and underlying exception details remain in cause.
+export class ReplayKeepRecoveryError extends ReplayStorageError {
+    constructor(readonly outcome: "rollback-uncertain" | "saved-cleanup-uncertain", cause: Error) {
+        super(outcome === "rollback-uncertain"
+            ? "The original replay file was kept, but the rename could not be fully rolled back. Check the replay list before trying again."
+            : "The replay was saved under its new name, but removal of the old copy could not be confirmed. Check the replay list.",
+            { cause });
+    }
+}
