@@ -11,6 +11,7 @@ import { aresSimpleDeployDirIdentityAfter, aresSimpleDeployDirIncompatibleIdenti
 import { b87BulkIdentityCases } from "../helpers/B87BulkCompatibilityIdentity";
 import { b88BulkIdentityCases } from "../helpers/B88BulkCompatibilityIdentity";
 import { b89BulkIdentityCases } from "../helpers/B89BulkCompatibilityIdentity";
+import { b90BulkIdentityCases } from "../helpers/B90BulkCompatibilityIdentity";
 
 const shell="shell-identity",prepared="prepared-identity",version="fixture-version";
 const opts={mapName:"map.map",mapTitle:"Map",mapDigest:"aabbccdd",humanPlayers:[{name:"Player",countryId:0}],aiPlayers:[{difficulty:2}]};
@@ -149,6 +150,23 @@ test("marked same-version replays missing B88 behavior revisions cannot enter th
 
 test("marked same-version replays missing B89 behavior revisions cannot enter the current prepared match",async()=>{
     for (const { current, incompatible } of b89BulkIdentityCases) await withIdentity(current,async calls=>{
+        for(const identity of [...incompatible,current]){
+            const matching=identity===current;
+            const r=create(true,identity);r.engineVersion=appVersion;
+            const f=selector(r);f.scr.engineVersion=appVersion;
+            expect(await new Replay().parseHeader(r.serialize())).toMatchObject({engineVersion:appVersion,modHash:identity});
+            await f.scr.loadSelectedReplay();
+            expect(f.routes).toHaveLength(matching?1:0);
+            expect(f.dialogs).toEqual(matching?[]:["GUI:ReplayModMismatch"]);
+            expect(f.errors).toEqual([]);
+            if(matching)expect(f.routes[0].replay.modHash).toBe(current);
+        }
+        expect(calls()).toBe(incompatible.length+1);
+    });
+});
+
+test("marked same-version replays missing B90 behavior revisions cannot enter the current prepared match",async()=>{
+    for (const { current, incompatible } of b90BulkIdentityCases) await withIdentity(current,async calls=>{
         for(const identity of [...incompatible,current]){
             const matching=identity===current;
             const r=create(true,identity);r.engineVersion=appVersion;
