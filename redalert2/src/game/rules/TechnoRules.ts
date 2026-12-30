@@ -249,6 +249,8 @@ export class TechnoRules extends ObjectRules {
     declare noBuildAreaOnBuildup: boolean;
     /** Phobos building factory contribution to MultipleFactory rate only. */
     declare phobosExcludeFromMultipleFactoryBonus: boolean;
+    /** Phobos presentation-only health bar suppression. */
+    declare phobosHealthBarHide: boolean;
     declare phobosPowerPlantEnhancer?: import("@/extensions/phobos/PowerPlantEnhancer").PowerPlantEnhancer;
     declare baseNormal: boolean;
     declare buildLimit: number;

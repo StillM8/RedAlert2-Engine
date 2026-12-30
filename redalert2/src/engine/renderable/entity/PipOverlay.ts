@@ -291,6 +291,7 @@ export class PipOverlay {
             }
             if (this.gameObject.isBuilding()) {
                 this.healthBar = this.createBuildingHealthBar(this.gameObject);
+                if (this.gameObject.rules.phobosHealthBarHide) this.healthBar.visible = false;
                 rootObj.add(this.healthBar);
                 if (this.gameObject.art.height >= 1) {
                     this.selectionBox = this.createBuildingSelectionBox(this.gameObject) as any;
@@ -307,6 +308,7 @@ export class PipOverlay {
                 const { healthBarWrapper, selectionBox } = this.createUnitHealthBar(this.gameObject);
                 this.healthBar = healthBarWrapper;
                 this.selectionBox = selectionBox;
+                if (this.gameObject.rules.phobosHealthBarHide) this.healthBar.visible = false;
                 rootObj.add(this.healthBar);
                 // Both anim names come from [AudioVisual] and may be absent in
                 // YR rules (the original binary hardcodes them) — never pass an
@@ -905,6 +907,10 @@ export class PipOverlay {
                 }
             });
         }
+        // The unit wrapper contains its health border and pips. A building
+        // has independent footprint selection and occupation indicators.
+        // Apply after every update, including same-selection HP rebuilds.
+        if (this.healthBar && gameObject.rules.phobosHealthBarHide) this.healthBar.visible = false;
         this.lastOwner = gameObject.owner;
         this.lastDebugTextEnabled = this.debugTextEnabled.value;
         this.repairWrench?.update(deltaTime);
@@ -1195,6 +1201,7 @@ export class PipOverlay {
                 this.selectionBox = selectionBox;
                 selectionBox.visible = selectionLevel >= SELECTION_LEVEL_MAP[2];
             }
+            if (this.gameObject.rules.phobosHealthBarHide) this.healthBar.visible = false;
             this.rootObj!.add(this.healthBar);
         }
     }
