@@ -32,6 +32,8 @@ export class LoadGameScreen extends MainMenuScreen {
     private selectedSave?: SaveMeta;
     private form?: any;
     private loadAttempt?: symbol;
+    private view?: symbol;
+    private deleteAttempt?: symbol;
     constructor(private rootController: any, private strings: any, private jsxRenderer: any, private errorHandler: any, private messageBoxApi: any, private replayManager: any) {
         super();
         this.title = this.strings?.get('GUI:LoadGame') || 'Load Game';
@@ -51,6 +53,8 @@ export class LoadGameScreen extends MainMenuScreen {
         }
     };
     async onEnter(): Promise<void> {
+        const view = this.view = Symbol('save-view');
+        this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
         this.selectedSave = undefined;
         this.availableSaves = [];
@@ -68,13 +72,14 @@ export class LoadGameScreen extends MainMenuScreen {
         }))[0]);
         try {
             const allReplays = await this.replayManager.loadList(true);
+            if (this.view !== view) return;
             this.availableSaves = allReplays
                 .filter((entry: SaveMeta) => entry.name.startsWith(SAVE_PREFIX))
                 .map((entry: SaveMeta) => ({ ...entry, name: entry.name }));
         }
         catch (error: any) {
-            this.errorHandler.handle(error, this.strings.get('GUI:ReplayListError'), () => {
-                this.controller?.goToScreen(MainMenuScreenType.Home);
+            if (this.view === view) this.errorHandler.handle(error, this.strings.get('GUI:ReplayListError'), () => {
+                if (this.view === view) this.controller?.goToScreen(MainMenuScreenType.Home);
             });
             return;
         }
@@ -87,6 +92,8 @@ export class LoadGameScreen extends MainMenuScreen {
         this.controller?.showSidebarButtons();
     }
     private updateSidebarButtons(): void {
+        const view = this.view;
+        const saveForDelete = this.selectedSave;
         this.controller?.setSidebarButtons([
             {
                 label: this.strings.get('GUI:LoadGame') || 'Load Game',
@@ -97,29 +104,35 @@ export class LoadGameScreen extends MainMenuScreen {
                 label: this.strings.get('GUI:DeleteReplay') || 'Delete',
                 disabled: !this.selectedSave,
                 onClick: async () => {
-                    const save = this.selectedSave;
-                    if (!save) {
-                        return;
-                    }
-                    const confirmed = await this.messageBoxApi.confirm(this.strings.get('GUI:ConfirmDeleteReplay', save.name), this.strings.get('GUI:Ok'), this.strings.get('GUI:Cancel'));
-                    if (!confirmed) {
-                        return;
-                    }
+                    const save = saveForDelete;
+                    if (!view || this.view !== view || !save || this.selectedSave !== save || this.deleteAttempt) return;
+                    const attempt = this.deleteAttempt = Symbol('delete-save');
+                    const isCurrent = () => this.view === view && this.deleteAttempt === attempt;
                     try {
+                        const confirmed = await this.messageBoxApi.confirm(this.strings.get('GUI:ConfirmDeleteReplay', save.name), this.strings.get('GUI:Ok'), this.strings.get('GUI:Cancel'));
+                        // A confirmation which resolves after leaving is stale.
+                        // Once admitted, only the explicitly confirmed ID is deleted.
+                        if (!confirmed || !isCurrent()) return;
                         await this.replayManager.deleteReplay(save);
+                        if (!isCurrent()) return;
+                        this.availableSaves = this.availableSaves.filter(entry => entry.id !== save.id);
+                        if (this.selectedSave?.id === save.id) {
+                            this.selectedSave = undefined;
+                            this.loadAttempt = undefined;
+                        }
+                        this.form?.applyOptions((options: any) => {
+                            options.replays = this.availableSaves;
+                            options.selectedReplay = this.selectedSave;
+                            options.selectedReplayDetails = undefined;
+                        });
+                        this.updateSidebarButtons();
                     }
                     catch (error: any) {
-                        this.errorHandler.handle(error, this.strings.get('GUI:DeleteReplayError'), () => { });
-                        return;
+                        if (isCurrent()) this.errorHandler.handle(error, this.strings.get('GUI:DeleteReplayError'), () => { });
                     }
-                    this.selectedSave = undefined;
-                    this.availableSaves = this.availableSaves.filter((entry) => entry.id !== save.id);
-                    this.form?.applyOptions((options: any) => {
-                        options.replays = this.availableSaves;
-                        options.selectedReplay = undefined;
-                        options.selectedReplayDetails = undefined;
-                    });
-                    this.updateSidebarButtons();
+                    finally {
+                        if (isCurrent()) this.deleteAttempt = undefined;
+                    }
                 },
             },
             {
@@ -212,8 +225,16 @@ export class LoadGameScreen extends MainMenuScreen {
             }
         }
     }
-    async onLeave(): Promise<void> {
+    private invalidateView(): void {
+        this.view = undefined;
+        this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
+    }
+    destroy(): void {
+        this.invalidateView();
+    }
+    async onLeave(): Promise<void> {
+        this.invalidateView();
         this.selectedSave = undefined;
         this.availableSaves.length = 0;
         this.form = undefined;
