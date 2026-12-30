@@ -37,8 +37,11 @@ the caller's responsibility.
 Admission is limited to an actual spawned, undestroyed, non-crashing
 hostile ground walking infantry and ordinary tracked ground Drive vehicle,
 with explicit Crusher/Crushable on the corresponding types, the same
-actual tile, normal non-teleport movement, no bridge, no live transport,
-mind-control, warp, limbo or bunker route, no inherited type, no OmniCrusher
+actual tile, normal non-teleport movement, no bridge, no deployed infantry or DeployerTrait, no live transport,
+conversion, powered-unit/operator, cloak, harvester, disguise, attach-effect,
+crashable/shield special trait, active parasite infestation, magnetization,
+berserk, protection/EMP, driver/hijacker, mind-control, warp, limbo or bunker
+route, no inherited type, no OmniCrusher
 or OmniCrusher.Aggressive authored special route, and no NPatch or Phobos
 edition. Authored damage fields must be decimal nonnegative scalar integers;
 the selected warhead must be a plain conventional body-damage configuration.
@@ -59,7 +62,12 @@ stock without the new keys retains its existing behavior.
 The reset examines actual effective catalog semantics (including numeric-list
 append behavior), explicit conventional locomotor, ground infantry movement
 zone, foot speed, crushable tag, no naval/considered-aircraft/balloon hover,
-and no passengers or inheritance. It does not rewrite other INI layers.
+and no passengers or inheritance. The shared authored check also holds
+earlier or later deploy/conversion, cloak, robot/powered/operator, economy
+harvester/slave, disguise, crashable/exploding/gattling/engineer/agent,
+attach-effect and special veteran-ability declarations. Ordinary explicit
+negative scalar boolean flags remain allowed; special payload keys and
+ambiguous boolean fields are not interpreted by this slice. It does not rewrite other INI layers.
 There is no new state shape. The combined integrator must append a new
 simulation compatibility fingerprint for this behavior (proposed global
 `|ares-ordinary-crush-backlash-rank-layer-v1` immediately after ordinary
@@ -71,9 +79,9 @@ shared marker.
 
 Run once within the combined focused/full qualification, after independent
 source review and correct combined marker. The two new files are
-`redalert2/src/test/game/AresOrdinaryCrushDamage.test.ts` (13 cases) and
-`redalert2/src/test/game/AresCrushDamageRankLayer.test.ts` (18 cases, including
-15 genuine gameplay cases and three source-level production merge controls).
+`redalert2/src/test/game/AresOrdinaryCrushDamage.test.ts` (17 cases) and
+`redalert2/src/test/game/AresCrushDamageRankLayer.test.ts` (20 cases, including
+17 genuine gameplay cases and three source-level production merge controls).
 
 - Real authored small skirmish, actual local ActionsApi coordinate Move
   into a hostile infantry's cell, settle at that cell, then another
@@ -82,13 +90,23 @@ source review and correct combined marker. The two new files are
   attribution, kill count and independent neighboring infantry HP.
 - Default C4, explicit armor modifier, direct rather than area damage with
   a spread warhead, zero verses, omitted/zero/malformed/repeated-array,
-  lethal/negative held controls, NPatch/Phobos/mixed held controls.
+  lethal/negative held controls, NPatch/Phobos/mixed held controls. Actual
+  held ordinary tile crushes following genuine remote-player DeploySelected
+  of the same victim (one real event and deployed stance), tracked harvester
+  with its real factory-installed HarvesterTrait, a genuinely self-cloaked
+  victim, and authored Convert.Script with a real conversion trait but no
+  scripted conversion input. These special cases require actual legacy
+  victim HP damage with original crusher attribution and unchanged crusher
+  HP, not simply an absent direct hit.
 - Actual authored rookie/veteran/elite object rank; earlier differing rank
   values, newly authored map base reset, same-layer rank override, rank-only
-  merge, zero reset, malformed hold, mixed/other edition hold.
+  merge, zero reset, malformed hold, mixed/other edition hold, and two
+  additional genuine ranked deployed/convert special cases retaining their
+  earlier ranks despite a later base.
 - Actual INI merge controls: profile catalog append, country replacement,
   Bounty adjacent behavior, later custom base, inactive flag, ambiguous
-  catalog, special and non-scalar configurations.
+  catalog, special and non-scalar configurations. Both the earlier and
+  later layers independently hold explicit special authored configurations.
 
 The examples use wholly fictional type names/data, no original or owner
 assets, no external/native play, no hidden save/trigger manipulation. Tests
