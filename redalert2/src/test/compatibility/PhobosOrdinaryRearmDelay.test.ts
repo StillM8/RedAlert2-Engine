@@ -61,12 +61,19 @@ test("ordinary Phobos rearm: actual active selected weapon and PRNG cold continu
  const c={global:key+"=2,8"},g=ordinaryRearmWorld(c);let h:ReturnType<typeof ordinaryRearmWorld>|undefined;
  try{
   g.shoot();g.waitShots(1);g.step();const saved=g.state();
+  const prefixCount=g.shots.length;expect(prefixCount).toBe(1);
   expect(saved.equipped).toBe(true);expect(saved.task).toMatchObject({type:"attack",weapon:{name:"Beacon",slot:1,owner:g.host.id},target:{object:g.depot.id}});
   expect(saved.weapon.cooldownTicks).toBeGreaterThan(0);
   expect(g.shots[0].delay).toBeGreaterThanOrEqual(30);expect(g.shots[0].delay).toBeLessThanOrEqual(36);
   const replay=new Replay();replay.unserialize(g.checkpoint());h=ordinaryRearmWorld(c,replay);h.step(replay.finishedTick);
+  // The shipping solo resume replays recorded actions before applying the
+  // strict snapshots. Its event observer therefore sees the historical shot,
+  // too. Witness that exact prefix at the frontier, not an assumed empty log.
+  expect(h.turns.isResuming()).toBe(false);expect(h.shots).toEqual(g.shots);
   expect(h.state()).toEqual(saved);
   for(let i=0;i<110;i++){g.step();h.step();expect(h.state()).toEqual(g.state());}
-  expect(h.shots.length).toBeGreaterThanOrEqual(2);expect(h.shots).toEqual(g.shots.slice(1));
+  expect(h.shots.length-prefixCount).toBeGreaterThanOrEqual(2);
+  expect(h.shots.slice(prefixCount)).toEqual(g.shots.slice(prefixCount));
+  expect(h.shots).toEqual(g.shots);
  }finally{g.dispose();h?.dispose();}
 },30000);
