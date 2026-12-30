@@ -28,6 +28,7 @@ interface PingColorConfig {
 }
 interface MinimapPingData {
     obj: MinimapPing;
+    mapPosition: Position;
     startTime: number | undefined;
     duration: number;
 }
@@ -173,15 +174,16 @@ export class Minimap extends UiObject {
         };
         this.handleRadarEvent = (event: RadarEvent) => {
             if (event.target === this.localPlayer) {
-                const canvasPos = this.minimapRenderer!.dxyToCanvas(event.tile.dx, event.tile.dy);
                 const colorConfig = PING_COLORS.get(event.radarEventType);
                 const ping = new MinimapPing(this.radarRules, colorConfig?.high ?? 16711935, colorConfig?.low ?? 8650884);
-                ping.setPosition(this.wrapperObj!.position.x + canvasPos.x, this.wrapperObj!.position.y + canvasPos.y);
-                this.pings.push({
+                const data = {
                     obj: ping,
+                    mapPosition: { x: event.tile.dx, y: event.tile.dy },
                     startTime: undefined,
                     duration: this.radarRules.getEventVisibilityDuration(event.radarEventType),
-                });
+                };
+                this.positionPing(data);
+                this.pings.push(data);
             }
         };
         this.shroud = this.localPlayer &&
@@ -210,8 +212,13 @@ export class Minimap extends UiObject {
             this.size = canvasLayoutSize;
             this.get3DObject().add(wrapperObj);
             this.setupListeners(mesh);
+            this.pings.forEach(ping => this.positionPing(ping));
             this.lastViewport = undefined;
         }
+    }
+    private positionPing(ping: MinimapPingData): void {
+        const canvasPos = this.minimapRenderer!.dxyToCanvas(ping.mapPosition.x, ping.mapPosition.y);
+        ping.obj.setPosition(this.wrapperObj!.position.x + canvasPos.x, this.wrapperObj!.position.y + canvasPos.y);
     }
     initWorld(worldScene: any): void {
         this.worldScene = worldScene;
@@ -421,22 +428,25 @@ export class Minimap extends UiObject {
                 }
                 this.queuedHoverUv = undefined;
             }
-            this.pings.forEach((ping) => {
-                if (ping.startTime) {
+            for (let i = 0; i < this.pings.length;) {
+                const ping = this.pings[i];
+                if (ping.startTime !== undefined) {
                     const elapsed = time - ping.startTime;
                     const adjustedDuration = ping.duration /
                         ((GameSpeed.BASE_TICKS_PER_SECOND / 1000) * this.game.speed.value);
                     if (elapsed > adjustedDuration) {
                         this.remove(ping.obj);
                         ping.obj.destroy();
-                        this.pings.splice(this.pings.indexOf(ping), 1);
+                        this.pings.splice(i, 1);
+                        continue;
                     }
                 }
                 else {
                     ping.startTime = time;
                     this.add(ping.obj);
                 }
-            });
+                i++;
+            }
         }
     }
     createViewportOutline(width: number, height: number): THREE.Line {
@@ -471,6 +481,13 @@ export class Minimap extends UiObject {
         geometry.computeBoundingSphere();
     }
     destroy(): void {
+        // A radar event can have allocated a ping before its first frame.
+        // Dispose queued and rendered pings exactly once.
+        for (const ping of this.pings) {
+            this.remove(ping.obj);
+            ping.obj.destroy();
+        }
+        this.pings.length = 0;
         super.destroy();
         this.destroyMesh();
         this.shroud?.onChange.unsubscribe(this.handleShroudUpdate);

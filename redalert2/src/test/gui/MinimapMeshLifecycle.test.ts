@@ -2,11 +2,12 @@ import {expect,test} from "bun:test";
 import * as THREE from "three";
 import {Minimap} from "@/gui/screen/game/component/Minimap";
 import {EventDispatcher} from "@/util/event";
+import {RadarEventType} from "@/game/rules/general/RadarRules";
 
 // Actual Minimap render lifecycle and event dispatch; only Canvas2D and
 // pointer delivery stand in for browser devices, not gameplay or art.
 function fixture(){
-    const player={},tileChange=new EventDispatcher(),events=new EventDispatcher();
+    const player={},tileChange=new EventDispatcher();
     const game={map:{tiles:{getMapSize:()=>({width:4,height:4})},tileOccupation:{onChange:tileChange.asEvent()}},
         mapShroudTrait:{getPlayerShroud:()=>undefined},alliances:{},rules:{general:{paradrop:{}}},speed:{value:1},
         events:{subscribe:(_type:any,_handler:any)=>()=>{}}};
@@ -19,7 +20,7 @@ function fixture(){
     }});
     minimap.renderMinimap=(size:any)=>{
         const mesh=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial()),texture=new THREE.Texture(),wrapperObj=new THREE.Object3D();
-        wrapperObj.add(mesh);minimap.minimapRenderer={canvasToDxy:(x:number,y:number)=>({x,y}),dxyToCanvas:(x:number,y:number)=>({x,y})};
+        wrapperObj.position.set(size.width/10,size.height/10,0);wrapperObj.add(mesh);minimap.minimapRenderer={canvasToDxy:(x:number,y:number)=>({x,y}),dxyToCanvas:(x:number,y:number)=>({x:x*size.width/20,y:y*size.height/20})};
         return {mesh,texture,wrapperObj,canvasLayoutSize:size};
     };
     minimap.computeIntersectionTile=(uv:any)=>[uv.x,uv.y];
@@ -28,7 +29,7 @@ function fixture(){
     for(const [ev,name] of [[minimap.onMouseOver,"over"],[minimap.onMouseOut,"out"],[minimap.onMouseMove,"move"],[minimap.onClick,"click"],[minimap.onRightClick,"right"]])
         ev.subscribe((data:any)=>trace.push([name,data??null]));
     const emit=(mesh:any,name:string,event:any={})=>handlers.get(mesh)?.get(name)?.(event);
-    return {minimap,handlers,trace,emit};
+    return {minimap,handlers,trace,emit,player};
 }
 const move=(x:number,y:number)=>({intersection:{uv:{x,y}}});
 
@@ -61,4 +62,35 @@ test("radar replacement detaches only former mesh listeners, cancels old hover, 
         minimap.setFitSize({width:30,height:20});expect(handlers.has(second)).toBe(false);expect(handlers.size).toBe(1);
     }finally{minimap.destroy();}
     expect(handlers.size).toBe(0);
+});
+
+test("radar pings track the same map coordinate through resize, do not restart and expire together",()=>{
+    const {minimap,player}=fixture();
+    try{
+        const tile={dx:3,dy:4};
+        for(let i=0;i<2;i++)minimap.handleRadarEvent({target:player,tile,radarEventType:RadarEventType.GenericCombat});
+        minimap.handleRadarEvent({target:{},tile,radarEventType:RadarEventType.GenericCombat});
+        expect(minimap.pings.length).toBe(2);
+        const [a,b]=minimap.pings;expect(a.obj.getPosition()).toEqual({x:5,y:6});
+        tile.dx=99; // Event coordinate was captured, not tied to a mutable object.
+        minimap.update(0);expect(a.startTime).toBe(0);expect(b.startTime).toBe(0);
+        minimap.setFitSize({width:40,height:30});
+        expect(a.obj.getPosition()).toEqual({x:10,y:9});expect(b.obj.getPosition()).toEqual({x:10,y:9});
+        expect(a.startTime).toBe(0);expect(b.startTime).toBe(0);
+        minimap.update(50);expect(minimap.pings.length).toBe(2);
+        expect(a.startTime).toBe(0);expect(b.startTime).toBe(0);
+        let disposed=0;
+        for(const ping of [a,b])ping.obj.get3DObject().geometry.addEventListener("dispose",()=>disposed++);
+        minimap.update(100);expect(minimap.pings.length).toBe(0);expect(disposed).toBe(2);
+        expect(minimap.getRenderableContainer().getChildren().length).toBe(0);
+    }finally{minimap.destroy();}
+});
+
+test("radar destroy disposes pending as well as already-added ping exactly once",()=>{
+    const {minimap,player}=fixture();const event={target:player,tile:{dx:2,dy:2},radarEventType:RadarEventType.GenericCombat};
+    minimap.handleRadarEvent(event);minimap.update(0);
+    minimap.handleRadarEvent(event);const [active,pending]=minimap.pings;
+    let disposed=0;
+    for(const ping of [active,pending])ping.obj.get3DObject().geometry.addEventListener("dispose",()=>disposed++);
+    minimap.destroy();expect(disposed).toBe(2);expect(minimap.pings.length).toBe(0);
 });
