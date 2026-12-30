@@ -6,12 +6,14 @@ const cases:[Options,string,number,number][]=[
     [{type:"technician",mode:"capture",large:true},"BLUETECH",90,2],
     [{type:"engineer",mode:"capture",large:true},"BASIC",65,2],
     [{type:"engineer",mode:"capture"},"BASIC",65,1],
+    [{type:"engineer",mode:"capture-sale",large:true},"BASIC",65,4],
+    [{type:"technician",mode:"capture-sale",large:true},"BASIC",65,4],
     ...(["npatch","phobos","mixed"] as const).map((profile):[Options,string,number,number]=>[{type:"engineer",mode:"capture",profile,large:true},"BASIC",65,4]),
 ];
 for(const [options,type,hp,count] of cases)test(`Ares captured building crew ${options.type}/${options.mode}/${options.profile??"ordinary"}/${options.large?"large":"one"}`,()=>{
-    const r=runOrdinaryBuildingCrew(options),captured=options.mode==="capture",owner=captured?"Blue":"Amber";
+    const r=runOrdinaryBuildingCrew(options),captured=options.mode==="capture"||options.mode==="capture-sale",sale=options.mode==="capture-sale",owner=captured?"Blue":"Amber";
     expect(r.deathOwner).toBe(owner);expect(r.captures).toBe(captured?1:0);
-    expect(r.shots).toBe(1);expect(r.sales).toBe(0);expect(r.deaths).toBe(1);
+    expect(r.shots).toBe(sale?0:1);expect(r.sales).toBe(sale?1:0);expect(r.deaths).toBe(sale?0:1);
     expect(r.crew).toEqual(Array.from({length:count},()=>({type,owner,owned:true,hp,max:hp})));
     console.log("ARES_BUILDING_CREW_CAPTURE "+JSON.stringify({options,r}));
 },30000);

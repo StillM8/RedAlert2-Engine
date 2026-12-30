@@ -16,7 +16,7 @@ import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
 
 export type CrewProfile="ordinary"|"npatch"|"phobos"|"mixed";
 export type CrewType="technician"|"engineer";
-export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture";
+export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture"|"capture-sale";
 export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;}
 const names=["BASIC","BLUETECH","AMBERTECH","BLUEENG","AMBERENG","OVERRIDE"] as const;
 const max=[65,90,80,75,70,60];
@@ -115,7 +115,7 @@ Theater=SNOW
     const remoteApi=new ActionsApi(game as any,factory,queue,amber);
     const station=game.world.getAllObjects().find(o=>o.name==="WATCHPOST")!;
     const engineer=blue.getOwnedObjects().find(o=>o.name==="MECHANIC")!;
-    const gun=(owner==="Blue"||mode==="capture"?amber:blue).getOwnedObjects().find(o=>o.name==="VAN")!;
+    const gun=(owner==="Blue"||(mode==="capture"||mode==="capture-sale")?amber:blue).getOwnedObjects().find(o=>o.name==="VAN")!;
     let shots=0,sales=0,deaths=0,captures=0;
     game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===gun)shots++;});
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===station)deaths++;});
@@ -134,7 +134,7 @@ Theater=SNOW
         const deathOwner=station.owner.name,beforeCrew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)).length;
         if(beforeCrew!==0)throw Error("Unexpected before-death crew");
         const actor=deathOwner==="Blue"?remote:turns,api=deathOwner==="Blue"?remoteApi:actions;
-        if(mode==="sale"){
+        if(mode==="sale"||mode==="capture-sale"){
             const seller=deathOwner==="Blue"?turns:remote,sellerApi=deathOwner==="Blue"?actions:remoteApi;
             sellerApi.sellObject(station.id);until(()=>sales===1,"actual sale",seller);advance(12,seller);
         }else{
@@ -147,16 +147,18 @@ Theater=SNOW
     const snapshot=()=>clone({world:captureWorldState(game),extension:captureExtensionState(game)});
     const restore=(s:ReturnType<typeof snapshot>)=>{
         restoreWorldState(game,s.world,{strict:true,unspawnObject:o=>game.restoreUnspawnedObject(o),spawnObject:(o,t)=>game.restoreSpawnedObject(o,t)});
-        restoreExtensionState(game,s.extension,{strict:true});
+        restoreExtensionState(game,s.extension,{strict:true,superWeaponWorld:game});
     };
     const close=()=>{turns.dispose();remote.dispose();game.dispose();};
-    advance(30);
-    if(!station?.isSpawned||station.owner.name!==owner||!gun?.isSpawned)throw Error("Ordinary crew live setup refused");
-    return {game,station,capture,finish,snapshot,restore,close};
+    try {
+        advance(30);
+        if(!station?.isSpawned||station.owner.name!==owner||!gun?.isSpawned)throw Error("Ordinary crew live setup refused");
+        return {game,station,capture,finish,snapshot,restore,close};
+    } catch(error){close();throw error;}
 }
 export function runOrdinaryBuildingCrew(options:Options) {
     const s=build(options);
-    try{if(options.mode==="capture")s.capture();return s.finish();}finally{s.close();}
+    try{if(options.mode==="capture"||options.mode==="capture-sale")s.capture();return s.finish();}finally{s.close();}
 }
 
 /** Two separate actual worlds reach the same settled capture-history frontier
@@ -165,7 +167,9 @@ export function runOrdinaryBuildingCrew(options:Options) {
 export function runBuildingCrewCheckpoint(type:CrewType) {
     const options:Options={type,mode:"capture",large:true};
     const key="ares-ordinary-building-crew";
-    const a=build(options),b=build(options);
+    const a=build(options);
+    let b:ReturnType<typeof build>;
+    try{b=build(options);}catch(error){a.close();throw error;}
     const value=(s:ReturnType<typeof build>)=>({tick:s.game.currentTick,hash:s.game.getHash(),state:s.snapshot()});
     const phase=(s:ReturnType<typeof build>,snapshot:ReturnType<typeof value>)=>{
         const obj=snapshot.state.world.objects.find(x=>x.id===s.station.id);
