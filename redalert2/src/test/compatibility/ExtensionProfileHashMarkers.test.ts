@@ -498,6 +498,12 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(loopActual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);writes=[];
+        const stockHash=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
+        const decoder=new TextDecoder();
+        expect(writes.filter(bytes=>decoder.decode(bytes)===stockMarker)).toHaveLength(1);
+        const priorStock=new Crc32();for(const bytes of writes.slice())if(decoder.decode(bytes)!==stockMarker)append.call(priorStock,bytes);
+        expect(priorStock.get()).toBe(loopActual[0]);expect(stockHash).not.toBe(loopActual[0]);
+        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(loopActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });

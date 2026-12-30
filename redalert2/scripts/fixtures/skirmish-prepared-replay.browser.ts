@@ -85,7 +85,7 @@ const config=(m:Awaited<ReturnType<typeof mount>>,lateContent=false)=>({...defer
         await Engine.prepareMatchContent();
         const cfg=Engine.getRules(),modes=Engine.getMpModes();
         const game=GameFactory.create(map,terrain as any,cfg,Engine.getArt(),Engine.getAi(),new IniFile(),[],gameId,timestamp,opts,modes,solo,{},undefined,
-            new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition());
+            new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",Engine.getPhobosEdition(),undefined,Engine.getYrAreaArmorProfile());
         game.init(name===undefined?undefined:game.resolveLocalPlayerForSession(name));
         admissions.push(Engine.getContentIdentity());
         if(lateContent){

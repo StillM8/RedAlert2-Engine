@@ -106,7 +106,8 @@ test("explicit YR package selection isolates runtime and match fingerprint from 
         vfs.removeArchive("updated");expect(Engine.computeModHash()).toBe(beforeTune);vfs.removeArchive("rules");
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,["phobos-0.4.0.2"]);
-        expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.computeModHash()).toBe(base);
+        expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.computeModHash()).not.toBe(base);
+        Engine.setActiveMod("anonymous");expect(Engine.computeModHash()).toBe(base);
     }finally{
         Engine.setActiveEngine(current);Object.assign(e,old);
         if(theaters)Engine.theaterSettings.set(EngineType.YurisRevenge,theaters); else Engine.theaterSettings.delete(EngineType.YurisRevenge);

@@ -1,5 +1,6 @@
 import {isNpatchDescendingInfantry,isPositiveNpatchShrapnelBodyDamage,qualifiesNpatchOrdinaryShrapnelImpact} from "@/extensions/npatch/ShrapnelParadropDamage";
 import type {WarheadRules as ParsedWarheadRules} from "@/game/rules/WarheadRules";
+import { isYrOrdinaryAreaArmorProjectile, YR_ORDINARY_AREA_ARMOR_POLICY } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import type { GarrisonFiringAttribution } from "@/extensions/npatch/GarrisonFireAttribution";
 import { planNpatchImpactAirburst, npatchImpactAirburstCells } from "@/extensions/npatch/ImpactAirburst";
 import { GameObject } from './GameObject';
@@ -1304,6 +1305,16 @@ export class Projectile extends GameObject {
                         warhead.rules as unknown as ParsedWarheadRules,damage);
                 warhead.detonate(game, damage, detonationTile, this.tileElevation, this.position.worldPosition, detonationZone, collisionType, this.target, {
                     ordinaryProjectileImpact: true,
+                    // Keep launch-time damage modifiers and special child/area
+                    // delivery outside the separately qualified YR body slice.
+                    ...(game.rules.yrOrdinaryAreaArmorPolicy === YR_ORDINARY_AREA_ARMOR_POLICY &&
+                        !this.isShrapnel && !this.isNuke && !this.npatchGarrisonFiring &&
+                        (weapon.type === WeaponType.Primary || weapon.type === WeaponType.Secondary) &&
+                        (weapon === this.fromObject?.primaryWeapon || weapon === this.fromObject?.secondaryWeapon) &&
+                        this.baseDamageMultiplier === 1 && this.baseDamageBonus === 0 && this.veteranDamageMult === 1 &&
+                        damage === weapon.rules.damage &&
+                        isYrOrdinaryAreaArmorProjectile(weapon.rules, this.rules, warhead.rules as unknown as ParsedWarheadRules)
+                        ? {yrOrdinaryUnmodifiedProjectile: true} : {}),
                     player: this.fromPlayer,
                     weapon: weapon,
                     obj: this.fromObject,

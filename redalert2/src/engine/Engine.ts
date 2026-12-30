@@ -34,6 +34,7 @@ import { HvaFile } from '../data/HvaFile';
 import { MixinRulesType } from '../game/ini/MixinRulesType';
 import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
+import { resolveYrOrdinaryAreaArmorPolicy, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import { gamePathKey } from './GamePath';
 import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
@@ -253,6 +254,11 @@ export class Engine {
     }
     static getActiveMod(): string | undefined {
         return this.activeMod;
+    }
+    static getYrAreaArmorProfile(): YrAreaArmorProfile {
+        const profile = this.getActiveProfile();
+        return Object.freeze({id: profile.id, engine: profile.engine,
+            extensionRuntime: profile.extensionRuntime, activeEngine: this.getActiveEngine(), activeMod: this.getActiveMod()});
     }
     /**
      * Deterministic identity of the effective simulation content.
@@ -775,6 +781,9 @@ export class Engine {
             crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-wheel-cloakstop-v1"));
         }
         const engineerPolicy = this.getMultiEngineerPolicy();
+        if (resolveYrOrdinaryAreaArmorPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_AREA_ARMOR_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_AREA_ARMOR_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

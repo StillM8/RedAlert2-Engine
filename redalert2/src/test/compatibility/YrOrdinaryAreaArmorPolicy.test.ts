@@ -1,0 +1,106 @@
+import { expect, test } from "bun:test";
+import { IniFile } from "@/data/IniFile";
+import { Engine } from "@/engine/Engine";
+import { IniSourceLoader } from "@/engine/IniSourceLoader";
+import { MemArchive } from "@/data/vfs/MemArchive";
+import { VirtualFile } from "@/data/vfs/VirtualFile";
+import { VirtualFileSystem } from "@/data/vfs/VirtualFileSystem";
+import { ResourceLayer } from "@/data/vfs/ResourceLayer";
+import { Crc32 } from "@/data/Crc32";
+import { EngineType } from "@/engine/EngineType";
+import { GAME_PROFILES } from "@/engine/GameProfile";
+import { readYrAreaArmorBounds, resolveYrOrdinaryAreaArmorPolicy, yrAreaArmorNeutralHouse,
+    yrOrdinaryAreaArmorDamage, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
+
+const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
+test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
+    expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_AREA_ARMOR_POLICY);
+    for(const profile of [undefined, {...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge}, {...stock,activeMod:"named"},
+        {...stock,activeMod:""}, {...stock,activeEngine:EngineType.RedAlert2}, {...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryAreaArmorPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryAreaArmorPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("native min and max are read only as conservative admission bounds",()=>{
+    expect(readYrAreaArmorBounds(undefined)).toEqual({min:1,max:1000});
+    const parse = (field:string) => readYrAreaArmorBounds(new IniFile("[CombatDamage]\n"+field).getSection("CombatDamage"));
+    expect(parse("MinDamage=2\nMaxDamage=100")).toEqual({min:2,max:100});
+    for(const field of ["MinDamage=0","MaxDamage=-1","MinDamage=4\nMaxDamage=3","MaxDamage=2.5","MaxDamage=12%","MaxDamage=bad","MaxDamage=2147483648","MaxDamage=9999999999999999999999"])
+        expect(parse(field)).toBeUndefined();
+});
+
+test("unknown, nonneutral or cyclic country/house ancestry never establishes neutral native bias",()=>{
+    const cfg=(s:string)=>new IniFile(s);
+    expect(yrAreaArmorNeutralHouse(cfg("[Child]\nParentCountry=Parent\n[Parent]\nArmor=1.0\nFirepower=1"),"Child","Blue")).toBe(true);
+    for(const value of ["2","0.75","100%","nan",""]){
+        expect(yrAreaArmorNeutralHouse(cfg("[Child]\nArmor="+value),"Child")).toBe(false);
+        expect(yrAreaArmorNeutralHouse(cfg("[Child]\nFirepower=1\n[Blue]\nArmor="+value),"Child","Blue")).toBe(false);
+    }
+    expect(yrAreaArmorNeutralHouse(cfg("[Child]\nParentCountry=Parent\n[Parent]\nArmor=1.25"),"Child")).toBe(false);
+    expect(yrAreaArmorNeutralHouse(cfg("[Child]\nParentCountry=Parent\n[Parent]\nParentCountry=Child"),"Child")).toBe(false);
+    expect(yrAreaArmorNeutralHouse(cfg("[Child]\nParentCountry=Missing"),"Child")).toBe(false);
+    expect(yrAreaArmorNeutralHouse(cfg("[Other]\nArmor=1"),"Child")).toBe(false);
+});
+
+test("positive integer order never silently applies a new clamp, direct, signed, modifier or fractional-distance calculation",()=>{
+    const b = {min:1,max:1000};
+    const d=(raw=11,armor=.75,distance=256,spread=256,percent=.5,body=8,legacy=4,bounds:typeof b|undefined=b)=>
+        yrOrdinaryAreaArmorDamage(raw,armor,distance,spread,percent,body,legacy,bounds);
+    expect(d()).toBe(3);
+    expect(d(11,1,256,256,.5,11,5)).toBe(5);
+    for(const raw of [-11,0,NaN,Infinity,11.25,0x80000000])expect(d(raw)).toBeUndefined();
+    for(const armor of [-.75,0,NaN,Infinity])expect(d(11,armor)).toBeUndefined();
+    for(const distance of [0,257,255.5,NaN,Infinity])expect(d(11,.75,distance)).toBeUndefined();
+    for(const spread of [0,255,256.5,NaN,Infinity,0x80000000])expect(d(11,.75,256,spread)).toBeUndefined();
+    for(const percent of [0,-.5,1.25,NaN,Infinity])expect(d(11,.75,256,256,percent)).toBeUndefined();
+    expect(d(11,.75,256,256,.5,4,2)).toBeUndefined();
+    expect(d(11,.75,256,256,.5,8,0)).toBeUndefined();
+    expect(d(11,.75,256,256,.5,8,4,{min:4,max:1000})).toBeUndefined();
+    expect(d(11,.75,256,256,.5,8,4,{min:1,max:4})).toBeUndefined();
+    expect(yrOrdinaryAreaArmorDamage(11,.75,256,256,.5,8,4,undefined)).toBeUndefined();
+    // Native float storage and Number can straddle an integer boundary. Do
+    // not infer a different HP result in a precision-sensitive unqualified case.
+    expect(d(11,.75,256,256,.54545454,8,4)).toBeUndefined();
+});
+
+
+test("actual Engine content CRC emits exactly one selected-stock marker and none for excluded mounted profiles",()=>{
+    const e=Engine as any, priorEngine=Engine.getActiveEngine(), append=Crc32.prototype.append;
+    const keys=["activeProfile","activeMod","phobosEdition","phobosInclude","phobosInheritance","npatchEdition","modHash","iniSourceLoader","vfs","matchContentEpoch","matchContentPromise","preparedVfsGeneration"];
+    const prior=Object.fromEntries(keys.map(k=>[k,e[k]]));
+    const oldTheaters=[EngineType.RedAlert2,EngineType.YurisRevenge].map(engine=>[engine,Engine.theaterSettings.get(engine)] as const);
+    let writes: Uint8Array[]=[];
+    Crc32.prototype.append=function(bytes:Uint8Array){writes.push(bytes.slice());return append.call(this,bytes);};
+    try{
+        const a=new MemArchive(), vfs=new VirtualFileSystem(undefined,{info(){},warn(){},error(){}});
+        for(const filename of new Set(["rules.ini","art.ini","ai.ini","rulesmd.ini","artmd.ini","aimd.ini","rulesmo.ini","artmo.ini","aimo.ini",
+            Engine.customRulesFileName,Engine.customArtFileName,Engine.customMpModesFileName,Engine.shroudFileName,...Engine.mixinRulesFileNames.values()]))
+            a.addFile(VirtualFile.fromBytes(new Uint8Array(),filename));
+        vfs.addArchive(a,"authored",{layer:ResourceLayer.Expansion});e.vfs=vfs;e.iniSourceLoader=new IniSourceLoader(vfs);
+        for(const [engine] of oldTheaters)Engine.theaterSettings.set(engine,[]);
+        const cases=[
+            [GAME_PROFILES.yr,undefined,[],true], [GAME_PROFILES.ra2,undefined,[],false],
+            [GAME_PROFILES["mental-omega"],undefined,[],false], [GAME_PROFILES.yr,"named",[],false],
+            [GAME_PROFILES.yr,"named",["npatch-extended-169"],false], [GAME_PROFILES.yr,"named",["phobos-0.4.0.2"],false],
+        ] as const;
+        let selectedSnapshot:YrAreaArmorProfile|undefined;
+        for(const [profile,mod,extensions,selected] of cases){
+            Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
+            const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
+            if(selected)selectedSnapshot=context;
+            writes=[];const actual=Engine.computeModHash();
+            const marker="|"+YR_ORDINARY_AREA_ARMOR_POLICY,decoder=new TextDecoder();
+            const markerIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===marker?[i]:[]);
+            expect(markerIndices).toHaveLength(selected?1:0);
+            const projected=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==marker)append.call(projected,bytes);
+            expect(projected.get()===actual).toBe(!selected);
+        }
+        expect(selectedSnapshot?.id).toBe("yr");expect(selectedSnapshot?.activeMod).toBeUndefined();
+    }finally{
+        Crc32.prototype.append=append;Engine.setActiveEngine(priorEngine);Object.assign(e,prior);
+        for(const [engine,value] of oldTheaters)if(value)Engine.theaterSettings.set(engine,value);else Engine.theaterSettings.delete(engine);
+    }
+});

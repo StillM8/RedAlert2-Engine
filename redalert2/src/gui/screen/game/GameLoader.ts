@@ -373,7 +373,7 @@ export class GameLoader {
         // native launch. Ordinary solo, campaign, LAN and replay loads must
         // use only this match's caller-provided options. Explicit recorded
         // CnCNet metadata remains intact; the read-only inspector is separate.
-        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition(), filename => Engine.vfs.fileExists(filename));
+        const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition(), filename => Engine.vfs.fileExists(filename), Engine.getYrAreaArmorProfile());
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {
