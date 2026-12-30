@@ -516,6 +516,7 @@
     "GUI:Easy": "简单",
     "GUI:Hard": "困难",
     "GUI:NoCampaigns": "没有可用的战役",
+    "GUI:CampaignLoadError": "无法加载战役。请检查游戏或模组文件，然后重试。",
     "STT:CampaignLaunch": "开始战役",
     "STT:CampaignList": "选择你想游玩的任务。",
     "GUI:Ladder": "排行榜",
