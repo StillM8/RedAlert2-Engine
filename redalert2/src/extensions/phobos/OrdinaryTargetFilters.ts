@@ -31,7 +31,7 @@ export function ordinaryPhobosTargetPermitted(masks:OrdinaryPhobosTargetMasks|un
     target.rules?.consideredVehicle||source.onBridge||target.onBridge||
     source.rules?.isGattling||source.rules?.weaponCount||source.rules?.gunner||source.rules?.deployer||
     source.rules?.deployFire||source.rules?.isDesolator||source.rules?.openTopped||
-    source.transportTrait||source.gunnerTrait||
+    source.transportTrait||source.gunnerTrait||source.rules?.aresUnit?.reload?.noAmmoWeapon!==undefined&&source.rules.aresUnit.reload.noAmmoWeapon>=0||
     !p?.inviso||!p.isAntiGround||p.arcing||p.airburst||p.splits||p.shrapnelCount||
     !Number.isFinite(w?.damage)||w.damage<=0||w.burst!==1||w.areaFire||w.limboLaunch||w.spawner||
     w.suicide||w.isSonic||w.isLaser||w.isMagBeam||w.isRadBeam||w.isElectricBolt||w.ambientDamage||w.aresChronoPrison||
