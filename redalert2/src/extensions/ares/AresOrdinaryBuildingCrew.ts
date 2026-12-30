@@ -49,8 +49,12 @@ export class AresOrdinaryBuildingCrewTrait implements NotifyOwnerChange {
         return this.phase!=="held"&&target.owner?.isCombatant?.()===true&&target.buildStatus===BuildStatus.Ready&&!target.garrisonTrait&&!target.transportTrait;
     }
     resolveCrew(target:any,context:any,ordinaryType:string):string {
-        if(!this.isOrdinaryReady(target)||this.config.kind!=="technician"||this.config.chance===0)return ordinaryType;
-        const replacement=target.owner.country.sideDefinition?.technician;
+        if(!this.isOrdinaryReady(target)||this.config.chance===0)return ordinaryType;
+        // Engineer substitution applies to original-owner buildings only;
+        // capture/unknown transfer does not create engineer crew.
+        if(this.config.kind==="engineer"&&this.phase!=="original")return ordinaryType;
+        const side=target.owner.country.sideDefinition;
+        const replacement=this.config.kind==="technician"?side?.technician:side?.engineer;
         if(!replacement||!context.rules.hasObject(replacement,ObjectType.Infantry))return ordinaryType;
         return rollAresSurvivorPercent(context,this.config.chance)?replacement:ordinaryType;
     }
