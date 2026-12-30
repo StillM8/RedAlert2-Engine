@@ -57,6 +57,7 @@ import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
 import { assertCanonicalLanLaunch, assertCanonicalLanAssignments, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { hasUnsupportedLanAi, LAN_CUSTOM_AI_BLOCK_REASON } from "@/game/gameopts/LanAiPolicy";
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
     isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
@@ -241,6 +242,7 @@ export class GameScreen extends RootScreen {
                 throw new Error("Canonical LAN history cannot be loaded as a solo or server match");
             }
             if (isLanGame) {
+                if (hasUnsupportedLanAi(gameOpts)) throw new Error(LAN_CUSTOM_AI_BLOCK_REASON);
                 assertCanonicalLanLaunch(gameOpts, timestamp);
                 assertCanonicalLanAssignments(gameOpts,lanLaunch.humanAssignments,lanLaunch.localPeerId,lanLaunch.localPlayerName);
                 // The launch advertises the finalized room content, never the

@@ -1,6 +1,7 @@
 import { VirtualFile } from '@/data/vfs/VirtualFile';
 import { MapDigest } from '@/engine/MapDigest';
 import { GameOpts } from '@/game/gameopts/GameOpts';
+import { hasUnsupportedLanAi, LAN_CUSTOM_AI_BLOCK_REASON } from '@/game/gameopts/LanAiPolicy';
 import { LAN_CANONICAL_ORDER_HASH, assertCanonicalLanLaunch, assertCanonicalLanAssignments } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
 import { SlotInfo, SlotType as NetSlotType } from '@/network/gameopt/SlotInfo';
@@ -101,6 +102,7 @@ export interface LanRoomSnapshot {
     localMapFileReady: boolean;
     canInvite: boolean;
     canStart: boolean;
+    startBlockedReason?: string;
     launchDescriptor?: LanLaunchDescriptor;
 }
 
@@ -184,6 +186,7 @@ function cloneAiPlayer(ai: any) {
     return ai
         ? {
             difficulty: ai.difficulty,
+            ...(ai.customBotId!==undefined?{customBotId:ai.customBotId}:{}),
             countryId: ai.countryId,
             colorId: ai.colorId,
             startPos: ai.startPos,
@@ -224,6 +227,7 @@ function cloneSlotsInfo(slotsInfo: SlotInfo[]): SlotInfo[] {
         type: slot.type,
         name: slot.name,
         difficulty: slot.difficulty,
+        ...(slot.customBotId!==undefined?{customBotId:slot.customBotId}:{}),
     }));
 }
 
@@ -486,6 +490,9 @@ export class LanRoomSession {
     startGame(returnRoute: { screenType: number; params?: any }): LanLaunchDescriptor {
         if (!this.roomState || !this.isHost()) {
             throw new Error('Only the host can start the game.');
+        }
+        if (hasUnsupportedLanAi(this.roomState.gameOpts,this.roomState.slotsInfo)) {
+            throw new Error(LAN_CUSTOM_AI_BLOCK_REASON);
         }
         if (!this.canStart()) {
             throw new Error('The room is not ready to start the game yet.');
@@ -760,6 +767,10 @@ export class LanRoomSession {
             return;
         }
         const state = this.roomState, self = this.meshSession.getSelf();
+        if (hasUnsupportedLanAi(advertised.gameOpts) || (state && hasUnsupportedLanAi(state.gameOpts,state.slotsInfo))) {
+            this.log("error", LAN_CUSTOM_AI_BLOCK_REASON);
+            return;
+        }
         try {
             assertCanonicalLanLaunch(advertised.gameOpts, advertised.timestamp);
             assertCanonicalLanAssignments(advertised.gameOpts,advertised.humanAssignments,self.id,self.name);
@@ -1084,7 +1095,7 @@ export class LanRoomSession {
     }
 
     private canStart(): boolean {
-        if (!this.roomState || !this.isHost()) {
+        if (!this.roomState || !this.isHost() || hasUnsupportedLanAi(this.roomState.gameOpts,this.roomState.slotsInfo)) {
             return false;
         }
         if (this.roomState.humanAssignments.length < 2) {
@@ -1147,6 +1158,8 @@ export class LanRoomSession {
             localMapFileReady: Boolean(this.getResolvedMapFile()),
             canInvite: this.canInvite(),
             canStart: this.canStart(),
+            ...(roomState && hasUnsupportedLanAi(roomState.gameOpts,roomState.slotsInfo)
+                ?{startBlockedReason:LAN_CUSTOM_AI_BLOCK_REASON}:{}),
             launchDescriptor: this.launchDescriptor,
         };
     }
