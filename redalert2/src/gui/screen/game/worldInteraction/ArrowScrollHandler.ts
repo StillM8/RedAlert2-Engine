@@ -28,6 +28,12 @@ export class ArrowScrollHandler {
         if (!this.scrollDir.length()) {
             this.mapScrollHandler.cancelForceScroll();
         }
+        else {
+            // MapScrollHandler owns a cloned direction, so releasing one
+            // arrow must publish the remaining axis (or resume an axis
+            // previously cancelled by the opposite held key).
+            this.mapScrollHandler.requestForceScroll(this.scrollDir);
+        }
     }
     cancel(): void {
         this.pressedKeys.clear();
