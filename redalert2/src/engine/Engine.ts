@@ -770,6 +770,8 @@ export class Engine {
             crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-civilian-enemy-v1"));
             // Ordinary autonomous expansion defers to real paid construction.
             crc.append(stringUtils.binaryStringToUint8Array("|ordinary-ai-conyard-pack-admission-v1"));
+            // Ordinary explicit stationary self-cloak now also applies to Wheel.
+            crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-wheel-cloakstop-v1"));
         }
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));

@@ -52,6 +52,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const b102Actual:number[]=[],b102NoRadiation:number[]=[];
         const packParentProjected:number[]=[],packParentOmitted:number[]=[],b105Projected:number[]=[],b105NoWheel:number[]=[];
         const currentUnionActual:number[]=[],unionNoPack:number[]=[],unionNoWheel:number[]=[],unionNoBoth:number[]=[];
+        const b106Actual:number[]=[],b106NoCloakStop:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -77,7 +78,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const packParentMarkers=b102Markers.flatMap(m=>m===civilianEnemy&&ordinaryCivilian?[m,packAdmission]:[m]);
             const wheelTerrain="|phobos-ordinary-wheel-terrain-access-v1";
             const b105Markers=b102Markers.flatMap(m=>m===vars?[wheelTerrain,m]:[m]);
-            const currentMarkers=packParentMarkers.flatMap(m=>m===vars?[wheelTerrain,m]:[m]);
+            const incomingUnionMarkers=packParentMarkers.flatMap(m=>m===vars?[wheelTerrain,m]:[m]);
+            const wheelCloakStop="|ares-ordinary-wheel-cloakstop-v1";
+            const currentMarkers=incomingUnionMarkers.flatMap(m=>m===packAdmission&&ordinaryCivilian?[m,wheelCloakStop]:[m]);
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -86,7 +89,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const infantryMasks=selected.includes(targetMasks);
             // Retain exact historical B98, B99 and B100 projections;
             // B102 and both single-change parents are historical projections;
-            // only the composed pack/Wheel union stream is observed.
+            // The composed pack/Wheel union is historical; only B106 is observed.
             const b98Hash=crc(prefix,b98Markers),b99Hash=crc(prefix,b99Markers),
                 noOre=crc(prefix,b99Markers.filter(m=>m!==oreMarker));
             b98Projected.push(b98Hash);b99Actual.push(b99Hash);b99NoOre.push(noOre);
@@ -112,13 +115,14 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 b105Hash=crc(prefix,b105Markers);
             const omittedPack=crc(prefix,packParentMarkers.filter(m=>m!==packAdmission));
             const omittedWheel=crc(prefix,b105Markers.filter(m=>m!==wheelTerrain));
-            const currentNoPack=crc(prefix,currentMarkers.filter(m=>m!==packAdmission));
-            const currentNoWheel=crc(prefix,currentMarkers.filter(m=>m!==wheelTerrain));
-            const currentNoBoth=crc(prefix,currentMarkers.filter(m=>m!==packAdmission&&m!==wheelTerrain));
+            const currentNoPack=crc(prefix,incomingUnionMarkers.filter(m=>m!==packAdmission));
+            const currentNoWheel=crc(prefix,incomingUnionMarkers.filter(m=>m!==wheelTerrain));
+            const currentNoBoth=crc(prefix,incomingUnionMarkers.filter(m=>m!==packAdmission&&m!==wheelTerrain));
             b102Actual.push(b102Hash);b102NoRadiation.push(noRadiation);
             packParentProjected.push(packParentHash);packParentOmitted.push(omittedPack);
             b105Projected.push(b105Hash);b105NoWheel.push(omittedWheel);
-            currentUnionActual.push(observedHash);unionNoPack.push(currentNoPack);
+            const incomingUnionHash=crc(prefix,incomingUnionMarkers);
+            currentUnionActual.push(incomingUnionHash);unionNoPack.push(currentNoPack);
             unionNoWheel.push(currentNoWheel);unionNoBoth.push(currentNoBoth);
             expect(noRadiation).toBe(b100Hash);
             expect(b102Hash===b100Hash).toBe(!pureNpatch);
@@ -128,13 +132,18 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(b105Hash===b102Hash).toBe(!wheelSelected);
             expect(currentNoPack).toBe(b105Hash);expect(currentNoWheel).toBe(packParentHash);
             expect(currentNoBoth).toBe(b102Hash);
-            expect(observedHash===packParentHash).toBe(!wheelSelected);
-            expect(observedHash===b105Hash).toBe(!ordinaryCivilian);
+            expect(incomingUnionHash===packParentHash).toBe(!wheelSelected);
+            expect(incomingUnionHash===b105Hash).toBe(!ordinaryCivilian);
             const profileIdentity=(hash:number)=>composeContentIdentity(hash.toString(16),"yr","authored-profile",undefined);
-            expect(profileIdentity(observedHash)===profileIdentity(packParentHash)).toBe(!wheelSelected);
-            expect(profileIdentity(observedHash)===profileIdentity(b105Hash)).toBe(!ordinaryCivilian);
+            expect(profileIdentity(incomingUnionHash)===profileIdentity(packParentHash)).toBe(!wheelSelected);
+            expect(profileIdentity(incomingUnionHash)===profileIdentity(b105Hash)).toBe(!ordinaryCivilian);
             expect(profileIdentity(currentNoPack)).toBe(profileIdentity(b105Hash));
             expect(profileIdentity(currentNoWheel)).toBe(profileIdentity(packParentHash));
+            const noCloakStop=crc(prefix,currentMarkers.filter(m=>m!==wheelCloakStop));
+            b106Actual.push(observedHash);b106NoCloakStop.push(noCloakStop);
+            expect(noCloakStop).toBe(incomingUnionHash);
+            expect(observedHash===incomingUnionHash).toBe(!ordinaryCivilian);
+            expect(profileIdentity(observedHash)===profileIdentity(incomingUnionHash)).toBe(!ordinaryCivilian);
             const shipHash=crc(prefix,shipMarkers);
             const freeMcvHash=crc(prefix,withFreeMcv(unionMarkers));
             const phobos=selected.includes(vars);
@@ -355,6 +364,8 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(currentUnionActual).toEqual([0x0b9795d3,0x0b9795d3,0x0ab7181c,0x0a697145,0xc9a114f1,0x956b2cda,0x35b87170]);
         expect(unionNoPack).toEqual(b105Projected);expect(unionNoWheel).toEqual(packParentProjected);
         expect(unionNoBoth).toEqual(b102Actual);
+        expect(b106Actual).toEqual([0x272e4b58,0x272e4b58,0x0ab7181c,0x0a697145,0xc9a114f1,0x956b2cda,0x35b87170]);
+        expect(b106NoCloakStop).toEqual(currentUnionActual);
         expect(composeContentIdentity(packParentProjected[0].toString(16),"yr","authored-profile",undefined)).toBe(ordinaryAiConyardPackIdentityAfter);
         expect(composeContentIdentity(currentUnionActual[0].toString(16),"yr","authored-profile",undefined)).toBe(ordinaryAiConyardPackIdentityAfter);
         expect(composeContentIdentity(b102Actual[0].toString(16),"yr","authored-profile",undefined)).toBe(ordinaryAiConyardPackIdentityBefore);
@@ -399,6 +410,6 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(currentUnionActual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(b106Actual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });
