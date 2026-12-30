@@ -56,17 +56,16 @@ export class MapHoverHandler {
         y: number;
     }, immediate: boolean = false): void {
         this.lastPointerPos = pointer;
-        if (immediate) {
-            this.doUpdate();
-            return;
-        }
         if (!this.isActive) {
             this.isActive = true;
-            this.needsUpdate = true;
+            this.lastUpdate = undefined;
             this.renderer.onFrame.subscribe(this.onFrame);
         }
-        else {
-            this.needsUpdate = true;
+        this.needsUpdate = true;
+        // A click/finished drag can be the first update after finish().
+        // Reattach the idle refresh even when that first pick is synchronous.
+        if (immediate) {
+            this.doUpdate();
         }
     }
     // When the pointer is moving (needsUpdate), re-test every frame for snappy
@@ -155,15 +154,16 @@ export class MapHoverHandler {
         }
         previousEntity?.selectionModel?.setHover(false);
         this.currentHoverEntity?.selectionModel?.setHover(true);
-        if (this.currentHoverTile) {
-            this._onHoverChange.dispatch(this, {
-                entity: this.currentHoverEntity,
-                gameObject: this.currentHoverEntity?.gameObject,
-                tile: this.currentHoverTile,
-                groundTile: this.currentHoverGroundTile,
-                bridgeTile: this.currentHoverBridgeTile,
-            });
-        }
+        // A real pick can transition from a map cell to no cell. Notify
+        // cursor/placement-mode observers rather than retaining old feedback
+        // until another mouse movement happens.
+        this._onHoverChange.dispatch(this, this.currentHoverTile ? {
+            entity: this.currentHoverEntity,
+            gameObject: this.currentHoverEntity?.gameObject,
+            tile: this.currentHoverTile,
+            groundTile: this.currentHoverGroundTile,
+            bridgeTile: this.currentHoverBridgeTile,
+        } : undefined);
     }
     finish(): void {
         this.currentHoverEntity?.selectionModel?.setHover(false);
