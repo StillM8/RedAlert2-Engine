@@ -230,13 +230,14 @@ export class CrewedTrait implements NotifyCrash {
         if (sideCrew && context.rules.hasObject(sideCrew, ObjectType.Infantry)) {
             crewType = sideCrew;
         }
-        let survivorCount = context.sellTrait.computeRefundValue(target) / survivorDivisor;
+        const ordinaryCrew=destruction?target.aresOrdinaryBuildingCrewTrait:undefined;
+        const effectiveDivisor=ordinaryCrew?.divisor(target,survivorDivisor)??survivorDivisor;
+        let survivorCount = context.sellTrait.computeRefundValue(target) / effectiveDivisor;
         survivorCount = survivorCount > 0 && survivorCount < 1 ? 1 : Math.floor(survivorCount);
         survivorCount = target.isVehicle() ? Math.min(1, survivorCount) : Math.min(5, survivorCount);
         if (target.isVehicle?.() || target.isAircraft?.()) {
             survivorCount = target.aresVehicleHijackerTrait?.adjustSurvivorPilotCount?.(survivorCount) ?? survivorCount;
         }
-        const ordinaryCrew=destruction?target.aresOrdinaryBuildingCrewTrait:undefined;
         const crewTypes: string[] = [];
         for (let i = 0; i < survivorCount; i++) {
             crewTypes.push(ordinaryCrew?.resolveCrew(target,context,crewType)??crewType);

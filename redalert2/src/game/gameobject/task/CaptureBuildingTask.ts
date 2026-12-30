@@ -63,6 +63,9 @@ export class CaptureBuildingTask extends EnterBuildingTask {
         t.owner.buildingsCaptured++;
         const previousOwner = this.target.owner;
         this.game.changeObjectOwner(this.target, t.owner);
+        // Only the actual successful ordinary engineer transfer can establish
+        // crew capture provenance; the owner notification alone stays held.
+        this.target.aresOrdinaryBuildingCrewTrait?.confirmFirstEngineerCapture(this.target,previousOwner,t.owner);
         // #169 B68: an actual engineer capture supersedes temporary control.
         // A damage-only entry returns above; a refused transfer must not break
         // an existing controller link, nor should permanent control be toggled.

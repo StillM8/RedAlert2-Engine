@@ -158,3 +158,41 @@ export function runOrdinaryBuildingCrew(options:Options) {
     const s=build(options);
     try{if(options.mode==="capture")s.capture();return s.finish();}finally{s.close();}
 }
+
+/** Two separate actual worlds reach the same settled capture-history frontier
+ * by normal input. Bind strict world+extension to each independently, then
+ * compare the actual ordinary post-restore destroy path. */
+export function runBuildingCrewCheckpoint(type:CrewType) {
+    const options:Options={type,mode:"capture",large:true};
+    const key="ares-ordinary-building-crew";
+    const a=build(options),b=build(options);
+    const value=(s:ReturnType<typeof build>)=>({tick:s.game.currentTick,hash:s.game.getHash(),state:s.snapshot()});
+    const phase=(s:ReturnType<typeof build>,snapshot:ReturnType<typeof value>)=>{
+        const obj=snapshot.state.world.objects.find(x=>x.id===s.station.id);
+        const entries=obj?.traits.filter(t=>t.key===key)??[];if(entries.length!==1)throw Error("Actual crew history missing from world state");
+        return {owner:s.station.owner.name,id:s.station.id,phase:entries[0].state};
+    };
+    const same=(x:unknown,y:unknown)=>JSON.stringify(x)===JSON.stringify(y);
+    try {
+        const pre=value(a),preIndependent=value(b),prePhase=phase(a,pre);
+        b.restore(pre.state);const preAfter=value(b);
+        a.capture();b.capture();
+        const post=value(a),postIndependent=value(b),postPhase=phase(a,post);
+        b.restore(post.state);const postAfter=value(b);
+        const invalid:[string,(rows:{key:string;state:unknown}[])=>void][]=[
+            ["omitted",rows=>rows.splice(rows.findIndex(r=>r.key===key),1)],
+            ["forged-original",rows=>{rows.find(r=>r.key===key)!.state={version:1,phase:"original"};}],
+            ["malformed",rows=>{rows.find(r=>r.key===key)!.state={version:1,phase:"bad"};}],
+            ["duplicate",rows=>{rows.push(clone(rows.find(r=>r.key===key)!));}],
+        ];
+        const refusals=invalid.map(([name,mutate])=>{
+            const bad=clone(post.state),record=bad.world.objects.find(x=>x.id===b.station.id)!;mutate(record.traits);
+            const exactBefore=value(b);let error="";
+            try{b.restore(bad);}catch(e){error=String(e);}
+            return {name,rejected:/Ares ordinary building crew provenance/.test(error),unchanged:same(value(b),exactBefore)};
+        });
+        const live=a.finish(),restored=b.finish();
+        return {prePhase,postPhase,preIndependent:same(pre,preIndependent),preRestored:same(pre,preAfter),
+            postIndependent:same(post,postIndependent),postRestored:same(post,postAfter),refusals,live,restored};
+    } finally {a.close();b.close();}
+}

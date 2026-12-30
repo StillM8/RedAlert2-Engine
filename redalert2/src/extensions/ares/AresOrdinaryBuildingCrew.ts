@@ -35,8 +35,21 @@ export function readOrdinaryBuildingCrewRules(type:any,gameRules:any):OrdinaryBu
 export class AresOrdinaryBuildingCrewTrait implements NotifyOwnerChange {
     readonly deterministicStateKey=ORDINARY_BUILDING_CREW_STATE_KEY;
     private phase:CrewPhase="original";
+    // Synchronous transition witness only. Never qualifies a later unrelated
+    // owner change or a second capture/recapture; no pending state is saved.
+    private transition?:{previous:CrewPhase;oldOwner:any;newOwner:any};
     constructor(private readonly config:OrdinaryBuildingCrewRules){}
-    [NotifyOwnerChange.onChange]():void {this.phase="held";}
+    [NotifyOwnerChange.onChange](target:any,oldOwner:any):void {
+        this.transition={previous:this.phase,oldOwner,newOwner:target.owner};
+        this.phase="held";
+    }
+    confirmFirstEngineerCapture(target:any,oldOwner:any,newOwner:any):void {
+        const observed=this.transition;this.transition=undefined;
+        if(observed?.previous!=="original"||observed.oldOwner!==oldOwner||observed.newOwner!==newOwner||oldOwner===newOwner||
+            target.owner!==newOwner||target.buildStatus!==BuildStatus.Ready||oldOwner?.isCombatant?.()!==true||newOwner?.isCombatant?.()!==true||
+            target.garrisonTrait||target.transportTrait||target.mindControllableTrait?.isActive?.())return;
+        this.phase="captured";
+    }
     getHash():number{return fnv32aStrings([ORDINARY_BUILDING_CREW_STATE_KEY,this.phase]);}
     captureState():CrewState{return {version:1,phase:this.phase};}
     validateState(state:unknown):void {
@@ -44,9 +57,12 @@ export class AresOrdinaryBuildingCrewTrait implements NotifyOwnerChange {
         if(!s||typeof s!=="object"||Array.isArray(s)||Object.keys(s).sort().join(",")!=="phase,version"||s.version!==1||
             (s.phase!=="original"&&s.phase!=="captured"&&s.phase!=="held"))throw Error("Invalid Ares ordinary building crew provenance");
     }
-    restoreState(state:unknown):void {this.validateState(state);this.phase=(state as CrewState).phase;}
+    restoreState(state:unknown):void {this.validateState(state);this.phase=(state as CrewState).phase;this.transition=undefined;}
     private isOrdinaryReady(target:any):boolean {
         return this.phase!=="held"&&target.owner?.isCombatant?.()===true&&target.buildStatus===BuildStatus.Ready&&!target.garrisonTrait&&!target.transportTrait;
+    }
+    divisor(target:any,ordinaryDivisor:number):number {
+        return this.phase==="captured"&&this.isOrdinaryReady(target)?ordinaryDivisor*2:ordinaryDivisor;
     }
     resolveCrew(target:any,context:any,ordinaryType:string):string {
         if(!this.isOrdinaryReady(target)||this.config.chance===0)return ordinaryType;
