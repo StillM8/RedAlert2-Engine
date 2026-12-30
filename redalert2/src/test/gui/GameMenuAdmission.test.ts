@@ -67,6 +67,9 @@ function makeHud() {
         labels: () => buttons.map(b => b.label)};
 }
 function fixture(singlePlayer = true, includeHome = true) {
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {configurable: true,
+        value: {platform: "Linux", userAgent: "Authored menu fixture", maxTouchPoints: 0}});
     const home = new Home(), quit = new Quit(), hud = makeHud(), diplo = new DiploProbe();
     const screens = new Map<number, any>([[ScreenType.QuitConfirm, quit], [ScreenType.Diplo, diplo]]);
     if (includeHome) screens.set(ScreenType.Home, home);
@@ -79,7 +82,13 @@ function fixture(singlePlayer = true, includeHome = true) {
     menu.onQuit.subscribe(() => events.push("quit"));
     menu.onObserve.subscribe(() => events.push("observe"));
     menu.init(hud.hud);
-    return {menu, home, quit, hud, diplo, events, close: () => menu.dispose()};
+    return {menu, home, quit, hud, diplo, events, close() {
+        try { menu.dispose(); }
+        finally {
+            if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+            else Reflect.deleteProperty(globalThis, "navigator");
+        }
+    }};
 }
 
 test("one pause Quit closes the real nested confirmation once, then admits one terminal event", async () => {
