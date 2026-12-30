@@ -78,6 +78,8 @@ export class Minimap extends UiObject {
     private borderColor: number;
     private radarRules: ExtendedRadarRules;
     private disposables: CompositeDisposable;
+    private readonly meshDisposables = new CompositeDisposable();
+    private meshHovered = false;
     private tilesForRecalc: Set<any>;
     private tilesForRedraw: Set<any>;
     private needsFullRedraw: boolean;
@@ -198,6 +200,7 @@ export class Minimap extends UiObject {
     }
     forceRerender(): void {
         if (this.wrapperObj && this.fitSize) {
+            this.clearMeshHover(true);
             this.get3DObject().remove(this.wrapperObj);
             this.destroyMesh();
             const { mesh, texture, wrapperObj, canvasLayoutSize } = this.renderMinimap(this.fitSize);
@@ -303,7 +306,7 @@ export class Minimap extends UiObject {
         if (!pointerEvents) {
             throw new Error("Must call setPointerEvents before rendering");
         }
-        this.disposables.add(pointerEvents.addEventListener(mesh, "click", (event: PointerEvent) => {
+        this.meshDisposables.add(pointerEvents.addEventListener(mesh, "click", (event: PointerEvent) => {
             const tile = this.computeIntersectionTile(event.intersection.uv);
             if (tile) {
                 if (event.button === 2 || event.isTouch) {
@@ -313,7 +316,22 @@ export class Minimap extends UiObject {
                     this._onClick.dispatch(this, tile);
                 }
             }
-        }), pointerEvents.addEventListener(mesh, "mouseover", () => this._onMouseOver.dispatch(this)), pointerEvents.addEventListener(mesh, "mousemove", (event: PointerEvent) => this.queuedHoverUv = event.intersection.uv), pointerEvents.addEventListener(mesh, "mouseout", () => this._onMouseOut.dispatch(this)));
+        }), pointerEvents.addEventListener(mesh, "mouseover", () => {
+            this.meshHovered = true;
+            this._onMouseOver.dispatch(this);
+        }), pointerEvents.addEventListener(mesh, "mousemove", (event: PointerEvent) => {
+            // Retain coordinates, not a mutable event intersection.
+            this.queuedHoverUv = { ...event.intersection.uv };
+        }), pointerEvents.addEventListener(mesh, "mouseout", () => {
+            this.clearMeshHover(false);
+            this._onMouseOut.dispatch(this);
+        }));
+    }
+    private clearMeshHover(notify: boolean): void {
+        const hovered = this.meshHovered;
+        this.meshHovered = false;
+        this.queuedHoverUv = undefined;
+        if (hovered && notify) this._onMouseOut.dispatch(this);
     }
     computeIntersectionTile(uv: {
         x: number;
@@ -459,6 +477,8 @@ export class Minimap extends UiObject {
         this.disposables.dispose();
     }
     destroyMesh(): void {
+        this.meshDisposables.dispose();
+        this.clearMeshHover(false);
         if (this.mesh) {
             this.mesh.geometry.dispose();
             if (Array.isArray(this.mesh.material)) {
