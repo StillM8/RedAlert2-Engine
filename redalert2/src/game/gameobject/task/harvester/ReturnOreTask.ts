@@ -1,3 +1,5 @@
+import {prepareFirstPaidUnload,finishFirstPaidUnload} from "./OrdinaryPaidOreGatherCheckpoint";
+import type {PaidGatherCollectionBinding} from "./OrdinaryPaidOreGatherType";
 import {captureOrdinaryPaidUnloadIdentity,ordinaryPaidOreRefinery,supportedOrdinaryUnloadWait,validateOrdinaryUnloadParent} from "./OrdinaryPaidOreUnloadCheckpoint";
 import {ORDINARY_PAID_ORE_UNLOAD_TASK,ORDINARY_PAID_ORE_UNLOAD_CHILD,type PaidHarvestReturnOrigin,type PaidOreDockReceipt} from "./OrdinaryPaidOreUnloadType";
 import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
@@ -33,6 +35,7 @@ export class ReturnOreTask extends Task {
     private paidHarvestRouteValid=true;
     private paidHarvestRefineryId?:number;
     private paidOreDockReceipt?:PaidOreDockReceipt;
+    private firstPaidGather?:PaidGatherCollectionBinding;
     constructor(game: any, forceTarget?: any, resetLastOreSite: boolean = false, explicitOrder: boolean = false) {
         super();
         this.game = game;
@@ -43,10 +46,11 @@ export class ReturnOreTask extends Task {
         this.preventOpportunityFire = false;
         this.rangeHelper = new RangeHelper(game.map.tileOccupation);
     }
-    static forOrdinaryPaidFullHarvest(game:any,actor:any,origin:PaidHarvestReturnOrigin):ReturnOreTask{
+    static forOrdinaryPaidFullHarvest(game:any,actor:any,origin:PaidHarvestReturnOrigin,first?:PaidGatherCollectionBinding):ReturnOreTask{
         const task=new ReturnOreTask(game);
         task.paidHarvestActor=actor;
         task.paidHarvestOrigin=origin;
+        task.firstPaidGather=first;
         return task;
     }
     captureOrdinaryPaidOreUnloadCheckpoint():Record<string,unknown>|undefined{
@@ -70,8 +74,11 @@ export class ReturnOreTask extends Task {
     static fromOrdinaryPaidOreUnload(payload:any,context:TaskStateContext):ReturnOreTask{
         const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
         validateOrdinaryUnloadParent(payload,context,actor,host);
-        const origin=actor.unitOrderTrait.getCurrentTask().paidHarvestOrigin as PaidHarvestReturnOrigin;
-        const task=ReturnOreTask.forOrdinaryPaidFullHarvest(context.game,actor,origin);
+        const live=actor.unitOrderTrait.getCurrentTask() as ReturnOreTask;
+        const origin=live.paidHarvestOrigin as PaidHarvestReturnOrigin;
+        // Preserve the independently replay-derived first-gather source, not
+        // incoming snapshot data. Older/later ordinary return remains unmarked.
+        const task=ReturnOreTask.forOrdinaryPaidFullHarvest(context.game,actor,origin,live.firstPaidGather);
         task.target=host;task.paidHarvestRefineryId=host.id;
         task.paidOreDockReceipt=Object.freeze({...payload.receipt});
         // Replay already takes and holds both real lease references. Rebuild
@@ -238,6 +245,10 @@ export class ReturnOreTask extends Task {
         }
         if (harvesterTrait.status !== HarvesterStatus.Unloading)
             return false;
+        const firstUnload=this.paidHarvestRouteValid&&this.paidHarvestActor===unit&&this.paidHarvestRefineryId===this.target?.id&&
+            this.forceTarget===undefined&&!this.explicitOrder&&!this.resetLastOreSite&&
+            this.reservedDockNumber===undefined&&unit.unitOrderTrait.isIsolatedTask(this)
+            ?prepareFirstPaidUnload(this.game,unit,this.target,this.firstPaidGather,this.paidHarvestOrigin,this.paidOreDockReceipt):undefined;
         const oreAmount = harvesterTrait.ore;
         const gemAmount = harvesterTrait.gems;
         const oreValue = oreAmount * this.game.rules.getTiberium(TiberiumType.Ore).value +
@@ -269,7 +280,8 @@ export class ReturnOreTask extends Task {
         harvesterTrait.ore = 0;
         harvesterTrait.gems = 0;
         if (unit.unitOrderTrait.getTasks().length === 1) {
-            unit.unitOrderTrait.addTask(new GatherOreTask(this.game));
+            const second=finishFirstPaidUnload(this.game,unit,firstUnload);
+            unit.unitOrderTrait.addTask(second?GatherOreTask.forSecondPaidNaturalGather(this.game,second):new GatherOreTask(this.game));
         }
         return true;
     }

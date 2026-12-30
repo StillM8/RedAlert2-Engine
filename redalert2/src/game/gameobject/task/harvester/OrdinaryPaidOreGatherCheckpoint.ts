@@ -11,12 +11,15 @@ import {GameModeType} from "@/game/ini/GameModeType";
 import {GameSpeed} from "@/game/GameSpeed";
 import {TaskStatus} from "../system/TaskStatus";
 import {WaitMinutesTask} from "../system/WaitMinutesTask";
-import {paidFactory,oreAt,ordinaryPaidOreRefinery} from "./OrdinaryPaidOreUnloadCheckpoint";
+import {paidFactory,oreAt,ordinaryPaidOreRefinery,captureOrdinaryPaidUnloadIdentity} from "./OrdinaryPaidOreUnloadCheckpoint";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD,bindPaidGatherChild,getPaidGatherChildBinding,
-    type InitialPaidGatherSource,type PaidGatherCollectionBinding,type PaidGatherCollectionReceipt} from "./OrdinaryPaidOreGatherType";
+    type InitialPaidGatherSource,type PaidGatherCollectionBinding,type PaidGatherCollectionReceipt,type PaidGatherPriorUnload} from "./OrdinaryPaidOreGatherType";
 import {sameOrdinaryPaidGatherWire as same} from "./OrdinaryPaidGatherWireEquality";
+import type {PaidHarvestReturnOrigin,PaidOreDockReceipt} from "./OrdinaryPaidOreUnloadType";
 import type {TaskStateContext} from "../TaskStateRegistry";
 
+const firstReturns=new WeakSet<object>(),preparedFirst=new WeakSet<object>(),completedFirst=new WeakSet<object>();
+const secondSources=new WeakSet<object>();
 const natural=(n:unknown):n is number=>Number.isSafeInteger(n)&&(n as number)>=0;
 const flat=(game:any,t:any)=>!!t&&game.map.tiles.getByMapCoords(t.rx,t.ry)===t&&game.map.mapBounds.isWithinBounds(t)&&
     t.z===0&&t.rampType===0&&game.map.getTileZone(t)===ZoneType.Ground&&!game.map.tileOccupation.getBridgeOnTile(t);
@@ -38,7 +41,7 @@ export function isOrdinaryPaidGatherHuman(game:any,owner:any):boolean{
 }
 
 function sourceExact(game:any,actor:any,source:InitialPaidGatherSource|undefined):source is InitialPaidGatherSource{
-    return !!source&&source.game===game&&source.actor===actor&&source.spawnTick===source.paid.tick&&
+    return !!source&&(!source.prior||secondSources.has(source))&&source.game===game&&source.actor===actor&&source.spawnTick===source.paid.tick&&
         actor?.harvesterTrait?.getPaidOrdinaryOrigin?.()===source.paid&&Object.isFrozen(source.paid)&&
         source.paid.actor===actor.id&&source.paid.owner===actor.owner?.playerListIndex&&source.paid.price===actor.purchaseValue&&
         actor.isSpawned&&!actor.isDestroyed&&!actor.isDisposed&&!actor.limboData&&
@@ -46,7 +49,8 @@ function sourceExact(game:any,actor:any,source:InitialPaidGatherSource|undefined
 }
 export function startInitialPaidGather(game:any,actor:any,source:InitialPaidGatherSource|undefined):number|undefined{
     try{
-        if(sourceExact(game,actor,source)&&actor.harvesterTrait.isEmpty()&&natural(game.currentTick)&&game.currentTick>=source.spawnTick)
+        if(sourceExact(game,actor,source)&&actor.harvesterTrait.isEmpty()&&natural(game.currentTick)&&game.currentTick>=source.spawnTick&&
+            (!source.prior||game.currentTick===source.prior.receipt.payoutTick))
             return game.currentTick;
     }catch{/* Unmarked ordinary task. */}
 }
@@ -57,20 +61,23 @@ export function mintPaidGatherCountdown(game:any,actor:any,source:InitialPaidGat
     tile:any,ore:any,bailsBefore:number,collectedType:TiberiumType|undefined,counters:{invalid:boolean;oreId?:number;initialBails?:number;bails:number},
     child:WaitMinutesTask):PaidGatherCollectionBinding|undefined{
     try{
+        const initial=source?.prior?source.prior.receipt.returned.bails:9;
         if(!sourceExact(game,actor,source)||!natural(startedTick)||startedTick<source.spawnTick||startedTick>game.currentTick||
             !natural(game.currentTick)||collectedType!==TiberiumType.Ore||counters.invalid||
-            counters.oreId!==ore?.id||counters.initialBails!==9||![1,2].includes(counters.bails)||actor.rules.storage!==2||
+            counters.oreId!==ore?.id||counters.initialBails!==initial||![1,2].includes(counters.bails)||actor.rules.storage!==2||
             actor.rules.buildLimit!==-1||!isOrdinaryPaidGatherHuman(game,actor.owner)||!flat(game,tile)||
             !ordinaryPaidOreRefinery(game,actor,actor.owner.getOwnedObjects(true).find((x:any)=>x.isBuilding?.()&&x.rules.refinery))||
             actor.tile!==tile||ore.tile!==tile||oreAt(game,tile)!==ore||actor.harvesterTrait.ore!==counters.bails||
-            actor.harvesterTrait.gems!==0||bailsBefore!==9-counters.bails+1||
-            ore.traits.get(TiberiumTrait).getBailCount()!==9-counters.bails||
+            actor.harvesterTrait.gems!==0||bailsBefore!==initial-counters.bails+1||
+            ore.traits.get(TiberiumTrait).getBailCount()!==initial-counters.bails||
+            (source.prior&&(source.prior.ore!==ore||source.prior.tile!==tile||startedTick!==source.prior.receipt.payoutTick))||
             child.constructor!==WaitMinutesTask||child.status!==TaskStatus.NotStarted||
             child.getDeterministicState().ticks!==GameSpeed.BASE_TICKS_PER_SECOND||getPaidGatherChildBinding(child))return;
         const receipt:PaidGatherCollectionReceipt=Object.freeze({version:1,paid:source.paid,actor:actor.id,
             owner:actor.owner.playerListIndex,factory:source.paid.factory,oreId:ore.id,
-            cell:Object.freeze({rx:tile.rx,ry:tile.ry}),initialBails:9,previousBails:bailsBefore,currentBails:bailsBefore-1,
-            cargo:counters.bails,paidBails:counters.bails,spawnTick:source.spawnTick,startedTick,collectionTick:game.currentTick});
+            cell:Object.freeze({rx:tile.rx,ry:tile.ry}),initialBails:initial,previousBails:bailsBefore,currentBails:bailsBefore-1,
+            cargo:counters.bails,paidBails:counters.bails,spawnTick:source.spawnTick,startedTick,collectionTick:game.currentTick,
+            ...(source.prior?{priorUnload:source.prior.receipt}:{})});
         const binding=Object.freeze({source,ore,tile,receipt});
         bindPaidGatherChild(child,binding);
         return binding;
@@ -94,13 +101,17 @@ export function captureOrdinaryPaidGatherIdentity(game:any,actor:any,source:Init
             actor.empTrait?.isUnderEMP?.()||actor.warpedOutTrait?.isActive?.()||actor.isCrashing||
             !flat(game,actor.tile))return;
         const o=actor.owner,r=binding.receipt,ore=binding.ore,h=actor.harvesterTrait.captureState(),move=actor.moveTrait.captureState();
+        const initial=source.prior?source.prior.receipt.returned.bails:9;
+        const prior=source.prior;
         const factory=paidFactory(game,actor,source.paid);
         const refinery=o.getOwnedObjects(true).find((x:any)=>x.isBuilding?.()&&x.rules.refinery);
         if(!factory||!ordinaryPaidOreRefinery(game,actor,refinery)||r.paid!==source.paid||
             r.actor!==actor.id||r.owner!==o.playerListIndex||r.factory!==factory.id||r.oreId!==ore.id||
             r.cell.rx!==actor.tile.rx||r.cell.ry!==actor.tile.ry||oreAt(game,actor.tile)!==ore||
-            actor.tile.landType!==LandType.Tiberium||r.initialBails!==9||![1,2].includes(r.cargo)||
-            r.previousBails!==9-r.cargo+1||r.currentBails!==9-r.cargo||r.paidBails!==r.cargo||
+            actor.tile.landType!==LandType.Tiberium||r.initialBails!==initial||![1,2].includes(r.cargo)||
+            r.previousBails!==initial-r.cargo+1||r.currentBails!==initial-r.cargo||r.paidBails!==r.cargo||
+            (prior?(r.priorUnload!==prior.receipt||prior.ore!==ore||prior.tile!==actor.tile||
+                prior.receipt.dock.refinery!==refinery.id||startedTick!==prior.receipt.payoutTick):r.priorUnload!==undefined)||
             r.spawnTick!==source.spawnTick||r.startedTick!==startedTick||r.collectionTick<startedTick||r.collectionTick>=game.currentTick||
             task.paidOrdinaryOreId!==ore.id||task.paidOrdinaryInitialBails!==r.initialBails||task.paidOrdinaryBails!==r.paidBails||
             ore.traits.get(TiberiumTrait).getBailCount()!==r.currentBails||
@@ -114,9 +125,77 @@ export function captureOrdinaryPaidGatherIdentity(game:any,actor:any,source:Init
         for(const body of game.world.getAllObjects())if(body.dockTrait&&(body.dockTrait.isDocked(actor)||body.dockTrait.hasReservedDockForUnit(actor)))return;
         const built=o.getUnitsBuilt(ObjectType.Vehicle),credits=o.credits,queue=o.production.getQueueForFactory(FactoryType.UnitType);
         if(built!==1||o.getLimitedUnitsBuilt(actor.name)!==1||!natural(credits)||!natural(game.gameOpts.credits)||
-            credits!==game.gameOpts.credits-source.paid.price)return;
+            credits!==(prior?prior.receipt.afterCredits:game.gameOpts.credits-source.paid.price))return;
         return {actor:actor.id,owner:o.playerListIndex,factory:factory.id,refinery:refinery.id,ore:ore.id,
             receipt:r,cargo:r.cargo,credits,built,buildLimit:o.captureBuildLimitState(),queue:queue.captureState(),dock};
+    }catch{return undefined;}
+}
+/** Called only when the original full gather's final blocking child has
+ * completed naturally, before scheduling that concrete normal return. */
+export function firstPaidGatherReturnBinding(game:any,actor:any,binding:PaidGatherCollectionBinding|undefined,
+    origin:PaidHarvestReturnOrigin|undefined):PaidGatherCollectionBinding|undefined{
+    try{
+        const s=binding?.source,r=binding?.receipt;
+        if(!binding||!r||!sourceExact(game,actor,s)||s.prior||!origin||!isOrdinaryPaidGatherHuman(game,actor.owner)||
+            !paidFactory(game,actor,s.paid)||origin.paid!==s.paid||origin.oreId!==r.oreId||origin.cargo!==2||
+            origin.bails!==7||origin.tick!==game.currentTick||r.initialBails!==9||r.previousBails!==8||r.currentBails!==7||
+            r.cargo!==2||r.paidBails!==2||r.priorUnload!==undefined||r.paid!==s.paid||r.actor!==actor.id||
+            r.owner!==actor.owner.playerListIndex||r.factory!==s.paid.factory||r.spawnTick!==s.spawnTick||
+            r.cell.rx!==origin.cell.rx||r.cell.ry!==origin.cell.ry||binding.tile!==actor.tile||
+            binding.ore!==oreAt(game,actor.tile)||binding.ore.id!==origin.oreId||
+            game.currentTick!==r.collectionTick+GameSpeed.BASE_TICKS_PER_SECOND+1||
+            actor.owner.credits!==game.gameOpts.credits-s.paid.price||
+            actor.owner.getUnitsBuilt(ObjectType.Vehicle)!==1||actor.owner.getLimitedUnitsBuilt(actor.name)!==1)return;
+        firstReturns.add(binding);
+        return binding;
+    }catch{return undefined;}
+}
+
+interface CompletedFirstUnload {
+    readonly first:PaidGatherCollectionBinding;
+    readonly returned:PaidHarvestReturnOrigin;
+    readonly dock:PaidOreDockReceipt;
+    readonly host:any;
+    readonly credits:number;
+    readonly payout:number;
+    readonly tick:number;
+}
+// This is a read-only admission at the actual unloading code before any
+// credits/cargo writes. No action, task, ore, lease or bank is changed here.
+export function prepareFirstPaidUnload(game:any,actor:any,host:any,first:PaidGatherCollectionBinding|undefined,
+    returned:PaidHarvestReturnOrigin|undefined,dock:PaidOreDockReceipt|undefined):CompletedFirstUnload|undefined{
+    try{
+        if(!first||!firstReturns.has(first)||!returned||!dock||!sourceExact(game,actor,first.source)||first.source.prior||
+            !isOrdinaryPaidGatherHuman(game,actor.owner)||returned.paid!==first.source.paid||
+            returned.oreId!==first.receipt.oreId||returned.bails!==7||returned.cargo!==2||
+            returned.cell.rx!==first.receipt.cell.rx||returned.cell.ry!==first.receipt.cell.ry||
+            dock.tick<=returned.tick||game.currentTick!==dock.tick+2*GameSpeed.BASE_TICKS_PER_SECOND+1||
+            first.ore!==oreAt(game,first.tile)||completedFirst.has(first.source))return;
+        const identity=captureOrdinaryPaidUnloadIdentity(game,actor,host,returned,dock),credits=actor.owner.credits,
+            payout=returned.cargo*game.rules.getTiberium(TiberiumType.Ore).value;
+        if(!identity||identity.credits!==credits||identity.built!==1||identity.cargo!==2||
+            actor.owner.getLimitedUnitsBuilt(actor.name)!==1||!natural(credits)||!natural(payout)||payout===0||
+            credits!==game.gameOpts.credits-first.source.paid.price||!natural(credits+payout))return;
+        const prepared=Object.freeze({first,returned,dock,host,credits,payout,tick:game.currentTick});
+        preparedFirst.add(prepared);
+        return prepared;
+    }catch{return undefined;}
+}
+/** Only the actual normal paid unload path calls this *after* its existing
+ * bank/cargo writes, before the normal automatic next Gather is scheduled. */
+export function finishFirstPaidUnload(game:any,actor:any,p:CompletedFirstUnload|undefined):InitialPaidGatherSource|undefined{
+    try{
+        if(!p||!preparedFirst.has(p)||!sourceExact(game,actor,p.first.source)||completedFirst.has(p.first.source)||
+            game.currentTick!==p.tick||!actor.harvesterTrait.isEmpty()||actor.owner.credits!==p.credits+p.payout||
+            actor.owner.tiberiumStorage!==0||!ordinaryPaidOreRefinery(game,actor,p.host)||
+            p.first.ore!==oreAt(game,p.first.tile)||p.first.ore.traits.get(TiberiumTrait).getBailCount()!==7)return;
+        const first=p.first.source,receipt:PaidGatherPriorUnload=Object.freeze({version:1,firstCollection:p.first.receipt,
+            returned:p.returned,dock:p.dock,payoutTick:p.tick,beforeCredits:p.credits,afterCredits:p.credits+p.payout,payout:p.payout});
+        completedFirst.add(first);
+        const source=Object.freeze({game,actor,paid:first.paid,spawnTick:first.spawnTick,
+            prior:Object.freeze({ore:p.first.ore,tile:p.first.tile,receipt})});
+        secondSources.add(source);
+        return source;
     }catch{return undefined;}
 }
 export function supportedOrdinaryGatherWait(parent:any,game:any):boolean{
