@@ -88,7 +88,7 @@ test("radar pings track the same map coordinate through resize, do not restart a
 
 test("radar destroy disposes pending as well as already-added ping exactly once",()=>{
     const {minimap,player}=fixture();const event={target:player,tile:{dx:2,dy:2},radarEventType:RadarEventType.GenericCombat};
-    minimap.handleRadarEvent(event);minimap.update(0);
+    minimap.handleRadarEvent(event);minimap.update(0);minimap.update(10);
     minimap.handleRadarEvent(event);const [active,pending]=minimap.pings;
     let disposed=0;
     for(const ping of [active,pending])ping.obj.get3DObject().geometry.addEventListener("dispose",()=>disposed++);
