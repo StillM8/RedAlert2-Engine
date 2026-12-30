@@ -4,6 +4,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
 import { stockTeamTransportPair, canStartStockTeamBoarding } from "./StockTeamTransport";
+import { stockTeamDeployMember, canStartStockTeamDeploy } from "./StockTeamInfantryDeploy";
 import { copyTeamScript, hasReplayBoundTeamStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
@@ -71,6 +72,10 @@ export class TeamRuntime {
         if (steps[0].action === 14) {
             const pair = stockTeamTransportPair(context, memberObjects);
             if (!pair || !canStartStockTeamBoarding(context, pair)) return false;
+        }
+        if (steps.some(step => step.action === 9)) {
+            const unit = stockTeamDeployMember(context, team, memberObjects);
+            if (!unit || !canStartStockTeamDeploy(unit)) return false;
         }
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
         if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
@@ -208,6 +213,8 @@ export class TeamRuntime {
         // world/trait state; omission is already rejected by the witness.
         if (actual.some(run => run.steps[run.pc]?.action === 14 && run.lastOrderTick !== null))
             throw new Error("Unsupported unclassified-task: active stock team boarding");
+        if (actual.some(run => run.steps[run.pc]?.action === 9 && run.lastOrderTick !== null))
+            throw new Error("Unsupported unclassified-task: active stock team infantry deployment");
         return actual.flatMap(run => run.members);
     }
 

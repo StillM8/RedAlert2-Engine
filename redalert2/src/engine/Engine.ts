@@ -803,6 +803,7 @@ export class Engine {
         // New explicit ordinary stock solo team boarding changes the prepared
         // deterministic graph; old same-version runtimes must not resume it.
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-transport-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-infantry-deploy-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }

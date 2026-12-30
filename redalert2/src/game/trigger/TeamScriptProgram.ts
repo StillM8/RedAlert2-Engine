@@ -47,8 +47,16 @@ export function validTeamProgram(value: unknown, context?: any): value is TeamSc
     // refusal for any unfamiliar argument or instruction.
     if (boarding.length && (boarding.length !== 1 || value[0]?.action !== 14 ||
         !hasStockTeamObjectivePolicy(context) || hasLanCanonicalHashMarker(context.gameOpts))) return false;
+    const deploy = value.findIndex(step => step?.action === 9);
+    // One ordinary stationary infantry stance change, optionally after real
+    // movement and before existing flag/flash instructions. No combined cargo,
+    // ownership transition, second toggle, or subsequent movement is admitted.
+    if (deploy >= 0 && (!hasStockTeamObjectivePolicy(context) ||
+        hasLanCanonicalHashMarker(context.gameOpts) ||
+        value.slice(0, deploy).some(step => ![3, 4].includes(step?.action)) ||
+        value.slice(deploy + 1).some(step => ![12, 38, 39, 40, 50].includes(step?.action)))) return false;
     return value.every(step => step && Number.isSafeInteger(step.argument) && step.argument >= 0 &&
-        (step.action === 14 ? step.argument === 0 :
+        ([9, 14].includes(step.action) ? step.argument === 0 :
             step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
             isStockTeamObjectiveAction(step.action) ? validStockTeamObjectiveStep(context, step) :
             [3, 8, 20, 39, 50].includes(step.action) && (step.action !== 8 || step.argument <= 3)));

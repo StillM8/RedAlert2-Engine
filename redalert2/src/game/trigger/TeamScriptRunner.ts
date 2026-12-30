@@ -1,6 +1,8 @@
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
 import { EnterTransportTask } from "@/game/gameobject/task/EnterTransportTask";
+import { StanceType } from "@/game/gameobject/infantry/StanceType";
+import { stockTeamDeployMember, issueStockTeamDeploy, consumeStockTeamDeployReceipt } from "./StockTeamInfantryDeploy";
 import { stockTeamTransportPair, stockTeamRiderLoaded, canStartStockTeamBoarding } from "./StockTeamTransport";
 import { resolveHousePlayer } from "./HouseReference";
 import { resolveTeamType, teamScriptSteps } from "./TeamReference";
@@ -22,15 +24,16 @@ export function copyTeamScript(run: TeamScriptState): TeamScriptState {
 
 export const hasReplayBoundTeamStep = (run: unknown): run is TeamScriptState =>
     !!run && Array.isArray((run as TeamScriptState).steps) &&
-    (run as TeamScriptState).steps.some(step => step?.action === 4 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
+    (run as TeamScriptState).steps.some(step => step?.action === 4 || step?.action === 9 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
 
 export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
         typeof run.team !== "string" || !run.team || !validTeamProgram(run.steps, context) ||
         !Number.isSafeInteger(run.pc) || run.pc < 0 || run.pc >= run.steps.length ||
         !(run.lastOrderTick === null || Number.isSafeInteger(run.lastOrderTick) && run.lastOrderTick >= 0 &&
-            [3, 4, 8, 14].includes(run.steps[run.pc].action)) ||
-        !Array.isArray(run.members) || !run.members.length) throw new Error("Invalid campaign team script state");
+            [3, 4, 8, 9, 14].includes(run.steps[run.pc].action)) ||
+        !Array.isArray(run.members) || !run.members.length ||
+        run.steps.some(step => step.action === 9) && run.members.length !== 1) throw new Error("Invalid campaign team script state");
     if (hasReplayBoundTeamStep(run)) {
         const authored = resolveTeamType(context, run.team);
         const steps = authored && teamScriptSteps(context, authored);
@@ -68,7 +71,7 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
     run.members = live.map(u => u.id);
     if (!live.length) return true;
     const spawned = live.filter(u => u.isSpawned);
-    if (!spawned.length) return false;
+    if (!spawned.length) return run.steps.some(step => step.action === 9);
     const step = run.steps[run.pc];
     // After explicit boarding, require the same real surviving pair through
     // the first unload. A loss or unexpected disembarkation does not run the
@@ -81,7 +84,43 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
                 !(step.action === 8 && run.lastOrderTick !== null && pair.rider.isSpawned))) return true;
         }
     }
+    const deployIndex = run.steps.findIndex(s => s.action === 9);
+    const deployTeam = deployIndex >= 0 ? resolveTeamType(context, run.team) : undefined;
+    const deployUnit = deployTeam ? stockTeamDeployMember(context, deployTeam, live) : undefined;
+    if (deployIndex >= 0) {
+        if (!deployUnit) return true;
+        // A movement instruction may advance its cursor before the real task
+        // has settled. Require the authored last destination throughout the
+        // deploy/flag phase, not an unrelated destination after interruption.
+        if (run.pc >= deployIndex && deployIndex > 0) {
+            const previous = run.steps[deployIndex - 1];
+            const tile = previous.action === 3 ? context.map?.getTileAtWaypoint?.(previous.argument) : stockTeamCellTile(context, previous.argument);
+            if (!tile || deployUnit.tile !== tile) return true;
+        }
+        if (run.pc < deployIndex && (deployUnit.deployerTrait.isDeployed() || deployUnit.stance !== StanceType.None)) return true;
+        if (run.pc > deployIndex && (!deployUnit.deployerTrait.isDeployed() || deployUnit.stance !== StanceType.Deployed)) return true;
+    }
     switch (step.action) {
+        case 9: {
+            if (run.lastOrderTick !== null) {
+                // Normal processing runs before this script update. No retry
+                // or second toggle if the order was replaced/interrupted.
+                if (!consumeStockTeamDeployReceipt(run) || !deployUnit.deployerTrait.isDeployed() ||
+                    deployUnit.stance !== StanceType.Deployed) return true;
+                break;
+            }
+            if (deployUnit.deployerTrait.isDeployed() || deployUnit.stance !== StanceType.None) return true;
+            if (!deployUnit.unitOrderTrait.isIdle()) {
+                // Only the already-arrived preceding movement may settle.
+                const tasks = deployUnit.unitOrderTrait.getTasks();
+                if (deployIndex > 0 && tasks.length === 1 && tasks[0] instanceof MoveTask &&
+                    !tasks[0].isCancelling()) return false;
+                return true;
+            }
+            if (!issueStockTeamDeploy(context, deployTeam!, deployUnit, run)) return true;
+            run.lastOrderTick = context.currentTick;
+            return false;
+        }
         case 14: {
             const pair = stockTeamTransportPair(context, live);
             if (!pair) return true;

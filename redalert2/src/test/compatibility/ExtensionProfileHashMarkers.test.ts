@@ -16,6 +16,7 @@ import {b91ShipPaidUnionIdentityCases} from "../helpers/B91ShipPaidUnionIdentity
 import {ordinaryAiConyardPackIdentityBefore,ordinaryAiConyardPackIdentityAfter,ordinaryAiConyardPackV2IdentityBefore,ordinaryAiConyardPackV2IdentityAfter,ordinaryAiConyardPackAircraftParentIdentity,ordinaryAiConyardPackAircraftUnionIdentity} from "../helpers/OrdinaryAiConyardPackIdentity";
 import {b95CrateShipUnionIdentityCases} from "../helpers/B95CrateShipUnionIdentity";
 import { stockTeamTransportIdentityBefore, stockTeamTransportIdentityAfter } from "../helpers/StockTeamTransportIdentity";
+import { stockTeamInfantryDeployIdentityBefore, stockTeamInfantryDeployIdentityAfter } from "../helpers/StockTeamInfantryDeployIdentity";
 
 test("the combined opted-in profile fingerprints every independent edition/switch marker in canonical order",()=>{
     const e=Engine as any,oldEngine=Engine.getActiveEngine(),oldTheaters=Engine.theaterSettings.get(EngineType.YurisRevenge);
@@ -57,6 +58,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const b108Actual:number[]=[],b108NoRefund:number[]=[];
         const packV2Projected:number[]=[],composedActual:number[]=[],composedNoRefund:number[]=[],composedPriorPack:number[]=[],composedPriorBoth:number[]=[];
         const transportActual:number[]=[],transportOmitted:number[]=[];
+        const deployActual:number[]=[],deployOmitted:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -91,7 +93,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const packV2Markers=b106Markers.map(m=>m===packAdmission?packAdmissionV2:m);
             const composedMarkers=[...packV2Markers,aircraftCapacityRefund];
             const transportMarker="|stock-team-transport-script-v1";
-            const currentMarkers=[...composedMarkers,transportMarker];
+            const transportMarkers=[...composedMarkers,transportMarker];
+            const deployMarker="|stock-team-infantry-deploy-script-v1";
+            const currentMarkers=[...transportMarkers,deployMarker];
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -167,11 +171,17 @@ test("the combined opted-in profile fingerprints every independent edition/switc
                 mergedNoRefund=crc(prefix,composedMarkers.filter(m=>m!==aircraftCapacityRefund)),
                 mergedPriorPack=crc(prefix,composedMarkers.map(m=>m===packAdmissionV2?packAdmission:m)),
                 mergedPriorBoth=crc(prefix,composedMarkers.filter(m=>m!==aircraftCapacityRefund).map(m=>m===packAdmissionV2?packAdmission:m));
-            const omittedTransport=crc(prefix,currentMarkers.filter(m=>m!==transportMarker));
-            transportActual.push(observedHash);transportOmitted.push(omittedTransport);
+            const earlierTransport=crc(prefix,transportMarkers);
+            const omittedTransport=crc(prefix,transportMarkers.filter(m=>m!==transportMarker));
+            const omittedDeploy=crc(prefix,currentMarkers.filter(m=>m!==deployMarker));
+            transportActual.push(earlierTransport);transportOmitted.push(omittedTransport);
+            deployActual.push(observedHash);deployOmitted.push(omittedDeploy);
             expect(omittedTransport).toBe(composedHash);
-            expect(observedHash).not.toBe(composedHash);
-            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(composedHash));
+            expect(earlierTransport).not.toBe(composedHash);
+            expect(profileIdentity(earlierTransport)).not.toBe(profileIdentity(composedHash));
+            expect(omittedDeploy).toBe(earlierTransport);
+            expect(observedHash).not.toBe(earlierTransport);
+            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(earlierTransport));
             packV2Projected.push(packV2Hash);composedActual.push(composedHash);composedNoRefund.push(mergedNoRefund);
             composedPriorPack.push(mergedPriorPack);composedPriorBoth.push(mergedPriorBoth);
             expect(mergedNoRefund).toBe(packV2Hash);
@@ -415,6 +425,12 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(transportOmitted).toEqual(composedActual);
         expect(composeContentIdentity(transportOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTransportIdentityBefore);
         expect(composeContentIdentity(transportActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTransportIdentityAfter);
+        // Preserve the previous complete stream and independently reverse/reappend
+        // the final 0.1 bytes around the new unconditional deployment marker.
+        expect(deployActual).toEqual([0x8290bd48,0x8290bd48,0xf7f7cfa6,0x3105524e,0x150cb890,0x6d3ecc2c,0x1ff3ed22]);
+        expect(deployOmitted).toEqual(transportActual);
+        expect(composeContentIdentity(deployOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamInfantryDeployIdentityBefore);
+        expect(composeContentIdentity(deployActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamInfantryDeployIdentityAfter);
         expect(composedNoRefund).toEqual(packV2Projected);
         expect(composedPriorPack).toEqual(b108Actual);
         expect(composedPriorBoth).toEqual(b106Actual);
@@ -466,6 +482,6 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(b88Omissions).toEqual([[0x01242e12,0x62fce2f8],[0x01242e12,0x62fce2f8],[0xefb456d1,0xf2aa7aa3],[0x326a465b,0xffc87e69],[0xb1c49a67,0x600a7af6],[0x7631ce15,0x04e4a329],[0x21fbd8cb,0x37237d3b]]);
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
-        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(transportActual[0]);
+        Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);expect(Engine.computeModHash()).toBe(deployActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });
