@@ -210,6 +210,7 @@ export class CloakableTrait {
             context.rules.phobosEdition === "none";
         if (ordinaryProfile && this.isActive && this.initiallyCloakable &&
             !this.aresAttachEffectSource && target.rules?.cloakable === true &&
+            !target.veteranTrait?.hasVeteranAbility?.(VeteranAbility.CLOAK) &&
             ((this.aresRules?.powered === true && target.isBuilding?.() === true &&
                 target.rules.powered === true && !target.rules.needsEngineer &&
                 target.poweredTrait && !target.empTrait?.isUnderEMP?.() &&
@@ -223,13 +224,14 @@ export class CloakableTrait {
         // Drive cloak. Veteran CLOAK, temporary effects and special movement
         // are distinct sources/routes and retain the previous behavior.
         const r = target.rules;
+        const convert = r?.aresAntaresType?.convert;
         const cloakStopBlocked = ordinaryProfile && this.initiallyCloakable &&
-            !this.aresAttachEffectSource && this.aresRules?.stop === true && r?.cloakable === true &&
+            !this.aresAttachEffectSource && r?.aresCloakStop === true && r.cloakable === true &&
             target.isVehicle?.() === true && target.zone === ZoneType.Ground && !target.onBridge &&
             r.locomotor === LocomotorType.Vehicle && r.movementZone === MovementZone.Normal &&
-            (r.speedType === SpeedType.Track || r.speedType === SpeedType.Wheel) &&
+            r.speedType === SpeedType.Track &&
             !r.naval && !r.consideredAircraft && !r.balloonHover && !r.deployer && !r.deploysInto &&
-            !r.aresAntaresType?.convert && !target.transportTrait &&
+            !convert?.deploy && !convert?.water && !convert?.land && !convert?.script && !target.transportTrait &&
             !target.veteranTrait?.hasVeteranAbility?.(VeteranAbility.CLOAK) &&
             target.moveTrait?.isMoving?.() === true;
         if (this.isActive && cloakStopBlocked) this.uncloak(context);

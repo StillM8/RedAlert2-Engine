@@ -178,11 +178,12 @@ Foot=100%`));
 
 /** Ground Drive/Track vehicle performs an ordinary Move order. Observe
  * a physical tile change and consecutive real moving ticks, then settle. */
-export function runCloakStop(tagValue:StealthTag,profile:StealthProfile="ordinary",selfCloak=true) {
+export function runCloakStop(tagValue:StealthTag,profile:StealthProfile="ordinary",selfCloak=true,extra:"none"|"cursor"|"conversion"="none") {
     const config=rules.clone().mergeWith(new IniFile(`[General]
 CloakDelay=0.01
 [VehicleTypes]
 1=STEALTHDRIVE
+${extra==="conversion"?"2=STEALTHALT":""}
 [STEALTHDRIVE]
 Strength=150
 Armor=steel
@@ -197,18 +198,33 @@ MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 Cloakable=${selfCloak?"yes":"no"}
 ${tag("CloakStop",tagValue)}
+${extra==="cursor"?"Cursor.Move=Move":extra==="conversion"?"Convert.Script=STEALTHALT":""}
 CanPassiveAquire=no
 CanRetaliate=no
 MoveToShroud=yes
+${extra==="conversion"?`[STEALTHALT]
+Strength=150
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=8
+SpeedType=Track
+MovementZone=Normal
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}`:""}
 [Clear]
 Track=100%
 Foot=100%`));
-    const graphics=art.clone().mergeWith(new IniFile("[STEALTHDRIVE]\nVoxel=yes"));
+    const graphics=art.clone().mergeWith(new IniFile("[STEALTHDRIVE]\nVoxel=yes"+(extra==="conversion"?"\n[STEALTHALT]\nVoxel=yes":"")));
     const f=start(config,graphics,`${mapHeader}\n[Structures]\n${structure(0,"Blue","DEPOT",20,20)}\n${structure(1,"Amber","DEPOT",27,22)}\n[Units]\n0=Blue,STEALTHDRIVE,256,22,22,0,Guard,None,0,0,0,0,0,0`,profile);
     const {actions,get,advance,tick,sample,cloakEvents,close}=f;
     try {
         const actor=get("STEALTHDRIVE");
         if(!actor.isVehicle()||!actor.moveTrait||actor.rules.cloakable!==selfCloak)throw Error("Ordinary cloak move setup invalid");
+        const parsedStop=actor.rules.aresCloakStop,hasUnrelatedUnitPayload=actor.rules.aresUnit!==undefined,
+            hasUnrelatedTiberiumTrait=!!actor.aresTiberiumTrait;
+        if(extra==="cursor"&&actor.rules.aresAntaresType?.cursor.move!=="Move")throw Error("Actual unrelated cursor declaration missing");
+        if(extra==="conversion"&&(!actor.aresConvertTrait||actor.rules.aresAntaresType?.convert.script!=="STEALTHALT"||
+            !f.game.rules.hasObject("STEALTHALT",ObjectType.Vehicle)))throw Error("Actual registered script-conversion control missing");
         advance(25);
         const read=()=>({...sample(actor),moving:actor.moveTrait.isMoving(),tasks:actor.unitOrderTrait.hasTasks()});
         const initial=read(),goal:[number,number]=[26,22];
@@ -223,7 +239,8 @@ Foot=100%`));
         const settledMoving=timeline.filter((r,i)=>r.moving&&i>0&&timeline[i-1].moving);
         if(settledMoving.length<2||!settledMoving.some(r=>r.tile[0]!==initial.tile[0]||r.tile[1]!==initial.tile[1]))throw Error("No physical moving witness");
         advance(25);const settled=read();
-        return {initial,arrival,settled,moving: settledMoving,events:cloakEvents.filter(e=>e.id===actor.id),hasCloakTrait:!!actor.cloakableTrait};
+        return {initial,arrival,settled,moving: settledMoving,events:cloakEvents.filter(e=>e.id===actor.id),hasCloakTrait:!!actor.cloakableTrait,
+            parsedStop,hasUnrelatedUnitPayload,hasUnrelatedTiberiumTrait};
     } finally {close();}
 }
 

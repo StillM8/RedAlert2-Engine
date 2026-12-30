@@ -468,7 +468,7 @@ export class CrateGeneratorTrait implements NotifyTick {
         // or RNG route. Nearby forbidden ground units cannot gain the source.
         // Selected alternate extension profiles retain their prior mechanics.
         const ordinaryProfile = gameState.rules.npatchEdition === "none" && gameState.rules.phobosEdition === "none";
-        const forbidden = (object: any) => ordinaryProfile && object.zone === ZoneType.Ground &&
+        const forbidden = (object: any) => ordinaryProfile && object.zone === ZoneType.Ground && !object.onBridge &&
             (object.isVehicle?.() === true || object.isInfantry?.() === true) &&
             !object.rules?.naval && !object.rules?.consideredAircraft &&
             object.rules?.aresUnit?.cloak.allowed === false;
