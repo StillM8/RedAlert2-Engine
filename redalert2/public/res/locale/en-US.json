@@ -522,6 +522,7 @@
   "GUI:Easy": "Easy",
   "GUI:Hard": "Hard",
   "GUI:NoCampaigns": "No campaigns available",
+  "GUI:CampaignLoadError": "Could not load campaigns. Check your game or mod files, then retry.",
   "STT:CampaignLaunch": "Launch campaign",
   "STT:CampaignList": "Choose the mission you want to play.",
   "GUI:Ladder": "Ladder",

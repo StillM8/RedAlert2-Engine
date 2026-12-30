@@ -20,6 +20,7 @@ import { b91BulkIdentityCases } from "../helpers/B91BulkCompatibilityIdentity";
 import { ordinaryPaidUnderwaterIdentityCases } from "../helpers/OrdinaryPaidUnderwaterIdentity";
 import { b91UnderwaterUnionIdentityCases } from "../helpers/B91UnderwaterUnionIdentity";
 import { b91ShipPaidUnionIdentityCases } from "../helpers/B91ShipPaidUnionIdentity";
+import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 const initialIdentity = composeContentIdentity('11223344', 'ra2', 'fixture', undefined);
 const preparedIdentity = composeContentIdentity('aabbccdd', 'ra2', 'fixture', undefined);
@@ -372,7 +373,7 @@ describe('Load Game verifies the serialized replay identity', () => {
 
 
     test('same-version saves with either parent or an omitted combined compatibility marker cannot enter the current prepared match', async () => {
-        for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases]) for (const identity of [...incompatible, current]) {
+        for (const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases]) for (const identity of [...incompatible, current]) {
             const matching = identity === current;
             await withIdentity(async events => {
                 const fixture = await mountSave(makeSave(appVersion, identity));

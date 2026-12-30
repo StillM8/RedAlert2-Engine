@@ -778,6 +778,8 @@ export class Engine {
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-airstrike-admission-v1"));
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-rearm-delay-v1"));
         }
+        if (this.getPhobosEdition() === "0.4.0.2")
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-free-mcv-threshold-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
