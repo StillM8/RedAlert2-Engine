@@ -70,6 +70,7 @@ function createPipViews(game:any,viewer:any,carrier:any,shelter:any,draw?:Draw){
         };
     }
     const all:PipOverlay[]=[],disposablePips=new Set<THREE.BufferGeometry>();
+    const selections=new Map<PipOverlay,SelectionModel>();
     const overlay=(obj:any)=>{
         const sel=new SelectionModel(obj);sel.setHover(true);
         const view=new PipOverlay(game.rules.general.paradrop,game.rules.audioVisual,obj,{value:viewer},game.alliances,
@@ -80,7 +81,7 @@ function createPipViews(game:any,viewer:any,carrier:any,shelter:any,draw?:Draw){
                 const node=new THREE.Object3D();
                 return {setRenderOrder(){},get3DObject:()=>node,create3DObject(){},update(){},dispose(){}};
             },false,false);
-        all.push(view);view.create3DObject();return view;
+        all.push(view);selections.set(view,sel);view.create3DObject();return view;
     };
     const release=()=>{
         for(const v of all)v.dispose();
@@ -115,11 +116,43 @@ function createPipViews(game:any,viewer:any,carrier:any,shelter:any,draw?:Draw){
             }
             return {frames,visible:mesh.visible,pixels:draw?.(mesh,camera,centers)};
         };
-        return {realCanvas,sample(tick:number){return {cargo:sample(cargo,tick),garrison:sample(garrison,tick)};},dispose:release};
+        const visible=(node:THREE.Object3D|undefined)=>{
+            if(!node)return false;
+            for(let current:THREE.Object3D|null=node;current;current=current.parent)if(!current.visible)return false;
+            return true;
+        };
+        const healthSample=(view:PipOverlay)=>({
+            health:visible((view as any).healthBar),box:visible((view as any).selectionBox),
+            cargo:visible((view as any).pipsSprite),
+        });
+        const healthProbe=()=>{
+            const views=[cargo,garrison],objects=[carrier,shelter];
+            const snapshot=()=>views.map(healthSample);
+            const update=()=>{
+                const hash=game.getHash();views.forEach(v=>v.update(game.currentTick*100));
+                if(game.getHash()!==hash)throw Error("Health bar presentation changed game state");
+                return snapshot();
+            };
+            views.forEach(v=>{selections.get(v)!.setHover(true);selections.get(v)!.setSelected(false);});
+            const hovered=update();
+            views.forEach(v=>selections.get(v)!.setSelected(true));const selected=update();
+            const previous=views.map(v=>(v as any).healthBar);
+            // Explicitly authored health change on real HealthTrait objects;
+            // this is a rendering invalidation probe, not combat parity.
+            objects.forEach(o=>o.healthTrait.setHitPoints(Math.max(1,Math.floor(o.healthTrait.getHitPoints()/2))));
+            const damaged=update();const rebuilt=views.map((v,i)=>(v as any).healthBar!==previous[i]);
+            views.forEach(v=>{selections.get(v)!.setHover(false);selections.get(v)!.setSelected(false);});
+            const deselected=update();
+            views.forEach(v=>selections.get(v)!.setHover(true));const rehovered=update();
+            return {hovered,selected,damaged,rebuilt,deselected,rehovered,
+                typed:objects.map(o=>o.rules.phobosHealthBarHide),hp:objects.map(o=>o.healthTrait.getHitPoints())};
+        };
+        return {realCanvas,sample(tick:number){return {cargo:sample(cargo,tick),garrison:sample(garrison,tick)};},healthProbe,dispose:release};
     }catch(e){release();throw e;}
 }
 export function layeredPipBattle(c:PipLayerCase,draw?:Draw,render=true){
     const base=rules.clone(),graphics=art.clone();
+    const healthTag=c.phobosHealthProbe?.flag===undefined?"":"HealthBar.Hide="+(c.phobosHealthProbe.flag?"yes":"no");
     base.mergeWith(new IniFile(`[BuildingTypes]
 1=SHELTER
 [SHELTER]
@@ -129,6 +162,7 @@ Owner=Indigo,Ochre
 Sight=8
 CanBeOccupied=yes
 MaxNumberOccupants=3
+${healthTag}
 [VAN]
 Strength=150
 Armor=steel
@@ -139,6 +173,7 @@ Sight=8
 Passengers=4
 SizeLimit=2
 OpenTopped=no
+${healthTag}
 MovementZone=Normal
 SpeedType=Track
 CanPassiveAquire=no
@@ -183,7 +218,7 @@ Wheel=100%`));
     const mod=new IniFile("[RIDER]\nStrength=65\nPoints=19\n"+tags(c.mod)),
         modeLayer=new IniFile("[RIDER]\nSight=7"),
         later=new IniFile("[RIDER]\nCost=110\n"+tags(c.late));
-    graphics.mergeWith(new IniFile("[SHELTER]\nFoundation=1x1\n[RIDER]\n[GUIDE]"));
+    graphics.mergeWith(new IniFile("[SHELTER]\nFoundation=1x1\n"+(c.phobosHealthProbe?"Height=1\n":"")+"[RIDER]\n[GUIDE]"));
     const map=new MapFile().fromString(`[Basic]
 Name=Authored layered passenger pip retention
 MultiplayerOnly=yes
@@ -219,7 +254,7 @@ ${tags(c.map)}
     const game=GameFactory.create(map as any,terrain,base,graphics,new IniFile(),mod,[modeLayer,later],71,1,
         {gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:true,cratesAppear:false,
             superWeapons:false,humanPlayers:participants,aiPlayers:[]} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",c.stock?"none":"extended-169");
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",c.stock?"none":"extended-169",c.phobosHealthProbe?.selected?"0.4.0.2":"none");
     const local=game.getPlayerByName("Blue");game.init(local);game.start();
     const factory=new ActionFactory(),queue=new ActionQueue();new ActionFactoryReg().register(factory,game,local.name);
     const turns=new SoloPlayTurnManager(game,local,queue,undefined,{recordActions(){}});turns.init();
@@ -266,6 +301,6 @@ ${tags(c.map)}
         actions.orderUnits([shelter.id],OrderType.Deploy,shelter.id);
         until(()=>shelter.garrisonTrait.getOccupantCount()===0&&people.every(u=>u.isSpawned),"Actual evacuation failed");for(let i=0;i<10;i++)step();sample("evacuated");
         board(rider);sample("reboarded");
-        return {effective,phases,trace,events,realCanvas:views?.realCanvas??false,ids:{rider:rider.id,guide:guide.id,carrier:carrier.id,shelter:shelter.id}};
+        return {effective,phases,trace,events,healthProbe:c.phobosHealthProbe?views?.healthProbe():undefined,realCanvas:views?.realCanvas??false,ids:{rider:rider.id,guide:guide.id,carrier:carrier.id,shelter:shelter.id}};
     }finally{views?.dispose();turns.dispose();game.dispose();}
 }

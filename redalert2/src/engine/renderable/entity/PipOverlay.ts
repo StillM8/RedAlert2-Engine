@@ -112,6 +112,7 @@ interface GameObject {
         aresInsignia?: any;
         aresBuilding?: { fake?: boolean };
         insigniaShowEnemy?: boolean;
+        phobosHealthBarHide?: boolean;
     };
     healthTrait: {
         health: number;
