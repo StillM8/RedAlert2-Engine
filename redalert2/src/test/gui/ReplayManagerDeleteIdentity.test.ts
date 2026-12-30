@@ -575,3 +575,25 @@ test("provider without exact reads or canonical keys refuses save before writing
         expect(f.dir.deleted).toEqual([]);
     }
 });
+
+test("persistent malformed secondary index and failed primary restore report uncertainty without further deletion", async () => {
+    const f = await retentionFixture(), index = ReplayStorageFileSystem.manifestFileName;
+    const oldest = f.temporary.at(-1)!, oldestFile = f.storage.getReplayFileName(oldest);
+    const surviving = [...f.dir.files].filter(([name]) => name !== index && name !== oldestFile)
+        .map(([name, bytes]) => [name, bytes.slice()] as const);
+    const write = f.dir.writeFilePreservingPrevious.bind(f.dir);
+    let writes = 0;
+    f.dir.writeFilePreservingPrevious = async file => {
+        if (++writes === 1) return write(file);
+        f.dir.files.set(index, new TextEncoder().encode("{malformed"));
+        throw new StorageQuotaError("Authored persistent secondary index failure");
+    };
+    const newRecording = authoredReplay(newSaveName, 90);
+    const newFile = f.storage.getReplayFileName({ ...f.entry, name: newSaveName });
+    await expect(f.manager.saveReplay(newRecording, true)).rejects.toBeInstanceOf(ReplaySaveRecoveryError);
+    for (const [name, bytes] of surviving) expect(f.dir.files.get(name)).toEqual(bytes);
+    expect(await f.dir.getRawFile(newFile)).toBe(newRecording.serialize());
+    expect(f.dir.deleted).toEqual([oldestFile]);
+    expect(new TextDecoder().decode(f.dir.files.get(index)!)).toBe("{malformed");
+    expect(writes).toBe(3);
+});

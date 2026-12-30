@@ -130,6 +130,10 @@ export class ReplayManager {
                 await this.pruneTemporaryReplays(committedManifest);
             }
             catch (error) {
+                // The primary bytes were committed, but an anomalous retention
+                // provider may have made the index unverifiable. Do not report
+                // a successful save in that case or attempt any more deletions.
+                if (error instanceof ReplaySaveRecoveryError) throw error;
                 console.warn("[ReplayManager] Save committed; temporary replay retention needs recovery.", error);
             }
             return id;
@@ -202,7 +206,12 @@ export class ReplayManager {
         catch (error) {
             // A provider that did not preserve the committed index cannot
             // justify any more deletions. Attempt exact primary restoration.
-            await this.restoreVerifiedManifest(committedManifest);
+            try {
+                await this.restoreVerifiedManifest(committedManifest);
+            }
+            catch (restoreError) {
+                throw new ReplaySaveRecoveryError(restoreError as Error);
+            }
             throw error;
         }
     }
