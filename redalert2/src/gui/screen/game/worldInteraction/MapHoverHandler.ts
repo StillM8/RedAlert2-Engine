@@ -56,6 +56,12 @@ export class MapHoverHandler {
         y: number;
     }, immediate: boolean = false): void {
         this.lastPointerPos = pointer;
+        // A deliberately synchronous geometry probe without a renderer can
+        // still perform one pick; only actual frame-capable UI is subscribed.
+        if (immediate && !this.renderer?.onFrame) {
+            this.doUpdate();
+            return;
+        }
         if (!this.isActive) {
             this.isActive = true;
             this.lastUpdate = undefined;

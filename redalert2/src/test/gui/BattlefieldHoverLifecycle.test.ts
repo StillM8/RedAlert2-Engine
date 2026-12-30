@@ -46,3 +46,13 @@ test("finished drag hover does not update until the next genuine pick; immediate
   f.frame(260);f.clear();f.frame(480);expect(f.events.at(-1)).toBeNull();
  }finally{f.hover.dispose();}
 });
+
+
+test("explicit synchronous-only geometry probe without a renderer still performs and clears its one pick",()=>{
+ const tile={rx:2,ry:3},handler=new MapHoverHandler({getEntityAtScreenPoint:()=>undefined},
+  {getTileAtScreenPoint:()=>tile,intersectTilesByScreenPos:()=>[]},
+  {tiles:{getByMapCoords:()=>undefined},tileOccupation:{getBridgeOnTile:()=>undefined}},undefined,undefined);
+ try{handler.update(point,true);expect(handler.getCurrentHover().tile).toBe(tile);}
+ finally{handler.dispose();}
+ expect(handler.getCurrentHover()).toBeUndefined();
+});
