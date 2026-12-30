@@ -764,6 +764,10 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-prerequisite-list-count-v1"));
         // Preserve compatible seeded slot identity when AI country weights are authored.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-ai-random-country-weight-v1"));
+        // Ordinary explicit CivilianEnemy changes passive acquisition only
+        // in the implicit Ares-compatible profile, not selected alternate editions.
+        if (this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none")
+            crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-civilian-enemy-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
