@@ -136,9 +136,17 @@ export class MapHoverHandler {
                 }
                 tile = tile ?? gameObject.tile;
             }
-            const bridge = this.map.tileOccupation.getBridgeOnTile(tile);
-            if (this.currentHoverEntity.gameObject.isOverlay?.() && this.currentHoverEntity.gameObject.isBridge?.() && !bridge) {
+            // A visible multi-cell building shape can extend beyond the
+            // actual tile map. It is a ray hit, not a valid ground/placement
+            // cell. Clear this hover without inventing the building's anchor.
+            if (!tile) {
                 this.currentHoverEntity = undefined;
+            }
+            else {
+                const bridge = this.map.tileOccupation.getBridgeOnTile(tile);
+                if (this.currentHoverEntity.gameObject.isOverlay?.() && this.currentHoverEntity.gameObject.isBridge?.() && !bridge) {
+                    this.currentHoverEntity = undefined;
+                }
             }
             this.currentHoverTile = tile;
         }
