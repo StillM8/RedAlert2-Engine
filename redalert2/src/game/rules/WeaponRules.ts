@@ -1,3 +1,4 @@
+import {readOrdinaryPhobosTargetMasks,type OrdinaryPhobosTargetMasks} from "@/extensions/phobos/OrdinaryTargetFilters";
 import { ObjectRules } from './ObjectRules';
 import { parseAresApplyDamage } from '@/extensions/ares/AresOrdinaryShotDamage';
 import {
@@ -16,6 +17,7 @@ import {
 import { parseAresRgb, type AresRgb } from '@/extensions/ares/AresWeaponVisuals';
 export class WeaponRules {
     private rules: any;
+    public phobosOrdinaryTargetMasks!: OrdinaryPhobosTargetMasks;
     /**
      * Antares `[CombatDamage] BerserkROFMultiplier`: the global fallback for
      * the per-type `Berserk.ROFMultiplier`.
@@ -87,6 +89,7 @@ export class WeaponRules {
         });
     }
     private parse(): void {
+        this.phobosOrdinaryTargetMasks=readOrdinaryPhobosTargetMasks(this.rules);
         this.ambientDamage = this.rules.getNumber("AmbientDamage");
         this.anim = this.rules.getArray("Anim");
         this.areaFire = this.rules.getBool("AreaFire");
