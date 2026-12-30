@@ -481,8 +481,11 @@ export class GameRes {
             return await this.loadResources(rfs, config, onProgress);
         }
         catch (error) {
-            // The failed mount never publishes a new selection. The next
-            // import prompt starts from the prior profile and remounts its VFS.
+            // A failed VFS mount can have partially initialized engine
+            // resources. This startup path does not restore those resources
+            // atomically; it restores the selection used by the next prompt.
+            // Application receives no success result and cannot publish the
+            // failed selection. The next successful load rebuilds the VFS.
             if (this.profile !== previousProfile) {
                 this.profile = previousProfile;
                 Engine.setActiveEngine(GAME_PROFILES[previousProfile].engine);
@@ -504,7 +507,7 @@ export class GameRes {
             // Require every declared base archive at the actual root and reuse
             // the mount readiness predicate for runtime profile-specific files.
             if (!GAME_PROFILES[detected].requiredFiles.every(file => names.has(gamePathKey(file)))) return this.profile;
-            if ((await this.getMissingGameFiles(root, files, detected)).length) return this.profile;
+            if ((await this.getMissingGameFiles(root, undefined, detected, true)).length) return this.profile;
             return detected;
         }
         catch (error) {
@@ -599,12 +602,20 @@ export class GameRes {
     private getRequiredGameFiles(): string[] {
         return GAME_PROFILES[this.profile].requiredFiles;
     }
-    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[], profile = this.profile): Promise<string[]> {
+    private async getMissingGameFiles(rfsDir: RealFileSystemDir, knownEntries?: string[], profile = this.profile,
+        importedRootOnly = false): Promise<string[]> {
         const entries = knownEntries ?? await rfsDir.listEntries();
         let entriesToCheck = entries;
         if (profile === "mental-omega" && knownEntries === undefined) {
             const recursiveEntries: string[] = [];
-            for await (const entry of rfsDir.getEntriesRecursive()) {
+            // Match the base RFS exclusion policy for first-import detection:
+            // loose authored profile directories count, but cache, unrelated
+            // mods and application-managed namespaces cannot prove readiness.
+            const skipRootDirectories = importedRootOnly ? new Set([
+                Engine.rfsSettings.modDir, Engine.rfsSettings.mapDir, Engine.rfsSettings.cacheDir,
+                Engine.rfsSettings.replayDir, Engine.rfsSettings.musicDir, Engine.rfsSettings.tauntsDir,
+            ].map(gamePathKey)) : undefined;
+            for await (const entry of rfsDir.getEntriesRecursive("", { skipRootDirectories })) {
                 recursiveEntries.push(entry);
             }
             entriesToCheck = recursiveEntries;

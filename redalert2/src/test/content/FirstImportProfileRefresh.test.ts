@@ -6,6 +6,8 @@ import { GAME_PROFILES, type GameProfileId } from "@/engine/GameProfile";
 import { GameRes } from "@/engine/gameRes/GameRes";
 import { GameResConfig } from "@/engine/gameRes/GameResConfig";
 import { GameResSource } from "@/engine/gameRes/GameResSource";
+import { LazyResourceCollection } from "@/engine/LazyResourceCollection";
+import { LazyAsyncResourceCollection } from "@/engine/LazyAsyncResourceCollection";
 import { RealFileSystemDir } from "@/data/vfs/RealFileSystemDir";
 
 const base = GAME_PROFILES.ra2.requiredFiles;
@@ -22,16 +24,34 @@ const storage = (value: string | null) => ({
 
 function fixture(initialProfile: GameProfileId, filenames: string[], options: {
     allow?: boolean, modName?: string, failMount?: boolean, failInventory?: boolean,
-    completedImport?: boolean, source?: GameResSource, directories?: string[],
+    completedImport?: boolean, source?: GameResSource, directories?: string[], nestedFiles?: string[],
 } = {}) {
-    const root = new RealFileSystemDir({
-        name: "root",
-        async *values() {
+    // Authored tree handles exercise actual RealFileSystemDir traversal,
+    // including the distinction between a directory and a file at the root.
+    const directory = (name: string, rootFiles: string[], nestedFiles: string[], emptyDirectories: string[] = []): any => ({
+        kind: "directory", name,
+        async *entries(): AsyncGenerator<[string, any]> {
             if (options.failInventory) throw new Error("inventory unavailable");
-            for (const name of filenames) yield { kind: "file", name };
-            for (const name of options.directories ?? []) yield { kind: "directory", name };
+            for (const file of rootFiles) yield [file, { kind: "file", name: file }];
+            const children = new Map<string, string[]>();
+            for (const child of emptyDirectories) children.set(child, []);
+            for (const path of nestedFiles) {
+                const slash = path.indexOf("/");
+                if (slash < 0) {
+                    yield [path, { kind: "file", name: path }];
+                } else {
+                    const child = path.slice(0, slash);
+                    if (!children.has(child)) children.set(child, []);
+                    children.get(child)!.push(path.slice(slash + 1));
+                }
+            }
+            for (const [child, paths] of children) yield [child, directory(child, [], paths)];
         },
-    } as unknown as FileSystemDirectoryHandle);
+        async *values(): AsyncGenerator<any> {
+            for await (const [, handle] of this.entries()) yield handle;
+        },
+    });
+    const root = new RealFileSystemDir(directory("root", filenames, options.nestedFiles ?? [], options.directories) as unknown as FileSystemDirectoryHandle);
     const rfs = { getRootDirectory: () => root };
     const mounts: { profile: GameProfileId, engine: EngineType }[] = [];
     const g = Object.create(GameRes.prototype) as any;
@@ -81,6 +101,24 @@ describe("automatic first-import profile refresh", () => {
         });
     });
 
+    test("root loose rules and authored nested maps qualify, but unrelated nested cache/mods cannot supply readiness", async () => {
+        const loose = [...expansion, "rulesmo.ini", "artmo.ini"];
+        await withEngine("ra2", async () => {
+            const f = fixture("ra2", loose, { nestedFiles: ["MapsMO/Standard/Authored.map"] });
+            await f.run();
+            expect(f.mounts).toEqual([{ profile: "mental-omega", engine: EngineType.YurisRevenge }]);
+            expect(f.g.profile).toBe("mental-omega");
+        });
+        for (const dir of ["Cache", "mods"]) {
+            await withEngine("ra2", async () => {
+                const f = fixture("ra2", loose, { nestedFiles: [`${dir}/other/MapsMO/Standard/NotInstalled.map`, `${dir}/expandmo99.mix`] });
+                await f.run();
+                expect(f.mounts).toEqual([{ profile: "ra2", engine: EngineType.RedAlert2 }]);
+                expect(f.g.profile).toBe("ra2");
+            });
+        }
+    });
+
     test("incomplete data, directory-shaped archive names and pending imports retain the startup profile", async () => {
         for (const [files, directories] of [
             [[...base, "langmd.mix"], []],
@@ -114,13 +152,54 @@ describe("automatic first-import profile refresh", () => {
         }
     });
 
-    test("a failed new mount propagates the error and restores the previous startup profile and engine", async () => {
-        await withEngine("ra2", async () => {
-            const f = fixture("ra2", combined, { failMount: true });
-            await expect(f.run()).rejects.toThrow("resource mount failed");
+    test("a failure after actual VFS initialization does not return a selection; the next successful mount uses the prior profile", async () => {
+        // Isolate the real static VFS initialization from tests sharing this
+        // Bun process. The original resource collection instances are untouched.
+        const e = Engine as any;
+        const lazyKeys = ["iniFiles", "palettes", "images", "voxels", "voxelAnims", "tileData", "sounds"];
+        const asyncKeys = ["themes", "taunts"];
+        const keys = ["activeEngine", "activeProfile", "rfs", "vfs", "iniSourceLoader", "matchContentEpoch",
+            "matchContentPromise", "preparedVfsGeneration", ...lazyKeys, ...asyncKeys];
+        const old = Object.fromEntries(keys.map(key => [key, e[key]]));
+        const logger = { info() {}, warn() {}, error() {} };
+        try {
+            for (const key of lazyKeys) e[key] = new LazyResourceCollection(() => { throw new Error("No real assets expected"); });
+            for (const key of asyncKeys) e[key] = new LazyAsyncResourceCollection(() => { throw new Error("No real assets expected"); });
+            e.rfs = undefined;
+            Engine.setActiveEngine(EngineType.RedAlert2);
+            const firstVfs = await Engine.initVfs(undefined, logger, GAME_PROFILES.ra2);
+            const files = [...combined];
+            const f = fixture("ra2", files);
+            let failAfterVfs = true;
+            const initializedVfs: unknown[] = [];
+            f.g.loadResources = async () => {
+                f.mounts.push({ profile: f.g.profile, engine: Engine.getActiveEngine() });
+                initializedVfs.push(await Engine.initVfs(undefined, logger, GAME_PROFILES[f.g.profile as GameProfileId]));
+                if (failAfterVfs) throw new Error("resource mount failed after VFS init");
+            };
+            await expect(f.run()).rejects.toThrow("resource mount failed after VFS init");
             expect(f.mounts).toEqual([{ profile: "mental-omega", engine: EngineType.YurisRevenge }]);
             expect(f.g.profile).toBe("ra2");
             expect(Engine.getActiveEngine()).toBe(EngineType.RedAlert2);
-        });
+            // Resource-state rollback is not claimed: the failed VFS exists,
+            // but the resource load did not resolve and nothing is published.
+            expect(Engine.getActiveProfile().id).toBe("mental-omega");
+            expect(Engine.vfs).toBe(initializedVfs[0]);
+            expect(Engine.vfs).not.toBe(firstVfs);
+            // A later valid stock install starts from the prior selection
+            // and reconstructs matching VFS state rather than using the failed one.
+            files.splice(0, files.length, ...base);
+            failAfterVfs = false;
+            await f.run();
+            expect(f.mounts).toEqual([
+                { profile: "mental-omega", engine: EngineType.YurisRevenge },
+                { profile: "ra2", engine: EngineType.RedAlert2 },
+            ]);
+            expect(f.g.profile).toBe("ra2");
+            expect(Engine.getActiveProfile().id).toBe("ra2");
+            expect(Engine.vfs).toBe(initializedVfs[1]);
+            expect(initializedVfs[1]).not.toBe(initializedVfs[0]);
+        }
+        finally { Object.assign(e, old); }
     });
 });
