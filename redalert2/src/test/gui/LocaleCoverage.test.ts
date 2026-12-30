@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Strings } from "@/data/Strings";
 
 /**
  * The shipped JSON locale is the application's string floor: the runtime is
@@ -180,6 +181,27 @@ describe("locale coverage", () => {
             }
         }
         expect(empty.sort()).toEqual([]);
+    });
+
+    test("the bundled save/replay mismatch messages explain safe recovery in both locales", () => {
+        // These application-fallback labels are shared by Load Game and Replays.
+        // Use the real formatter so the recorded version remains visible.
+        const version = "0.1.0-beta.12";
+        const en = new Strings(enLocale);
+        const zh = new Strings(zhLocale);
+        expect(en.get("GUI:ReplayVersionMismatch", version)).toBe(
+            "This saved game or replay requires game version 0.1.0-beta.12. Use that version to load it. Your record has not been changed.");
+        expect(en.get("GUI:ReplayModMismatch")).toBe(
+            "This saved game or replay does not match the current engine build or game/mod data. Use the matching build and data. Your record has not been changed.");
+        expect(zh.get("GUI:ReplayVersionMismatch", version)).toBe(
+            "此存档或回放需要游戏版本 0.1.0-beta.12。请使用该版本加载。记录未被修改。");
+        expect(zh.get("GUI:ReplayModMismatch")).toBe(
+            "此存档或回放与当前引擎构建版本或游戏/模组数据不匹配。请使用匹配的引擎构建版本和数据。记录未被修改。");
+
+        // This is the bundled fallback, not authority over a mod's own text.
+        en.fromJson({ "GUI:ReplayModMismatch": "Profile-specific mismatch" }, "profile");
+        expect(en.get("GUI:ReplayModMismatch")).toBe("Profile-specific mismatch");
+        expect(en.explain("GUI:ReplayModMismatch").winner?.layer).toBe("profile");
     });
 
     test("the locale files are located next to the project root, not by accident", () => {
