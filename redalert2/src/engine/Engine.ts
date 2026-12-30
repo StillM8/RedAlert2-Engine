@@ -766,8 +766,11 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-ai-random-country-weight-v1"));
         // Ordinary explicit CivilianEnemy changes passive acquisition only
         // in the implicit Ares-compatible profile, not selected alternate editions.
-        if (this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none")
+        if (this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none") {
             crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-civilian-enemy-v1"));
+            // Ordinary autonomous expansion defers to real paid construction.
+            crc.append(stringUtils.binaryStringToUint8Array("|ordinary-ai-conyard-pack-admission-v1"));
+        }
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

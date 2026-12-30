@@ -83,13 +83,18 @@ export class MissionController {
         // Batch actions to reduce spamming of actions for larger armies.
         const actionBatcher = new ActionBatcher();
 
+        const missionActions: MissionWithAction<any>[] = [];
         const missionContext = {
             ...context,
             actionBatcher,
+            // The two base-building missions are installed at game start,
+            // before expansion. Observe their real same-pass requests before
+            // a later pack mission can emit a contradictory Move order.
+            hasBuildingRequestInCurrentPass: () => missionActions.some(isBuildStructureAtLocation),
         } satisfies MissionContext;
 
-        // Poll missions for requested actions.
-        const missionActions: MissionWithAction<any>[] = this.missions.map((mission) => ({
+        // Poll in the original mission order.
+        this.missions.forEach(mission => missionActions.push({
             mission,
             action: mission.onAiUpdate(missionContext),
         }));

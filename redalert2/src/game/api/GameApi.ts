@@ -15,6 +15,9 @@ import { getFoundationBounds } from "@/game/art/Foundation";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { getEffectiveBaseNormal } from "@/game/ConstructionWorker";
 import { GameSpeed } from "@/game/GameSpeed";
+import { GameModeType } from "@/game/ini/GameModeType";
+import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { isAresEmpOperational } from "@/extensions/ares/AresEMP";
 import { RulesApi } from "@/game/api/RulesApi";
 import { PlayerData } from "@/game/api/interface/PlayerData";
 import type { GameObjectData } from "@/game/api/interface/GameObjectData";
@@ -59,6 +62,34 @@ export class GameApi {
     /** Alias for mapApi — backward compatibility with builtIn bot. */
     get map(): MapApi {
         return this.mapApi;
+    }
+    /** Ordinary Standard solo built-in expansion packs a real operational
+     * construction yard only after both of its building queues are idle.
+     * Undefined preserves the existing policy outside this narrow profile.
+     * This is a read-only admission check, not a human order/queue veto. */
+    getOrdinaryAiConyardPackAdmission(playerName: string, conyardId: number): boolean | undefined {
+        const game = this.game, opts = game.gameOpts;
+        if (game.campaignMode || game.gameModeType !== GameModeType.Battle || opts?.gameMode !== 1 ||
+            opts.humanPlayers?.length !== 1 || hasLanCanonicalHashMarker(opts) ||
+            opts.cncNetSession !== undefined || opts.cncNetInitialAlliances !== undefined ||
+            game.rules.npatchEdition !== "none" || game.rules.phobosEdition !== "none") return undefined;
+        const player = game.getPlayerByName(playerName), production = player?.production;
+        if (!player?.isAi || player.customBotId !== undefined) return undefined;
+        const yard = player.getOwnedObjectById(conyardId);
+        if (!opts.mcvRepacks || player.defeated || !production || !yard?.isBuilding() || yard.owner !== player ||
+            !yard.isSpawned || yard.isDestroyed || yard.isDisposed || yard.buildStatus !== BuildStatus.Ready ||
+            yard.warpedOutTrait?.isActive() || yard.poweredTrait?.isPoweredOn() === false || !isAresEmpOperational(yard) ||
+            yard.rallyTrait?.getRallyPoint() || !yard.rules.constructionYard || yard.rules.factory !== FactoryType.BuildingType)
+            return false;
+        const mcv = yard.rules.undeploysInto;
+        if (!mcv || !game.rules.general.baseUnit.includes(mcv) || !game.rules.hasObject(mcv, ObjectType.Vehicle) ||
+            game.rules.getObject(mcv, ObjectType.Vehicle).deploysInto !== yard.name) return false;
+        // Both independent building queues belong to this factory category;
+        // even another yard cannot guarantee retention of its prerequisite.
+        return [QueueType.Structures, QueueType.Armory].every(type => {
+            const queue = production.getQueue(type);
+            return queue.status === QueueStatus.Idle && queue.currentSize === 0 && !queue.getFirst();
+        });
     }
     hasOrdinaryNavalAiPolicy(): boolean {
         return hasOrdinaryNavalAiMarker(this.game.gameOpts) && isOrdinaryNavalAiPolicy(this.game.gameOpts?.ordinaryNavalAi);
