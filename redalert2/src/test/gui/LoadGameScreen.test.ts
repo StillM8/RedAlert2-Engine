@@ -2,6 +2,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { Engine, composeContentIdentity } from '@/engine/Engine';
 import { ReplayManager } from '@/gui/ReplayManager';
 import { ReplayStorageMemStorage } from '@/gui/replay/ReplayStorageMemStorage';
+import { RootController } from '@/gui/screen/RootController';
+import { MainMenuController } from '@/gui/screen/mainMenu/MainMenuController';
+import { EventDispatcher } from '@/util/event';
 import { LoadGameScreen } from '@/gui/screen/mainMenu/loadGame/LoadGameScreen';
 import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
 import { Replay } from '@/network/gamestate/Replay';
@@ -461,5 +464,166 @@ describe('Load Game verifies the serialized replay identity', () => {
             expect(fixture.dialogs).toEqual([]);
             expect(events).toEqual(['prepare']);
         }, { prepare: () => preparation });
+    });
+});
+
+function deferredLoadTransition() {
+    let resolve!: () => void, reject!: (error: Error) => void;
+    const promise = new Promise<void>((r, j) => { resolve = r; reject = j; });
+    return { promise, resolve, reject };
+}
+
+// Real controller navigation and hide event/rejection path, with only
+// authored widget endpoints and the unrelated game scene replaced.
+async function actualLoadMenu(beforeRootLeave?: () => Promise<void>) {
+    const storage = new ReplayStorageMemStorage(), manager = new ReplayManager(storage);
+    const bReplay = makeSave(), aReplay = makeSave();
+    bReplay.name = '[SAVE] B'; bReplay.gameId = 'match-B';
+    aReplay.name = '[SAVE] A'; aReplay.gameId = 'match-A';
+    const b = await manager.saveReplay(bReplay, true), a = await manager.saveReplay(aReplay, true);
+    const errors: string[] = [], titles: string[] = [], contents: unknown[] = [], launches: any[] = [];
+    const toggle = new EventDispatcher<object, boolean>();
+    let buttons: any[] = [], form: any = {}, collapsed = false, failHide = false;
+    const menu = {
+        setSidebarTitle: (value: string) => titles.push(value),
+        setContentComponent: (value: unknown) => contents.push(value),
+        setButtons: (value: any[]) => { buttons = value; },
+        isSidebarCollapsed: () => collapsed,
+        onSidebarToggle: toggle,
+        hideButtons() {
+            if (failHide) { failHide = false; throw new Error('authored sidebar hide failure'); }
+            collapsed = true; toggle.dispatch(menu, false);
+        },
+        showButtons() { collapsed = false; },
+    };
+    const controller = new MainMenuController(menu), root = new RootController();
+    const screen = new LoadGameScreen(root, { get: (key: string) => key },
+        { render: (node: any) => {
+            const current = form = { ...node.props.props };
+            node.props.innerRef({ applyOptions: (fn: (target: any) => void) => fn(current) });
+            return [{}];
+        } },
+        { handle: (_error: Error, message: string) => errors.push(message) },
+        { show() {}, confirm: async () => false }, manager);
+    screen.setController(controller);
+    controller.addScreen(MainMenuScreenType.LoadGame, screen);
+    controller.addScreen(MainMenuScreenType.Home, {
+        title: 'Home sentinel', onEnter: () => { controller.setMainComponent({ home: true }); }, onLeave() {},
+    });
+    root.addScreen(ScreenType.MainMenuRoot, {
+        onEnter: () => controller.pushScreen(MainMenuScreenType.LoadGame),
+        async onLeave() {
+            if (beforeRootLeave) await beforeRootLeave();
+            await controller.leaveCurrentScreen();
+        },
+    });
+    root.addScreen(ScreenType.Game, { onEnter: (params: any) => { launches.push(params); }, onLeave() {} });
+    await root.pushScreen(ScreenType.MainMenuRoot);
+    return { root, controller, screen, manager, a, b, errors, titles, contents, launches,
+        form: () => form, buttons: () => buttons, failNextHide: () => { failHide = true; },
+        button: (label: string) => buttons.find(button => button.label === label),
+        select: (id: string, doubleClick = false) => form.onSelectReplay(form.replays.find((row: any) => row.id === id), doubleClick),
+        destroy() { controller.destroy(); root.destroy(); },
+    };
+}
+
+describe('Load Game actual controller transition ownership', () => {
+    test('actual root leave rejection restores live Load Game title, fresh rows and exact selected save for retry', async () => {
+        await withIdentity(async () => {
+            const f = await actualLoadMenu();
+            try {
+                f.select(f.b);
+                const old = f.form(), oldRow = old.selectedReplay;
+                const oldLoad = f.button('GUI:LoadGame'), oldBack = f.button('GUI:Back');
+                const bytes = await f.manager.loadSerializedReplay(oldRow);
+                f.failNextHide();
+                await oldLoad.onClick();
+                expect(f.root.getCurrentScreenType()).toBe(ScreenType.MainMenuRoot);
+                expect(f.controller.getCurrentScreen()).toBe(f.screen);
+                expect(f.titles.at(-1)).toBe('GUI:LoadGame');
+                expect(f.contents.at(-1)).toBeDefined();
+                expect(f.form().selectedReplay.id).toBe(f.b);
+                expect(f.form().selectedReplay).not.toBe(oldRow);
+                expect(f.form()).not.toBe(old);
+                expect(f.errors).toEqual(['GUI:ReplayError']);
+                expect(f.launches).toEqual([]);
+                await oldLoad.onClick(); await oldBack.onClick();
+                old.onSelectReplay(oldRow, true);
+                expect(f.launches).toEqual([]);
+                expect(f.form().selectedReplay.id).toBe(f.b);
+                await f.button('GUI:LoadGame').onClick();
+                expect(f.root.getCurrentScreenType()).toBe(ScreenType.Game);
+                expect(f.launches).toHaveLength(1);
+                expect(f.launches[0]).toMatchObject({ gameId: 'match-B', timestamp: 42000,
+                    playerName: 'Fixture', singlePlayer: true, returnTo: { screenType: MainMenuScreenType.Home } });
+                expect(f.launches[0].resumeReplay).toBeInstanceOf(Replay);
+                expect(f.launches[0].resumeReplay.finishedTick).toBe(120);
+                expect(f.launches[0].resumeReplay.hashCheckpoints).toEqual([{ tick: 120, hash: 5 }]);
+                expect(await f.manager.loadSerializedReplay(oldRow)).toBe(bytes);
+            } finally { f.destroy(); }
+        });
+    });
+
+    test('pending actual root departure owns one save admission and blocks duplicate row, Load, Delete and Back callbacks', async () => {
+        await withIdentity(async () => {
+            const gate = deferredLoadTransition(), entered = deferredLoadTransition();
+            const f = await actualLoadMenu(() => { entered.resolve(); return gate.promise; });
+            try {
+                const load = f.button('GUI:LoadGame'), back = f.button('GUI:Back'), del = f.button('GUI:DeleteReplay');
+                const pending = load.onClick();
+                await entered.promise;
+                await load.onClick(); await back.onClick(); await del.onClick();
+                f.select(f.b, true);
+                expect(f.form().selectedReplay.id).toBe(f.a);
+                expect(f.launches).toEqual([]);
+                gate.resolve(); await pending;
+                expect(f.root.getCurrentScreenType()).toBe(ScreenType.Game);
+                expect(f.launches).toHaveLength(1);
+                expect(f.launches[0].gameId).toBe('match-A');
+                expect(f.errors).toEqual([]);
+            } finally { f.destroy(); }
+        });
+    });
+
+    test('old actual root transition rejection after a new Load Game view cannot overwrite or report into it', async () => {
+        await withIdentity(async () => {
+            const gate = deferredLoadTransition(), entered = deferredLoadTransition();
+            const f = await actualLoadMenu(() => { entered.resolve(); return gate.promise; });
+            try {
+                const pending = f.button('GUI:LoadGame').onClick();
+                await entered.promise;
+                await f.controller.goToScreenBlocking(MainMenuScreenType.LoadGame);
+                f.select(f.b);
+                const current = f.form(), currentButtons = f.buttons(), titles = [...f.titles], contents = [...f.contents];
+                gate.reject(new Error('authored stale root transition failure')); await pending;
+                expect(f.controller.getCurrentScreen()).toBe(f.screen);
+                expect(f.form()).toBe(current);
+                expect(f.buttons()).toBe(currentButtons);
+                expect(f.form().selectedReplay.id).toBe(f.b);
+                expect(f.titles).toEqual(titles);
+                expect(f.contents).toEqual(contents);
+                expect(f.errors).toEqual([]);
+                expect(f.launches).toEqual([]);
+            } finally { f.destroy(); }
+        });
+    });
+
+    test('actual Back hide refusal restores Load Game and fresh Back can still return Home', async () => {
+        const f = await actualLoadMenu();
+        try {
+            const oldBack = f.button('GUI:Back');
+            f.failNextHide();
+            await oldBack.onClick();
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.titles.at(-1)).toBe('GUI:LoadGame');
+            expect(f.contents.at(-1)).toBeDefined();
+            expect(f.errors).toEqual(['GUI:ReplayError']);
+            expect(f.button('GUI:Back')).not.toBe(oldBack);
+            await oldBack.onClick();
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            await f.button('GUI:Back').onClick();
+            expect(f.controller.getCurrentScreenType()).toBe(MainMenuScreenType.Home);
+            expect(f.titles.at(-1)).toBe('Home sentinel');
+        } finally { f.destroy(); }
     });
 });
