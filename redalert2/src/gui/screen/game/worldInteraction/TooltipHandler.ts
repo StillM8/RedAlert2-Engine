@@ -19,6 +19,7 @@ export class TooltipHandler {
     private readonly lastHover = new HoverTarget();
     private tooltip?: Tooltip;
     private hoverStartTime?: number;
+    private lastUiTooltipText?: string;
     private lastUpdateTime?: number;
     private isTouch = false;
     private needsHoverTimeReset = false;
@@ -58,6 +59,17 @@ export class TooltipHandler {
             return;
         }
         if (this.currentHover.equals(this.lastHover)) {
+            // Sidebar cells and other UI objects may be reused in place.
+            // A stationary pointer does not imply the old tooltip is valid.
+            if (!this.currentHover.entity) {
+                const text = this.getTooltipText(this.currentHover);
+                if (text !== this.lastUiTooltipText) {
+                    this.lastUiTooltipText = text;
+                    this.destroyTooltip();
+                    this.hoverStartTime = text === undefined ? undefined : now;
+                    this.needsHoverTimeReset = false;
+                }
+            }
             if (this.needsHoverTimeReset) {
                 this.needsHoverTimeReset = false;
                 this.hoverStartTime = now;
@@ -78,7 +90,9 @@ export class TooltipHandler {
         this.lastHover.copy(this.currentHover);
         this.hoverStartTime = undefined;
         this.destroyTooltip();
-        if (this.getTooltipText(this.currentHover) !== undefined) {
+        const text = this.getTooltipText(this.currentHover);
+        this.lastUiTooltipText = this.currentHover.entity ? undefined : text;
+        if (text !== undefined) {
             this.hoverStartTime = now;
         }
     };
@@ -95,7 +109,13 @@ export class TooltipHandler {
         }
     }
     private getTooltipText(hover: HoverTarget): string | undefined {
-        return resolveHoverTooltipText(hover, this.strings, this.debugText.value, this.localPlayer, this.alliances);
+        if (!hover.entity) {
+            for (let target = hover.uiObject; target; target = target.parent) {
+                if (target.visible === false) return undefined;
+            }
+        }
+        const text = resolveHoverTooltipText(hover, this.strings, this.debugText.value, this.localPlayer, this.alliances);
+        return !hover.entity && !text ? undefined : text;
     }
     private destroyTooltip(): void {
         if (this.tooltip) {
