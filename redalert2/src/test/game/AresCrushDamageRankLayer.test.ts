@@ -15,10 +15,12 @@ const cases:[CrushOptions,number,number,number[]][]=[
     [{mode:"layer-rank-only",rank:2},13,13,[5,17,13]],
     [{mode:"layer-zero",rank:2},0,0,[0,0,0]],
     [{mode:"layer-malformed",rank:2},13,0,[5,9,13]],
+    [{mode:"layer-special-deployer",rank:2},13,0,[5,9,13]],
+    [{mode:"layer-special-convert",rank:2},13,0,[5,9,13]],
     ...(["npatch","phobos","mixed"] as const).map((profile):[CrushOptions,number,number,number[]]=>[{mode:"layer-reset",rank:2,profile},13,0,[5,9,13]]),
 ];
 for(const [options,damage,backlash,tiers] of cases)test(`Ares crush damage rank layer ${options.mode}/${options.rank}/${options.profile??"ordinary"}`,()=>{
-    const r=runOrdinaryCrushScenario(options),ordinary=(options.profile??"ordinary")==="ordinary"&&options.mode!=="layer-malformed";
+    const r=runOrdinaryCrushScenario(options),ordinary=(options.profile??"ordinary")==="ordinary"&&options.mode!=="layer-malformed"&&!options.mode.startsWith("layer-special-");
     expect(r.before.victim.rank).toBe(options.rank);expect(r.before.victim.parsed).toBe(damage);
     expect(r.before.victim.allRanks).toEqual({rookie:tiers[0],veteran:tiers[1],elite:tiers[2]});
     expect(r.crossed).toBe(true);expect(r.after.crusher.tile).toEqual([26,22]);expect(r.after.crusher.id).toBe(r.before.crusher.id);expect(r.after.crusher.live).toBe(true);
@@ -27,6 +29,12 @@ for(const [options,damage,backlash,tiers] of cases)test(`Ares crush damage rank 
     expect(r.after.killed).toBe((r.before.killed??0)+1);
     if(ordinary)expect(r.damages.map(({actor,amount,source})=>({actor,amount,source}))).toEqual(backlash?[{actor:"RAMMER",amount:backlash,source:null}]:[]);
     else expect(r.damages.filter(x=>x.actor==="RAMMER"||x.actor==="WITNESS")).toEqual([]);
+    if(options.mode.startsWith("layer-special-")){
+        if(options.mode==="layer-special-deployer"){
+            expect(r.special.deployed).toBe(true);expect(r.special.deployedEvents.map(x=>[x.id,x.deployed])).toEqual([[r.before.victim.id,true]]);
+        }else expect(r.special.convert).toBe(true);
+        expect(r.damages.map(({actor,amount,source})=>({actor,amount,source}))).toEqual([{actor:"THORN",amount:13,source:r.before.crusher.id}]);
+    }
     console.log("ARES_CRUSH_RANK_LAYER "+JSON.stringify({options,r}));
 },30000);
 
@@ -85,10 +93,15 @@ test("Ares crush rank reset absent for legacy call and ambiguous non-infantry ca
     expect(duplicate.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
 });
 test("Ares crush rank reset holds special, inherited and non-scalar layers",()=>{
-    for(const special of ["BalloonHover=yes","ConsideredAircraft=yes","Naval=yes","Passengers=1","$Inherits=OTHER","Locomotor=Jumpjet","MovementZone=Fly","CrushDamage.Veteran[]=7\nCrushDamage.Veteran[]=8"]){
+    for(const special of ["BalloonHover=yes","ConsideredAircraft=yes","Naval=yes","Passengers=1","$Inherits=OTHER","Locomotor=Jumpjet","MovementZone=Fly","Deployer=yes","IsSimpleDeployer=yes","Cloakable=yes","Cloakable.Deployed=yes","Convert.Script=OTHER","PoweredUnit=yes","PoweredBy=OTHER","Operator=OTHER","Harvester=yes","Slaved=yes","AttachEffect.Cloakable=yes","VeteranAbilities=CLOAK","CrushDamage.Veteran[]=7\nCrushDamage.Veteran[]=8"]){
         const target=layered();
         const overlay=new IniFile("[InfantryTypes]\n0=THORN\n[THORN]\nCrushDamage=30\n"+special);
         mergeAresBountyRuleLayer(target,overlay,true);
+        expect(target.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
+    }
+    for(const earlierSpecial of ["Deployer=yes","Cloakable=yes","Convert.Script=OTHER","Harvester=yes","PoweredBy=OTHER"]){
+        const target=layered().mergeWith(new IniFile("[THORN]\n"+earlierSpecial));
+        mergeAresBountyRuleLayer(target,new IniFile("[InfantryTypes]\n0=THORN\n[THORN]\nCrushDamage=30"),true);
         expect(target.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
     }
 });
