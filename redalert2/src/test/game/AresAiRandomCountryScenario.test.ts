@@ -144,3 +144,18 @@ test("Ares authored country generator keeps exact raw PRNG draw state/order and 
     expect(mapped.has(fixed)).toBe(false);expect(mapped.has(observer)).toBe(false);expect(mapped.has(fixedAi)).toBe(false);
     expect(actual.captureState()).toEqual(oracle.captureState());
 });
+
+test("Ares actual Rules distinguish explicit valid AI weight from malformed and held inheritance",()=>{
+    const valid=new Rules(config(commonHuman+"\naiRANDOMSelectionWEIGHT=0",otherHuman+"\nAIRandomSelectionWeight=2147483647"));
+    expect(valid.getCountry("Indigo").aiRandomSelectionWeight).toBe(0);
+    expect(valid.getCountry("Ochre").aiRandomSelectionWeight).toBe(2147483647);
+    expect(valid.getCountry("Indigo").randomSelectionWeight).toBe(7);
+    for(const tag of ["", "AIRandomSelectionWeight=", "AIRandomSelectionWeight=bad","AIRandomSelectionWeight=-1",
+        "AIRandomSelectionWeight=1.5","AIRandomSelectionWeight=1e2","AIRandomSelectionWeight=2147483648",
+        "AIRandomSelectionWeight=50%","AIRandomSelectionWeight=yes","AIRandomSelectionWeight[]=0\nAIRandomSelectionWeight[]=2",
+        "$Inherits=Ochre\nAIRandomSelectionWeight=0"]){
+        const candidate=new Rules(config(commonHuman+"\n"+tag,otherHuman+"\nAIRandomSelectionWeight=3"));
+        expect(candidate.getCountry("Indigo").aiRandomSelectionWeight).toBeUndefined();
+        expect(candidate.getCountry("Indigo").randomSelectionWeight).toBe(7);
+    }
+});
