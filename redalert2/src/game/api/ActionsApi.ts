@@ -1,6 +1,8 @@
 import { ActionType } from '@/game/action/ActionType';
 import {beginOrdinaryEasyGarrisonPair,observeOrdinaryEasyGarrisonPushedRef,recordOrdinaryEasyGarrisonPair} from "@/game/gameobject/task/OrdinaryEasyGarrisonEmission";
 import { UpdateType } from '@/game/action/UpdateQueueAction';
+import { QueueType } from '@/game/player/production/ProductionQueue';
+import { ObjectType } from '@/engine/type/ObjectType';
 import { DebugCommand, DebugCommandType } from '@/game/action/DebugAction';
 import { TargetBridgeMode } from '@/game/Target';
 import { SuperWeaponType } from '@/game/type/SuperWeaponType';
@@ -22,6 +24,7 @@ interface ActionFactory {
 }
 interface ActionQueue {
     push(action: any): void;
+    peekAll?(): readonly any[];
 }
 interface Game {
     rules: {
@@ -142,6 +145,17 @@ export class ActionsApi {
             action.item = item;
             action.quantity = quantity;
         });
+    }
+    /** Read only: the built-in coastal expansion pass may defer its own
+     * speculative pack after real building Add actions have been queued.
+     * No action is removed and no production order is changed here. */
+    hasPendingBuildingQueueAdd(): boolean | undefined {
+        const pending = this.actionQueue.peekAll?.();
+        if (!pending) return undefined;
+        const player = this.resolveActionPlayer();
+        return pending.some(action => action.player === player && action.actionType === ActionType.UpdateQueue &&
+            action.updateType === UpdateType.Add && (action.queueType === QueueType.Structures || action.queueType === QueueType.Armory) &&
+            action.item?.type === ObjectType.Building && action.quantity > 0);
     }
     unqueueFromProduction(queueType: any, objectType: any, subType: any, quantity: number): void {
         const normalized = this.normalizeObjectArgs(objectType, subType);

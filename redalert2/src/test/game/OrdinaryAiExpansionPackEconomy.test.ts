@@ -16,6 +16,8 @@ import { Replay } from '@/network/gamestate/Replay';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
 import { ReplayTurnManager } from '@/network/gamestate/ReplayTurnManager';
 import { createHash } from 'node:crypto';
+import { GameApi } from '@/game/api/GameApi';
+import { SpeedType } from '@/game/type/SpeedType';
 import { QueueType, QueueStatus } from '@/game/player/production/ProductionQueue';
 import { EventType } from '@/game/event/EventType';
 import { OrderType } from '@/game/order/OrderType';
@@ -26,12 +28,13 @@ import { rules, art, solidOverlayPack } from '@/test/helpers/AuthoredRelayConten
 
 // All map/rules inputs authored. No direct AI actions, forced tick/health/credits,
 // synthetic awareness or order admission; only actual natural solo turns.
-const COST = 8000, BANK = 9000;
+const COST = 8000, COASTAL_COST = 1200, BANK = 9000;
 const BOUNDARY = 5400;
 type ExpansionOpts={repacks:boolean;busy:boolean;aiBaseNormal?:boolean;armory?:boolean;race?:boolean;maxTick?:number;
-    policy?:'coastal-v1'|'coastal-v2'; mode?:1|9; trace?:boolean; viewer?:Replay};
+    policy?:'coastal-v1'|'coastal-v2'; mode?:1|9; trace?:boolean; viewer?:Replay; coastal?:boolean};
 function runExpansion({ repacks, busy, aiBaseNormal = false, armory = false, race = false, maxTick = 5680,
-    policy, mode=1, trace=false, viewer }:ExpansionOpts) {
+    policy, mode=1, trace=false, viewer, coastal=false }:ExpansionOpts) {
+    const targetName=coastal?"NAYARD":"NAHAND", cost=coastal?COASTAL_COST:COST;
     const cfg = rules.clone().mergeWith(new IniFile(`[General]
 BaseUnit=VAN,SMCV
 BuildSpeed=0.85
@@ -52,7 +55,7 @@ TechLevel=-1
 1=NACNST
 2=NAWEAP
 3=NAREFN
-4=NAHAND
+4=${targetName}
 ${race?"5=EXPUNLOCK":""}
 [NACNST]
 Owner=Ochre
@@ -83,9 +86,9 @@ Strength=1000
 TechLevel=-1
 Power=-15
 Sight=11
-[NAHAND]
+[${targetName}]
 Owner=Ochre
-Factory=InfantryType
+Factory=${coastal?"UnitType\nNaval=yes\nWaterBound=yes":"InfantryType"}
 BaseNormal=yes
 BuildCat=${armory?"Combat":"Tech"}
 TechLevel=${busy?1:-1}
@@ -93,13 +96,14 @@ BuildLimit=1
 Prerequisite=NACNST${race?",EXPUNLOCK":""}
 Adjacent=8
 Strength=800
-Cost=${COST}
+Cost=${cost}
 Power=-10
 Sight=8
 ${race?"[EXPUNLOCK]\nOwner=Indigo,Ochre\nTechLevel=-1\nStrength=1000\nBaseNormal=no\nSight=6":""}
 [VehicleTypes]
 1=SMCV
 2=HTNK
+${coastal?"3=HYD":""}
 [SMCV]
 Owner=Ochre
 DeploysInto=NACNST
@@ -129,6 +133,27 @@ Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 Primary=ProbeGun
 CanPassiveAquire=no
 CanRetaliate=no
+${coastal?`[HYD]
+Owner=Ochre
+Strength=200
+Cost=150
+TechLevel=1
+BuildLimit=2
+Prerequisite=NAYARD
+Armor=steel
+Speed=7
+ROT=8
+Sight=8
+Naval=yes
+MovementZone=Water
+SpeedType=Float
+Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
+Selectable=yes
+IsSelectableCombatant=yes
+Primary=ProbeGun
+CanPassiveAquire=no
+CanRetaliate=no
+Trainable=no`:''}
 [ProbeGun]
 Range=3
 Damage=1
@@ -145,10 +170,11 @@ Buildable=yes
 Track=100%
 Wheel=100%
 Foot=100%
+${coastal?"Float=0%\n[Water]\nFloat=100%\nTrack=0%\nWheel=0%\nFoot=0%":""}
 `));
-    const gfx = art.clone().mergeWith(new IniFile('[NACNST]\nFoundation=2x2\n[NAWEAP]\nFoundation=2x2\n[NAREFN]\nFoundation=2x2\n[NAHAND]\nFoundation=1x1\n[SMCV]\nVoxel=yes\n[HTNK]\nVoxel=yes'+(race?'\n[EXPUNLOCK]\nFoundation=1x1':'')));
+    const gfx = art.clone().mergeWith(new IniFile('[NACNST]\nFoundation=2x2\n[NAWEAP]\nFoundation=2x2\n[NAREFN]\nFoundation=2x2\n'+(coastal?'[NAYARD]\nFoundation=4x4\n[HYD]\nVoxel=yes':'[NAHAND]\nFoundation=1x1')+'\n[SMCV]\nVoxel=yes\n[HTNK]\nVoxel=yes'+(race?'\n[EXPUNLOCK]\nFoundation=1x1':'')));
     const map = new MapFile().fromString(`[Basic]
-Name=Authored normal AI expansion paid structure witness
+Name=${coastal?"Authored normal AI coastal yard and repack admission":"Authored normal AI expansion paid structure witness"}
 MultiplayerOnly=yes
 [Map]
 Size=0,0,40,32
@@ -178,14 +204,18 @@ HAND=Blue,<none>,Actual prerequisite handover,0,1,1,1,0
 HAND=1,13,0,362
 [Actions]
 HAND=1,14,0,4476,0,0,0,0,A`:''}`);
-    const terrain = {getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
+    // Authored adjacent coastal geometry is set before world creation, not
+    // by mutating live terrain, visibility or occupancy.
+    if(coastal)for(const t of map.tiles)if(t.rx>=30&&t.rx<=37&&t.ry>=24&&t.ry<=30)t.tileNum=1;
+    const waterCells=map.tiles.filter(t=>t.tileNum===1).length;
+    const terrain = {getTileImage:(n:number)=>({terrainType:coastal&&n===1?TerrainType.Water:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const modes = new GameModes(new IniFile(`[Battle]\n${mode}=Battle,Authored expansion,fixture.ini,${mode===1?'standard':'teamgame'},yes`),()=>cfg);
     const opts = { gameSpeed:5, gameMode:mode, credits:BANK, unitCount:0, maxSlots:2, shortGame:false, multiEngineer:false, cratesAppear:false, superWeapons:false, mcvRepacks:repacks,
         humanPlayers:[{name:'Blue',countryId:0,colorId:0,startPos:0,teamId:0}], aiPlayers:[{countryId:1,colorId:1,startPos:1,teamId:1,difficulty:AiDifficulty.Normal}],
         ...(policy?{ordinaryNavalAi:policy,offlineSkirmishContentIdentity:'prepared-v1',mapDigest:Crc32.calculateCrc(new TextEncoder().encode(map.toString())).toString(16)}:{}) };
     if(viewer&&JSON.stringify(viewer.gameOpts)!==JSON.stringify(opts))throw Error('Replay authored lobby identity changed');
     const processed:string[]=[];
-    const game=GameFactory.create(map as any,terrain,cfg,gfx,new IniFile(),new IniFile(),[],71,1,opts as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),{debug:(text:string)=>{if(/NAHAND|NACNST|pack-up|pack the conyard/.test(text))processed.push(text);}},'legacy','none','none');
+    const game=GameFactory.create(map as any,terrain,cfg,gfx,new IniFile(),new IniFile(),[],71,1,opts as any,modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),{debug:(text:string)=>{if(/NAHAND|NAYARD|NACNST|pack-up|pack the conyard/.test(text))processed.push(text);}},'legacy','none','none');
     const local=game.getPlayerByName('Blue'), bot=game.getPlayerByName(game.getAiPlayerName(opts.aiPlayers[0]));
     game.init(viewer?undefined:local);game.start();
     const manager=game.botManager as any, adapter=manager.bots.get(bot), inner=adapter?.innerBot;
@@ -197,7 +227,7 @@ HAND=1,14,0,4476,0,0,0,0,A`:''}`);
     const turns=viewer?new ReplayTurnManager(game,viewer,actionFactory):
         new SoloPlayTurnManager(game,local,new ActionQueue(),undefined,new ReplayRecorder(game,record));turns.init();
     const yard=[...bot.buildings].find(o=>o.name==='NACNST') as any;
-    const target=game.rules.getBuilding('NAHAND'), qtype=bot.production!.getQueueTypeForObject(target), q=bot.production!.getQueue(qtype);
+    const target=game.rules.getBuilding(targetName), qtype=bot.production!.getQueueTypeForObject(target), q=bot.production!.getQueue(qtype);
     if (!yard?.isSpawned||!yard.rules.undeploysInto||yard.rules.undeploysInto!=='SMCV')throw Error('Actual repackable yard missing');
     const itemState=()=>{const it=q.getFirst();return {status:q.status,size:q.currentSize,name:it?.rules.name??null,spent:it?.creditsSpent??null,cost:it?.creditsEach??null,progress:it?.progress??null,bank:bot.credits};};
     const awareness=()=>{const a=inner.matchAwareness,threat=a?.getThreatCache();return {candidates:a?.getNextExpansionCandidates()?.length??0,
@@ -206,11 +236,17 @@ HAND=1,14,0,4476,0,0,0,0,A`:''}`);
     const missions=()=>inner.missionController.getMissions().map((m:any)=>m.getUniqueName());
     const factory=()=>inner.strategy.expansionFactory;
     let firstTicket:any, beforeBoundary:any, scheduled:any, firstLoss:any, paidReady:any;
+    const api=coastal?new GameApi(game,true):undefined;
+    const admissionSamples:any[]=[], births:any[]=[];
     const adds:any[]=[], packOrders:any[]=[], morphs:any[]=[], places:any[]=[], sample:any[]=[], ownerEvents:any[]=[];
     const worldTrace:number[][]=[], actionTrace:any[]=[];
     game.events.subscribe(EventType.ObjectOwnerChange,(e:any)=>{if(e.target?.name==='EXPUNLOCK')ownerEvents.push({tick:game.currentTick,id:e.target.id,previous:e.prevOwner?.name,owner:e.target.owner.name});});
     game.events.subscribe(EventType.ObjectMorph,(e:any)=>{if(e.from===yard)morphs.push({tick:game.currentTick,from:e.from.id,to:e.to.id,toName:e.to.name,queue:itemState()});});
-    game.events.subscribe(EventType.BuildingPlace,(e:any)=>{if(e.target.owner===bot&&e.target.name==='NAHAND')places.push({tick:game.currentTick,id:e.target.id,value:e.target.purchaseValue});});
+    game.events.subscribe(EventType.BuildingPlace,(e:any)=>{if(e.target.owner===bot&&e.target.name===targetName)places.push({tick:game.currentTick,id:e.target.id,value:e.target.purchaseValue,...(coastal?{tile:[e.placementTile.rx,e.placementTile.ry]}:{})});});
+    if(coastal)game.events.subscribe(EventType.FactoryProduceUnit,(e:any)=>{
+        if(e.target.owner===bot&&e.target.name==='HYD')births.push({tick:game.currentTick,id:e.target.id,paid:e.paid,value:e.target.purchaseValue,
+            tile:[e.target.tile.rx,e.target.tile.ry],float:game.map.terrain.getPassableSpeed(e.target.tile,SpeedType.Float,false,false)>0});
+    });
     const initial={tick:game.currentTick,bank:bot.credits,queueType:qtype,queue:itemState(),available:bot.production!.isAvailableForProduction(target),
         yard:{id:yard.id,tile:[yard.tile.rx,yard.tile.ry],status:yard.buildStatus,ready:yard.isSpawned,canUndeploy:yard.rules.undeploysInto},
         refineries:[...bot.buildings].filter(o=>o.rules.refinery).map(o=>o.name),wars:[...bot.buildings].filter(o=>o.rules.weaponsFactory).map(o=>o.name),
@@ -219,6 +255,12 @@ HAND=1,14,0,4476,0,0,0,0,A`:''}`);
         while(game.currentTick<maxTick&&!bot.defeated&&!local.defeated){
             const tick=game.currentTick, before=itemState(), head=q.getFirst();
             if(!firstTicket&&head?.rules===target)firstTicket=head;
+            if(api&&((tick>=5428&&tick<=5448)||(tick>=6300&&tick<=6350))){const reserve=inner.queueController.config?.unitReserveCredits??600;
+                admissionSamples.push({tick,queue:before,available:bot.production!.isAvailableForProduction(target),reserve,
+                    site:api.findOrdinaryCoastalAiYardSite(bot.name,target,reserve),pack:api.getOrdinaryAiConyardPackAdmission(bot.name,yard.id),
+                    packAt:factory().lastConyardPackAt,missions:missions(),shipQueue:bot.production!.getQueue(QueueType.Ships).status,pendingBuildingAdd:inner.context.player.actions.hasPendingBuildingQueueAdd(),
+                    requests:[...inner.missionController.getRequestedUnitTypes()].map(([name,r]:any)=>({name,location:r.specificLocation!==null})),
+                    pending:actions.peekAll().map((a:any)=>({actor:a.player.name,type:a.actionType,item:a.item?.name,queue:a.queueType,update:a.updateType,order:a.orderType,wire:Array.from(a.serialize())}))});}
             if(tick===BOUNDARY-1)beforeBoundary={tick,queue:before,awareness:awareness(),missions:missions(),packAt:factory().lastConyardPackAt,same:head===firstTicket};
             if(!paidReady&&before.status===QueueStatus.Ready&&head===firstTicket&&head?.rules===target)
                 paidReady={tick,queue:before,same:true};
@@ -245,7 +287,7 @@ HAND=1,14,0,4476,0,0,0,0,A`:''}`);
             if(game.currentTick!==viewer.finishedTick || turns.doGameTurn(game.currentTick*turns.getTurnMillis()) ||
                 !(turns as ReplayTurnManager).isFinished() || turns.getErrorState()) throw Error('Actual viewer frontier not reached');
         }else record.finish(game.currentTick);
-        return {initial,beforeBoundary,scheduled,adds,packOrders,morphs,places,firstLoss,paidReady,sample,ownerEvents,worldTrace,actionTrace,
+        return {waterCells,admissionSamples,births,initial,beforeBoundary,scheduled,adds,packOrders,morphs,places,firstLoss,paidReady,sample,ownerEvents,worldTrace,actionTrace,
             replay:viewer??record,terminalHash,terminalPrng,final:{tick:game.currentTick,queue:itemState(),same:q.getFirst()===firstTicket,awareness:awareness(),missions:missions(),packAt:factory().lastConyardPackAt,yardSpawned:yard.isSpawned,yardStatus:yard.buildStatus,botDefeated:bot.defeated,humanDefeated:local.defeated,innerErrorFree:adapter.lastInnerBotErrorTick===-Infinity},processed};
     } finally { turns.dispose();game.dispose(); }
 }
@@ -421,4 +463,84 @@ test('alternate Battle lobby id9 retains the existing non-Standard pack policy',
     expect(r.scheduled.tick).toBeGreaterThanOrEqual(BOUNDARY);
     expect(r.packOrders.length).toBeGreaterThan(1);
     expect(r.final.packAt).toBe(r.scheduled.packAt);
+},120000);
+
+function assertCoastalAdmission(r:ReturnType<typeof runExpansion>) {
+    expect(r.final.innerErrorFree).toBe(true);
+    expect(r.final.botDefeated||r.final.humanDefeated).toBe(false);
+    expect(r.initial.available).toBe(false);
+    expect(r.waterCells).toBe(56);
+    expect(r.initial.queueType).toBe(QueueType.Structures);
+    expect(r.beforeBoundary.awareness.candidates).toBeGreaterThan(0);
+    expect(r.scheduled.tick).toBe(5418);
+    expect(r.scheduled.packAt).toBe(Number.MIN_VALUE);
+    expect(r.ownerEvents).toHaveLength(1);
+    expect(r.ownerEvents[0]).toMatchObject({tick:5430,owner:'@@AI1@@'});
+    const first=r.adds.filter(a=>a.update===UpdateType.Add);
+    expect(first).toHaveLength(1);
+    expect(first[0].tick).toBe(5436);
+    const quote=r.admissionSamples.find(x=>x.tick===5435),same=r.admissionSamples.find(x=>x.tick===5436);
+    expect(quote).toMatchObject({available:true,site:{rx:34,ry:24,berth:{rx:35,ry:28}},pack:true});
+    expect(same).toMatchObject({queue:{status:QueueStatus.Idle,size:0},pendingBuildingAdd:true,packAt:Number.MIN_VALUE});
+    expect(same.requests.every((r:any)=>!r.location)).toBe(true); // no BaseBuildingMission request
+    expect(same.pending.filter((a:any)=>a.actor==='@@AI1@@'&&a.type===ActionType.UpdateQueue&&a.item==='NAYARD')).toEqual([
+        {actor:'@@AI1@@',type:ActionType.UpdateQueue,item:'NAYARD',queue:QueueType.Structures,update:UpdateType.Add,wire:[0,0,4,0,0,0,2,1,0]},
+    ]);
+    expect(r.packOrders.some(a=>a.tick===5436)).toBe(false);
+    expect(r.admissionSamples.find(x=>x.tick===5437).queue).toMatchObject({name:'NAYARD',spent:1,bank:BANK-1});
+}
+function assertCoastalCompletion(r:ReturnType<typeof runExpansion>) {
+    assertCoastalAdmission(r);
+    expect(r.paidReady).toBeDefined();
+    expect(r.paidReady.same).toBe(true);
+    expect(r.paidReady.queue).toMatchObject({status:QueueStatus.Ready,name:'NAYARD',spent:COASTAL_COST,cost:COASTAL_COST,progress:1,bank:BANK-COASTAL_COST});
+    expect(r.places).toHaveLength(1);
+    expect(r.places[0].value).toBe(COASTAL_COST);
+    expect(r.firstLoss).toBeDefined();
+    expect(r.firstLoss.tick).toBe(r.places[0].tick+1);
+    expect(r.firstLoss.yardSpawned).toBe(true);
+    expect(r.firstLoss.before.spent).toBe(COASTAL_COST);
+    expect(r.firstLoss.after).toMatchObject({status:QueueStatus.Idle,bank:BANK-COASTAL_COST});
+    expect(r.packOrders).toHaveLength(1);
+    expect(r.packOrders[0].tick).toBeGreaterThan(r.places[0].tick);
+    expect(r.packOrders[0].queue.status).toBe(QueueStatus.Idle);
+    expect(r.morphs).toHaveLength(1);
+    expect(r.morphs[0].tick).toBeGreaterThan(r.packOrders[0].tick);
+    expect(r.final.packAt).toBe(r.packOrders[0].tick-1);
+    // An already-paying Ship queue is not the building-factory guard.
+    const eligible=r.admissionSamples.find(x=>x.tick===r.packOrders[0].tick);
+    expect(eligible).toMatchObject({pendingBuildingAdd:false,shipQueue:QueueStatus.Active});
+    expect(r.births).toHaveLength(2);
+    expect(r.births.every(b=>b.paid&&b.value===150&&b.float&&b.tick>r.places[0].tick)).toBe(true);
+    expect(r.births.map(b=>b.tile)).toEqual([[35,28],[35,28]]);
+    expect(r.final.queue.bank).toBe(BANK-COASTAL_COST-2*150);
+}
+function reportCoastal(label:string,r:ReturnType<typeof runExpansion>) {
+    reportCompletion(label,r);console.log('AI_COASTAL_PACK_ADMISSION '+JSON.stringify({label,water:r.waterCells,
+        beforeBoundary:r.beforeBoundary,scheduled:r.scheduled,admissionSamples:r.admissionSamples,births:r.births}));
+}
+test('marked coastal-v2 same-pass actual last-resort Add preserves original paid yard, later repack and two paid hulls; repeat and genuine viewer agree',()=>{
+    const cfg:ExpansionOpts={repacks:true,busy:true,race:true,coastal:true,policy:'coastal-v2',maxTick:7000,trace:true};
+    const live=runExpansion(cfg);reportCoastal('coastal-live',live);assertCoastalCompletion(live);
+    const repeat=runExpansion(cfg);reportCoastal('coastal-repeat',repeat);assertCoastalCompletion(repeat);
+    expect(repeat.worldTrace).toEqual(live.worldTrace);expect(repeat.actionTrace).toEqual(live.actionTrace);
+    expect(repeat.admissionSamples).toEqual(live.admissionSamples);expect(repeat.births).toEqual(live.births);
+    expect(repeat.terminalHash).toBe(live.terminalHash);expect(repeat.terminalPrng).toBe(live.terminalPrng);
+    expect(repeat.replay.serialize()).toBe(live.replay.serialize());
+    expect(live.replay.actionRecords).toEqual([]);expect(live.replay.hashCheckpoints).toHaveLength(23);
+    expect(live.replay.worldState).toBeUndefined();expect(live.replay.extensionState).toBeUndefined();
+    const record=new Replay();record.unserialize(live.replay.serialize());expect(record.serialize()).toBe(live.replay.serialize());
+    const viewer=runExpansion({...cfg,viewer:record});reportCoastal('coastal-viewer',viewer);assertCoastalCompletion(viewer);
+    expect(viewer.worldTrace).toEqual(live.worldTrace);expect(viewer.actionTrace).toEqual(live.actionTrace);
+    expect(viewer.admissionSamples).toEqual(live.admissionSamples);expect(viewer.births).toEqual(live.births);
+    expect(viewer.terminalHash).toBe(live.terminalHash);expect(viewer.terminalPrng).toBe(live.terminalPrng);
+},120000);
+test('marked coastal-v1 retains existing no-discretionary-yard and idle valid pack path',()=>{
+    const r=runExpansion({repacks:true,busy:true,race:true,coastal:true,policy:'coastal-v1'});
+    reportCoastal('held-v1-control',r);expansionFrontier(r);
+    expect(r.initial.available).toBe(false);expect(r.ownerEvents).toHaveLength(1);
+    expect(r.adds).toEqual([]);expect(r.places).toEqual([]);
+    expect(r.packOrders).toHaveLength(1);expect(r.packOrders[0].tick).toBe(5436);
+    expect(r.morphs).toHaveLength(1);expect(r.morphs[0].toName).toBe('SMCV');
+    expect(r.final.packAt).toBe(5435);
 },120000);

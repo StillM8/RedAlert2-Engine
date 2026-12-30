@@ -277,6 +277,21 @@ export class PackConyardMission extends Mission {
             // the expansion cooldown or touching the production queue.
             return disbandMission();
         }
+        if (admission === true && game.hasOrdinaryCoastalYardAiPolicy?.()) {
+            const deferred = context.deferredOrdinaryConyardPack;
+            if (deferred && !deferred.emit) {
+                deferred.emit = () => {
+                    if (game.getOrdinaryAiConyardPackAdmission(context.player.name, this.conyardId) !== true) return;
+                    const current = game.getGameObjectData(this.conyardId);
+                    if (!current) return;
+                    actionsApi.orderUnits([this.conyardId], OrderType.Move, current.tile.rx, current.tile.ry);
+                    this.onOrdinaryPack?.(game.getCurrentTick());
+                };
+            }
+            // The emitted Add witness is tested after the queue controller;
+            // no speculative Move or cooldown has been consumed yet.
+            return disbandMission();
+        }
         actionsApi.orderUnits([this.conyardId], OrderType.Move, conyardOrMcv.tile.rx, conyardOrMcv.tile.ry);
         if (admission === true) {
             this.onOrdinaryPack?.(game.getCurrentTick());
@@ -402,8 +417,8 @@ export class ExpansionMissionFactory {
             .filter((obj) => obj.rules.refinery);
         if (refineryNearconyard.length > 0) {
             const admission = game.getOrdinaryAiConyardPackAdmission?.(player.name, selectedConyard.id);
-            if (admission !== undefined && (!admission || [...missionController.getRequestedUnitTypes().values()]
-                .some(request => request.specificLocation !== null))) return;
+            if (admission !== undefined && (!admission || context.deferredOrdinaryConyardPack?.emit ||
+                [...missionController.getRequestedUnitTypes().values()].some(request => request.specificLocation !== null))) return;
             const mission = new PackConyardMission("pack-up-" + selectedConyard.id, selectedConyard.id, logger,
                 admission === undefined ? undefined : tick => { this.lastConyardPackAt = tick; });
             const accepted = missionController.addMission(mission);

@@ -1,5 +1,9 @@
 # Ordinary Standard AI construction-yard pack admission
 
+The original v1 qualification below is historical (source 3a2e7ad). The
+coastal-v2 discretionary same-pass follow-up at the bottom adds the separately
+reproduced case without broadening the ordinary queue or human order path.
+
 This is a bounded built-in AI reliability correction, not new strategy or a
 claim of native retail/extension parity. It changes autonomous expansion in
 single-human Standard (Battle id 1) games using the implicit `none`/`none`
@@ -143,3 +147,222 @@ observed prepared identities, **not** a physical two-device or actual mixed
 runtime network match. The browser gate exited zero; the external request,
 WebSocket attempt and page error lists were empty. No commercial content,
 owner files or music/media are needed by these fixtures.
+
+
+## Follow-up: discretionary coastal-v2 yard and final-pass admission
+
+The original v1 correction could still permit a contradictory pack and
+last-resort coastal yard Add in one bot update: a discretionary coastal yard
+is chosen by QueueController, not by BaseBuildingMission. The exact
+`85b3d09b8077c7a6fdf482e04ede693f66000f42` baseline reproduced this on one
+natural authored Standard Normal AI match. The prior active/ready and current
+base-building-request guards remained present. No gameplay asset was needed.
+
+The authored map has 56 real water tiles and a ready sole NACNST, refinery,
+war factory, and a weak ordinary ground unit permitting normal expansion.
+NAYARD costs $1,200; a real timed prerequisite ownership transfer from the
+opposing house to the bot occurs at t5430, after scheduling the pack t5417
+(observed post-turn t5418). The actual ordinary site quote is [34,24] with
+exterior Float berth [35,28]. Before any live queue item existed, the next
+normal bot update emitted a Select+Move for that same conyard and a real
+last-resort Structures Add for NAYARD, both processed at t5436. No structure
+mission request had a location. The normal paid queue charged $1 by t5437
+and $13 by t5446; the legitimate NACNST→SMCV morph t5446 removed the original
+paid prerequisite-dependent ticket t5447, refunded the $13, and induced
+another Add t5460. The baseline desired test was red (0 pass, 1 failure,
+10 assertions). No credit, tick, object, health, queue, or readiness was
+injected into the simulation.
+
+The follow-up only defers the eligible marked coastal-v2 pack pair to the end
+of the existing built-in bot update, after QueueController's genuine Add
+choices. A read-only witness inspects actual pending own action objects for
+positive-quantity BuildingType Structure/Armory Add; another actor's action,
+unit/ship Add, or cancel is not such a witness. When present (or the witness
+is unavailable), the pack is skipped and no false cooldown is armed. With
+no pending building Add, the previous exact live admission is revalidated,
+then one ordinary Move pair is emitted and the cooldown is recorded. The
+factory does not schedule a duplicate candidate while a pack decision is held
+in the same pass. Existing queue actions are neither removed nor reordered;
+only the discretionary pack pair now waits until after those decisions.
+Unmarked and coastal-v1 pack paths retain their prior direct policy. Normal
+base-building, human orders, generic queue semantics, snapshots and LAN hash
+protocol remain unchanged. The built-in emergency fallback adapter for
+error/stalled conditions is a separate unchanged path and is not qualified
+by this healthy ordinary Normal AI case.
+
+On the corrected natural timeline the Add at t5436 remained exact and the
+actual own pending-Building-Add predicate was true; no Move or cooldown was
+emitted in that pass. The same original paid NAYARD head reached Ready at
+6301 ($1,200, bank $7,800), placed normally at t6306 at [34,24] with actual
+purchase value $1,200, and cleared the Structures head at t6307 with the old
+construction yard still live, no refund or restart. A later genuinely idle
+building queue permits one Move t6336, morph t6346 and cooldown t6335. The
+already-paying Ship queue does not block the pack: two actual paid HYD births
+at t6428 and t6541, $150 each, use the real Float berth [35,28]. At t7000
+bank is $7,500. The identical map's coastal-v1 control continues not to buy a
+discretionary yard and legally emits the existing Move t5436/morph t5446,
+cooldown t5435. This does not claim full naval strategy or all AI parity.
+
+The deterministic compatibility marker is revised from
+`|ordinary-ai-conyard-pack-admission-v1` to
+`|ordinary-ai-conyard-pack-admission-v2` in the implicit `none`/`none`
+profile only. Existing external Wheel terrain and cloak markers keep their
+positions and historical vectors. For the independent empty-authored INI
+fixture the exact prior B106 CRC `272e4b58` becomes `7d4f7438` in implicit
+profiles; all selected NPatch/Phobos/mixed vectors remain unchanged. This
+raw change also fences implicit-profile records outside the corrected policy.
+It does not reinterpret the existing coastal-v1/coastal-v2/ordered-v1
+suffixes or weaken save/replay/checkpoint admission.
+
+The corrected coastal run, an independent same-seed repeat, and a real
+record-only ReplayTurnManager viewer match all 7,000 pre-turn full Game/PRNG
+hashes and all 8 serialized pending bot action frames, including the actual
+admission observations, placement, and paid births. Final Game hash
+544136548, PRNG hash 4230652293. Ordered world trace SHA-256
+`0586b0636cf835d75eb72cc0c9367ea2b7a6d2f7fefbcc07a3e0c76113765ddb`, ordered
+action trace SHA-256
+`93e8d138b0fdc229596d2e545c2be63cfbc46e330e74d7aa13dccf5c44f436ac`.
+The actual ReplayRecorder records 23 periodic checkpoints, zero human
+commands, and no world/extension snapshot. Its serialized bytes are equal
+in both live runs and the independent viewer reconstructs the same history.
+All ten original expansion controls still pass; the earlier marked ordinary
+NAHAND 6500-turn world/action digests and final Game/PRNG hashes also match
+exactly the v1 experiment documented above. This is deterministic authored
+world/replay evidence; UI admission is qualified separately.
+
+Exact focused/adjacent qualification: 350 passed, 0 failed, 15,918 assertions
+across 18 files with pinned Bun 1.3.10. Both entry and e2e TypeScript checks
+passed. The existing independently compiled authored OPFS/room driver also
+passed on Chromium 147.0.7727.0 for the exact old85b and corrected runtime.
+
+Four genuine GameScreen manual/background/terminal record creators (both
+runtimes, Standard coastal-v2 and bare prepared FFA) used the same app version
+`0.1.0-beta.14` and raw map digest `c7539ae2`. The actual prepared raw
+identity changed from `667a6d56.yr.mod:none.none` to
+`3c1b5236.yr.mod:none.none`, and shell identity from `56af990f` to
+`ccea66f`. Both directions of normal LoadGame, direct GameScreen load,
+ReplaySel, direct ReplayScreen and background admission refused all 20
+wrong-runtime records without constructing a game or modifying any record
+bytes or header. All 20 matching controls reproduced actual state t54 to
+terminal t326 (viewer starting t0), with identical rows and terminal result.
+Four additional legacy shell-header clone selector controls passed: two
+matching and two incompatible, neither constructing a game. These header
+clones are not genuine historical saves. Actual old/new prepared LAN fixture
+base IDs `320bdc60.yr.mod:none.none` and `686ae300.yr.mod:none.none` retain
+the existing ordered-v1 suffix; the real room state machine in each runtime
+accepts its same-identity pair (both launch envelopes with the same exact
+seed) and refuses the mixed pair (no guest room or launch). This is an
+actual authored room admission check, not a physical two-device match or
+cross-build network gameplay. External HTTP, WebSocket attempts and page
+errors were absent. No commercial/owner data or media was used. The existing
+packaged prototype is distinct from this source-only qualification.
+
+## Composed source with the incoming B108 aircraft capacity refund
+
+After the separately qualified pack-only correction, current beta advanced
+to `b0bffa300d97f9c098f50e3cdd49ce32dc96d653`, adding an unconditional
+`|ordinary-aircraft-capacity-refund-v1` marker immediately before the Engine
+version and the real aircraft capacity refund callback. This composition
+preserves that exact incoming ProductionTrait implementation and its authored
+aircraft fixture/tests; the previously qualified coastal operating AI files
+and expansion fixture are byte-for-byte unchanged. Only the overlapping
+identity stream and its historical projections are reconciled. The implicit
+pack-v2 marker replaces pack-v1 in its existing position before Wheel cloak;
+all alternate profile and Wheel markers keep their order, and the new
+aircraft marker remains unconditional and last before the version. For the
+independent empty-authored INI fixture, the ordered exact CRC vectors are:
+
+* Historical B108 aircraft-only parent: `dca71ed6,dca71ed6,0dd6d3c8,1049c3da,c96992bd,a511ab76,4025195e`.
+* Pack-v2-only parent: `7d4f7438,7d4f7438,0ab7181c,0a697145,c9a114f1,956b2cda,35b87170`.
+* Composed current: `2e063b7a,2e063b7a,0dd6d3c8,1049c3da,c96992bd,a511ab76,4025195e`.
+
+Both single-policy parents and B106 historical projections are tested by
+independent marker replacement/omission; neither missing implicit pack
+revision nor missing aircraft marker may admit an otherwise matching
+prepared record. Selected alternate profiles are unchanged by the pack-v2
+revision relative to the incoming aircraft-only parent. The existing
+coastal/ordered-v1 suffixes remain independent layers.
+
+Incoming B108 exact parent focused baseline passed 44 tests / 2,024
+assertions across all four authored capacity-sale cases, nearby actual F04
+aircraft and marker tests. The composed source independently observed the
+same genuine paid capacity refund witnesses: after one $300 aircraft, a
+second $250-paid front at t102 is removed when the empty pad is sold at t103
+($100 sale, cap1→0, bank0→350 stable t111). The surviving-tail case retains
+the same head while cap2→1, $150→152 paid and $98 bank at t30, and conserves
+the $250 bank-plus-committed total. Prerequisite cancellation already returns
+$150 once before the sale/capacity callback t57, leaving bank250 stable t65,
+with no duplicate refund. Replacement case then genuinely buys a $200 field
+(t167, bank150, capacity1), and a fresh $5-paid ORCA head t168 (bank145).
+No new production, payout, queue or checkpoint logic is introduced in this
+composition and no commercial game assets are involved.
+
+Exact composed parent b0b qualification: 446 passed, 0 failed, 17,067
+assertions across 28 focused/adjacent files; both entry and e2e TypeScript
+checks passed. The composed source's six actual ordinary and coastal
+live/repeat/viewer traces match the previously independently measured
+pack-only parent **exactly** (6500/7000 full Game+PRNG preturn hashes,
+serialized pending action frames, final world digests and exact paid
+NAYARD/Float hull events). All four incoming aircraft sale cases and 39
+nearby actual F04 aircraft cases passed, together with ordinary queue, dock
+sale/reload/disposal, aircraft death and repair controls.
+
+The existing exact independently compiled authored OPFS and room driver
+passed on Chromium 147.0.7727.0 using b0b versus the composed source. A
+separate independent CRC suffix oracle, calculated from the prior measured
+actual world graph digests, matched all four old/new raw graph values:
+
+| Actual authored raw graph | aircraft-only parent | composed |
+|---|---|---|
+| Skirmish prepared | `f552cf53` | `7f3eaff` |
+| Skirmish shell | `9c8f3e2c` | `6e2e1b80` |
+| LAN prepared | `37b6dc0f` | `c517f9a3` |
+| LAN shell | `ed81cebd` | `1f20eb11` |
+
+Four genuine OPFS creators (both runtimes, bare prepared FFA and Standard
+coastal-v2) had identical app version and raw map digest. All 20 wrong-
+runtime paths refused without construction or rewriting stored record bytes,
+and all 20 matching paths reproduced the actual t54→326 continuation
+(viewers from t0). Four legacy-header clone selector controls also passed.
+Both actual room-state-machine matching pairs produced two launch envelopes
+with exact seed; both mixed pairs refused with no guest room and no launch.
+The LAN ordered-v1 suffix and coastal-v2 suffix remain layers on the changed
+raw fingerprints. This is source-only authored admission evidence, not a
+physical LAN match or packaged original game qualification. No external
+requests, WebSockets, page errors, commercial game content or media.
+
+## Nonoverlap UI composition on the current selection/Load Game parent
+
+Incoming beta then advanced to `721430c83579c7cf02a8a1c3c1a1b66f92602558`.
+A complete recursive source tree comparison (4,170 entries in the previously
+qualified composed source, 4,171 in this nonoverlap composition, 4,166
+identical common blobs) showed only five incoming paths: modified
+UnitSelectionHandler, SelectNextUnitCmd, LoadGameScreen and its test, and the
+new StockNextPreviousUnit test. All nine composed candidate blobs were
+byte-identical before the qualification-only documentation update; neither
+operating AI nor aircraft production, replay state, identity stream, nor the
+authored ordinary/coastal simulation tests changed. The previous exact
+446-test behavior and independent trace qualification therefore remains
+scoped to those unchanged bytes, **not** a claim that the full 28-file suite
+was rerun on the new UI parent.
+
+The exact new composed source passed a targeted 26-file selection, Load Game,
+Replay, LAN/identity and aircraft-adjacent gate: 243 passed, 0 failed, 12,356
+assertions. All four actual stock Next/Previous live selection/wrap/anchor/
+rejected-no-pan cases and all four new actual root Load Game transition
+rejection/retry/stale/back controls passed, along with neighboring selection,
+replay/controller and checkpoint checks, the four B108 capacity refund cases
+and 39 F04 aircraft cases. Both entry and e2e TypeScript passed.
+
+The single independently compiled authored browser test on exact 721430
+versus this composed source passed Chromium 147.0.7727.0, including the
+updated actual LoadGame route. The independent raw CRC oracle again matched
+all four old/new prepared and shell fields exactly as in the preceding b0b
+qualification table. All four genuine OPFS creators and 20 wrong-runtime
+no-construction refusals left stored bytes/headers unchanged. All 20
+matching paths reproduced t54→326 (viewers t0→326). The four separately
+labelled cloned legacy-header selector controls and four actual authored
+room identity pairs passed; the two matching room pairs launched both
+players with identical seed, and the two mixed pairs admitted no guest or
+launch. The actual browser/HTTP/WebSocket/page error lists were empty.
+No physical-device, commercial content, media or packaged prototype claim.
