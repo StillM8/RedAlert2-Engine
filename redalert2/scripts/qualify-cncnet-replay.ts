@@ -1,3 +1,5 @@
+import { NATIVE_SYNC_DUMP_MAX_BYTES, readNativeSyncDump, summarizeNativeSyncDump } from '../src/network/cncnet/CnCNetNativeSyncDump';
+import { compareNativeSyncDumps } from '../src/network/cncnet/CnCNetNativeSyncDumpCompare';
 import {bindNativeMixedGround,type MixedGroundBindings} from '../src/network/cncnet/CnCNetNativeMixedGroundPlan';
 import {bindNativeProduction,type ProductionBindings} from '../src/network/cncnet/CnCNetNativeProductionPlan';
 import { compareNativeFrameHashes,describeNativeFrameHashComparison } from '../src/network/cncnet/CnCNetNativeFrameHashes';
@@ -335,6 +337,29 @@ async function main(args: string[]) {
         return 0;
     }
 
+    if ((args[0] === 'native-sync-dump' && args.length === 2) ||
+        (args[0] === 'native-sync-dump-compare' && args.length === 3)) {
+        // Only explicitly selected regular local file paths. No file reference
+        // inside a dump is followed. Filesystem failures are redacted here.
+        const load = async (path: string) => {
+            let bytes: Uint8Array;
+            try { bytes = await smallFile(path, NATIVE_SYNC_DUMP_MAX_BYTES); }
+            catch { throw new Error('Could not read the selected bounded local native sync text dump.'); }
+            return readNativeSyncDump(bytes);
+        };
+        const a = await load(args[1]);
+        if (args.length === 2) {
+            console.log(JSON.stringify(summarizeNativeSyncDump(a), null, 2));
+            return 0;
+        }
+        const b = await load(args[2]);
+        // A pair of filenames cannot furnish an independent match/phase/
+        // identity witness. The CLI deliberately offers structural comparison
+        // only; it never accepts self-asserted parity from arbitrary JSON.
+        const result = compareNativeSyncDumps(a, b);
+        console.log(JSON.stringify(result, null, 2));
+        return 1;
+    }
     if (args[0] === 'native-state-compare' && args.length === 3) {
         // Each record's setup and timeline come from the same checked local file
         // handle; no playback or upload, and no join/network operation.
@@ -425,7 +450,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp | native-production-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-mixed-ground-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp | native-sync-dump FILE.txt | native-sync-dump-compare FIRST.txt SECOND.txt | native-production-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-mixed-ground-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
         );
     const { expectedTrace, recordFixture, playFixture } = await import('./cncnet-replay-scenario');
     const ref = expectedTrace(),
