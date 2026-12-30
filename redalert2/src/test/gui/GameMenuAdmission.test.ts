@@ -1,0 +1,234 @@
+import { expect, test } from "bun:test";
+import { GameMenu } from "@/gui/screen/game/GameMenu";
+import { GameMenuHomeScreen } from "@/gui/screen/game/gameMenu/GameMenuHomeScreen";
+import { QuitConfirmScreen } from "@/gui/screen/game/gameMenu/QuitConfirmScreen";
+import { ScreenType } from "@/gui/screen/game/gameMenu/ScreenType";
+import { EventDispatcher } from "@/util/event";
+
+type Button = {label: string; onClick: () => void};
+function deferred() {
+    let resolve!: () => void;
+    let reject!: (reason: any) => void;
+    const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+    return {promise, resolve, reject};
+}
+type Gate = ReturnType<typeof deferred>;
+const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const strings = {get: (key: string) => key};
+class Home extends GameMenuHomeScreen {
+    leaves = 0;
+    gates: Gate[] = [];
+    constructor() { super(strings, {isAvailable: () => true, toggle() {}} as any); }
+    async onLeave() {
+        ++this.leaves;
+        await super.onLeave();
+        await this.gates.shift()?.promise;
+    }
+}
+class Quit extends QuitConfirmScreen {
+    leaves = 0;
+    gates: Gate[] = [];
+    constructor() { super(strings); }
+    async onLeave() {
+        ++this.leaves;
+        await super.onLeave();
+        await this.gates.shift()?.promise;
+    }
+}
+class DiploProbe {
+    controller: any;
+    setController(c: any) { this.controller = c; }
+    onEnter(params: {onCancel: () => void}) {
+        this.controller.setSidebarButtons([{label:"GUI:ResumeMission", onClick:params.onCancel}]);
+        this.controller.showSidebarButtons();
+    }
+    onLeave() { this.controller.hideSidebarButtons(); }
+}
+function makeHud() {
+    const options = new EventDispatcher<any, void>();
+    const diplo = new EventDispatcher<any, void>();
+    let buttons: Button[] = [];
+    const hud = {
+        onOptButtonClick: options.asEvent(), onDiploButtonClick: diplo.asEvent(),
+        showSidebarMenu(next: Button[]) { buttons = next; },
+        hideSidebarMenu() { buttons = []; },
+        setMenuContentComponent(_component?: any) {},
+        toggleMenuContentVisibility(_visible: boolean) {},
+    };
+    return {hud, options: () => options.dispatch(hud), diplo: () => diplo.dispatch(hud),
+        button(label: string) { const b = buttons.find(x => x.label === label); if (!b) throw Error("Missing " + label); return b.onClick; },
+        labels: () => buttons.map(b => b.label)};
+}
+function fixture(singlePlayer = true, includeHome = true) {
+    const home = new Home(), quit = new Quit(), hud = makeHud(), diplo = new DiploProbe();
+    const screens = new Map<number, any>([[ScreenType.QuitConfirm, quit], [ScreenType.Diplo, diplo]]);
+    if (includeHome) screens.set(ScreenType.Home, home);
+    const menu = new GameMenu(screens, {gameOpts: {mapName: "authored.map", mapTitle: "Authored"}},
+        {isObserver:false, defeated:false}, undefined, undefined, singlePlayer, false);
+    const events: string[] = [];
+    menu.onOpen.subscribe(() => events.push("open"));
+    menu.onCancel.subscribe(() => events.push("cancel"));
+    menu.onSave.subscribe(() => events.push("save"));
+    menu.onQuit.subscribe(() => events.push("quit"));
+    menu.onObserve.subscribe(() => events.push("observe"));
+    menu.init(hud.hud);
+    return {menu, home, quit, hud, diplo, events, close: () => menu.dispose()};
+}
+
+test("one pause Quit closes the real nested confirmation once, then admits one terminal event", async () => {
+    const f = fixture();
+    try {
+        f.hud.options();
+        await settle();
+        const oldSave = f.hud.button("GUI:SaveGame"), oldResume = f.hud.button("GUI:ResumeMission");
+        f.hud.button("GUI:AbortMission")();
+        await settle();
+        expect(f.menu.getCurrentScreen()).toBe(f.quit);
+        // A Home Save retained under QuitConfirm cannot start a save.
+        oldSave();
+        expect(f.events).toEqual(["open"]);
+        const gate = deferred(); f.quit.gates.push(gate);
+        const quit = f.hud.button("GUI:Quit"), resume = f.hud.button("GUI:ResumeMission");
+        quit(); quit(); resume(); oldResume(); oldSave(); f.menu.close();
+        f.hud.options(); f.hud.diplo();
+        await settle();
+        expect(f.quit.leaves).toBe(1);
+        expect(f.home.leaves).toBe(0);
+        expect(f.events).toEqual(["open"]);
+        gate.resolve();
+        await settle();
+        expect(f.home.leaves).toBe(1);
+        expect(f.menu.getCurrentScreen()).toBeUndefined();
+        expect(f.events).toEqual(["open", "quit"]);
+        // The game teardown/Score listener may still be in flight.
+        quit(); oldSave(); f.hud.options(); f.hud.diplo(); f.menu.close();
+        await settle();
+        expect(f.events).toEqual(["open", "quit"]);
+    } finally { f.close(); }
+});
+
+test("Save wins once over Resume, dispatches Cancel then Save after close, and a new pause can save", async () => {
+    const f = fixture();
+    try {
+        f.hud.options(); await settle();
+        const oldSave = f.hud.button("GUI:SaveGame"), oldResume = f.hud.button("GUI:ResumeMission");
+        const gate = deferred(); f.home.gates.push(gate);
+        oldSave(); oldResume(); oldSave(); f.hud.options(); f.menu.close();
+        await settle();
+        expect(f.events).toEqual(["open"]);
+        expect(f.home.leaves).toBe(1);
+        gate.resolve(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "save"]);
+        expect(f.menu.getCurrentScreen()).toBeUndefined();
+        f.hud.options(); await settle();
+        oldSave(); oldResume();
+        expect(f.events).toEqual(["open", "cancel", "save", "open"]);
+        f.hud.button("GUI:SaveGame")(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "save", "open", "cancel", "save"]);
+        expect(f.home.leaves).toBe(2);
+    } finally { f.close(); }
+});
+
+test("Resume wins once over stale Save and a later menu session can independently save", async () => {
+    const f = fixture();
+    try {
+        f.hud.options(); await settle();
+        const save = f.hud.button("GUI:SaveGame"), resume = f.hud.button("GUI:ResumeMission");
+        const gate = deferred(); f.home.gates.push(gate);
+        resume(); save(); resume();
+        await settle(); expect(f.events).toEqual(["open"]);
+        gate.resolve(); await settle();
+        expect(f.events).toEqual(["open", "cancel"]);
+        f.hud.options(); await settle();
+        save(); resume();
+        expect(f.events).toEqual(["open", "cancel", "open"]);
+        f.hud.button("GUI:SaveGame")(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "open", "cancel", "save"]);
+    } finally { f.close(); }
+});
+
+test("real close rejection restores the still-live Home controls and retries without premature Save", async () => {
+    const f = fixture();
+    try {
+        f.hud.options(); await settle();
+        const gate = deferred(); f.home.gates.push(gate);
+        const save = f.hud.button("GUI:SaveGame");
+        save(); await settle();
+        expect(f.hud.labels()).toEqual([]);
+        gate.reject(new Error("authored onLeave rejection"));
+        await settle();
+        expect(f.events).toEqual(["open"]);
+        expect(f.menu.getCurrentScreen()).toBe(f.home);
+        expect(f.hud.labels()).toContain("GUI:SaveGame");
+        expect(f.home.leaves).toBe(1);
+        f.hud.button("GUI:SaveGame")(); save(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "save"]);
+        expect(f.home.leaves).toBe(2);
+    } finally { f.close(); }
+});
+
+test("disposing while a real close is pending never dispatches an abandoned terminal action", async () => {
+    const f = fixture();
+    try {
+        f.hud.options(); await settle();
+        const save = f.hud.button("GUI:SaveGame"), resume = f.hud.button("GUI:ResumeMission");
+        const gate = deferred(); f.home.gates.push(gate);
+        save(); await settle();
+        f.menu.dispose();
+        save(); resume(); f.hud.options(); f.hud.diplo();
+        gate.resolve(); await settle();
+        expect(f.events).toEqual(["open"]);
+        expect(f.menu.getCurrentScreen()).toBeUndefined();
+    } finally { f.close(); }
+});
+
+test("a HUD replacement disconnects the old pause buttons and a genuine new HUD can reopen", async () => {
+    const f = fixture();
+    try {
+        const replacement = makeHud();
+        f.menu.handleHudChange(replacement.hud);
+        f.hud.options(); f.hud.diplo(); await settle();
+        expect(f.events).toEqual([]);
+        replacement.options(); replacement.options(); await settle();
+        expect(f.events).toEqual(["open"]);
+        const old = replacement.button("GUI:ResumeMission");
+        old(); await settle();
+        expect(f.events).toEqual(["open", "cancel"]);
+        f.hud.options(); old(); await settle();
+        expect(f.events).toEqual(["open", "cancel"]);
+        replacement.options(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "open"]);
+        replacement.button("GUI:ResumeMission")(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "open", "cancel"]);
+    } finally { f.close(); }
+});
+
+test("multiplayer Observe admits once and releases the menu for a fresh Diplo and Cancel", async () => {
+    const f = fixture(false);
+    try {
+        f.hud.options(); await settle();
+        expect(f.hud.labels()).not.toContain("GUI:SaveGame");
+        f.hud.button("GUI:AbortMission")(); await settle();
+        const observe = f.hud.button("GUI:Observe"), quit = f.hud.button("GUI:Quit");
+        observe(); quit(); observe(); await settle();
+        expect(f.events).toEqual(["open", "observe"]);
+        f.hud.diplo(); await settle();
+        expect(f.menu.getCurrentScreen()).toBe(f.diplo);
+        observe(); quit();
+        f.hud.button("GUI:ResumeMission")(); await settle();
+        expect(f.events).toEqual(["open", "observe", "open", "cancel"]);
+    } finally { f.close(); }
+});
+
+test("failed opening without a screen releases only the pause and permits a later Diplo", async () => {
+    const f = fixture(true, false);
+    try {
+        f.hud.options(); await settle();
+        expect(f.events).toEqual(["open", "cancel"]);
+        expect(f.menu.getCurrentScreen()).toBeUndefined();
+        f.hud.diplo(); await settle();
+        expect(f.menu.getCurrentScreen()).toBe(f.diplo);
+        f.hud.button("GUI:ResumeMission")(); await settle();
+        expect(f.events).toEqual(["open", "cancel", "open", "cancel"]);
+    } finally { f.close(); }
+});
