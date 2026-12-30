@@ -4,6 +4,7 @@ import { GameMenuHomeScreen } from "@/gui/screen/game/gameMenu/GameMenuHomeScree
 import { GameMenuController } from "@/gui/screen/game/gameMenu/GameMenuController";
 import { MissionBriefingScreen } from "@/gui/screen/game/gameMenu/MissionBriefingScreen";
 import { DiploScreen } from "@/gui/screen/game/gameMenu/DiploScreen";
+import { OptionsScreen } from "@/gui/screen/options/OptionsScreen";
 import { QuitConfirmScreen } from "@/gui/screen/game/gameMenu/QuitConfirmScreen";
 import { ScreenType } from "@/gui/screen/game/gameMenu/ScreenType";
 import { EventDispatcher } from "@/util/event";
@@ -68,16 +69,17 @@ function makeHud() {
     const diplo = new EventDispatcher<any, void>();
     let buttons: Button[] = [];
     let visible = false;
+    let content: any;
     const hud = {
         onOptButtonClick: options.asEvent(), onDiploButtonClick: diplo.asEvent(),
         showSidebarMenu(next: Button[]) { buttons = next; },
         hideSidebarMenu() { buttons = []; },
-        setMenuContentComponent(_component?: any) {},
+        setMenuContentComponent(component?: any) { content = component; },
         toggleMenuContentVisibility(next: boolean) { visible = next; },
     };
     return {hud, options: () => options.dispatch(hud), diplo: () => diplo.dispatch(hud),
         button(label: string) { const b = buttons.find(x => x.label === label); if (!b) throw Error("Missing " + label); return b.onClick; },
-        labels: () => buttons.map(b => b.label), visible: () => visible};
+        labels: () => buttons.map(b => b.label), visible: () => visible, content: () => content};
 }
 function fixture(singlePlayer = true, includeHome = true) {
     const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -402,5 +404,104 @@ test("real diplomacy DOM cancel from a replaced view cannot act but its fresh vi
         newCancel(true); expect(cancels).toBe(1);
         await controller.close(owner);
         newCancel(true); expect(cancels).toBe(1);
+    } finally { controller.destroy(); f.close(); }
+});
+
+
+test("real in-game Options preference rejection on Sound push and Back pop restores fresh live controls and content for retry", async () => {
+    const f = fixture();
+    const hud = makeHud(), controller = new GameMenuController(hud.hud);
+    const owner = {};
+    const home = new GameMenuHomeScreen(strings, {isAvailable: () => true, toggle() {}} as any);
+    const sound = new OptionsProbe();
+    let serialized = "initial", rejectWrite = true, writes = 0, renderCount = 0;
+    const renderer = {render(_view: any): [any] { return [{id:++renderCount}]; }};
+    const options = new OptionsScreen(strings, renderer, {serialize:()=>serialized} as any,
+        {setItem() { ++writes; if (rejectWrite) throw Error("authored settings quota"); }},
+        {}, true, false);
+    home.setController(controller); options.setController(controller as any); sound.setController(controller);
+    controller.addScreen(ScreenType.Home, home);
+    controller.addScreen(ScreenType.Options, options);
+    controller.addScreen(ScreenType.OptionsSound, sound);
+    try {
+        await controller.openSession(owner, ScreenType.Home, {onCancel(){}});
+        hud.button("GUI:Options")(); await settle();
+        expect(controller.getCurrentScreen()).toBe(options);
+        const beforePush = hud.content(), staleSound = hud.button("GUI:Sound"), staleBack = hud.button("GUI:Back");
+        serialized = "changed before sound";
+        staleSound(); await settle();
+        expect(writes).toBe(1);
+        expect(controller.getCurrentScreen()).toBe(options);
+        expect(hud.visible()).toBe(true);
+        expect(hud.labels()).toEqual(["GUI:Sound","GUI:Keyboard","GUI:Back"]);
+        expect(hud.content()).not.toBe(beforePush);
+        expect(renderCount).toBe(2);
+        staleSound(); staleBack(); await settle();
+        expect(writes).toBe(1);
+        rejectWrite = false;
+        hud.button("GUI:Sound")(); await settle();
+        expect(controller.getCurrentScreen()).toBe(sound);
+        expect(writes).toBe(2);
+        hud.button("GUI:Back")(); await settle();
+        expect(controller.getCurrentScreen()).toBe(options);
+        const beforePop = hud.content(), failedBack = hud.button("GUI:Back");
+        serialized = "changed before back"; rejectWrite = true;
+        failedBack(); await settle();
+        expect(writes).toBe(3);
+        expect(controller.getCurrentScreen()).toBe(options);
+        expect(hud.visible()).toBe(true);
+        expect(hud.content()).not.toBe(beforePop);
+        failedBack(); await settle();
+        expect(writes).toBe(3);
+        rejectWrite = false;
+        hud.button("GUI:Back")(); await settle();
+        expect(writes).toBe(4);
+        expect(controller.getCurrentScreen()).toBe(home);
+        await controller.close(owner);
+    } finally { controller.destroy(); f.close(); }
+});
+
+test("deferred actual briefing onStack and onLeave rejection restore fresh DOM retry without retaining old local latches", async () => {
+    const f = fixture();
+    const hud = makeHud(), controller = new GameMenuController(hud.hud);
+    const owner = {}, views: any[] = [];
+    const renderer = {render(element: any) { views.push(element.props.props); return [{}]; }};
+    class RetryHome extends GameMenuHomeScreen {
+        gates: Gate[] = [];
+        async onStack() { await super.onStack(); await this.gates.shift()?.promise; }
+    }
+    class RetryBriefing extends MissionBriefingScreen {
+        gates: Gate[] = [];
+        async onLeave() { super.onLeave(); await this.gates.shift()?.promise; }
+    }
+    const home = new RetryHome(strings, {isAvailable:()=>true,toggle(){}} as any, renderer);
+    const briefing = new RetryBriefing(strings, renderer);
+    home.setController(controller); briefing.setController(controller);
+    controller.addScreen(ScreenType.Home, home); controller.addScreen(ScreenType.MissionBriefing, briefing);
+    try {
+        await controller.openSession(owner, ScreenType.Home, {onCancel(){},missionBriefing:{mapTitle:"Authored",mapName:"authored.map",text:"Authored text"}});
+        const stackGate = deferred(); home.gates.push(stackGate);
+        const staleShortcut = views.at(-1).onOpen;
+        staleShortcut(); await settle();
+        stackGate.reject(Error("authored delayed onStack rejection")); await settle();
+        expect(controller.getCurrentScreen()).toBe(home);
+        const nextShortcut=views.at(-1).onOpen;
+        expect(nextShortcut).not.toBe(staleShortcut);
+        staleShortcut(); await settle();
+        expect(controller.getCurrentScreen()).toBe(home);
+        nextShortcut(); await settle();
+        expect(controller.getCurrentScreen()).toBe(briefing);
+        const leaveGate = deferred(); briefing.gates.push(leaveGate);
+        const staleBack=views.at(-1).onBack;
+        staleBack(); await settle();
+        leaveGate.reject(Error("authored delayed onLeave rejection")); await settle();
+        expect(controller.getCurrentScreen()).toBe(briefing);
+        const nextBack=views.at(-1).onBack;
+        expect(nextBack).not.toBe(staleBack);
+        staleBack(); await settle();
+        expect(controller.getCurrentScreen()).toBe(briefing);
+        nextBack(); await settle();
+        expect(controller.getCurrentScreen()).toBe(home);
+        await controller.close(owner);
     } finally { controller.destroy(); f.close(); }
 });
