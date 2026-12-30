@@ -61,7 +61,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const packV2Projected:number[]=[],composedActual:number[]=[],composedNoRefund:number[]=[],composedPriorPack:number[]=[],composedPriorBoth:number[]=[];
         const transportActual:number[]=[],transportOmitted:number[]=[];
         const deployActual:number[]=[],deployOmitted:number[]=[];
-        const loopActual:number[]=[],loopOmitted:number[]=[],guardActual:number[]=[],guardOmitted:number[]=[];
+        const loopActual:number[]=[],loopOmitted:number[]=[],guardActual:number[]=[],guardOmitted:number[]=[],depotActual:number[]=[],depotOmitted:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -102,7 +102,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const loopMarker="|stock-team-waypoint-loop-script-v1";
             const loopMarkers=[...deployMarkers,loopMarker];
             const guardMarker="|stock-team-timed-guard-script-v1";
-            const currentMarkers=[...loopMarkers,guardMarker];
+            const guardMarkers=[...loopMarkers,guardMarker];
+            const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
+            const currentMarkers=[...guardMarkers,depotMarker];
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -183,11 +185,14 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const earlierDeploy=crc(prefix,deployMarkers);
             const omittedDeploy=crc(prefix,deployMarkers.filter(m=>m!==deployMarker));
             const earlierLoop=crc(prefix,loopMarkers),omittedLoop=crc(prefix,loopMarkers.filter(m=>m!==loopMarker));
-            const omittedGuard=crc(prefix,currentMarkers.filter(m=>m!==guardMarker));
+            const priorGuard=crc(prefix,guardMarkers);
+            const omittedGuard=crc(prefix,guardMarkers.filter(m=>m!==guardMarker));
+            const omittedDepot=crc(prefix,currentMarkers.filter(m=>m!==depotMarker));
             transportActual.push(earlierTransport);transportOmitted.push(omittedTransport);
             deployActual.push(earlierDeploy);deployOmitted.push(omittedDeploy);
             loopActual.push(earlierLoop);loopOmitted.push(omittedLoop);
-            guardActual.push(observedHash);guardOmitted.push(omittedGuard);
+            guardActual.push(priorGuard);guardOmitted.push(omittedGuard);
+            depotActual.push(observedHash);depotOmitted.push(omittedDepot);
             expect(omittedTransport).toBe(composedHash);
             expect(earlierTransport).not.toBe(composedHash);
             expect(profileIdentity(earlierTransport)).not.toBe(profileIdentity(composedHash));
@@ -198,8 +203,11 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(earlierLoop).not.toBe(earlierDeploy);
             expect(profileIdentity(earlierLoop)).not.toBe(profileIdentity(earlierDeploy));
             expect(omittedGuard).toBe(earlierLoop);
-            expect(observedHash).not.toBe(earlierLoop);
-            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(earlierLoop));
+            expect(priorGuard).not.toBe(earlierLoop);
+            expect(profileIdentity(priorGuard)).not.toBe(profileIdentity(earlierLoop));
+            expect(omittedDepot).toBe(priorGuard);
+            expect(observedHash).not.toBe(priorGuard);
+            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(priorGuard));
             packV2Projected.push(packV2Hash);composedActual.push(composedHash);composedNoRefund.push(mergedNoRefund);
             composedPriorPack.push(mergedPriorPack);composedPriorBoth.push(mergedPriorBoth);
             expect(mergedNoRefund).toBe(packV2Hash);
@@ -459,6 +467,10 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         // the new guard marker; every earlier historical vector stays exact.
         expect(guardActual).toEqual([0x5acfe20e,0x5acfe20e,0x13e2d0e6,0x776a0a9d,0xb687ddcc,0x652f3387,0x6aa074e7]);
         expect(guardOmitted).toEqual(loopActual);
+        // Independently invert the prior final 0.1 bytes and reapply the
+        // unconditional paid-depot debit marker then the same version.
+        expect(depotActual).toEqual([0x108a288e,0x108a288e,0xe0969f5a,0xcf146b3b,0xcb0a7fe5,0x123cd5f1,0x5d8414c4]);
+        expect(depotOmitted).toEqual(guardActual);
         expect(composeContentIdentity(guardOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityBefore);
         expect(composeContentIdentity(guardActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityAfter);
         expect(composedNoRefund).toEqual(packV2Projected);
@@ -522,17 +534,31 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         // Preserve the preceding selected armor-only identity projection and
         // all historical named-mod/guard goldens; only new mounted stock YR
         // gets the additional independently versioned naval correction.
-        const armorOnly=new Crc32(),priorStock=new Crc32();
+        const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
+        expect(stockWrites.filter(marker=>marker===depotMarker)).toHaveLength(1);
+        expect(stockWrites.at(-2)).toBe(depotMarker);
+        const armorOnly=new Crc32(),priorStock=new Crc32(),stockBeforeDepot=new Crc32();
+        const armorWithDepot=new Crc32(),neitherWithDepot=new Crc32();
         for(const bytes of writes.slice()){
             const marker=decoder.decode(bytes);
-            if(marker!==navalMarker)append.call(armorOnly,bytes);
-            if(marker!==navalMarker&&marker!==stockMarker)append.call(priorStock,bytes);
+            if(marker!==depotMarker)append.call(stockBeforeDepot,bytes);
+            if(marker!==navalMarker&&marker!==depotMarker)append.call(armorOnly,bytes);
+            if(marker!==navalMarker&&marker!==stockMarker&&marker!==depotMarker)append.call(priorStock,bytes);
+            if(marker!==navalMarker)append.call(armorWithDepot,bytes);
+            if(marker!==navalMarker&&marker!==stockMarker)append.call(neitherWithDepot,bytes);
         }
-        expect(priorStock.get()).toBe(guardActual[0]);expect(stockHash).not.toBe(armorOnly.get());expect(armorOnly.get()).not.toBe(guardActual[0]);
+        expect(priorStock.get()).toBe(guardActual[0]);expect(stockBeforeDepot.get()).not.toBe(armorOnly.get());expect(armorOnly.get()).not.toBe(guardActual[0]);
+        // Independent zlib reverse/reappend of the historical tail verifies
+        // stock armor/naval projections both before and after the new marker.
+        expect(stockBeforeDepot.get()).toBe(0x433fed83);
+        expect(armorOnly.get()).toBe(0x721993b2);
+        expect(stockHash).toBe(0xd981a77a);
+        expect(armorWithDepot.get()).toBe(0x427000ad);
+        expect(neitherWithDepot.get()).toBe(depotActual[0]);
         const guardMarker="|stock-team-timed-guard-script-v1",oldStock=new Crc32();
         expect(writes.filter(bytes=>decoder.decode(bytes)===guardMarker)).toHaveLength(1);
-        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker)append.call(oldStock,bytes);
+        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker&&decoder.decode(bytes)!==depotMarker)append.call(oldStock,bytes);
         expect(oldStock.get()).not.toBe(armorOnly.get());expect(oldStock.get()).not.toBe(loopActual[0]);
-        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(guardActual[0]);
+        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(depotActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });
