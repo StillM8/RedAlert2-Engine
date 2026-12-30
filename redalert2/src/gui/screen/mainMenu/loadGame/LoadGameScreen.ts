@@ -33,6 +33,8 @@ export class LoadGameScreen extends MainMenuScreen {
     private form?: any;
     private loadAttempt?: symbol;
     private view?: symbol;
+    private viewGeneration = 0;
+    private navigationAttempt?: symbol;
     private deleteAttempt?: symbol;
     constructor(private rootController: any, private strings: any, private jsxRenderer: any, private errorHandler: any, private messageBoxApi: any, private replayManager: any) {
         super();
@@ -41,7 +43,7 @@ export class LoadGameScreen extends MainMenuScreen {
     private handleSelectSave(view: symbol, save: SaveMeta, doubleClick?: boolean): void {
         // React callbacks carry the exact rendered row and view. A removed or
         // replaced row (even with the same ID) cannot select/load a newer view.
-        if (this.view !== view || !this.availableSaves.includes(save)) return;
+        if (this.view !== view || this.navigationAttempt || !this.availableSaves.includes(save)) return;
         if (save !== this.selectedSave) {
             this.loadAttempt = undefined;
         }
@@ -56,7 +58,14 @@ export class LoadGameScreen extends MainMenuScreen {
         }
     }
     async onEnter(): Promise<void> {
+        await this.enterView();
+    }
+    private async enterView(preferredSaveId?: string, recoveryController?: any): Promise<symbol | undefined> {
+        ++this.viewGeneration;
         const view = this.view = Symbol('save-view');
+        const ownsView = () => this.view === view && (!recoveryController ||
+            (this.controller === recoveryController && recoveryController.getCurrentScreen?.() === this));
+        this.navigationAttempt = undefined;
         this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
         this.selectedSave = undefined;
@@ -64,7 +73,7 @@ export class LoadGameScreen extends MainMenuScreen {
         this.form = undefined;
         this.controller?.toggleMainVideo(false);
         this.controller?.setMainComponent(this.jsxRenderer.render(jsx(HtmlView, {
-            innerRef: (ref: any) => { if (this.view === view) this.form = ref; },
+            innerRef: (ref: any) => { if (ownsView()) this.form = ref; },
             component: ReplaySel,
             props: {
                 strings: this.strings,
@@ -76,24 +85,34 @@ export class LoadGameScreen extends MainMenuScreen {
         }))[0]);
         try {
             const allReplays = await this.replayManager.loadList(true);
-            if (this.view !== view) return;
+            if (!ownsView()) return;
             this.availableSaves = allReplays
                 .filter((entry: SaveMeta) => entry.name.startsWith(SAVE_PREFIX))
                 .map((entry: SaveMeta) => ({ ...entry, name: entry.name }));
         }
         catch (error: any) {
-            if (this.view === view) this.errorHandler.handle(error, this.strings.get('GUI:ReplayListError'), () => {
-                if (this.view === view) this.controller?.goToScreen(MainMenuScreenType.Home);
-            });
+            if (ownsView()) {
+                // Even if refreshing the index fails after a refused leave,
+                // provide a fresh Back button instead of an empty dead menu.
+                if (recoveryController) {
+                    this.updateSidebarButtons();
+                    this.controller?.showSidebarButtons();
+                    recoveryController.setSidebarTitle?.(this.title);
+                }
+                this.errorHandler.handle(error, this.strings.get('GUI:ReplayListError'), () => {
+                    if (!recoveryController && ownsView()) this.controller?.goToScreen(MainMenuScreenType.Home);
+                });
+            }
             return;
         }
-        this.selectedSave = this.availableSaves[0];
+        this.selectedSave = this.availableSaves.find(entry => entry.id === preferredSaveId) ?? this.availableSaves[0];
         this.form?.applyOptions((options: any) => {
             options.replays = this.availableSaves;
             options.selectedReplay = this.selectedSave;
         });
         this.updateSidebarButtons();
         this.controller?.showSidebarButtons();
+        return view;
     }
     private updateSidebarButtons(): void {
         const view = this.view;
@@ -101,24 +120,24 @@ export class LoadGameScreen extends MainMenuScreen {
         this.controller?.setSidebarButtons([
             {
                 label: this.strings.get('GUI:LoadGame') || 'Load Game',
-                disabled: !this.selectedSave,
+                disabled: !this.selectedSave || !!this.navigationAttempt,
                 onClick: () => {
-                    if (view && this.view === view && saveForDelete && this.selectedSave === saveForDelete) return this.loadSelectedSave();
+                    if (view && this.view === view && !this.navigationAttempt && saveForDelete && this.selectedSave === saveForDelete) return this.loadSelectedSave();
                 },
             },
             {
                 label: this.strings.get('GUI:DeleteReplay') || 'Delete',
-                disabled: !this.selectedSave,
+                disabled: !this.selectedSave || !!this.navigationAttempt,
                 onClick: async () => {
                     const save = saveForDelete;
-                    if (!view || this.view !== view || !save || this.selectedSave !== save || this.deleteAttempt) return;
+                    if (!view || this.view !== view || this.navigationAttempt || !save || this.selectedSave !== save || this.deleteAttempt) return;
                     const attempt = this.deleteAttempt = Symbol('delete-save');
                     const isCurrent = () => this.view === view && this.deleteAttempt === attempt;
                     try {
                         const confirmed = await this.messageBoxApi.confirm(this.strings.get('GUI:ConfirmDeleteReplay', save.name), this.strings.get('GUI:Ok'), this.strings.get('GUI:Cancel'));
                         // A confirmation which resolves after leaving is stale.
                         // Once admitted, only the explicitly confirmed ID is deleted.
-                        if (!confirmed || !isCurrent()) return;
+                        if (!confirmed || !isCurrent() || this.navigationAttempt) return;
                         await this.replayManager.deleteReplay(save);
                         if (!isCurrent()) return;
                         this.availableSaves = this.availableSaves.filter(entry => entry.id !== save.id);
@@ -144,21 +163,44 @@ export class LoadGameScreen extends MainMenuScreen {
             {
                 label: this.strings.get('GUI:Back'),
                 isBottom: true,
-                onClick: () => {
-                    if (view && this.view === view) this.controller?.goToScreen(MainMenuScreenType.Home);
+                disabled: !!this.navigationAttempt,
+                onClick: async () => {
+                    if (!view || this.view !== view || this.navigationAttempt) return;
+                    this.loadAttempt = undefined;
+                    const controller = this.controller;
+                    const attempt = this.navigationAttempt = Symbol('back-save');
+                    try {
+                        await this.navigate(controller, MainMenuScreenType.Home);
+                    }
+                    catch (error) {
+                        if (this.view === view && this.controller === controller && this.navigationAttempt === attempt) {
+                            this.errorHandler.handle(error, this.strings.get('GUI:ReplayError'), () => {});
+                        }
+                    }
+                    finally {
+                        if (this.navigationAttempt === attempt) this.navigationAttempt = undefined;
+                    }
                 },
             },
         ]);
     }
+    private navigate(controller: any, screenType: number, params?: any): void | Promise<void> {
+        // Real controllers own a promise-bearing transition. Retain the
+        // legacy injected controller compatibility used by admission fixtures.
+        if (typeof controller?.goToScreenBlocking === 'function') return controller.goToScreenBlocking(screenType, params);
+        if (typeof controller?.goToScreen === 'function') return controller.goToScreen(screenType, params);
+        throw new Error('Save navigation controller unavailable');
+    }
     private async loadSelectedSave(): Promise<void> {
         const save = this.selectedSave;
-        if (!save || this.loadAttempt) {
+        const view = this.view;
+        if (!save || this.loadAttempt || this.navigationAttempt) {
             return;
         }
         // Mounting deferred content can take time. A selected save must not
         // start a game after the player leaves or selects a different save.
         const attempt = this.loadAttempt = Symbol('load-save');
-        const isCurrent = () => this.loadAttempt === attempt && this.selectedSave === save;
+        const isCurrent = () => this.view === view && this.loadAttempt === attempt && this.selectedSave === save;
         try {
             // ReplayManager parses the real serialized Replay once. These
             // fields come from its binary header, not the editable list name
@@ -205,7 +247,11 @@ export class LoadGameScreen extends MainMenuScreen {
             if (!playerName) {
                 throw new Error('Save has no human player');
             }
-            this.rootController.goToScreen(ScreenType.Game, {
+            // The selected save owns the admission until the actual root
+            // transition settles; a second click or selection cannot launch
+            // another game while leaving this menu.
+            this.navigationAttempt = attempt;
+            await this.navigate(this.rootController, ScreenType.Game, {
                 create: true,
                 gameId: replay.gameId,
                 timestamp: replay.gameTimestamp * 1000,
@@ -229,10 +275,13 @@ export class LoadGameScreen extends MainMenuScreen {
             if (this.loadAttempt === attempt) {
                 this.loadAttempt = undefined;
             }
+            if (this.navigationAttempt === attempt) this.navigationAttempt = undefined;
         }
     }
     private invalidateView(): void {
+        ++this.viewGeneration;
         this.view = undefined;
+        this.navigationAttempt = undefined;
         this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
     }
@@ -244,8 +293,28 @@ export class LoadGameScreen extends MainMenuScreen {
         this.disposables.dispose();
     }
     async onLeave(): Promise<void> {
+        const view = this.view, preferredSaveId = this.selectedSave?.id, controller = this.controller;
         this.destroy();
-        this.controller?.setMainComponent();
-        await this.controller?.hideSidebarButtons();
+        const generation = this.viewGeneration;
+        controller?.setMainComponent();
+        try {
+            await controller?.hideSidebarButtons();
+        }
+        catch (error) {
+            // The real MainMenuController has cleared the component/title,
+            // but its current screen is unchanged if leaving rejects. Restore
+            // only that still-live Load Game screen, with a fresh list/view
+            // and fresh row identities; departed controls remain invalid.
+            if (view && this.viewGeneration === generation && this.controller === controller &&
+                controller?.getCurrentScreen?.() === this) {
+                const restored = await this.enterView(preferredSaveId, controller);
+                if (restored && this.view === restored && this.controller === controller &&
+                    controller.getCurrentScreen?.() === this) {
+                    controller.setSidebarTitle?.(this.title);
+                    this.errorHandler.handle(error, this.strings.get('GUI:ReplayError'), () => {});
+                }
+            }
+            throw error;
+        }
     }
 }
