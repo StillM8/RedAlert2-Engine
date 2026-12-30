@@ -45,7 +45,7 @@ interface MapFileLoader {
 }
 
 interface RootController {
-    createGame(gameId: string, timestamp: number, gservUrl: string, username: string, gameOpts: any, singlePlayer: boolean, tournament: boolean, mapTransfer: boolean, privateGame: boolean, fallbackRoute: MainMenuRoute): void;
+    createGameBlocking(gameId: string, timestamp: number, gservUrl: string, username: string, gameOpts: any, singlePlayer: boolean, tournament: boolean, mapTransfer: boolean, privateGame: boolean, fallbackRoute: MainMenuRoute): Promise<void>;
 }
 
 interface ErrorHandler {
@@ -316,7 +316,7 @@ export class SkirmishScreen extends MainMenuScreen {
         }
     }
 
-    private handleStartGame(view: SkirmishLaunchView | undefined): void {
+    private async handleStartGame(view: SkirmishLaunchView | undefined): Promise<void> {
         if (!this.isCurrentLaunchView(view)) return;
         const pregameController = view.pregame;
         const gameOpts = pregameController.getGameOpts();
@@ -345,14 +345,18 @@ export class SkirmishScreen extends MainMenuScreen {
         // start another game while the first is leaving the menu.
         view.startRequested = true;
         try {
-            this.rootController.createGame(gameId, timestamp, '', this.playerName, gameOpts, true, false, false, false, fallbackRoute);
+            await this.rootController.createGameBlocking(gameId, timestamp, '', this.playerName, gameOpts, true, false, false, false, fallbackRoute);
         }
         catch (error) {
-            // A synchronous failure did not admit a game transition. Restore
-            // the current lobby's retry ability, never an abandoned view.
+            // A synchronous throw or asynchronous rejection before leaving
+            // the lobby must restore retry ability. Never revive an abandoned
+            // view when its old root transition rejects after departure.
             if (this.launchView === view && this.pregameController === view.pregame && this.controller === view.menuController) {
                 view.startRequested = false;
                 this.errorHandler.handle(error, this.strings.get('WOL:MatchErrorCreatingGame'), () => {});
+            }
+            else {
+                console.error('[SkirmishScreen] Abandoned match transition failed:', error);
             }
         }
     }
