@@ -13,6 +13,8 @@ import { ResourceLayer } from "@/data/vfs/ResourceLayer";
 import { IniSourceLoader } from "@/engine/IniSourceLoader";
 import { gamePathKey } from "@/engine/GamePath";
 import { PackageProfileError } from "@/content/PackageProfile";
+import { BadModArchiveError } from "@/gui/screen/mainMenu/modSel/BadModArchiveError";
+import { makeTerrainTile } from "../data/tmpTerrainFixture";
 
 // A directory adapter only; the ZIP, production 7-Zip WASM, manifest parser,
 // Mods library, VFS and effective rules reader used below are real.
@@ -68,7 +70,7 @@ async function makeImporter(confirm: () => Promise<boolean> = async () => {
 }) {
     return new ModImporter(strings, { alert: async () => {}, confirm }, {}, await binary);
 }
-function archive(files: Record<string, string>) {
+function archive(files: Record<string, string | Uint8Array>) {
     const data = zipBytes(files);
     const file = new File([data as BlobPart], "fixture.zip");
     let disposed = 0;
@@ -151,6 +153,57 @@ describe("Main Menu → Mods archive import", () => {
         const installed = await dir.getDirectory("imported-mod-1");
         expect([...installed.files.keys()].sort()).toEqual([INSTALLED_CONTENT_METADATA_FILE, "ini/catalog.ini", "rules.ini"]);
         expect(await dir.containsEntry("IMPORTED-MOD")).toBe(true);
+    });
+
+    test("a wrapped visual-only terrain ZIP requires opt-in and preserves authored bytes without replacing a case variant", async () => {
+        const root = new Directory("root");
+        const dir = await root.getOrCreateDirectory("mods");
+        const existing = await dir.getOrCreateDirectory("IMPORTED-MOD");
+        await existing.writeFile(VirtualFile.fromBytes(encode("keep old"), "marker.txt"));
+        const terrain = makeTerrainTile(true, 20);
+        const source = () => archive({ "Release/Probe01.UbN": terrain });
+        let confirmations = 0;
+        const declined = source();
+        expect(await (await makeImporter(async () => { confirmations++; return false; })).import(declined, dir, false, () => {})).toBeUndefined();
+        expect(declined.disposed).toBe(1);
+        expect(await dir.listEntries()).toEqual(["IMPORTED-MOD"]);
+        const accepted = source();
+        const imported = await (await makeImporter(async () => { confirmations++; return true; })).import(accepted, dir, false, () => {});
+        expect(confirmations).toBe(2);
+        expect(accepted.disposed).toBe(1);
+        expect(imported).toMatchObject({ id: "imported-mod-1", runtimeProfile: "ra2", baseProfile: "ra2", extensions: [] });
+        expect(await dir.getDirectory("IMPORTED-MOD")).toBe(existing);
+        expect(await (await existing.getRawFile("marker.txt")).text()).toBe("keep old");
+        const installed = await dir.getDirectory("imported-mod-1");
+        expect([...installed.files.keys()].sort()).toEqual([INSTALLED_CONTENT_METADATA_FILE, "probe01.ubn"]);
+        const art = installed.files.get("probe01.ubn")!;
+        expect(art.filename).toBe("Probe01.UbN");
+        expect(art.getBytes()).toEqual(terrain);
+        const metadata = JSON.parse(await (await installed.getRawFile(INSTALLED_CONTENT_METADATA_FILE)).text());
+        expect(metadata).toMatchObject({ id: "imported-mod-1", runtimeProfile: "ra2", baseProfile: "ra2", extensions: [] });
+        const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+        Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { getDirectory: async () => root } } });
+        try {
+            const listed = (await new ContentRegistry().listLibrary()).find(item => item.id === "mod:imported-mod-1");
+            expect(listed).toMatchObject({ profileId: "ra2", baseProfile: "ra2", status: "needs-base" });
+        } finally {
+            if (saved) Object.defineProperty(globalThis, "navigator", saved);
+            else delete (globalThis as { navigator?: unknown }).navigator;
+        }
+    });
+
+    test("a manifest-less backup or unrelated file does not admit a mod or ask for confirmation", async () => {
+        const dir = new Directory();
+        const existing = await dir.getOrCreateDirectory("IMPORTED-MOD");
+        await existing.writeFile(VirtualFile.fromBytes(encode("keep old"), "marker.txt"));
+        for (const filename of ["Release/Probe01.UbN.bak", "Release/Notes.txt"]) {
+            const zip = archive({ [filename]: makeTerrainTile() });
+            await expect((await makeImporter()).import(zip, dir, true, () => {})).rejects.toBeInstanceOf(BadModArchiveError);
+            expect(zip.disposed).toBe(1);
+            expect(await dir.listEntries()).toEqual(["IMPORTED-MOD"]);
+            expect(await dir.getDirectory("IMPORTED-MOD")).toBe(existing);
+            expect(await (await existing.getRawFile("marker.txt")).text()).toBe("keep old");
+        }
     });
 
     test("the two importers share conservative layout rules for authored and mixed roots", () => {
