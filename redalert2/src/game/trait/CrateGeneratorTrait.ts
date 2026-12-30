@@ -336,7 +336,23 @@ export class CrateGeneratorTrait implements NotifyTick {
     private grantUnitPowerup(unit: any, player: any, tile: any, gameState: any): boolean {
         let unitRule: any = null;
         const hasConstructionYard = [...player.buildings].some((building: any) => building.rules.constructionYard);
-        if (!hasConstructionYard && gameState.rules.crateRules.freeMCV) {
+        if (gameState.rules.phobosEdition === "0.4.0.2" && !gameState.campaignMode) {
+            // Ordinary skirmish starts with a base unit or a construction
+            // yard. The pinned Phobos recovery check uses a strict wallet
+            // threshold and requires no owned buildings and no selected MCV.
+            const crateRules = gameState.rules.crateRules;
+            if (crateRules.phobosFreeMCV && !player.buildings.size &&
+                player.credits > crateRules.phobosFreeMCVCreditsThreshold) {
+                const base = gameState.rules.baseUnitCandidates.find((name: string) => {
+                    const rule = gameState.rules.getObject(name, ObjectType.Vehicle);
+                    return rule.isAvailableTo(player.country) && rule.hasOwner(player.country);
+                });
+                if (base && !player.getOwnedObjects(true).some((obj: any) => obj.name === base &&
+                    obj.rules?.type === ObjectType.Vehicle)) {
+                    unitRule = gameState.rules.getObject(base, ObjectType.Vehicle);
+                }
+            }
+        } else if (!hasConstructionYard && gameState.rules.crateRules.freeMCV) {
             const baseUnits = gameState.rules.baseUnitCandidates;
             const hasBaseUnit = player.getOwnedObjects(true).some((obj: any) => baseUnits.includes(obj.name));
             if (!hasBaseUnit) {
