@@ -1,4 +1,6 @@
 import {expect,test} from "bun:test";
+import {IniFile} from "@/data/IniFile";
+import {mergeAresBountyRuleLayer,mergeAresProfileRuleLayer} from "@/extensions/ares/AresBountyRulesLayer";
 import {runOrdinaryCrushScenario,type CrushOptions} from "@/test/helpers/AresOrdinaryCrushScenario";
 const cases:[CrushOptions,number,number,number[]][]=[
     [{mode:"ranked",rank:0},5,5,[5,9,13]],
@@ -27,3 +29,66 @@ for(const [options,damage,backlash,tiers] of cases)test(`Ares crush damage rank 
     else expect(r.damages.filter(x=>x.actor==="RAMMER"||x.actor==="WITNESS")).toEqual([]);
     console.log("ARES_CRUSH_RANK_LAYER "+JSON.stringify({options,r}));
 },30000);
+
+// Source-level controls for the same production merge called before game
+// creation. The cases above separately exercise live GameFactory map layers.
+const layered=()=>new IniFile(`[InfantryTypes]
+0=OTHER
+[OTHER]
+Crushable=yes
+Locomotor=Walk
+MovementZone=Infantry
+CrushDamage=2
+CrushDamage.Elite=3
+[THORN]
+Locomotor=Walk
+SpeedType=Foot
+MovementZone=Infantry
+Crushable=yes
+CrushDamage=20
+CrushDamage.Rookie=5
+CrushDamage.Veteran=9
+CrushDamage.Elite=13
+Bounty.Value=20
+Bounty.EliteValue=99
+[Countries]
+0=Old
+1=Old2`);
+test("Ares crush profile catalog append and same-layer rank/bounty semantics",()=>{
+    const target=layered();
+    mergeAresProfileRuleLayer(target,new IniFile(`[InfantryTypes]
+0=THORN
+[THORN]
+CrushDamage=30
+CrushDamage.Veteran=7
+Bounty.Value=10
+Bounty.RookieValue=2
+[Countries]
+0=New`),["Countries"],true);
+    const thorn=target.getSection("THORN")!;
+    expect(Array.from(target.getSection("InfantryTypes")!.entries.values())).toEqual(["OTHER","THORN"]);
+    expect(Array.from(target.getSection("Countries")!.entries.values())).toEqual(["New"]);
+    expect(thorn.get("CrushDamage")).toBe("30");expect(thorn.get("CrushDamage.Veteran")).toBe("7");
+    expect(thorn.has("CrushDamage.Rookie")).toBe(false);expect(thorn.has("CrushDamage.Elite")).toBe(false);
+    expect(thorn.get("Bounty.Value")).toBe("10");expect(thorn.get("Bounty.RookieValue")).toBe("2");expect(thorn.has("Bounty.EliteValue")).toBe(false);
+    expect(target.getSection("OTHER")!.get("CrushDamage.Elite")).toBe("3");
+    mergeAresBountyRuleLayer(target,new IniFile("[THORN]\nCrushDamage=0"),true);
+    expect(thorn.get("CrushDamage")).toBe("0");expect(thorn.has("CrushDamage.Veteran")).toBe(false);
+});
+test("Ares crush rank reset absent for legacy call and ambiguous non-infantry catalog",()=>{
+    const overlay=new IniFile("[InfantryTypes]\n0=THORN\n[THORN]\nCrushDamage=30\nBounty.Value=10");
+    const held=mergeAresBountyRuleLayer(layered(),overlay);
+    expect(held.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
+    expect(held.getSection("THORN")!.has("Bounty.EliteValue")).toBe(false);
+    const duplicate=layered().mergeWith(new IniFile("[VehicleTypes]\n0=THORN"));
+    mergeAresBountyRuleLayer(duplicate,overlay,true);
+    expect(duplicate.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
+});
+test("Ares crush rank reset holds special, inherited and non-scalar layers",()=>{
+    for(const special of ["BalloonHover=yes","ConsideredAircraft=yes","Naval=yes","Passengers=1","$Inherits=OTHER","Locomotor=Jumpjet","MovementZone=Fly","CrushDamage.Veteran[]=7\nCrushDamage.Veteran[]=8"]){
+        const target=layered();
+        const overlay=new IniFile("[InfantryTypes]\n0=THORN\n[THORN]\nCrushDamage=30\n"+special);
+        mergeAresBountyRuleLayer(target,overlay,true);
+        expect(target.getSection("THORN")!.get("CrushDamage.Elite")).toBe("13");
+    }
+});
