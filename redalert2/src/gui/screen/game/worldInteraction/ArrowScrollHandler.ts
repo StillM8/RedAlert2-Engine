@@ -18,7 +18,7 @@ export class ArrowScrollHandler {
         this.mapScrollHandler.requestForceScroll(this.scrollDir);
     }
     handleKeyUp(event: KeyboardEvent): void {
-        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        if (this.isPaused || !this.pressedKeys.has(event.key)) {
             return;
         }
         event.preventDefault();
@@ -38,11 +38,13 @@ export class ArrowScrollHandler {
     cancel(): void {
         this.pressedKeys.clear();
         this.updateScrollDir();
-        if (!this.scrollDir.length()) {
-            this.mapScrollHandler.cancelForceScroll();
-        }
+        this.mapScrollHandler.cancelForceScroll(true);
     }
     pause(): void {
+        // Typing can take input focus before an arrow's key-up is delivered.
+        // Release the held arrow immediately; do not cancel an unrelated
+        // custom scroll if this handler did not own any held keys.
+        if (this.pressedKeys.size) this.cancel();
         this.isPaused = true;
     }
     unpause(): void {

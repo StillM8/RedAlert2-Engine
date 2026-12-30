@@ -4,6 +4,7 @@ import { MapScrollHandler } from "@/gui/screen/game/worldInteraction/MapScrollHa
 import { CameraPan } from "@/engine/renderable/CameraPan";
 import { EventDispatcher } from "@/util/event";
 import { BoxedVar } from "@/util/BoxedVar";
+import { ChatTypingHandler } from "@/gui/screen/game/ChatTypingHandler";
 
 function fixture(){
     const pan=new CameraPan(new BoxedVar(false));pan.setPanLimits({x:-100,y:-100,width:200,height:200});
@@ -33,5 +34,34 @@ test("opposite held arrows cancel motion; releasing either reactivates the remai
   f.up("ArrowLeft");expect(f.frame()).toEqual({x:30,y:0});
   f.down("ArrowLeft");expect(f.frame()).toEqual({x:30,y:0});
   f.up("ArrowRight");expect(f.frame()).toEqual({x:0,y:0});
+ }finally{f.dispose();}
+});
+
+test("actual chat typing pause releases held arrow immediately and typing key-up is not swallowed",()=>{
+ const f=fixture();const keyboard={paused:false,pause(){this.paused=true},unpause(){this.paused=false}};
+ const messages={isComposing:false},typing=new ChatTypingHandler(keyboard,f.arrow,messages,{});
+ try{
+  f.down("ArrowRight");expect(f.frame()).toEqual({x:30,y:0});typing.startTyping();
+  expect(keyboard.paused).toBe(true);expect(messages.isComposing).toBe(true);expect(f.frame(3)).toEqual({x:30,y:0});
+  expect(f.up("ArrowRight").prevented).toBe(0);expect(f.down("ArrowLeft").prevented).toBe(0);
+  typing.endTyping();expect(f.frame(2)).toEqual({x:30,y:0});expect(f.up("ArrowLeft").prevented).toBe(0);
+  f.down("ArrowLeft");expect(f.frame()).toEqual({x:0,y:0});
+ }finally{typing.dispose();f.dispose();}
+});
+
+test("release at a blocked map edge cannot resurrect force-scroll on a later pointer update",()=>{
+ const f=fixture();try{
+  f.pan.setPan({x:100,y:0});f.down("ArrowRight");expect(f.frame()).toEqual({x:100,y:0});
+  f.up("ArrowRight");f.pan.setPan({x:0,y:0});f.map.update({x:150,y:150});expect(f.frame(2)).toEqual({x:0,y:0});
+  f.down("ArrowLeft");expect(f.frame()).toEqual({x:-30,y:0});
+ }finally{f.dispose();}
+});
+
+test("normal quick arrow tap still moves once, explicit control cancellation clears stale edge feedback",()=>{
+ const f=fixture();try{
+  f.down("ArrowRight");f.up("ArrowRight");expect(f.frame(3)).toEqual({x:30,y:0});
+  f.map.update({x:0,y:150});expect(f.frame()).toEqual({x:20,y:0});expect(f.map.isScrolling()).toBe(true);
+  f.map.cancel();expect(f.map.isScrolling()).toBe(false);expect(f.frame(2)).toEqual({x:20,y:0});
+  f.map.update({x:150,y:150});expect(f.frame(2)).toEqual({x:20,y:0});
  }finally{f.dispose();}
 });
