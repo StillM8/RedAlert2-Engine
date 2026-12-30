@@ -22,7 +22,7 @@ A mounted installation can contain a leftover native `spawn.ini` from another la
 | Lobby identity, IRC room / login, host, options, ready/start | Not implemented as an official-compatible lobby flow. The existing project-local transport is not the CnCNet lobby. |
 | XNA launch contract | Reads a bounded subset of launcher INI and compares two perspectives. Peer slot IDs come from the local and remote `Port` fields; they are not names, addresses or proof of authorization. |
 | Local game-facing bridge | For the modern YR spawner, implemented the envelope to/from the launcher's literal IPv4-loopback bridge: sender and receiver uint16 in network byte order, then 1–1024 bytes of **opaque game data**. Offline tests include a real round trip over local UDP. The application is not transmitting these packets to the official service. |
-| Transport outside that bridge | XNA’s static/dynamic V3 layer uses *different* little-endian 32-bit peer IDs; the dynamic path also sequences/deduplicates traffic. Legacy V2 launch files may specify the relay directly; we do not treat them as a local bridge. `[Settings]Protocol` is an in-game protocol choice, **not** the tunnel version. Tunnel selection is not peer negotiation. |
+| Transport outside that bridge | Explicit **static V3** local reference experiment now validates the host start roster and composes both wrappers over actual local WebSocket/UDP sockets against an authored fake launcher/game. Not connected to the application or CnCNet. Dynamic V3 negotiation, sequence handling and failover, legacy V2 and a native live game protocol are not qualified. `[Settings]Protocol` remains an in-game protocol choice, **not** the tunnel mode. |
 | Retail simulation / mods | Original command/event byte streams, seed/RNG progression, timing, order of updates, and per-frame simulation agreement remain unproven. Matching launch files, map bytes or successful UDP echo do not prove this. Each targeted mod build needs its own gameplay replay evidence; no native extension is loaded and no existing integrity check is replaced. |
 
 ### Primary references
@@ -193,6 +193,98 @@ the project's reader rejects wrong recipient or unknown source on the
 mismatched pair, even though the rest of the launch setup agrees. This is
 a local envelope diagnostic, not execution of native game code or traffic
 to a CnCNet service.
+
+## Static V3: local two-layer transport reference experiment
+
+This is a separate developer-only route, not a playable or officially
+admitted CnCNet session. At the checked public XNA source revision
+[`aaace622`](https://github.com/CnCNet/xna-cncnet-client/tree/aaace622f55b63e31ab41af42ff16a265d513d84)
+and YR spawner
+[`d442aed`](https://github.com/CnCNet/yrpp-spawner/tree/d442aed24d688a38208b3ef3899c64cf0117f835),
+the following layers are different:
+
+- [Host start roster and V3 ID generation](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelNegotiationManager.cs#L73-L77).
+  The 32-bit V3 route ID is the first four SHA-1 digest bytes, read
+  little-endian, of the exact UTF-8 player name, colon and channel name.
+  [STARTV3](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelNegotiationManager.cs#L755-L835)
+  carries the match ID and ordered triplets (V3 ID, player, tunnel
+  endpoint). The game-facing player ID is 48000 minus that entry's index
+  in the host's order, not a V3 ID and not the receiving peer's local
+  `OtherN` index. The digest is a routing identifier, **not**
+  authentication or evidence of correct game state.
+- [YR spawner wrapper](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/NetHack.cpp#L98-L155):
+  two big-endian unsigned 16-bit game IDs (source, destination), followed
+  by 1–1024 bytes of opaque data. Those are the entire local
+  game-facing datagram. We do not encode the native reliable event
+  protocol that lives inside those bytes.
+- [V3 game bridge](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3GameTunnelBridge.cs#L383-L403)
+  adds two little-endian unsigned 32-bit V3 IDs around the **whole**
+  game-facing datagram, including its four-byte header. The static path
+  adds no trailer. [Registration](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelCommunicator.cs#L265-L332)
+  is an eight-byte V3 source-to-zero introduction; writing it is not an
+  answered registration, a reachability proof or a game-ready handshake.
+- Dynamic V3 has a distinct negotiated path and adds a two-byte
+  little-endian sequence trailer with duplicate filtering. Static and
+  dynamic use the same outer data framing and opaque body; a receiver
+  cannot reliably identify the mode from game data alone. The experiment
+  requires the operator to **explicitly** select static V3 and the
+  referenced versions. It never sniffs or accepts a declared dynamic or
+  legacy session, never strips guessed trailers, and never negotiates a
+  tunnel mode with a remote service.
+
+`CnCNetV3StaticBridge` validates the complete out-of-band local reference
+setup: explicit pinned source versions (not evidence of installed native
+binaries), exact mode/channel, host-ordered roster, separate game/V3 IDs,
+fixed local tunnel endpoint, one distinct launch view per seat, same
+match/seed/timing/options and declared client-version label, independently
+checked original map SHA-1 and bytes, and equal generated map bytes. Missing
+or ambiguous routing IDs, mismatched content/launch declarations, unknown
+peers, malformed lengths, and disagreement between the outer and inner
+sender/destination are refused rather than rewritten. It preserves the opaque
+payload bytes. This conservative lab admission is narrower than actual
+legacy launch-file inspection; e.g. a native launch that omits an original
+map fingerprint does not thereby satisfy this lab's explicit evidence
+requirements.
+
+`CnCNetV3StaticTransport` and the programmatic
+`scripts/cncnet-static-local-relay.ts` use only a fixed literal IPv4
+loopback UDP endpoint and an ephemeral loopback WebSocket server. One
+out-of-band admitted seat, exact localhost HTTP Origin, random local
+capability path, no destination query or public listener, one-shot
+registration and lifecycle, bounded frame/queue/rate/backpressure and
+endpoint/framing checks. No external service, identity, game launch,
+automatic package inclusion, or UI start route is wired. The pre-existing
+generic experimental relay is not used; do not expose it as an unrestricted
+UDP proxy. The local capability is not CnCNet authentication.
+
+Reproduce with project dependencies and Bun from `redalert2/`:
+
+```sh
+bun test src/test/network/CnCNetV3StaticBridge.test.ts src/test/network/CnCNetV3StaticLocalRelay.test.ts
+```
+
+The authored fixture includes independent literal ID and two-layer byte
+vectors, up to three ordered launch perspectives and negative mode/version,
+roster, map, identity, frame and lifecycle cases. The actual wire gate uses
+a WebSocket client and a fixed local UDP relay, separately authored fake
+native launcher and fake game UDP endpoints; it checks exact bytes moving
+in both directions and rejects foreign source, Origin, arbitrary route,
+spoofed IDs and overflow. There is no native executable, original game
+asset, public player, server request or recorded real game payload. The
+implementation is independently authored from the cited protocol facts;
+project and XNA sources are GPLv3, the spawner project is GPLv3-or-later,
+and its NetHack wrapper has a permissive copyright/license notice. No
+upstream source implementation or game assets are incorporated.
+
+**What remains:** actual native launcher/lobby authorization, reliable
+native game-event wire codec, command scheduling and recovery, native
+RNG/object initialization and update order, versioned content/extension
+parity and independent corresponding frame checks. The recorded compact YRRP
+FRAMEINFO is not the live CRC field. The project's current MT19937 state and
+full Game FNV hash cannot stand in for native startup randomizer/state or
+frame CRC. The opaque transport tests prove none of these simulation
+requirements. The local native recording/observation and private
+mixed-client qualification steps below remain mandatory.
 
 ## Remaining evidence before claiming stock-client multiplayer
 
