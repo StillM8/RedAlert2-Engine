@@ -76,7 +76,7 @@ export class GameMenu {
     private async showSession(session: MenuSession, screenType: ScreenType, params: any): Promise<void> {
         if (!this.owns(session)) return;
         try {
-            await session.controller.goToScreenBlocking(screenType, params);
+            await session.controller.openSession(session, screenType, params);
             if (this.owns(session)) session.phase = 'active';
         }
         catch (error) {
@@ -90,7 +90,7 @@ export class GameMenu {
         }
     }
     private requestAction(session: MenuSession, action: MenuAction, screens?: ScreenType[]): void {
-        if (!this.owns(session) || session.phase !== 'active' || !session.controller.canAdmitAction()) return;
+        if (!this.owns(session) || session.phase !== 'active' || !session.controller.canAdmitAction(session)) return;
         if (screens && !screens.includes(session.controller.getCurrentScreenType() as ScreenType)) return;
         // Claim before the async close starts. Every callback from the same
         // menu (including a retained rendered button) now sees it closing.
@@ -99,7 +99,7 @@ export class GameMenu {
     }
     private async closeSession(session: MenuSession, action: MenuAction): Promise<void> {
         try {
-            await session.controller.close();
+            await session.controller.close(session);
         }
         catch (error) {
             console.error('[GameMenu] Unable to close menu:', error);
@@ -123,6 +123,7 @@ export class GameMenu {
         // Quit listeners may take time (e.g. the Score transition). Prevent a
         // new pause/open or another Quit during that terminal interval.
         session.phase = action === 'quit' ? 'quitting' : 'closing';
+        session.controller.releaseSession(session);
         try {
             if (action === 'quit') this._onQuit.dispatch(this);
             else if (action === 'observe') this._onObserve.dispatch(this);
