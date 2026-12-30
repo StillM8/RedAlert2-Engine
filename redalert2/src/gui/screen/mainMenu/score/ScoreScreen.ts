@@ -362,7 +362,6 @@ export class ScoreScreen extends MainMenuScreen {
                     {
                         label: this.strings.get("GUI:Retry") || "Retry",
                         tooltip: this.strings.get("STT:MPScoreButtonContinue"),
-                        isBottom: true,
                         onClick: () => this.retryCampaign(params),
                     },
                     {
