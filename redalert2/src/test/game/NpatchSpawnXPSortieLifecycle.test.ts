@@ -16,7 +16,7 @@ import {startAuthoredNpatchSkirmish} from "@/test/helpers/AuthoredNpatchSkirmish
 // F22 evidence-only: actual launch, one-ammo shot, same linked return,
 // actual reload, new player order and independent rank cap. No seed of child,
 // link, health, ammo, XP or airborne state; carrier loss is an actual hostile order.
-function scenario(edition:NpatchEdition,carrierTrainable=true,childTrainable=true){
+function scenario(edition:NpatchEdition,carrierTrainable=true,childTrainable=true,lossWindow=false){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 VeteranRatio=1
 FlightLevel=400
@@ -142,7 +142,7 @@ Theater=SNOW
 0=Blue,DEPOT,256,20,20,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
 2=Amber,F22GOAL,256,27,22,0,None,0,0,1,Guard,0,0,0,0,0
-3=Amber,F22GOAL,256,27,23,0,None,0,0,1,Guard,0,0,0,0,0
+3=Amber,F22GOAL,256,${lossWindow?30:27},23,0,None,0,0,1,Guard,0,0,0,0,0
 4=Amber,F22GOAL,256,27,24,0,None,0,0,1,Guard,0,0,0,0,0
 [Units]
 0=Blue,VAN,256,22,22,0,Guard,None,0,0,0,0,0
@@ -196,15 +196,33 @@ function repeated(edition:NpatchEdition,carrierTrainable=true,childTrainable=tru
  }finally{s.dispose();}
 }
 function loseBeforeShot(edition:NpatchEdition){
- const s=scenario(edition);
+ // Use only this loss control's farther second goal. It remains in the
+ // carrier's authored Range=10 but requires actual child flight into Range=5.
+ // Repeated-sortie fixtures retain their original map geometry and timing.
+ const s=scenario(edition,true,true,true);
  try{
   const first=s.sortie(s.targets[0]);const childId=first.settled.child!.id,shotsBefore=first.settled.shots.filter(x=>x.name==="F22CHILD").length;
+  expect([s.targets[1].tile.rx,s.targets[1].tile.ry]).toEqual([30,23]);
   s.actions.orderUnits([s.carrier.id],OrderType.Attack,s.targets[1].id);
-  s.wait(()=>s.read().child?.spawned===true&&s.read().child?.zone===ZoneType.Air,"genuine airborne linked second sortie");
-  const flying=s.read();expect(flying.child).toMatchObject({id:childId,owner:"Blue",parent:s.carrier.id,spawned:true,destroyed:false,crashing:false,zone:ZoneType.Air});
-  expect(flying.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);expect(flying.targets[1].hp).toBe(10);
+  // The first actual diagnostic established that waiting until Air before
+  // ordering the hunter let the new child fire three ticks before the hunter.
+  // Admit the genuine enemy order immediately after this real dispatch/link,
+  // never before dispatch and never by seeding a task/frame/ammo/HP.
+  const dispatched=()=>s.read().shots.slice(first.settled.shots.length).filter(x=>x.id===s.carrier.id&&x.weapon==="F22DISPATCH");
+  s.wait(()=>dispatched().length>0,"genuine second carrier dispatch");
+  const launch=s.read(),dispatches=dispatched();expect(dispatches).toHaveLength(1);
+  expect(dispatches[0]).toMatchObject({id:s.carrier.id,owner:"Blue",name:"VAN",weapon:"F22DISPATCH",zone:ZoneType.Ground});
+  expect(launch.carrier).toMatchObject({spawned:true,destroyed:false,stored:0,xp:first.settled.carrier.xp});
+  expect(launch.child).toMatchObject({id:childId,owner:"Blue",parent:s.carrier.id,spawned:true,destroyed:false,crashing:false,ammo:1,xp:first.settled.child!.xp});
+  expect(launch.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);expect(launch.targets[1]).toMatchObject({hp:10,destroyed:false});
   s.remoteActions.orderUnits([s.hunter.id],OrderType.Attack,s.carrier.id);s.step(s.remote);
+  const admitted=s.read();expect(admitted.tick).toBe(launch.tick+1);expect(s.hunter.attackTrait.currentTarget?.obj).toBe(s.carrier);
+  s.wait(()=>!s.carrier.isDestroyed&&s.read().child?.spawned===true&&s.read().child?.zone===ZoneType.Air,"genuine airborne linked second sortie before enemy lethal action");
+  const flying=s.read();expect(flying.child).toMatchObject({id:childId,owner:"Blue",parent:s.carrier.id,spawned:true,destroyed:false,crashing:false,zone:ZoneType.Air});
+  expect(flying.carrier.destroyed).toBe(false);expect(flying.tick).toBeGreaterThan(dispatches[0].tick);
+  expect(flying.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);expect(flying.targets[1].hp).toBe(10);
   s.wait(()=>s.carrier.isDestroyed,"actual Amber attack destroyed Blue carrier");const lost=s.read();
+  expect(lost.deaths.find(d=>d.id===s.carrier.id)?.tick).toBeGreaterThanOrEqual(flying.tick);
   expect(lost.deaths.some(d=>d.id===s.carrier.id&&d.actor===s.hunter.id&&d.owner==="Blue")).toBe(true);expect(lost.carrier.xp).toEqual(first.settled.carrier.xp);
   // This fixture intentionally concerns loss BEFORE the next child's shot,
   // not an invented delayed shot or post-impact attribution. The original
@@ -215,7 +233,8 @@ function loseBeforeShot(edition:NpatchEdition){
   const after=s.read();expect(after.child?.id).toBe(childId);expect(after.child?.xp).toEqual(first.settled.child?.xp);expect(after.carrier.xp).toEqual(first.settled.carrier.xp);
   expect(after.targets[1]).toMatchObject({hp:10,destroyed:false});expect(after.shots.filter(x=>x.name==="F22CHILD")).toHaveLength(shotsBefore);
   expect(after.deaths.filter(d=>d.id===s.targets[1].id)).toEqual([]);
-  return {edition,carrier:lost.carrier,child:after.child,first:first.settled.deaths,loss:after.deaths,retainedTarget:after.targets[1]};
+  return {edition,carrier:lost.carrier,child:after.child,first:first.settled.deaths,loss:after.deaths,retainedTarget:after.targets[1],
+   dispatch:dispatches[0],launchTick:launch.tick,hostileAdmissionTick:admitted.tick,airborneTick:flying.tick,carrierLostTick:lost.tick};
  }finally{s.dispose();}
 }
 test("F22 same genuine aircraft returns, reloads and earns two promotions independently with live carrier on three sorties",()=>{
