@@ -10,6 +10,7 @@ import { DuplicateModError } from "@/gui/screen/mainMenu/modSel/DuplicateModErro
 import { VirtualFile } from "@/data/vfs/VirtualFile";
 import type { ArchiveSource } from "@/data/ArchiveSource";
 import { gamePathKey, gamePathLeaf, normalizeGamePath } from "@/engine/GamePath";
+import { isLooseVisualResource } from "@/engine/LooseVisualResources";
 import sevenZipFactory from "7z-wasm";
 import { stripCommonArchiveRoot } from "@/content/ArchiveLayout";
 import { detectContentProfile } from "@/engine/GameProfile";
@@ -218,7 +219,9 @@ export class ModImporter {
                 }
             }
             else {
-                if (!extractedFiles.some((filename) => ModImporter.modFileExtensions.includes(gamePathLeaf(filename).toLowerCase().split(".").pop()!))) {
+                if (!extractedFiles.some((filename) =>
+                    ModImporter.modFileExtensions.includes(gamePathLeaf(filename).toLowerCase().split(".").pop()!) ||
+                    isLooseVisualResource(gamePathLeaf(filename)))) {
                     throw new BadModArchiveError("Archive doesn't contain a valid mod");
                 }
                 if (!(await this.messageBoxApi.confirm(this.strings.get("GUI:ImportModUnsupportedWarn"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel")))) {
