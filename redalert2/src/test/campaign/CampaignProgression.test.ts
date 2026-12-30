@@ -12,6 +12,8 @@ import {
 import type { CampaignCatalog, CampaignLaunch } from "@/campaign/CampaignTypes";
 import { ScoreScreen, getScoreCampaignVictory } from "@/gui/screen/mainMenu/score/ScoreScreen";
 import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import { MainMenu, type ButtonConfig } from "@/gui/screen/mainMenu/component/MainMenu";
+import { MenuButtonState } from "@/gui/screen/mainMenu/component/MenuSlotAnimationRunner";
 
 function catalog(): CampaignCatalog {
     return parseCampaignIni({
@@ -237,6 +239,65 @@ describe("campaign score routing", () => {
         expect(harness.rootCalls[0].params.campaignLaunch).toBe(current);
         expect(harness.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
         expect(harness.rootCalls[0].params.saveMissionStart).toBeUndefined();
+    });
+
+    test("places campaign defeat Retry in the normal native sidebar slot and Return at the bottom", async () => {
+        const source = catalog();
+        const current = launch(source);
+        // Use the actual MainMenu placement, state and click dispatch methods.
+        // Only the SHP-backed renderer/widget endpoints are authored stand-ins.
+        function nativeSlots(slotCount: number, configs: ButtonConfig[]) {
+            const state = Array.from({ length: slotCount }, () => ({
+                buttonState: MenuButtonState.Hidden,
+            }));
+            const widgets: { buttonConfig?: Pick<ButtonConfig, "label" | "tooltip" | "disabled"> }[] =
+                Array.from({ length: slotCount }, () => ({}));
+            const menu: MainMenu = Object.assign(Object.create(MainMenu.prototype), {
+                sidebarSlots: state.map(runner => ({
+                    getAnimationRunner: () => runner,
+                    setVisible: () => undefined,
+                })),
+                sidebarButtons: widgets.map(widget => ({
+                    applyOptions: (fn: (options: typeof widget) => void) => fn(widget),
+                    show: () => undefined,
+                })),
+                sidebarButtonConfigs: [],
+                sidebarMpSlotContainer: { setVisible: () => undefined },
+                sidebarMpSlotContentEl: { applyOptions: (fn: (options: object) => void) => fn({}), show: () => undefined },
+                sidebarCollapsed: false,
+            });
+            menu.setButtons(configs);
+            menu.updateSidebarButtons();
+            expect(widgets.map(widget => widget.buttonConfig?.label)).toEqual([
+                "GUI:Retry", ...Array(slotCount - 2).fill(undefined), "GUI:Return",
+            ]);
+            expect(state.map(slot => slot.buttonState)).toEqual([
+                MenuButtonState.Normal, ...Array(slotCount - 2).fill(MenuButtonState.Hidden), MenuButtonState.Normal,
+            ]);
+            expect(widgets[0].buttonConfig?.disabled).toBe(false);
+            expect(widgets[slotCount - 1].buttonConfig?.disabled).toBe(false);
+            return menu;
+        }
+
+        for (const slotCount of [4, 8]) {
+            const retry = screenHarness(source);
+            await retry.screen.onEnter(params(current, { victory: false, scripted: true }));
+            nativeSlots(slotCount, retry.buttons).onSidebarButtonClick(0);
+            expect(retry.rootCalls).toHaveLength(1);
+            expect(retry.rootCalls[0].screenType).toBe(ScreenType.Game);
+            expect(retry.rootCalls[0].params.campaignLaunch).toBe(current);
+            expect(retry.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
+            expect(retry.rootCalls[0].params.saveMissionStart).toBeUndefined();
+            expect(retry.mainMenuCalls).toHaveLength(0);
+
+            const back = screenHarness(source);
+            const returnParams = { from: "authored-defeat" };
+            const returnTo = { screenType: MainMenuScreenType.CampaignSelection, params: returnParams };
+            await back.screen.onEnter(params(current, { victory: false, scripted: true }, { returnTo }));
+            nativeSlots(slotCount, back.buttons).onSidebarButtonClick(slotCount - 1);
+            expect(back.mainMenuCalls).toEqual([{ screenType: returnTo.screenType, params: returnParams }]);
+            expect(back.rootCalls).toHaveLength(0);
+        }
     });
 
     test("routes a missing next mission to campaign selection", async () => {
