@@ -1,4 +1,5 @@
 import {LandType} from "@/game/type/LandType";
+import {StanceType} from "@/game/gameobject/infantry/StanceType";
 import {ZoneType} from "@/game/gameobject/unit/ZoneType";
 import {LocomotorType} from "@/game/type/LocomotorType";
 import {MovementZone} from "@/game/type/MovementZone";
@@ -35,13 +36,14 @@ export function ordinaryPhobosTargetPermitted(masks:OrdinaryPhobosTargetMasks|un
     !source.owner?.isCombatant?.()||!target?.owner?.isCombatant?.()||
     (!target.isInfantry?.()&&!target.isVehicle?.()&&!target.isBuilding?.())||
     (!target.isBuilding?.()&&target.zone!==ZoneType.Ground)||source.rules?.naval||target.rules?.naval||
-    target.rules?.consideredAircraft||target.rules?.balloonHover||target.rules?.consideredVehicle||
+    target.rules?.consideredAircraft||target.rules?.balloonHover||
+    (target.isInfantry?.()&&target.stance===StanceType.Paradrop)||
     (target.isVehicle?.()&&(target.rules?.locomotor!==LocomotorType.Vehicle||target.rules?.movementZone!==MovementZone.Normal||
       target.rules?.speedType!==SpeedType.Track||target.rules?.organic||target.rules?.teleporter))||source.onBridge||target.onBridge||
     source.rules?.isGattling||source.rules?.weaponCount||source.rules?.gunner||source.rules?.deployer||
     source.rules?.deployFire||source.rules?.isDesolator||source.rules?.openTopped||
     source.transportTrait||source.gunnerTrait||source.rules?.aresUnit?.reload?.noAmmoWeapon!==undefined&&source.rules.aresUnit.reload.noAmmoWeapon>=0||
-    !p?.inviso||!p.isAntiGround||p.arcing||p.airburst||p.splits||p.shrapnelCount||
+    !p?.inviso||!p.isAntiGround||p.isAntiAir||p.arcing||p.airburst||p.splits||p.shrapnelCount||
     !Number.isFinite(w?.damage)||w.damage<=0||w.burst!==1||w.areaFire||w.limboLaunch||w.spawner||
     w.suicide||w.isSonic||w.isLaser||w.isMagBeam||w.isRadBeam||w.isElectricBolt||w.ambientDamage||w.aresChronoPrison||
     h?.cellSpread!==0||h.temporal||h.mindControl||h.ivanBomb||h.bombDisarm||h.airstrike||h.psychedelic||
