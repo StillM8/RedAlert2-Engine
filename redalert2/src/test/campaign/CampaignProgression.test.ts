@@ -12,6 +12,9 @@ import {
 import type { CampaignCatalog, CampaignLaunch } from "@/campaign/CampaignTypes";
 import { ScoreScreen, getScoreCampaignVictory, type ScoreScreenOptions } from "@/gui/screen/mainMenu/score/ScoreScreen";
 import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import { MainMenuController } from "@/gui/screen/mainMenu/MainMenuController";
+import { RootController } from "@/gui/screen/RootController";
+import { EventDispatcher } from "@/util/event";
 import { MainMenu, type ButtonConfig } from "@/gui/screen/mainMenu/component/MainMenu";
 import { MenuButtonState } from "@/gui/screen/mainMenu/component/MenuSlotAnimationRunner";
 
@@ -597,6 +600,139 @@ describe("campaign score entry ownership", () => {
             expect(h.rootCalls[1].params.campaignLaunch.mapFile).toBe("two.map");
             expect(h.rootCalls[1].params.gameOpts.difficulty).toBe("hard");
             expect(h.rootCalls[1].params.saveMissionStart).toBe(true);
+        }
+    });
+});
+
+
+/** Actual MainMenuController and RootController, authored widget endpoints
+ * only. Hide failure follows the real sidebar event/rejection path. */
+function scoreMenuFixture(source: CampaignCatalog, loader?: ScoreScreenOptions["catalogLoader"]) {
+    const titles: string[] = [], contents: unknown[] = [], music: unknown[] = [];
+    const routes: Array<number | undefined> = [], launches: any[] = [];
+    let buttons: ButtonConfig[] = [], collapsed = false, hideFailures = 0;
+    const toggle = new EventDispatcher<object, boolean>();
+    const menu = {
+        setSidebarTitle: (title: string) => titles.push(title),
+        setContentComponent: (content?: unknown) => contents.push(content),
+        setButtons: (value: ButtonConfig[]) => { buttons = value; },
+        isSidebarCollapsed: () => collapsed,
+        onSidebarToggle: toggle,
+        hideButtons() {
+            if (hideFailures) {
+                --hideFailures;
+                throw new Error("authored sidebar hide failure");
+            }
+            collapsed = true;
+            toggle.dispatch(menu, false);
+        },
+        showButtons() { collapsed = false; },
+    };
+    const controller = new MainMenuController(menu, undefined, {
+        async play(value: unknown) { music.push(value); },
+    });
+    const root = new RootController();
+    const screen = new ScoreScreen({ get: (key: string) => key }, { render: () => [{}] },
+        undefined, undefined, root, loader ? { catalogLoader: loader } : { catalog: source });
+    screen.setController(controller);
+    controller.addScreen(MainMenuScreenType.Score, screen);
+    controller.onScreenChange.subscribe(value => routes.push(value));
+    root.addScreen(ScreenType.MainMenuRoot, {
+        onEnter: (value: any) => controller.pushScreen(MainMenuScreenType.Score, value),
+        onLeave: () => controller.leaveCurrentScreen(),
+    });
+    root.addScreen(ScreenType.Game, {
+        onEnter: (value: any) => { launches.push(value); },
+        onLeave: () => undefined,
+    });
+    return { controller, root, screen, titles, contents, music, routes, launches,
+        buttons: () => buttons, failNextHide: () => { ++hideFailures; } };
+}
+const drainScoreTransitions = async () => {
+    for (let i = 0; i < 24; ++i) await Promise.resolve();
+};
+
+describe("campaign score actual controller boundaries", () => {
+    test("failed actual sidebar hide restores live score title content and fresh Retry", async () => {
+        const source = catalog(), current = launch(source);
+        const f = scoreMenuFixture(source);
+        try {
+            await f.root.pushScreen(ScreenType.MainMenuRoot, params(current, { victory: false, scripted: true }));
+            const oldRetry = f.buttons()[0], oldReturn = f.buttons()[1];
+            expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+            expect(f.contents.at(-1)).toBeDefined();
+            f.failNextHide();
+            oldRetry.onClick?.();
+            await drainScoreTransitions();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.MainMenuRoot);
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.launches).toHaveLength(0);
+            expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+            expect(f.contents.at(-1)).toBeDefined();
+            expect(f.buttons().map(button => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
+            expect(f.buttons()[0]).not.toBe(oldRetry);
+            oldRetry.onClick?.();
+            oldReturn.onClick?.();
+            await drainScoreTransitions();
+            expect(f.launches).toHaveLength(0);
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            f.buttons()[0].onClick?.();
+            await drainScoreTransitions();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.Game);
+            expect(f.launches).toHaveLength(1);
+            expect(f.launches[0].campaignLaunch).toBe(current);
+            expect(f.launches[0].gameOpts.difficulty).toBe("hard");
+            expect(f.launches[0].saveMissionStart).toBeUndefined();
+        }
+        finally {
+            f.controller.destroy();
+            f.root.destroy();
+        }
+    });
+
+    test("superseded same-score controller entry cannot dispatch or apply stale title and music", async () => {
+        for (const oldFirst of [true, false]) {
+            const source = catalog(), a = deferredScore<CampaignCatalog>(), b = deferredScore<CampaignCatalog>();
+            let loads = 0;
+            const f = scoreMenuFixture(source, () => ++loads === 1 ? a.promise : b.promise);
+            try {
+                const old = f.controller.pushScreen(MainMenuScreenType.Score, params(launch(source), { victory: true, scripted: true }, { skipScore: true }));
+                expect(loads).toBe(1);
+                await f.controller.popScreen();
+                const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+                const live = f.controller.pushScreen(MainMenuScreenType.Score, params(fresh, { victory: true, scripted: true }));
+                expect(loads).toBe(2);
+                expect(f.controller.getCurrentScreen()).toBe(f.screen);
+                if (oldFirst) {
+                    const titles = f.titles.slice();
+                    a.resolve(source);
+                    await old;
+                    expect(f.routes).toEqual([undefined]);
+                    expect(f.titles).toEqual(titles);
+                    expect(f.music).toHaveLength(0);
+                    expect(f.launches).toHaveLength(0);
+                    b.resolve(source);
+                    await live;
+                }
+                else {
+                    b.resolve(source);
+                    await live;
+                    const titles = f.titles.slice(), contents = f.contents.slice();
+                    a.reject(new Error("old catalog failed after current entry"));
+                    await old;
+                    expect(f.titles).toEqual(titles);
+                    expect(f.contents).toEqual(contents);
+                }
+                expect(f.routes).toEqual([undefined, MainMenuScreenType.Score]);
+                expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+                expect(f.music).toHaveLength(1);
+                expect(f.launches).toHaveLength(0);
+                expect(f.buttons().map(button => button.label)).toEqual(["GUI:NextMission"]);
+            }
+            finally {
+                f.controller.destroy();
+                f.root.destroy();
+            }
         }
     });
 });

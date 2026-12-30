@@ -246,6 +246,7 @@ interface ScoreView {
     victory: boolean;
     launch?: CampaignLaunch;
     nextLaunch?: CampaignLaunch;
+    nextResolved: boolean;
     navigationStarted: boolean;
 }
 
@@ -261,6 +262,7 @@ export class ScoreScreen extends MainMenuScreen {
     private rootController?: ScoreScreenRootController;
     private options: ScoreScreenOptions;
     private view?: ScoreView;
+    private viewGeneration = 0;
     constructor(
         strings: any,
         jsxRenderer: any,
@@ -284,11 +286,13 @@ export class ScoreScreen extends MainMenuScreen {
         this.musicType = MusicType.Score;
     }
     async onEnter(params: ScoreScreenParams): Promise<void> {
+        ++this.viewGeneration;
         const view: ScoreView = {
             params,
             campaign: isCampaignContext(params),
             victory: getScoreCampaignVictory(params) ?? true,
             launch: getCampaignLaunch(params),
+            nextResolved: false,
             navigationStarted: false,
         };
         this.view = view;
@@ -297,6 +301,7 @@ export class ScoreScreen extends MainMenuScreen {
             if (this.view !== view) return;
             view.nextLaunch = next;
         }
+        view.nextResolved = true;
         if (view.campaign && view.victory && this.resolveSkipScore(params, view.launch)) {
             // Do not await the root transition from its own entry. If it
             // rejects before leaving this exact score, show its manual action.
@@ -621,6 +626,7 @@ export class ScoreScreen extends MainMenuScreen {
         return Math.floor(currentTime / 1000 / (speed || 1));
     }
     private invalidateView(): void {
+        ++this.viewGeneration;
         this.view = undefined;
         if (this.reportUpdateTask) {
             this.reportUpdateTask.cancel();
@@ -628,8 +634,36 @@ export class ScoreScreen extends MainMenuScreen {
         }
     }
     async onLeave(): Promise<void> {
+        const view = this.view;
+        const controller = this.controller;
         this.invalidateView();
-        await this.controller.hideSidebarButtons();
+        const generation = this.viewGeneration;
+        try {
+            await controller.hideSidebarButtons();
+        }
+        catch (error) {
+            // MainMenuController has already cleared content/title before
+            // attempting the hide. Only a failed leave of this still-current
+            // campaign score may restore its view, with fresh callbacks.
+            if (view?.campaign && this.viewGeneration === generation &&
+                this.controller === controller && controller.getCurrentScreen?.() === this) {
+                const restored = { ...view, navigationStarted: false };
+                this.view = restored;
+                if (!restored.nextResolved && restored.launch && restored.victory) {
+                    // A leave can fail even while the old catalog is pending.
+                    // Resolve independently for the fresh view, never reuse
+                    // that abandoned result or automatically launch again.
+                    const next = await this.resolveNextCampaignLaunch(restored.params, restored.launch);
+                    if (this.view !== restored || this.viewGeneration !== generation ||
+                        controller.getCurrentScreen?.() !== this) throw error;
+                    restored.nextLaunch = next;
+                    restored.nextResolved = true;
+                }
+                this.renderScore(restored);
+                controller.setSidebarTitle(this.title ?? "");
+            }
+            throw error;
+        }
     }
     destroy(): void {
         this.invalidateView();
