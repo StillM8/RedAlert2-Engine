@@ -544,6 +544,14 @@ export class ModSelScreen extends MainMenuScreen {
         const modDir = this.modManager.getModDir();
         if (!modDir) {
             this.messageBoxApi.destroy();
+            // The importer normally owns archive disposal, but this early
+            // refusal never hands it the source (which may be a native temp file).
+            try {
+                await file.dispose?.();
+            }
+            catch (error) {
+                console.warn("Could not dispose an unconsumed mod archive", error);
+            }
             this.handleError(new IOError("The Android mod storage is not ready yet"), this.strings.get("GUI:ImportModError"));
             return;
         }
