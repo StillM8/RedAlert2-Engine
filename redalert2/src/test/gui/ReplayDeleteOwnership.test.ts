@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { ReplaySelScreen } from "@/gui/screen/replay/ReplaySelScreen";
 import { ReplayManager } from "@/gui/ReplayManager";
+import { ReplayKeepRecoveryError, ReplayStorageError } from "@/gui/replay/ReplayStorageError";
 import { ReplayStorageMemStorage } from "@/gui/replay/ReplayStorageMemStorage";
 import { Replay } from "@/network/gamestate/Replay";
 
@@ -38,6 +39,7 @@ async function fixture(autoEnter = true) {
     let buttons: any[] = [], form: any = {};
     let select: (row: any, doubleClick?: boolean) => void = () => {}, ref: (r: any) => void = () => {};
     let inputInstalls = 0, loadCalls = 0, detailCalls = 0;
+    let submitKeep: ((name: string) => void | Promise<void>) | undefined;
     const originalLoad = manager.loadSerializedReplay.bind(manager);
     manager.loadSerializedReplay = async meta => { loadCalls++; return originalLoad(meta); };
     const screen = new ReplaySelScreen("fixture", "fixture", undefined, undefined,
@@ -61,6 +63,7 @@ async function fixture(autoEnter = true) {
     // under test. The browser-only file picker and unrelated parsed details
     // presentation are deterministic seams; no replay admission is bypassed.
     (screen as any).initFileInput = () => { inputInstalls++; };
+    (screen as any).showKeepReplayBox = (_default: string, submit: typeof submitKeep) => { submitKeep = submit; };
     (screen as any).loadReplayDetails = (entry: any) => {
         detailCalls++;
         (screen as any).form?.applyOptions((options: any) => { options.selectedReplayDetails = { id: entry.id }; });
@@ -73,6 +76,11 @@ async function fixture(autoEnter = true) {
     return { storage, manager, screen, a, b, confirmations, prompts, errors, routes, buttonsHistory,
         form: () => form, buttons: () => buttons, select: (id: string) => select(form.replays.find((row: any) => row.id === id)),
         delete: () => buttons.find(v => v.label === "GUI:DeleteReplay").onClick(),
+        keep: (name: string) => {
+            buttons.find(v => v.label === "GUI:RenameReplay").onClick();
+            expect(submitKeep).toBeDefined();
+            return submitKeep!(name);
+        },
         callbacks: () => ({ select, ref }), loadCalls: () => loadCalls, detailCalls: () => detailCalls,
         inputInstalls: () => inputInstalls,
         installOtherRoute() { buttons = [{ label: "Home sentinel" }]; buttonsHistory.push(buttons); },
@@ -331,3 +339,73 @@ for (const rejectOld of [false, true]) {
         expect(f.form().selectedReplay.id).toBe(f.a);
     });
 }
+
+test("committed Keep or Rename cleanup uncertainty force-refreshes the live list and reports the saved outcome", async () => {
+    const f = await fixture();
+    const gate = deferred<void>(), entered = deferred<void>();
+    const originalLoad = f.manager.loadList.bind(f.manager);
+    const forceReads: boolean[] = [];
+    f.manager.loadList = (force = false) => { forceReads.push(force); return originalLoad(force); };
+    f.manager.keepReplay = async (id, name) => {
+        entered.resolve();
+        await gate.promise;
+        const rows = await f.storage.getManifest();
+        await f.storage.saveManifest(rows.map(row => row.id === id ? { ...row, name } : row));
+        throw new ReplayKeepRecoveryError("saved-cleanup-uncertain", Error("private filesystem error"));
+    };
+    const operation = f.keep("Renamed");
+    await entered.promise;
+    f.select(f.b);
+    const selected = f.form().selectedReplay, details = f.form().selectedReplayDetails;
+    gate.resolve();
+    await operation;
+    expect(forceReads).toEqual([true]);
+    expect(f.form().replays.find((r: any) => r.id === f.a).name).toBe("Renamed");
+    expect(f.form().selectedReplay).toBe(selected);
+    expect(f.form().selectedReplayDetails).toBe(details);
+    expect(f.errors).toEqual(["The replay was saved under its new name, but removal of the old copy could not be confirmed. Check the replay list."]);
+});
+
+test("uncertain Keep or Rename rollback reports preservation even if index refresh fails", async () => {
+    const f = await fixture();
+    const recovery = new ReplayKeepRecoveryError("rollback-uncertain", Error("private storage path"));
+    f.manager.keepReplay = async () => { throw recovery; };
+    const reads: boolean[] = [];
+    f.manager.loadList = async (force = false) => { reads.push(force); throw Error("private index failure"); };
+    await f.keep("Renamed");
+    expect(reads).toEqual([true]);
+    expect(f.form().selectedReplay.name).toBe("A");
+    expect(f.errors).toEqual([recovery.message + " The list could not be refreshed. Leave and reopen the replay list before making further changes."]);
+});
+
+test("a departed Keep or Rename recovery cannot refresh another view or show its old error", async () => {
+    const f = await fixture(), delayed = deferred<Awaited<ReturnType<ReplayManager["loadList"]>>>(), entered = deferred<void>();
+    const recovery = new ReplayKeepRecoveryError("rollback-uncertain", Error("private storage error"));
+    f.manager.keepReplay = async () => { throw recovery; };
+    const load = f.manager.loadList.bind(f.manager);
+    f.manager.loadList = force => {
+        expect(force).toBe(true);
+        entered.resolve();
+        return delayed.promise;
+    };
+    const operation = f.keep("Renamed");
+    await entered.promise;
+    await f.screen.onLeave();
+    f.installOtherRoute();
+    const count = f.buttonsHistory.length;
+    delayed.resolve(await load());
+    await operation;
+    expect(f.buttonsHistory).toHaveLength(count);
+    expect(f.errors).toEqual([]);
+});
+
+test("ordinary Keep or Rename errors retain the existing generic save message without recovery refresh", async () => {
+    const f = await fixture();
+    f.manager.keepReplay = async () => { throw new ReplayStorageError("private storage error"); };
+    const reads: boolean[] = [];
+    const load = f.manager.loadList.bind(f.manager);
+    f.manager.loadList = (force = false) => { reads.push(force); return load(force); };
+    await f.keep("Renamed");
+    expect(reads).toEqual([]);
+    expect(f.errors).toEqual(["GUI:SaveReplayError"]);
+});
