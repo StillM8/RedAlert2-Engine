@@ -38,7 +38,10 @@ export class LoadGameScreen extends MainMenuScreen {
         super();
         this.title = this.strings?.get('GUI:LoadGame') || 'Load Game';
     }
-    private handleSelectSave = (save: SaveMeta, doubleClick?: boolean): void => {
+    private handleSelectSave(view: symbol, save: SaveMeta, doubleClick?: boolean): void {
+        // React callbacks carry the exact rendered row and view. A removed or
+        // replaced row (even with the same ID) cannot select/load a newer view.
+        if (this.view !== view || !this.availableSaves.includes(save)) return;
         if (save !== this.selectedSave) {
             this.loadAttempt = undefined;
         }
@@ -51,23 +54,24 @@ export class LoadGameScreen extends MainMenuScreen {
         if (doubleClick) {
             this.loadSelectedSave();
         }
-    };
+    }
     async onEnter(): Promise<void> {
         const view = this.view = Symbol('save-view');
         this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
         this.selectedSave = undefined;
         this.availableSaves = [];
+        this.form = undefined;
         this.controller?.toggleMainVideo(false);
         this.controller?.setMainComponent(this.jsxRenderer.render(jsx(HtmlView, {
-            innerRef: (ref: any) => (this.form = ref),
+            innerRef: (ref: any) => { if (this.view === view) this.form = ref; },
             component: ReplaySel,
             props: {
                 strings: this.strings,
                 replays: undefined,
                 selectedReplay: undefined,
                 selectedReplayDetails: undefined,
-                onSelectReplay: this.handleSelectSave,
+                onSelectReplay: (save: SaveMeta, doubleClick?: boolean) => this.handleSelectSave(view, save, doubleClick),
             },
         }))[0]);
         try {
@@ -98,7 +102,9 @@ export class LoadGameScreen extends MainMenuScreen {
             {
                 label: this.strings.get('GUI:LoadGame') || 'Load Game',
                 disabled: !this.selectedSave,
-                onClick: () => this.loadSelectedSave(),
+                onClick: () => {
+                    if (view && this.view === view && saveForDelete && this.selectedSave === saveForDelete) return this.loadSelectedSave();
+                },
             },
             {
                 label: this.strings.get('GUI:DeleteReplay') || 'Delete',
@@ -139,7 +145,7 @@ export class LoadGameScreen extends MainMenuScreen {
                 label: this.strings.get('GUI:Back'),
                 isBottom: true,
                 onClick: () => {
-                    this.controller?.goToScreen(MainMenuScreenType.Home);
+                    if (view && this.view === view) this.controller?.goToScreen(MainMenuScreenType.Home);
                 },
             },
         ]);
@@ -232,13 +238,13 @@ export class LoadGameScreen extends MainMenuScreen {
     }
     destroy(): void {
         this.invalidateView();
-    }
-    async onLeave(): Promise<void> {
-        this.invalidateView();
         this.selectedSave = undefined;
-        this.availableSaves.length = 0;
+        this.availableSaves = [];
         this.form = undefined;
         this.disposables.dispose();
+    }
+    async onLeave(): Promise<void> {
+        this.destroy();
         this.controller?.setMainComponent();
         await this.controller?.hideSidebarButtons();
     }
