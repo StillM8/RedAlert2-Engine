@@ -15,42 +15,74 @@ export class GameMenuController extends Controller {
     private contentAreaVisible = false;
     private sidebarButtons?: SidebarButton[];
     private mainContentComponent?: any;
+    private navigating = false;
+    private closing = false;
     constructor(hud: Hud) {
         super();
         this.hud = hud;
         this.contentAreaVisible = false;
     }
     async goToScreenBlocking(screenType: any, params?: any): Promise<any> {
+        if (this.navigating || this.closing) throw new Error("Game menu transition already active");
         return super.goToScreenBlocking(screenType, params);
     }
     goToScreen(screenType: any, params?: any): void {
         super.goToScreen(screenType, params);
     }
     async pushScreen(screenType: any, params?: any): Promise<void> {
-        this.setMainComponent();
-        await super.pushScreen(screenType, params);
+        if (this.navigating || this.closing) return;
+        this.navigating = true;
+        try {
+            this.setMainComponent();
+            await super.pushScreen(screenType, params);
+        }
+        finally {
+            this.navigating = false;
+        }
     }
     async popScreen(result?: any): Promise<any> {
+        if (this.navigating || this.closing) return;
+        this.navigating = true;
+        try {
+            return await this.popMenuScreen(result);
+        }
+        finally {
+            this.navigating = false;
+        }
+    }
+    private async popMenuScreen(result?: any): Promise<void> {
         this.setMainComponent();
-        return await super.popScreen(result);
+        await super.popScreen(result);
+    }
+    canAdmitAction(): boolean {
+        return !this.navigating && !this.closing && this.getCurrentScreen() !== undefined;
     }
     async close(): Promise<void> {
-        while (this.getCurrentScreen() || this.screenStack.length) {
-            const screen = this.getCurrentScreen();
-            const buttons = this.sidebarButtons;
-            try {
-                await this.popScreen();
-            }
-            catch (error) {
-                // An onLeave failure can hide the live screen's buttons
-                // before rejecting. Restore only its own retry controls;
-                // never restore a departed screen or destroyed controller.
-                if (screen && this.getCurrentScreen() === screen && buttons && this.sidebarButtons !== buttons) {
-                    this.setSidebarButtons(buttons);
-                    this.showSidebarButtons();
+        if (this.navigating || this.closing) throw new Error("Game menu transition already active");
+        this.closing = true;
+        try {
+            while (this.getCurrentScreen() || this.screenStack.length) {
+                const screen = this.getCurrentScreen();
+                const buttons = this.sidebarButtons;
+                try {
+                    // Only this owned close may pop while closing. Retained
+                    // Options/Abort/Back buttons cannot race its stack unwind.
+                    await this.popMenuScreen();
                 }
-                throw error;
+                catch (error) {
+                    // An onLeave failure can hide the live screen's buttons
+                    // before rejecting. Restore only its own retry controls;
+                    // never restore a departed screen or destroyed controller.
+                    if (screen && this.getCurrentScreen() === screen && buttons && this.sidebarButtons !== buttons) {
+                        this.setSidebarButtons(buttons);
+                        this.showSidebarButtons();
+                    }
+                    throw error;
+                }
             }
+        }
+        finally {
+            this.closing = false;
         }
     }
     setHud(hud: Hud): void {

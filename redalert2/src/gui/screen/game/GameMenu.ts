@@ -90,7 +90,7 @@ export class GameMenu {
         }
     }
     private requestAction(session: MenuSession, action: MenuAction, screens?: ScreenType[]): void {
-        if (!this.owns(session) || session.phase !== 'active') return;
+        if (!this.owns(session) || session.phase !== 'active' || !session.controller.canAdmitAction()) return;
         if (screens && !screens.includes(session.controller.getCurrentScreenType() as ScreenType)) return;
         // Claim before the async close starts. Every callback from the same
         // menu (including a retained rendered button) now sees it closing.
