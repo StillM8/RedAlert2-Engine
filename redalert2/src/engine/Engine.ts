@@ -756,6 +756,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-stealth-conditions-v1"));
         // Explicit ordinary-building crew substitution and captured ownership provenance.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-building-crew-v1"));
+        // Ordinary direct crush backlash and rank-layer reset.
+        crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-crush-backlash-rank-layer-v1"));
         const engineerPolicy = this.getMultiEngineerPolicy();
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
