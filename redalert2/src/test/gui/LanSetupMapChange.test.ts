@@ -1,5 +1,10 @@
 import { expect,test } from "bun:test";
 import { PregameController } from "@/gui/screen/mainMenu/lobby/PregameController";
+import { LobbyForm } from "@/gui/screen/mainMenu/lobby/component/LobbyForm";
+import { LobbyType,SlotOccupation } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
+import { SlotType } from "@/network/gameopt/SlotInfo";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
+import { LAN_CUSTOM_AI_BLOCK_REASON,LAN_UNSUPPORTED_CUSTOM_AI_OPTION } from "@/game/gameopts/LanAiPolicy";
 import { authoredLanFile,createLanMapFixture } from "../helpers/LanMapRoom";
 const originalWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
 if (!(globalThis as any).window) Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{}});
@@ -50,5 +55,47 @@ test("accepting unchanged official map with no new picker bytes preserves select
         await f.flush();
         expect(f.host.getSnapshot().roomState!.mapSelectionId).toBe(old.mapSelectionId);
         expect(f.host.getSnapshot().canStart).toBe(true);
+    }finally{f.dispose();}
+});
+
+test("actual LAN lobby renders persisted unsupported AI as held, gives a clear start reason, and permits ordinary replacement",async()=>{
+    const f=createLanMapFixture();
+    try{
+        const a=authoredLanFile("a.map","first");
+        f.initial(a);f.connect();await f.flush();f.setBot();await f.flush();
+        const prior=f.host.getSnapshot().roomState!,aiPlayers=[...prior.gameOpts.aiPlayers],slotsInfo=[...prior.slotsInfo];
+        aiPlayers[2]={...aiPlayers[2]!,difficulty:AiDifficulty.Custom,customBotId:"saved-second-bot"};
+        slotsInfo[2]={type:SlotType.Ai,difficulty:AiDifficulty.Custom,customBotId:"saved-second-bot"};
+        f.host.applyHostPregameSnapshot({gameOpts:{...prior.gameOpts,aiPlayers},slotsInfo,currentMapFile:a});await f.flush();
+        const {screen}=screenFor(f,[a]);const model:PregameController=screen.pregameController;
+        const notices:string[]=[];screen.messageBoxApi={show:(s:string)=>notices.push(s)};
+        await screen.startLanGame();
+        expect(notices).toEqual([LAN_CUSTOM_AI_BLOCK_REASON]);
+        const props=model.createLobbyFormProps({lobbyType:LobbyType.MultiplayerHost,activeSlotIndex:0,lanBuiltInAiOnly:true});
+        expect([...props.availableAiNames.keys()]).toEqual(["Normal","Easy","Brutal","Medium"]);
+        expect(props.playerSlots[2].lanUnsupportedCustomAi).toBe(true);
+        const actualForm=new LobbyForm(props),selector:any=actualForm.renderPlayerSelect(props.playerSlots[2],2,LobbyType.MultiplayerHost);
+        expect(selector.props.initialValue).toBe(LAN_UNSUPPORTED_CUSTOM_AI_OPTION);
+        expect(selector.props.disabled).toBe(false);
+        const held=selector.props.children.find((x:any)=>x?.props.value===LAN_UNSUPPORTED_CUSTOM_AI_OPTION);
+        expect(held.props.label).toContain("saved-second-bot");
+        expect(held.props.disabled).toBe(true);expect(held.props.tooltip).toBe(LAN_CUSTOM_AI_BLOCK_REASON);
+        // Even a stale Custom callback cannot silently switch this persisted
+        // unsupported slot to a different bot or install custom content.
+        actualForm.onPlayerSelect("Custom:other",2);
+        props.onSlotChange(SlotOccupation.Occupied,2,AiDifficulty.Custom,"other");
+        expect(model.getGameOpts().aiPlayers[2]?.customBotId).toBe("saved-second-bot");
+        // Ordinary singleplayer choices are still offered by the same form.
+        const offline=model.createLobbyFormProps({lobbyType:LobbyType.Singleplayer,activeSlotIndex:0});
+        expect([...offline.availableAiNames.keys()].some((k:string)=>k==="Custom"||k.startsWith("Custom:"))).toBe(true);
+        actualForm.onPlayerSelect("Normal",2);
+        expect(model.getGameOpts().aiPlayers[2]?.difficulty).toBe(AiDifficulty.Normal);
+        expect(model.getGameOpts().aiPlayers[2]?.customBotId).toBeUndefined();
+        f.host.applyHostPregameSnapshot(model.getSnapshot());await f.flush();
+        expect(f.host.getSnapshot().canStart).toBe(true);
+        expect(f.host.getSnapshot().startBlockedReason).toBeUndefined();
+        const launches:any[]=[];f.guest.onLaunch.subscribe(d=>launches.push(d));
+        await screen.startLanGame();await f.flush();
+        expect(launches).toHaveLength(1);expect(launches[0].gameOpts.aiPlayers[2].difficulty).toBe(AiDifficulty.Normal);
     }finally{f.dispose();}
 });

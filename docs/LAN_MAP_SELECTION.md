@@ -22,3 +22,15 @@ RA2_LAN_RTC=1 RA2_CHROMIUM=/path/to/chromium bun scripts/qualify-lan-map-selecti
 ```
 
 In the cloud browser, two bounded local-only attempts could not gather host ICE candidates, so RTC transport itself is not qualified by this run. The passing MessageChannel test independently qualifies the actual same-engine room/transfer/lockstep protocol with authored synthetic maps and no external network services; it is not evidence of native WebRTC/LAN connectivity or a completed co-op match.
+
+### LAN AI selection
+
+Custom uploaded AI is local executable content and is not yet covered by the
+prepared LAN simulation identity. The LAN lobby only offers supported built-in
+AI choices. A custom choice retained from offline preferences or an older room
+is shown as unsupported (not silently replaced), and Start is held until the
+host chooses a built-in AI or closes that slot. A guest also rejects a launch
+that still declares custom AI, even when map/content identity matches. No bot
+code, uploads, registry contents, or third-party execution are exchanged.
+Offline skirmish Custom AI is unchanged; this is not a claim of custom-bot or
+CnCNet retail interoperability.

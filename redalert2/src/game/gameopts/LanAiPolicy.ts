@@ -14,8 +14,9 @@ export function isUnsupportedLanAi(difficulty: unknown, customBotId: unknown): b
 }
 
 export function hasUnsupportedLanAi(gameOpts: Pick<GameOpts, 'aiPlayers'> | undefined, slots?: readonly SlotInfo[]): boolean {
-    return (Array.isArray(gameOpts?.aiPlayers) &&
-        gameOpts.aiPlayers.some(ai => !!ai && isUnsupportedLanAi(ai.difficulty, ai.customBotId))) ||
+    const aiPlayers=gameOpts?.aiPlayers;
+    return (Array.isArray(aiPlayers) &&
+        aiPlayers.some(ai => !!ai && isUnsupportedLanAi(ai.difficulty, ai.customBotId))) ||
         (Array.isArray(slots) &&
             slots.some(slot => slot?.type === SlotType.Ai && isUnsupportedLanAi(slot.difficulty, slot.customBotId)));
 }
