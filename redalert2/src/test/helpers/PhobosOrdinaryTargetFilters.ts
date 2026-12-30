@@ -6,7 +6,7 @@ import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 export type FilterConfig={target:"unit"|"building"|"infantry"|"owner"|"ally";mask?:string;houses?:string;stock?:boolean;mixed?:boolean;wheelSource?:boolean;wheelTarget?:boolean;passive?:boolean};
 export function runPhobosTargetFilter(c:FilterConfig){
- const cfg=rules.clone().mergeWith(new IniFile(`[General]
+ const cfg=rules.clone().mergeWith(new IniFile(`${c.target==="ally"?"[MultiplayerDialogSettings]\nAlliesAllowed=yes\n":""}[General]
 CloseEnough=0
 [DEPOT]
 Sight=15
@@ -117,6 +117,16 @@ Theater=SNOW
  game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===shooter)shots.push(e.weapon.name);});
  const step=(n:number)=>{while(n-->0)if(!turns.doGameTurn(game.currentTick*turns.getTurnMillis()))throw Error("target filter turn failed");};
  try {
+  // Lobby team IDs alone do not form alliances unless the authored rules
+  // enable initial teams. Witness actual ownership and mutual diplomacy
+  // before the ordinary queued order; never mock or replace the relation.
+  const expectedOwner=c.target==="owner"?"Blue":c.target==="ally"?"Azure":"Amber";
+  if(shooter.owner!==local||target.owner!==game.getPlayerByName(expectedOwner))throw Error("target filter owner precondition");
+  const allied=c.target==="ally";
+  if(game.alliances.areAllied(shooter.owner,target.owner)!==allied||
+     game.alliances.areAllied(target.owner,shooter.owner)!==allied||
+     game.alliances.areAllied(local,game.getPlayerByName("Amber"))||
+     game.alliances.areAllied(game.getPlayerByName("Amber"),local))throw Error("target filter mutual alliance precondition");
   if(!c.passive)step(5);const before=target.healthTrait.getHitPoints();
   if(!c.passive)actions.orderUnits([shooter.id],c.target==="owner"||c.target==="ally"?OrderType.ForceAttack:OrderType.Attack,target.id);
   step(100);return {before,after:target.healthTrait.getHitPoints(),shots};
