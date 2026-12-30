@@ -69,7 +69,7 @@ export class CrewedTrait implements NotifyCrash {
         if (!(target.isVehicle() && target.moveTrait.isMoving()) && !target.crashableTrait) {
             // The building key chooses ordinary crew at destruction, not at sale.
             const sideCrew = target.isBuilding?.() ? getAresSideSurvivorOverride(target) : undefined;
-            this.spawnLegacySurvivors(target, context, sideCrew);
+            this.spawnLegacySurvivors(target, context, sideCrew, true);
         }
     }
 
@@ -206,7 +206,7 @@ export class CrewedTrait implements NotifyCrash {
         return undefined;
     }
 
-    private spawnLegacySurvivors(target: any, context: any, sideCrew?: string): void {
+    private spawnLegacySurvivors(target: any, context: any, sideCrew?: string, destruction=false): void {
         const crewRules = context.rules.general.crew;
         const side = target.owner.country.side;
         const sideDefinition = target.owner.country.sideDefinition;
@@ -236,9 +236,10 @@ export class CrewedTrait implements NotifyCrash {
         if (target.isVehicle?.() || target.isAircraft?.()) {
             survivorCount = target.aresVehicleHijackerTrait?.adjustSurvivorPilotCount?.(survivorCount) ?? survivorCount;
         }
+        const ordinaryCrew=destruction?target.aresOrdinaryBuildingCrewTrait:undefined;
         const crewTypes: string[] = [];
         for (let i = 0; i < survivorCount; i++) {
-            crewTypes.push(crewType);
+            crewTypes.push(ordinaryCrew?.resolveCrew(target,context,crewType)??crewType);
         }
         if (crewTypes.length > 0) {
             if (target.rules.constructionYard) {
