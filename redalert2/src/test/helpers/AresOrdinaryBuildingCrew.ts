@@ -16,13 +16,13 @@ import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
 
 export type CrewProfile="ordinary"|"npatch"|"phobos"|"mixed";
 export type CrewType="technician"|"engineer";
-export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture"|"capture-sale";
-export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;}
+export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture"|"capture-sale"|"recapture";
+export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;host?:"tunnel"|"fence-post";}
 const names=["BASIC","BLUETECH","AMBERTECH","BLUEENG","AMBERENG","OVERRIDE"] as const;
 const max=[65,90,80,75,70,60];
 const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
 function build(options:Options) {
-    const {type,mode,profile="ordinary",owner="Amber",large=false}=options;
+    const {type,mode,profile="ordinary",owner="Amber",large=false,host}=options;
     const np:NpatchEdition=profile==="npatch"||profile==="mixed"?"extended-169":"none";
     const ph:PhobosEdition=profile==="phobos"||profile==="mixed"?"0.4.0.2":"none";
     const cfg=rules.clone(),graphics=art.clone();
@@ -45,6 +45,7 @@ ${blueSide}
 Crew=BASIC
 SurvivorDivisor=100
 ${amberSide}
+${host==="tunnel"?"[TunnelTypes]\n0=CrewRoute\n[CrewRoute]\nPassengers=2\nMaxSize=2":""}
 [BuildingTypes]
 1=WATCHPOST
 [WATCHPOST]
@@ -53,7 +54,8 @@ Armor=steel
 Strength=100
 Cost=800
 Soylent=${large?400:100}
-Capturable=yes
+Capturable=${host==="tunnel"?"no":"yes"}
+${host==="tunnel"?"Tunnel=CrewRoute\nSizeLimit=2":host==="fence-post"?"LaserFencePost=yes":""}
 Crewed=${mode==="uncrewed"?"no":"yes"}
 Unsellable=no
 Returnable=no
@@ -106,7 +108,8 @@ Theater=SNOW
 1=Amber,DEPOT,256,28,22,0,None,0,0,1,Guard,0,0,0,0,0
 2=${owner},WATCHPOST,100,23,21,0,None,0,0,1,Guard,0,0,0,0,0
 [Infantry]
-0=Blue,MECHANIC,256,22,21,1,Guard,0,None,0,0,0,0`);
+0=Blue,MECHANIC,256,22,21,1,Guard,0,None,0,0,0,0
+${mode==="recapture"?"1=Amber,MECHANIC,256,25,21,1,Guard,0,None,0,0,0,0":""}`);
     const {game,local:blue,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,np,graphics,false,ph);
     if(game.rules.npatchEdition!==np||game.rules.phobosEdition!==ph)throw Error("Wrong authored crew profile");
     const amber=game.getPlayerByName("Amber"),factory=new ActionFactory(),queue=new ActionQueue();
@@ -115,12 +118,14 @@ Theater=SNOW
     const remoteApi=new ActionsApi(game as any,factory,queue,amber);
     const station=game.world.getAllObjects().find(o=>o.name==="WATCHPOST")!;
     const engineer=blue.getOwnedObjects().find(o=>o.name==="MECHANIC")!;
+    const recapturer=amber.getOwnedObjects().find(o=>o.name==="MECHANIC");
     const gun=(owner==="Blue"||(mode==="capture"||mode==="capture-sale")?amber:blue).getOwnedObjects().find(o=>o.name==="VAN")!;
     let shots=0,sales=0,deaths=0,captures=0;
+    const captureRows:{old:string;owner:string;id:number;tick:number}[]=[];
     game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===gun)shots++;});
     game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===station)deaths++;});
     game.events.subscribe(EventType.ObjectSell,(e:any)=>{if(e.target===station)sales++;});
-    game.events.subscribe(EventType.BuildingCapture,(e:any)=>{if(e.target===station&&e.oldOwner===amber)captures++;});
+    game.events.subscribe(EventType.BuildingCapture,(e:any)=>{if(e.target===station){captures++;captureRows.push({old:e.oldOwner?.name,owner:station.owner.name,id:station.id,tick:game.currentTick});}});
     const tick=(actor=turns)=>{if(!actor.doGameTurn(game.currentTick*actor.getTurnMillis()))throw Error("Ordinary crew turn refused");};
     const advance=(n:number,actor=turns)=>{for(let i=0;i<n;i++)tick(actor);};
     const until=(predicate:()=>boolean,what:string,actor=turns)=>{for(let i=0;i<240&&!predicate();i++)tick(actor);if(!predicate())throw Error(`Ordinary crew ${what} not reached`);};
@@ -130,7 +135,15 @@ Theater=SNOW
         until(()=>station.owner===blue&&captures===1,"actual building capture");
         advance(12);
     };
+    const recapture=()=>{
+        if(mode!=="recapture"||station.owner!==blue||!recapturer?.isSpawned)throw Error("Wrong genuine recapture setup");
+        remoteApi.orderUnits([recapturer.id],OrderType.Capture,station.id);
+        until(()=>station.owner===amber&&captures===2,"actual second building capture",remote);
+        advance(12,remote);
+    };
     const finish=()=>{
+        const crewPhase=station.aresOrdinaryBuildingCrewTrait?.captureState()??null;
+        const hostState={tunnel:!!station.tunnelTrait,fence:!!station.laserFenceTrait,ordinary:!!station.aresOrdinaryBuildingCrewTrait};
         const deathOwner=station.owner.name,beforeCrew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)).length;
         if(beforeCrew!==0)throw Error("Unexpected before-death crew");
         const actor=deathOwner==="Blue"?remote:turns,api=deathOwner==="Blue"?remoteApi:actions;
@@ -142,7 +155,7 @@ Theater=SNOW
         }
         const crew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)&&o.isSpawned&&!o.isDestroyed)
             .map(o=>({type:o.name,owner:o.owner.name,owned:o.owner.getOwnedObjects().includes(o),hp:o.healthTrait.getHitPoints(),max:o.healthTrait.getMaxHitPoints()})).sort((a,b)=>a.type.localeCompare(b.type));
-        return {deathOwner,crew,shots,sales,deaths,captures,hash:game.getHash(),prng:game.prng.getHash()};
+        return {deathOwner,crew,shots,sales,deaths,captures,captureRows,crewPhase,hostState,hash:game.getHash(),prng:game.prng.getHash()};
     };
     const snapshot=()=>clone({world:captureWorldState(game),extension:captureExtensionState(game)});
     const restore=(s:ReturnType<typeof snapshot>)=>{
@@ -153,12 +166,12 @@ Theater=SNOW
     try {
         advance(30);
         if(!station?.isSpawned||station.owner.name!==owner||!gun?.isSpawned)throw Error("Ordinary crew live setup refused");
-        return {game,station,capture,finish,snapshot,restore,close};
+        return {game,station,capture,recapture,finish,snapshot,restore,close};
     } catch(error){close();throw error;}
 }
 export function runOrdinaryBuildingCrew(options:Options) {
     const s=build(options);
-    try{if(options.mode==="capture"||options.mode==="capture-sale")s.capture();return s.finish();}finally{s.close();}
+    try{if(options.mode==="capture"||options.mode==="capture-sale"||options.mode==="recapture")s.capture();if(options.mode==="recapture")s.recapture();return s.finish();}finally{s.close();}
 }
 
 /** Two separate actual worlds reach the same settled capture-history frontier
@@ -199,4 +212,18 @@ export function runBuildingCrewCheckpoint(type:CrewType) {
         return {prePhase,postPhase,preIndependent:same(pre,preIndependent),preRestored:same(pre,preAfter),
             postIndependent:same(post,postIndependent),postRestored:same(post,postAfter),refusals,live,restored};
     } finally {a.close();b.close();}
+}
+
+/** Matched authored worlds, same exact input and timing. Capture the complete
+ * raw generator cursor, all words and last draw before/after actual lethal
+ * fire. No synthetic RNG calls, hashes are not the equality witness. */
+export function runBuildingCrewPrngParity(options:Options) {
+    const actually=(o:Options)=>{
+        const s=build(o);
+        try {
+            const before=clone(s.game.prng.captureState()),result=s.finish(),after=clone(s.game.prng.captureState());
+            return {before,after,result};
+        } finally {s.close();}
+    };
+    return {authored:actually(options),omitted:actually({...options,mode:"omitted"})};
 }
