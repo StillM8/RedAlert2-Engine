@@ -160,7 +160,7 @@ export interface AresReloadRules {
 export interface AresCrushRules {
     /** Whether the crusher keeps crushing while it moves onto its target. */
     aggressive: boolean;
-    /** Extra damage dealt to the crushed victim, per veterancy rank. */
+    /** Damage authored by the crushed victim for its crusher, per victim veterancy rank. */
     damage: AresPromotableValue;
     /** Warhead used for the crush damage; undefined means the retail C4 warhead. */
     warhead?: string;

@@ -23,6 +23,7 @@ export function runOrdinaryCrushScenario(options:CrushOptions) {
 VeteranRatio=1
 VeteranCap=2
 VeteranArmor=1
+CloseEnough=0
 Degrade.Enabled=no
 [VehicleTypes]
 1=RAMMER
@@ -123,10 +124,18 @@ ${mapOverlay?"[THORN]\n"+mapOverlay:""}`);
         for(let i=0;i<20;i++)tick();tiles.length=0;
         if(!rammer?.isSpawned||!victim?.isSpawned||!witness?.isSpawned||!rammer.crusher||rammer.zone!==ZoneType.Ground||victim.zone!==ZoneType.Ground||victim.veteranLevel!==rank)throw Error("Wrong real crush/rank setup");
         const before={crusher:{id:rammer.id,hp:hp(rammer),tile:tile(rammer)},victim:{id:victim.id,hp:hp(victim),tile:tile(victim),rank:victim.veteranLevel,parsed:resolveAresCrushDamage(victim.rules,victim.veteranLevel),allRanks:victim.rules.aresUnit?.crush?.damage??null},witness:{id:witness.id,hp:hp(witness)},killed:local.getUnitsKilled?.(victim.type)??null};
-        actions.orderUnits([rammer.id],OrderType.Move,26,22);
+        // First ordinary coordinate Move deliberately requests the occupied
+        // crushable victim cell. Then a separate ordinary Move proves the
+        // same living crusher can leave that cell and settle normally.
+        actions.orderUnits([rammer.id],OrderType.Move,24,22);
         for(let i=0;i<300&&(!victim.isDestroyed||rammer.moveTrait.isMoving()||rammer.unitOrderTrait.hasTasks());i++)tick();
-        if(!victim.isDestroyed||!rammer.isSpawned||rammer.moveTrait.isMoving()||rammer.unitOrderTrait.hasTasks())throw Error("Actual ordinary crush movement did not settle");
+        if(!victim.isDestroyed||!rammer.isSpawned||rammer.moveTrait.isMoving()||rammer.unitOrderTrait.hasTasks()||tile(rammer).join(",")!=="24,22")throw Error("Actual ordinary crush movement did not settle");
+        const arrived={tick:game.currentTick,tile:tile(rammer),hp:hp(rammer)};
+        actions.orderUnits([rammer.id],OrderType.Move,26,22);
+        tick();
+        for(let i=0;i<160&&(rammer.moveTrait.isMoving()||rammer.unitOrderTrait.hasTasks());i++)tick();
+        if(!rammer.isSpawned||rammer.moveTrait.isMoving()||rammer.unitOrderTrait.hasTasks()||tile(rammer).join(",")!=="26,22")throw Error("Actual ordinary follow-up movement did not settle");
         for(let i=0;i<8;i++)tick();
-        return {profile,before,after:{crusher:{id:rammer.id,hp:hp(rammer),tile:tile(rammer),live:rammer.isSpawned&&!rammer.isDestroyed},victimDestroyed:victim.isDestroyed,witnessHp:hp(witness),witnessLive:witness.isSpawned&&!witness.isDestroyed,killed:local.getUnitsKilled?.(victim.type)??null},damages,deaths,crossed:tiles.some(x=>x.tile[0]===before.victim.tile[0]&&x.tile[1]===before.victim.tile[1]),ticks:tiles.length,hash:game.getHash(),prng:game.prng.getHash()};
+        return {profile,before,arrived,after:{crusher:{id:rammer.id,hp:hp(rammer),tile:tile(rammer),live:rammer.isSpawned&&!rammer.isDestroyed},victimDestroyed:victim.isDestroyed,witnessHp:hp(witness),witnessLive:witness.isSpawned&&!witness.isDestroyed,killed:local.getUnitsKilled?.(victim.type)??null},damages,deaths,crossed:tiles.some(x=>x.tile[0]===before.victim.tile[0]&&x.tile[1]===before.victim.tile[1]),ticks:tiles.length,hash:game.getHash(),prng:game.prng.getHash()};
     } finally {turns.dispose();game.dispose();}
 }

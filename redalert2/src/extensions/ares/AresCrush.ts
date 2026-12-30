@@ -43,9 +43,10 @@ export function resolveAresCrushDamage(
  * mixed/special unit combinations. Keep unsupported legacy paths untouched. */
 function isOrdinaryCrushPair(victim:any,crusher:any,game:any,ordinaryMovement:boolean):boolean {
     const v=victim?.rules,c=crusher?.rules;
+    const omniCrusher=c?.ini?.get?.("OmniCrusher");
     return ordinaryMovement&&game.rules?.npatchEdition==="none"&&game.rules?.phobosEdition==="none"&&
         victim?.isInfantry?.()===true&&crusher?.isVehicle?.()===true&&victim.isSpawned&&crusher.isSpawned&&
-        !victim.isDestroyed&&!crusher.isDestroyed&&!victim.isCrashing&&!crusher.isCrashing&&
+        !victim.isDestroyed&&!crusher.isDestroyed&&!victim.isDisposed&&!crusher.isDisposed&&!victim.isCrashing&&!crusher.isCrashing&&
         victim.zone===ZoneType.Ground&&crusher.zone===ZoneType.Ground&&!victim.onBridge&&!crusher.onBridge&&
         !victim.limboData&&!crusher.limboData&&!victim.bunkerLinkedItem&&!crusher.bunkerLinkedItem&&
         victim.tile===crusher.tile&&victim.owner?.isCombatant?.()===true&&crusher.owner?.isCombatant?.()===true&&
@@ -54,14 +55,16 @@ function isOrdinaryCrushPair(victim:any,crusher:any,game:any,ordinaryMovement:bo
         c.locomotor===LocomotorType.Vehicle&&c.speedType===SpeedType.Track&&
         (c.movementZone===MovementZone.Normal||c.movementZone===MovementZone.Crusher)&&
         !v.consideredAircraft&&!c.consideredAircraft&&!v.naval&&!c.naval&&!v.balloonHover&&!c.balloonHover&&
-        !c.organic&&!c.ini?.getBool?.("OmniCrusher")&&!crusher.transportTrait&&!victim.transportTrait&&
+        !c.organic&&!v.ini?.has?.("$Inherits")&&!c.ini?.has?.("$Inherits")&&
+        (omniCrusher===undefined||(typeof omniCrusher==="string"&&/^(no|0|false|off)$/i.test(omniCrusher.trim())))&&
+        !c.ini?.has?.("OmniCrusher.Aggressive")&&!crusher.transportTrait&&!victim.transportTrait&&
         !victim.mindControllableTrait?.isActive?.()&&!crusher.mindControllableTrait?.isActive?.()&&
-        !victim.warpedOutTrait?.isInvulnerable?.()&&!crusher.warpedOutTrait?.isInvulnerable?.()&&
+        !victim.warpedOutTrait?.isActive?.()&&!crusher.warpedOutTrait?.isActive?.()&&
         !!crusher.healthTrait&&!!victim.healthTrait;
 }
 
 function hasOrdinaryScalarCrushDamage(type:any):boolean {
-    const fields=[...type.ini?.entries??[]].filter(([k]:[string,unknown])=>/^crushdamage(?:\.(?:rookie|veteran|elite|warhead))?$/i.test(k));
+    const fields=[...(type.ini?.entries??[])].filter(([k]:[string,unknown])=>/^crushdamage(?:\.(?:rookie|veteran|elite|warhead))?$/i.test(k));
     const damage=fields.filter(([k]:[string,unknown])=>!/^crushdamage\.warhead$/i.test(k));
     return damage.length>0&&fields.every(([k,value]:[string,unknown])=>typeof value==="string"&&
         (/^crushdamage\.warhead$/i.test(k)?value.trim()!=="":/^\d+$/.test(value.trim())&&Number.isSafeInteger(Number(value))));
@@ -77,7 +80,9 @@ function ordinaryBacklashWarhead(w:WarheadRules):boolean {
         !w.causesDelayKill&&!w.culling&&!w.rocker&&!w.radiation&&!w.psychicDamage&&!w.emEffect&&!w.empDuration&&
         !w.ironCurtainDuration&&!w.paralyzes&&!w.killDriver&&!w.sonarDuration&&!w.disableWeaponsDuration&&
         !w.relativeDamage&&!w.relativeDamageBuildings&&!w.relativeDamageAircraft&&!w.relativeDamageInfantry&&!w.relativeDamageVehicles&&!w.relativeDamageTerrain&&
-        !w.wallAbsoluteDestroyer&&!w.wall&&!w.wood&&!w.phobosShieldBreak&&!w.phobosShieldPenetrate;
+        !w.wallAbsoluteDestroyer&&!w.wall&&!w.wood&&!w.phobosShieldBreak&&!w.phobosShieldPenetrate&&
+        !w.phobosShieldBreakTypes?.length&&!w.phobosShieldAffectTypes?.length&&!w.phobosShieldPenetrateTypes?.length&&
+        !w.phobosShieldHitLimits&&w.phobosShieldAbsorbPercent===undefined&&w.phobosShieldPassPercent===undefined;
 }
 
 /** Handle the narrow supported actual backlash. If the computed hit could
@@ -90,7 +95,9 @@ function tryOrdinaryCrusherBacklash(victim:any,crusher:any,game:any,ordinaryMove
     if(amount===0)return true;
     const name=victim.rules.aresUnit?.crush?.warhead??game.rules.combatDamage.c4Warhead;
     if(!name||(!game.rules.warheadRules?.has(name.toLowerCase())&&!game.rules.getIni?.().getSection(name)))return true;
-    const rules=game.rules.getWarhead(name);
+    let rules:WarheadRules;
+    try { rules=game.rules.getWarhead(name); }
+    catch { return true; }
     if(!ordinaryBacklashWarhead(rules))return false;
     const warhead=new Warhead(rules),effective=warhead.computeDamage(amount,crusher,game);
     if(!Number.isSafeInteger(effective)||effective<0||effective>=crusher.healthTrait.getHitPoints())return false;

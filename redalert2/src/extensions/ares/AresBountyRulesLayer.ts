@@ -31,7 +31,7 @@ function effectiveTypeCatalog(target: IniFile, overlay: IniFile, key: string): S
     if (earlier && later) section!.mergeWith(later);
     const result = new Set<string>();
     section?.entries.forEach((value, index) => {
-        if (typeof value === "string" && Number.isFinite(Number(index))) {
+        if (typeof value === "string" && !Number.isNaN(Number(index))) {
             result.add(value.toLocaleLowerCase("en-US"));
         }
     });
