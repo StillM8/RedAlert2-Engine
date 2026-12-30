@@ -1,0 +1,160 @@
+import {IniFile} from "@/data/IniFile";
+import {MapFile} from "@/data/MapFile";
+import {OrderType} from "@/game/order/OrderType";
+import {EventType} from "@/game/event/EventType";
+import {ActionsApi} from "@/game/api/ActionsApi";
+import {ActionFactory} from "@/game/action/ActionFactory";
+import {ActionFactoryReg} from "@/game/action/ActionFactoryReg";
+import {ActionQueue} from "@/game/action/ActionQueue";
+import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
+import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
+import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
+import {captureWorldState,restoreWorldState} from "@/game/state/WorldStateSnapshot";
+import {captureExtensionState,restoreExtensionState} from "@/game/state/ExtensionStateSnapshot";
+import type {NpatchEdition} from "@/extensions/npatch/Edition";
+import type {PhobosEdition} from "@/extensions/phobos/MissionVariables";
+
+export type CrewProfile="ordinary"|"npatch"|"phobos"|"mixed";
+export type CrewType="technician"|"engineer";
+export type CrewMode="yes"|"zero"|"omitted"|"malformed"|"list"|"missing"|"bad-id"|"non-infantry"|"override"|"dual"|"uncrewed"|"sale"|"capture";
+export interface Options {type:CrewType;mode:CrewMode;profile?:CrewProfile;owner?:"Blue"|"Amber";large?:boolean;}
+const names=["BASIC","BLUETECH","AMBERTECH","BLUEENG","AMBERENG","OVERRIDE"] as const;
+const max=[65,90,80,75,70,60];
+const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
+function build(options:Options) {
+    const {type,mode,profile="ordinary",owner="Amber",large=false}=options;
+    const np:NpatchEdition=profile==="npatch"||profile==="mixed"?"extended-169":"none";
+    const ph:PhobosEdition=profile==="phobos"||profile==="mixed"?"0.4.0.2":"none";
+    const cfg=rules.clone(),graphics=art.clone();
+    const key=type==="technician"?"Crew.TechnicianChance":"Crew.EngineerChance";
+    const chance=mode==="omitted"?"":mode==="list"?`${key}[]=100\n${key}[]=0`:key+"="+(mode==="zero"?"0":mode==="malformed"?"not-a-number":"100");
+    const sideKey=type==="technician"?"Technician":"Engineer";
+    const amberSide=mode==="missing"?"":sideKey+"="+(mode==="bad-id"?"MISSING":mode==="non-infantry"?"VAN":type==="technician"?"AMBERTECH":"AMBERENG");
+    const blueSide=sideKey+"="+(type==="technician"?"BLUETECH":"BLUEENG");
+    cfg.mergeWith(new IniFile(`[General]
+AlliedCrew=BASIC
+SovietCrew=BASIC
+AlliedSurvivorDivisor=100
+SovietSurvivorDivisor=100
+RefundPercent=50%
+[GDI]
+Crew=BASIC
+SurvivorDivisor=100
+${blueSide}
+[Nod]
+Crew=BASIC
+SurvivorDivisor=100
+${amberSide}
+[BuildingTypes]
+1=WATCHPOST
+[WATCHPOST]
+Owner=Indigo,Ochre
+Armor=steel
+Strength=100
+Cost=800
+Soylent=${large?400:100}
+Capturable=yes
+Crewed=${mode==="uncrewed"?"no":"yes"}
+Unsellable=no
+Returnable=no
+TechLevel=-1
+${chance}
+${mode==="override"?"Survivor.Side1=OVERRIDE":""}
+${mode==="dual"?(type==="technician"?"Crew.EngineerChance=100":"Crew.TechnicianChance=100"):""}
+[InfantryTypes]
+${names.map((n,i)=>(i+1)+"="+n).join("\n")}
+${names.map((n,i)=>`[${n}]\nStrength=${max[i]}\n${n.endsWith("ENG")?"Engineer=yes\n":""}Armor=none\nSpeed=6\nOwner=Indigo,Ochre\nMovementZone=Infantry\nLocomotor={4A582744-9839-11d1-B709-00A024DDAFD1}`).join("\n")}
+[VAN]
+Strength=100
+Turret=yes
+Sight=16
+ROT=15
+Primary=BenchShot
+CanPassiveAquire=no
+CanRetaliate=no
+[BenchShot]
+Damage=200
+ROF=600
+Range=15
+Speed=100
+Projectile=BenchFlash
+Warhead=DAMAGE
+[BenchFlash]
+Inviso=yes
+AG=yes
+[Clear]
+Track=100%
+Wheel=100%`));
+    graphics.mergeWith(new IniFile(`[WATCHPOST]\nFoundation=${large?"2x2":"1x1"}\n`+names.map(n=>`[${n}]`).join("\n")));
+    const map=new MapFile().fromString(`[Basic]
+Name=Authored ordinary building crew
+MultiplayerOnly=yes
+[Map]
+Size=0,0,24,24
+LocalSize=2,3,19,18
+Theater=SNOW
+[IsoMapPack5]
+[OverlayPack]
+1=${solidOverlayPack(255)}
+[OverlayDataPack]
+1=${solidOverlayPack(0)}
+[Waypoints]
+0=19019
+1=26026
+[Structures]
+0=Blue,DEPOT,256,18,21,0,None,0,0,1,Guard,0,0,0,0,0
+1=Amber,DEPOT,256,28,22,0,None,0,0,1,Guard,0,0,0,0,0
+2=${owner},WATCHPOST,100,23,21,0,None,0,0,1,Guard,0,0,0,0,0
+[Infantry]
+0=Blue,MECHANIC,256,22,21,1,Guard,0,None,0,0,0,0`);
+    const {game,local:blue,actions,turns}=startAuthoredNpatchSkirmish(cfg,map,np,graphics,false,ph);
+    if(game.rules.npatchEdition!==np||game.rules.phobosEdition!==ph)throw Error("Wrong authored crew profile");
+    const amber=game.getPlayerByName("Amber"),factory=new ActionFactory(),queue=new ActionQueue();
+    new ActionFactoryReg().register(factory,game,blue.name);
+    const remote=new SoloPlayTurnManager(game,amber,queue,undefined,{recordActions(){}});remote.init();
+    const remoteApi=new ActionsApi(game as any,factory,queue,amber);
+    const station=game.world.getAllObjects().find(o=>o.name==="WATCHPOST")!;
+    const engineer=blue.getOwnedObjects().find(o=>o.name==="MECHANIC")!;
+    const gun=(owner==="Blue"||mode==="capture"?amber:blue).getOwnedObjects().find(o=>o.name==="VAN")!;
+    let shots=0,sales=0,deaths=0,captures=0;
+    game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===gun)shots++;});
+    game.events.subscribe(EventType.ObjectDestroy,(e:any)=>{if(e.target===station)deaths++;});
+    game.events.subscribe(EventType.ObjectSell,(e:any)=>{if(e.target===station)sales++;});
+    game.events.subscribe(EventType.BuildingCapture,(e:any)=>{if(e.target===station&&e.oldOwner===amber)captures++;});
+    const tick=(actor=turns)=>{if(!actor.doGameTurn(game.currentTick*actor.getTurnMillis()))throw Error("Ordinary crew turn refused");};
+    const advance=(n:number,actor=turns)=>{for(let i=0;i<n;i++)tick(actor);};
+    const until=(predicate:()=>boolean,what:string,actor=turns)=>{for(let i=0;i<240&&!predicate();i++)tick(actor);if(!predicate())throw Error(`Ordinary crew ${what} not reached`);};
+    const capture=()=>{
+        if(station.owner!==amber||!engineer?.isSpawned)throw Error("Wrong genuine capture setup");
+        actions.orderUnits([engineer.id],OrderType.Capture,station.id);
+        until(()=>station.owner===blue&&captures===1,"actual building capture");
+        advance(12);
+    };
+    const finish=()=>{
+        const deathOwner=station.owner.name,beforeCrew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)).length;
+        if(beforeCrew!==0)throw Error("Unexpected before-death crew");
+        const actor=deathOwner==="Blue"?remote:turns,api=deathOwner==="Blue"?remoteApi:actions;
+        if(mode==="sale"){
+            const seller=deathOwner==="Blue"?turns:remote,sellerApi=deathOwner==="Blue"?actions:remoteApi;
+            sellerApi.sellObject(station.id);until(()=>sales===1,"actual sale",seller);advance(12,seller);
+        }else{
+            api.orderUnits([gun.id],OrderType.Attack,station.id);until(()=>deaths===1,"actual lethal fire",actor);advance(12,actor);
+        }
+        const crew=game.world.getAllObjects().filter(o=>(names as readonly string[]).includes(o.name)&&o.isSpawned&&!o.isDestroyed)
+            .map(o=>({type:o.name,owner:o.owner.name,owned:o.owner.getOwnedObjects().includes(o),hp:o.healthTrait.getHitPoints(),max:o.healthTrait.getMaxHitPoints()})).sort((a,b)=>a.type.localeCompare(b.type));
+        return {deathOwner,crew,shots,sales,deaths,captures,hash:game.getHash(),prng:game.prng.getHash()};
+    };
+    const snapshot=()=>clone({world:captureWorldState(game),extension:captureExtensionState(game)});
+    const restore=(s:ReturnType<typeof snapshot>)=>{
+        restoreWorldState(game,s.world,{strict:true,unspawnObject:o=>game.restoreUnspawnedObject(o),spawnObject:(o,t)=>game.restoreSpawnedObject(o,t)});
+        restoreExtensionState(game,s.extension,{strict:true});
+    };
+    const close=()=>{turns.dispose();remote.dispose();game.dispose();};
+    advance(30);
+    if(!station?.isSpawned||station.owner.name!==owner||!gun?.isSpawned)throw Error("Ordinary crew live setup refused");
+    return {game,station,capture,finish,snapshot,restore,close};
+}
+export function runOrdinaryBuildingCrew(options:Options) {
+    const s=build(options);
+    try{if(options.mode==="capture")s.capture();return s.finish();}finally{s.close();}
+}
