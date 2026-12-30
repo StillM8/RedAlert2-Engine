@@ -797,6 +797,8 @@ export class Engine {
         if (this.getPhobosEdition() === "0.4.0.2")
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-wheel-terrain-access-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
+        // Physical aircraft queue capacity loss refunds a removed paid front across profiles.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-aircraft-capacity-refund-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
