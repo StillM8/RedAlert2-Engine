@@ -12,6 +12,8 @@ import { GAME_PROFILES } from "@/engine/GameProfile";
 import { readYrAreaArmorBounds, resolveYrOrdinaryAreaArmorPolicy, yrAreaArmorNeutralHouse,
     yrOrdinaryAreaArmorDamage, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 
+import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
+
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
     expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_AREA_ARMOR_POLICY);
@@ -22,6 +24,18 @@ test("only explicit selected no-mod legacy Yuri's Revenge admits the independent
     expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryAreaArmorPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryAreaArmorPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("visible FloatBeach mode4 correction has its own mounted stock YR marker and explicit exclusions",()=>{
+    expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_NAVAL_FLOATBEACH_POLICY);
+    expect(YR_ORDINARY_NAVAL_FLOATBEACH_POLICY).not.toBe(YR_ORDINARY_AREA_ARMOR_POLICY);
+    for(const profile of [undefined, {...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge}, {...stock,activeMod:"named"},
+        {...stock,activeMod:""}, {...stock,activeEngine:EngineType.RedAlert2}, {...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryNavalFloatBeachPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
 test("native min and max are read only as conservative admission bounds",()=>{
@@ -97,6 +111,13 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             expect(markerIndices).toHaveLength(selected?1:0);
             const projected=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==marker)append.call(projected,bytes);
             expect(projected.get()===actual).toBe(!selected);
+            const navalMarker="|"+YR_ORDINARY_NAVAL_FLOATBEACH_POLICY;
+            const navalIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===navalMarker?[i]:[]);
+            expect(navalIndices).toHaveLength(selected?1:0);
+            if(selected)expect(navalIndices[0]).toBe(markerIndices[0]+1);
+            const previousNaval=new Crc32();
+            for(const bytes of writes)if(decoder.decode(bytes)!==navalMarker)append.call(previousNaval,bytes);
+            expect(previousNaval.get()===actual).toBe(!selected);
         }
         expect(selectedSnapshot?.id).toBe("yr");expect(selectedSnapshot?.activeMod).toBeUndefined();
     }finally{

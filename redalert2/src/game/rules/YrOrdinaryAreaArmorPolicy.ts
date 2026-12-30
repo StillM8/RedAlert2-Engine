@@ -15,10 +15,17 @@ export type YrAreaArmorProfile = Readonly<Pick<GameProfileDescriptor, "id" | "en
 /** Select from mounted content, never from map keys or recorded/lobby options. */
 export function resolveYrOrdinaryAreaArmorPolicy(profile: YrAreaArmorProfile | undefined,
     engineerPolicy: MultiEngineerPolicy, npatch: string, phobos: string): YrOrdinaryAreaArmorPolicy {
+    return isMountedStockYrLegacyProfile(profile, engineerPolicy, npatch, phobos)
+        ? YR_ORDINARY_AREA_ARMOR_POLICY : "legacy";
+}
+
+/** Shared mounted-profile eligibility, independently versioned by each
+ * narrow selected-stock simulation correction. */
+export function isMountedStockYrLegacyProfile(profile: YrAreaArmorProfile | undefined,
+    engineerPolicy: MultiEngineerPolicy, npatch: string, phobos: string): boolean {
     return profile?.id === "yr" && profile.engine === EngineType.YurisRevenge &&
         profile.activeEngine === EngineType.YurisRevenge && profile.activeMod === undefined &&
-        profile.extensionRuntime === undefined && engineerPolicy === "legacy" && npatch === "none" && phobos === "none"
-        ? YR_ORDINARY_AREA_ARMOR_POLICY : "legacy";
+        profile.extensionRuntime === undefined && engineerPolicy === "legacy" && npatch === "none" && phobos === "none";
 }
 
 export interface YrAreaArmorBounds { readonly min: number; readonly max: number; }

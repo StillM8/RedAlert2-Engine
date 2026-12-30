@@ -11,6 +11,7 @@ import { LandType } from "@/game/type/LandType";
 import { NavalTargeting } from "@/game/type/NavalTargeting";
 import { SpeedType } from "@/game/type/SpeedType";
 import { WeaponType } from "@/game/WeaponType";
+import { yrMode4FloatBeachWeaponPair, type YrOrdinaryNavalFloatBeachPolicy } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
 import type { InnateEffectTrait } from "@/extensions/phobos/InnateEffects";
 interface GameObject {
     phobosInnateEffectTrait?: InnateEffectTrait;
@@ -98,13 +99,13 @@ interface GameContext {
     landType: LandType;
 }
 interface AllianceSystem {
-    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition };
+    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition; yrOrdinaryNavalFloatBeachPolicy?: YrOrdinaryNavalFloatBeachPolicy };
     areFriendly(unit1: GameObject, unit2: GameObject): boolean;
     alliances: {
         haveSharedIntel(owner1: any, owner2: any): boolean;
     };
 }
-type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean) => boolean;
+type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean) => boolean;
 export class WeaponTargeting {
     private targetChecks: TargetCheckFunction[] = [];
     constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, _generalRules: GeneralRules,
@@ -188,7 +189,8 @@ export class WeaponTargeting {
                 this.targetChecks.push((target) => !target?.isTechno() || !target.rules.unnatural);
             }
         }
-        this.targetChecks.push((target, context) => this.canTargetZone(target, context));
+        this.targetChecks.push((target, context, game, forcefire, shift, probeMode4Slots) =>
+            this.canTargetZone(target, context, game, forcefire, shift, probeMode4Slots));
         if(this.phobosEffectFilter)this.targetChecks.push(target=>this.canApplyPhobosEffectFilter(target));
     }
     /** #169 B36: occupied repair IFVs may service a real fighter at its
@@ -223,7 +225,23 @@ export class WeaponTargeting {
     public canTarget(target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean): boolean {
         return this.targetChecks.every(check => check(target, context, alliances, forcefire, shift));
     }
-    private canTargetZone(target?: GameObject, context?: GameContext): boolean {
+    /** Probe the exact two mounted ordinary weapons independently. Skip only
+     * the mode4 slot decision, never the ordinary target/veto checks, and
+     * never invoke public canTarget recursively or mutate an evaluation flag. */
+    private prefersYrFloatBeachSecondary(target: GameObject | undefined, context: GameContext | undefined,
+        game: AllianceSystem | undefined): boolean {
+        const pair = yrMode4FloatBeachWeaponPair(this.gameObject, target, context, game);
+        if (!pair || !pair.some(w => w.targeting === this)) return false;
+        return pair.every(w => {
+            const targeting = w.targeting;
+            return targeting instanceof WeaponTargeting && targeting.gameObject === this.gameObject &&
+                targeting.weaponType === w.type && targeting.weaponRules === w.rules &&
+                targeting.projectileRules === w.projectileRules && targeting.warheadRules === w.warhead.rules &&
+                targeting.targetChecks.every(check => check(target, context, game, false, false, true));
+        });
+    }
+    private canTargetZone(target?: GameObject, context?: GameContext, game?: AllianceSystem,
+        forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean): boolean {
         let zone: ZoneType;
         if (target?.isUnit()) {
             if (target?.isInfantry() &&
@@ -244,6 +262,14 @@ export class WeaponTargeting {
         }
         else {
             zone = context?.landType === LandType.Water ? ZoneType.Water : ZoneType.Ground;
+        }
+        if (zone === ZoneType.Water && this.gameObject.rules.navalTargeting === NavalTargeting.SealSpecial) {
+            // Only the proven Water two-slot comparison bypasses the slot
+            // gate in its private read-only probes. Ordinary calls keep all
+            // existing terrain, special and force/passive target semantics.
+            if (probeMode4Slots) return true;
+            if (!forcefire && !shift && this.prefersYrFloatBeachSecondary(target, context, game))
+                return this.weaponType === WeaponType.Secondary;
         }
         return zone === ZoneType.Water
             ? this.canTargetNaval(this.gameObject.rules.navalTargeting, this.gameObject, target, this.weaponType)

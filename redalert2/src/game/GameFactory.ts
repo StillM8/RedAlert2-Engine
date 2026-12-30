@@ -50,6 +50,7 @@ import type { CampaignSession, CnCNetInitialAllianceSetup } from './gameopts/Gam
 import { TheaterType } from '@/engine/TheaterType';
 import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/MultiEngineerPolicy";
 import { resolveYrOrdinaryAreaArmorPolicy, type YrAreaArmorProfile } from "./rules/YrOrdinaryAreaArmorPolicy";
+import { resolveYrOrdinaryNavalFloatBeachPolicy } from "./rules/YrOrdinaryNavalFloatBeachPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -124,7 +125,8 @@ export class GameFactory {
         mergeAresBountyRuleLayer(mergedRules, mapFile, ordinaryCrushRankReset);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
         const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition,
-            resolveYrOrdinaryAreaArmorPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
+            resolveYrOrdinaryAreaArmorPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryNavalFloatBeachPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count
