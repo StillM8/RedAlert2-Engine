@@ -205,10 +205,13 @@ export class CloakableTrait {
             context.rules.phobosEdition === "none";
         if (ordinaryProfile && this.isActive && this.initiallyCloakable &&
             !this.aresAttachEffectSource && target.rules?.cloakable === true &&
-            this.aresRules?.powered === true && target.isBuilding?.() === true &&
-            target.rules.powered === true && !target.rules.needsEngineer &&
-            target.poweredTrait && !target.empTrait?.isUnderEMP?.() &&
-            !target.poweredTrait.isPoweredOn()) {
+            ((this.aresRules?.powered === true && target.isBuilding?.() === true &&
+                target.rules.powered === true && !target.rules.needsEngineer &&
+                target.poweredTrait && !target.empTrait?.isUnderEMP?.() &&
+                !target.poweredTrait.isPoweredOn()) ||
+            (this.aresRules?.deployed === true && target.isInfantry?.() === true &&
+                target.rules.deployer === true && target.deployerTrait &&
+                !target.deployerTrait.isDeployed()))) {
             this.uncloak(context);
         }
         if (this.cooldownTicks <= 0 &&

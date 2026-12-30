@@ -126,3 +126,51 @@ TechLevel=-1
             paid:{before:beforePaid,after:local.credits,newId:recovery.id,oldId:plant.id,purchaseValue:recovery.purchaseValue,queue:q.currentSize}};
     } finally {close();}
 }
+
+/** Ordinary infantry deploy and undeploy by the real player Action10 order,
+ * not by writing stance, cloak or cooldown. The same actual actor is retained. */
+export function runDeployedCloak(tagValue:StealthTag,profile:StealthProfile="ordinary") {
+    const config=rules.clone().mergeWith(new IniFile(`[General]
+CloakDelay=0.01
+[InfantryTypes]
+1=STEALTHFOOT
+[STEALTHFOOT]
+Strength=120
+Armor=none
+Cost=100
+TechLevel=-1
+Owner=Indigo,Ochre
+Speed=6
+ROT=10
+Sight=6
+SpeedType=Foot
+MovementZone=Infantry
+Locomotor={4A582744-9839-11d1-B709-00A024DDAFD1}
+Deployer=yes
+Cloakable=yes
+${tag("Cloakable.Deployed",tagValue)}
+CanPassiveAquire=no
+CanRetaliate=no
+[Clear]
+Foot=100%`));
+    const graphics=art.clone().mergeWith(new IniFile("[STEALTHFOOT]"));
+    const f=start(config,graphics,`${mapHeader}\n[Structures]\n${structure(0,"Blue","DEPOT",20,20)}\n${structure(1,"Amber","DEPOT",27,22)}\n[Infantry]\n0=Blue,STEALTHFOOT,256,22,22,0,Guard,0,None,0,-1,0`,profile);
+    const {game,actions,get,advance,wait,sample,cloakEvents,close}=f;
+    try {
+        const actor=get("STEALTHFOOT");
+        if(!actor.isInfantry()||!actor.deployerTrait||!actor.cloakableTrait||actor.deployerTrait.isDeployed())throw Error("Infantry self-cloak deployment setup invalid");
+        const deployEvents:{id:number,tick:number,deployed:boolean}[]=[];
+        game.events.subscribe(EventType.UnitDeployUndeploy,(e:any)=>{
+            if(e.unit===actor)deployEvents.push({id:actor.id,tick:game.currentTick,deployed:actor.deployerTrait.isDeployed()});
+        });
+        const read=()=>({...sample(actor),deployed:actor.deployerTrait.isDeployed()});
+        advance(25);const initial=read();
+        const deploy=(n:number,deployed:boolean)=>{
+            actions.orderUnits([actor.id],OrderType.DeploySelected);
+            wait(()=>deployEvents.length===n&&actor.deployerTrait.isDeployed()===deployed,"real infantry deployment event",120);
+            advance(25);return read();
+        };
+        const deployed=deploy(1,true),undeployed=deploy(2,false),redeployed=deploy(3,true);
+        return {initial,deployed,undeployed,redeployed,deployEvents,events:cloakEvents.filter(e=>e.id===actor.id)};
+    } finally {close();}
+}
