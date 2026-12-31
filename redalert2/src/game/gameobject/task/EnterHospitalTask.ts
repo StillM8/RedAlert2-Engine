@@ -40,7 +40,7 @@ export class EnterHospitalTask extends Task {
         if (!this.target.hospitalTrait) {
             throw new Error(`Target ${this.target.name} is not a valid hospital`);
         }
-        if (this.target.hospitalTrait.addToHealQueue(unit) > 0) {
+        if (this.target.hospitalTrait.addToHealQueue(unit,this.target,this.game,this) > 0) {
             this.state = EnterHospitalState.MoveToQueueingTile;
         }
         else {
@@ -118,7 +118,7 @@ export class EnterHospitalTask extends Task {
                     .getControlGroupNumber(),
                 containerEntry: true,
             });
-            this.target.hospitalTrait.startHealing(unit);
+            this.target.hospitalTrait.startHealing(unit,this.target,this.game,this);
             this.game.events.dispatch(new EnterObjectEvent(this.target, unit));
             return true;
         }

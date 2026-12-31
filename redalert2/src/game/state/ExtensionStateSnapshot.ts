@@ -1,3 +1,4 @@
+import {assertNoActiveOrdinaryHospitalSnapshot} from "./YrOrdinaryHospitalPreflight";
 import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildupProduction} from "./OrdinaryPaidBuildingBuildupPreflight";
 import {validatePlayerNeutralGarrisonExtension,assertPlayerNeutralGarrisonWire} from "./PlayerNeutralGroundGarrisonPreflight";
@@ -587,6 +588,7 @@ export function validateExtensionState(snapshot: unknown): ExtensionStateSnapsho
 }
 
 export function captureExtensionState(game: any): ExtensionStateSnapshot {
+    assertNoActiveOrdinaryHospitalSnapshot(game);
     const aresPresentationState = captureAresPresentationState(game);
     const worldSuperWeapons = findWorldSuperWeaponsTrait(game);
     const superWeaponEffectsState =
@@ -684,6 +686,7 @@ export function restoreExtensionState(
     snapshot: unknown,
     options: ExtensionStateRestoreOptions = {},
 ): void {
+    if(options.strict===true)assertNoActiveOrdinaryHospitalSnapshot(game);
     const {neutralGarrison,paidInitialGather,easyNeutralGarrison}=options.strict===true?requireExclusiveOrdinaryPersistenceWitnesses(game,undefined):{neutralGarrison:undefined,paidInitialGather:undefined,easyNeutralGarrison:undefined};
     if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(snapshot);

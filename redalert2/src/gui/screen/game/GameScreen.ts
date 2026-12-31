@@ -2,6 +2,7 @@ import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
 import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
+import {ActiveOrdinaryHospitalSnapshotError,assertNoActiveOrdinaryHospitalSnapshot} from "@/game/state/YrOrdinaryHospitalPreflight";
 import { applyCampaignLaunchToParams, getSavedCampaignNavigation } from "@/campaign/CampaignLaunch";
 import type { CampaignLaunch } from "@/campaign/CampaignTypes";
 import { powerFrameCap } from '@/engine/PowerState';
@@ -1502,6 +1503,9 @@ export class GameScreen extends RootScreen {
         if (!source || !this.isSinglePlayer || !this.replayManager) {
             return undefined;
         }
+        // Selected active treatment has no holder/timer codec. Do not let
+        // either best-effort envelope catch turn this into an accidental save.
+        assertNoActiveOrdinaryHospitalSnapshot(game);
         const pendingSelections = this.gameTurnMgr instanceof SoloPlayTurnManager
             ? this.gameTurnMgr.capturePendingSoloCampaignSelections()
             : undefined;
@@ -1730,7 +1734,7 @@ export class GameScreen extends RootScreen {
         menu.onSave.subscribe(() => {
             this.saveGame(game).catch((error: any) => {
                 console.error('[GameScreen] Failed to save game', error);
-                this.toastApi?.push?.(error instanceof ReplaySaveRecoveryError
+                this.toastApi?.push?.((error instanceof ReplaySaveRecoveryError||error instanceof ActiveOrdinaryHospitalSnapshotError)
                     ? error.message : this.strings.get('GUI:SaveReplayError'));
             });
         });

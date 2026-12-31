@@ -16,6 +16,7 @@ import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_PO
 import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
+import {resolveYrOrdinaryHospitalTreatmentPolicy,YR_ORDINARY_HOSPITAL_TREATMENT_POLICY} from "@/game/rules/YrOrdinaryHospitalTreatmentPolicy";
 
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
@@ -80,6 +81,21 @@ test("ordinary player ground resale has its own mounted stock YR marker and expl
     expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary manual infantry hospital treatment has its own selected stock YR marker",()=>{
+    expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_HOSPITAL_TREATMENT_POLICY);
+    for(const marker of [YR_ORDINARY_AREA_ARMOR_POLICY,YR_ORDINARY_NAVAL_FLOATBEACH_POLICY,YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY,
+        YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY,YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY])
+        expect(YR_ORDINARY_HOSPITAL_TREATMENT_POLICY).not.toBe(marker);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryHospitalTreatmentPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
 test("native min and max are read only as conservative admission bounds",()=>{
@@ -150,6 +166,7 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
         const previousRaw=[0x7aa593b6,0xfc70178f,0xea8d4256,0xfc70178f,0x5ce2655d,0xd8bbe65a];
         const priorAircraftRaw=[0xc35a8ddb,...previousRaw.slice(1)];
         const currentRaw=[0x30598dd3,...previousRaw.slice(1)];
+        const priorHospitalRaw=[0xc7cb52be,...previousRaw.slice(1)];
         let selectedSnapshot:YrAreaArmorProfile|undefined;
         for(const [index,[profile,mod,extensions,selected]] of cases.entries()){
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
@@ -180,13 +197,28 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const resaleIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===resaleMarker?[i]:[]);
             expect(resaleIndices).toHaveLength(selected?1:0);
             if(selected)expect(resaleIndices[0]).toBe(airIndices[0]+1);
+            const hospitalMarker="|"+YR_ORDINARY_HOSPITAL_TREATMENT_POLICY;
+            const hospitalIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===hospitalMarker?[i]:[]);
+            expect(hospitalIndices).toHaveLength(selected?1:0);
+            if(selected)expect(hospitalIndices[0]).toBe(resaleIndices[0]+1);
+            const priorHospital=new Crc32(),newIndependentProjection=new Crc32();
+            for(const bytes of writes){
+                const m=decoder.decode(bytes);
+                if(m===hospitalMarker)continue;
+                append.call(priorHospital,bytes);append.call(newIndependentProjection,bytes);
+                if(selected&&m===resaleMarker)append.call(newIndependentProjection,new TextEncoder().encode(hospitalMarker));
+            }
+            expect(priorHospital.get()).toBe(priorHospitalRaw[index]);
+            expect(newIndependentProjection.get()).toBe(actual);
+            expect(actual===priorHospitalRaw[index]).toBe(!selected);
+
             // Parent's actually observed vector must be reproduced by exact
             // removal, and no old marker reordered. The new actual number
             // is recorded only after this NOT-RUN proposal is executed.
             const priorResale=new Crc32(),independentProjection=new Crc32(),priorAircraft=new Crc32(),priorRepair=new Crc32();
             for(const bytes of writes){
                 const m=decoder.decode(bytes);
-                if(m===resaleMarker)continue;
+                if(m===hospitalMarker||m===resaleMarker)continue;
                 append.call(priorResale,bytes);
                 append.call(independentProjection,bytes);
                 if(selected&&m===airMarker)append.call(independentProjection,new TextEncoder().encode(resaleMarker));
@@ -197,10 +229,12 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             expect(priorAircraft.get()).toBe(priorAircraftRaw[index]);
             expect(priorRepair.get()).toBe(previousRaw[index]);
             expect(priorResale.get()).toBe(currentRaw[index]);
-            expect(independentProjection.get()).toBe(actual);
-            expect(actual===currentRaw[index]).toBe(!selected);
+            expect(independentProjection.get()).toBe(priorHospital.get());
+            expect(priorHospital.get()===currentRaw[index]).toBe(!selected);
             if(process.env.RA2_RESALE_BASELINE_TRACE==="yes")
-                console.log("Actual resale identity",JSON.stringify({index,selected,prior:priorResale.get().toString(16),actual:actual.toString(16)}));
+                console.log("Historical resale identity projection",JSON.stringify({index,selected,prior:priorResale.get().toString(16),actual:priorHospital.get().toString(16)}));
+            if(process.env.RA2_HOSPITAL_BASELINE_TRACE==="yes")
+                console.log("Actual hospital identity",JSON.stringify({index,selected,prior:priorHospital.get().toString(16),actual:actual.toString(16)}));
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===depotMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-3)!)).toBe(depotMarker);

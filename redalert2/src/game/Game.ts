@@ -78,6 +78,7 @@ import {
 } from "@/extensions/ares/AresAnimationDamageRuntime";
 import { AresLaserFenceRuntime } from "@/extensions/ares/AresLaserFences";
 import { AresMakeInfantryService } from "@/extensions/ares/AresMakeInfantry";
+import {YrOrdinaryHospitalTreatmentRuntime} from "@/game/state/YrOrdinaryHospitalTreatmentRuntime";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
@@ -130,6 +131,7 @@ export class Game {
      */
     private readonly aresSilosNeededNotifiedAt = new Map<any, number>();
     public readonly aresMakeInfantryService: AresMakeInfantryService;
+    public readonly ordinaryHospitalTreatments=new YrOrdinaryHospitalTreatmentRuntime();
     private readonly aresAnimationDamageRuntime = new AresAnimationDamageRuntime({
         getPlayerIndex: (player: any) => {
             const players = this.playerList?.getAll?.() ?? [];
@@ -1677,6 +1679,7 @@ export class Game {
         this.completePendingCampaignOutcome();
         this.countdownTimer.update(this);
         this.updateAresParticleDamage();
+        this.ordinaryHospitalTreatments?.prune();
         this.currentTick++;
         this.currentTime += 1000 / GameSpeed.BASE_TICKS_PER_SECOND;
     }
@@ -2079,6 +2082,7 @@ export class Game {
             this.teamRuntime?.getHash?.() ?? 0,
             this.rules?.getObjectTechLevelOverrideHash?.() ?? 0,
             ...this.traits.getAll().map((trait: any) => trait.getHash?.() ?? 0),
+            ...(this.ordinaryHospitalTreatments?.getHashParts(this)??[]),
         ]);
     }
     debugGetState() {
@@ -2102,6 +2106,7 @@ export class Game {
         };
     }
     dispose() {
+        this.ordinaryHospitalTreatments?.dispose();
         this.world.getAllObjects().forEach((obj: any) => obj.dispose());
         this.playerList.getAll().forEach((player: any) => player.dispose());
         this.constructionWorkers.forEach((worker: any) => worker.dispose());

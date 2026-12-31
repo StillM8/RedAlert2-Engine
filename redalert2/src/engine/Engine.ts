@@ -39,6 +39,7 @@ import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_PO
 import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
+import {resolveYrOrdinaryHospitalTreatmentPolicy,YR_ORDINARY_HOSPITAL_TREATMENT_POLICY} from "@/game/rules/YrOrdinaryHospitalTreatmentPolicy";
 import { gamePathKey } from './GamePath';
 import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
@@ -800,6 +801,8 @@ export class Engine {
         if (resolveYrOrdinaryFactoryPlantResalePolicy(this.getYrAreaArmorProfile(), engineerPolicy,
             this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY));
+        if(resolveYrOrdinaryHospitalTreatmentPolicy(this.getYrAreaArmorProfile(),engineerPolicy,this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_HOSPITAL_TREATMENT_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_HOSPITAL_TREATMENT_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

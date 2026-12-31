@@ -1,3 +1,4 @@
+import {preflightOrdinaryHospitalSnapshotResume} from "@/game/state/YrOrdinaryHospitalPreflight";
 import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
 import {guardOfferedOrdinaryPaidOreGatherResume,preflightOrdinaryPaidOreGatherResume} from "@/game/state/OrdinaryPaidOreGatherPreflight";
@@ -130,6 +131,11 @@ export class ReplayTurnManager {
         const tick = this.game.currentTick;
         const finishedTick = this.replay.finishedTick;
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
+            try{
+                preflightOrdinaryHospitalSnapshotResume(this.game,this.replay.worldState,this.replay.extensionState);
+            }catch(error){
+                this.setErrorState();throw error;
+            }
             preflightExclusiveOrdinaryPersistenceResume(this.game,this.replay.worldState,this.replay.extensionState);
             preflightPlayerNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());
