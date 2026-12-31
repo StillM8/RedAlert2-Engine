@@ -1,5 +1,5 @@
 import { readNpatchLightningStormSounds } from '@/extensions/npatch/LightningStormSounds';
-import type { PhobosEdition } from '@/extensions/phobos/MissionVariables';
+import { int32, type PhobosEdition } from '@/extensions/phobos/MissionVariables';
 import { SuperWeaponType } from '../type/SuperWeaponType';
 import { parseAresSuperWeaponDefinition, parseSuperWeaponType, type AresSuperWeaponDefinition } from '@/extensions/ares/AresSuperWeapons';
 import { ARES_DEFAULT_CAMEO_PALETTE, normalizeAresCameoPalette } from '@/extensions/ares/AresPcxCameos';
@@ -17,6 +17,8 @@ export class SuperWeaponRules {
     public range: number;
     public rechargeTime: number;
     public showTimer: boolean;
+    /** Selected Phobos HUD ordering only; zero retains ordinary priority. */
+    public phobosShowTimerPriority = 0;
     public sidebarImage: string;
     public sidebarPalette: string = ARES_DEFAULT_CAMEO_PALETTE;
     public type?: SuperWeaponType;
@@ -48,6 +50,8 @@ export class SuperWeaponRules {
         this.range = ini.getNumber("Range");
         this.rechargeTime = ini.getNumber("RechargeTime", 5);
         this.showTimer = ini.getBool("ShowTimer");
+        this.phobosShowTimerPriority = phobosEdition === "0.4.0.2"
+            ? int32(ini.getString("ShowTimer.Priority")) ?? 0 : 0;
         this.sidebarImage = ini.getString("SidebarImage").toLowerCase();
         this.sidebarPalette = normalizeAresCameoPalette(ini.getString("SidebarPalette"));
         this.typeId = ini.getString("Type") || undefined;

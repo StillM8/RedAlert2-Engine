@@ -21,6 +21,7 @@ type Player = {
             getTimerSeconds: () => number;
             rules: {
                 showTimer: boolean;
+                phobosShowTimerPriority?: number;
                 uiName: string;
                 ares?: {
                     swTimerVisibility?: string;
@@ -62,6 +63,8 @@ type TimerLine = {
     text: string;
     color: string;
     flash: boolean;
+    // Only an actual visible SW owns a priority slot. Other timers stay put.
+    superWeaponPriority?: number;
 };
 export class SuperWeaponTimers extends UiComponent<SuperWeaponTimersProps> {
     declare ctx: CanvasRenderingContext2D;
@@ -140,6 +143,7 @@ export class SuperWeaponTimers extends UiComponent<SuperWeaponTimersProps> {
                         const timers: {
                             seconds: number;
                             label: string;
+                            superWeaponPriority?: number;
                         }[] = [];
                         if (superWeapons) {
                             for (const sw of superWeapons) {
@@ -155,6 +159,7 @@ export class SuperWeaponTimers extends UiComponent<SuperWeaponTimersProps> {
                                     timers.push({
                                         seconds: sw.getTimerSeconds(),
                                         label: this.props.strings.get(sw.rules.uiName),
+                                        superWeaponPriority: sw.rules.phobosShowTimerPriority ?? 0,
                                     });
                                 }
                             }
@@ -165,12 +170,24 @@ export class SuperWeaponTimers extends UiComponent<SuperWeaponTimersProps> {
                                 label: this.props.strings.get("MSG:BlackoutTimer"),
                             });
                         }
-                        for (const { seconds, label } of timers) {
+                        for (const { seconds, label, superWeaponPriority } of timers) {
                             const sec = Math.floor(seconds);
                             const text = label + "   " + formatTimeDuration(sec, true);
-                            lines.push({ text, color, flash: sec === 0 });
+                            lines.push({ text, color, flash: sec === 0, superWeaponPriority });
                         }
                     }
+                }
+            }
+            // HUD draws from the bottom upward. Native ShowTimers order is
+            // descending; the displayed top-to-bottom order is ascending.
+            // Sort only the visible SW slots, across all owners, retaining
+            // all non-SW line positions and stable engine order for ties.
+            if (lines.some(line => line.superWeaponPriority)) {
+                const sorted = lines.filter(line => line.superWeaponPriority !== undefined)
+                    .sort((a, b) => b.superWeaponPriority! - a.superWeaponPriority!);
+                let index = 0;
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].superWeaponPriority !== undefined) lines[i] = sorted[index++];
                 }
             }
             const hasTimers = !!lines.length;
