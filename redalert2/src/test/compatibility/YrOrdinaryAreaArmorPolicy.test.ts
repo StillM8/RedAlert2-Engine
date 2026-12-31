@@ -14,6 +14,7 @@ import { readYrAreaArmorBounds, resolveYrOrdinaryAreaArmorPolicy, yrAreaArmorNeu
 
 import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
 import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
@@ -51,6 +52,19 @@ test("ordinary naval full-fee repair has an independent selected-stock YR marker
     expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary aircraft rearm priority has an independent selected-stock YR marker",()=>{
+    expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY);
+    for(const marker of [YR_ORDINARY_AREA_ARMOR_POLICY,YR_ORDINARY_NAVAL_FLOATBEACH_POLICY,YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY])
+        expect(YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY).not.toBe(marker);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
 test("native min and max are read only as conservative admission bounds",()=>{
@@ -119,7 +133,8 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
         // the selected-stock change alone is independently inserted before
         // the unchanged aircraft/team/depot/refinery/version CRC tail.
         const previousRaw=[0x7aa593b6,0xfc70178f,0xea8d4256,0xfc70178f,0x5ce2655d,0xd8bbe65a];
-        const currentRaw=[0xc35a8ddb,...previousRaw.slice(1)];
+        const priorAircraftRaw=[0xc35a8ddb,...previousRaw.slice(1)];
+        const currentRaw=[0x30598dd3,...previousRaw.slice(1)];
         let selectedSnapshot:YrAreaArmorProfile|undefined;
         for(const [index,[profile,mod,extensions,selected]] of cases.entries()){
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
@@ -142,8 +157,18 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const repairIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===repairMarker?[i]:[]);
             expect(repairIndices).toHaveLength(selected?1:0);
             if(selected)expect(repairIndices[0]).toBe(navalIndices[0]+1);
-            const priorRepair=new Crc32();
-            for(const bytes of writes)if(decoder.decode(bytes)!==repairMarker)append.call(priorRepair,bytes);
+            const airMarker="|"+YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY;
+            const airIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===airMarker?[i]:[]);
+            expect(airIndices).toHaveLength(selected?1:0);
+            if(selected)expect(airIndices[0]).toBe(repairIndices[0]+1);
+            const priorAircraft=new Crc32(),priorRepair=new Crc32();
+            for(const bytes of writes){
+                const m=decoder.decode(bytes);
+                if(m===airMarker)continue;
+                append.call(priorAircraft,bytes);
+                if(m!==repairMarker)append.call(priorRepair,bytes);
+            }
+            expect(priorAircraft.get()).toBe(priorAircraftRaw[index]);
             expect(priorRepair.get()).toBe(previousRaw[index]);
             expect(actual).toBe(currentRaw[index]);
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";

@@ -52,6 +52,7 @@ import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/Mult
 import { resolveYrOrdinaryAreaArmorPolicy, type YrAreaArmorProfile } from "./rules/YrOrdinaryAreaArmorPolicy";
 import { resolveYrOrdinaryNavalFloatBeachPolicy } from "./rules/YrOrdinaryNavalFloatBeachPolicy";
 import { resolveYrOrdinaryNavalRepairFundsPolicy } from "./rules/YrOrdinaryNavalRepairFundsPolicy";
+import { resolveYrOrdinaryAircraftRearmPriorityPolicy } from "./rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -128,7 +129,8 @@ export class GameFactory {
         const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition,
             resolveYrOrdinaryAreaArmorPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
             resolveYrOrdinaryNavalFloatBeachPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
-            resolveYrOrdinaryNavalRepairFundsPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
+            resolveYrOrdinaryNavalRepairFundsPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryAircraftRearmPriorityPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count

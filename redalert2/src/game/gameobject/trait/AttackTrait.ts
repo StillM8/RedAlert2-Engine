@@ -58,6 +58,10 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
     isIdle(): boolean {
         return this.attackState === AttackState.Idle;
     }
+    /** Narrow service admission; no target, intent, or active firing task. */
+    isSettledWithoutTargets(): boolean {
+        return this.attackState===AttackState.Idle&&!this.currentTarget&&!this.retaliateTarget&&!this.opportunityFireTask;
+    }
     isFiring(): boolean {
         return this.attackState === AttackState.Firing ||
             this.attackState === AttackState.FireUp ||

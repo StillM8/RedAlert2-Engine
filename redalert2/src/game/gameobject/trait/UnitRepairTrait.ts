@@ -15,6 +15,7 @@ import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { getFoundationRallyCell } from '@/game/art/Foundation';
 import { shouldHoldYrOrdinaryNavalRepairFunds } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { shouldDeferYrOrdinaryAircraftRepairForRearm } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 export enum RepairStatus {
     Idle = 0,
     Repairing = 1
@@ -81,6 +82,7 @@ export class UnitRepairTrait {
                 if (unit.zone === ZoneType.Air)
                     continue;
                 if (unit.healthTrait.health < 100 && world.areFriendly(unit, gameObject)) {
+                    if (shouldDeferYrOrdinaryAircraftRepairForRearm(world,unit,gameObject)) continue;
                     const beforeHp=unit.healthTrait.getHitPoints(),beforeCredits=unit.owner.credits;
                     if (selected ? repairDockVehicle(unit, world, gameObject, selected) : this.tickRepair(unit, world, gameObject)) {
                         repairSuccessful = true;
