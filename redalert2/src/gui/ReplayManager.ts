@@ -47,6 +47,11 @@ export class ReplayManager {
         return forceRefresh ? this.mutate(() => this.storage.getManifest(true))
             : this.storage.getManifest(false);
     }
+    async loadListExact(): Promise<ReplayManifestEntry[]> {
+        // Automatic resume must inspect the existing IDs without rebuilding
+        // the index or racing a queued manifest mutation.
+        return this.mutate(() => this.readManifestExact());
+    }
     async loadSerializedReplay(entry: ReplayManifestEntry): Promise<string | Blob> {
         return await this.storage.getReplayData(entry);
     }

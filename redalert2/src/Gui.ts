@@ -470,7 +470,12 @@ export class Gui {
             modId?: unknown;
         };
         try {
-            marker = JSON.parse(rawMarker);
+            const parsed = JSON.parse(rawMarker);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                this.localPrefs.removeItem(StorageKey.BackgroundResume);
+                return undefined;
+            }
+            marker = parsed;
         }
         catch {
             this.localPrefs.removeItem(StorageKey.BackgroundResume);
@@ -487,7 +492,7 @@ export class Gui {
             return undefined;
         }
         try {
-            const entry = (await replayManager.loadList(true)).find((candidate: any) => candidate.id === marker.replayId);
+            const entry = (await replayManager.loadListExact()).find((candidate: any) => candidate.id === marker.replayId);
             if (!entry || !String(entry.name).startsWith('[AUTO] ')) {
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
