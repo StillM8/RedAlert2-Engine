@@ -201,7 +201,7 @@ export class EvacuateTransportTask extends Task {
         for (let angleOffset = 0; angleOffset <= 180; angleOffset += 45) {
             const directions = angleOffset && angleOffset < 180
                 ? [baseDirection + angleOffset, baseDirection - angleOffset]
-                : [baseDirection];
+                : [baseDirection + angleOffset];
             for (const direction of directions) {
                 const mapCoords = FacingUtil.toMapCoords(direction);
                 let currentTile = transport.tile;
