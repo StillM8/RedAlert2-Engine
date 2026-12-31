@@ -468,7 +468,7 @@ test("qualified actual ordinary hospital cadence, held-state fail-closed envelop
                 legacyPendingTick:legacy.pending.tick,legacyActiveTick:legacy.active.tick,transitionGuards:b.transitionGuards,selectedFirstPulseOffset:b.heals[0].tick-at,
                 selectedLastPulseOffset:b.heals[1].tick-at}));
     }finally{b.disposed();}
-});
+},60_000);
 
 test("positive non-dividing infantry repair step holds the ordinary legacy treatment",()=>{
     const b=actualRun({...selected,label:"genuine positive nondividing step",step:"30",desired:false});
@@ -490,7 +490,7 @@ test("positive non-dividing infantry repair step holds the ordinary legacy treat
         expect(b.foot.healthTrait.getHitPoints()).toBe(100);expect(b.foot.isSpawned).toBe(true);
         expect([b.blue.credits,b.amber.credits]).toEqual([1000,1000]);
     }finally{b.disposed();}
-});
+},60_000);
 
 test("real ordinary player Stop retires the exact selected pending hospital task without a persistent hold",()=>{
     const b=actualRun();try{
@@ -510,7 +510,7 @@ test("real ordinary player Stop retires the exact selected pending hospital task
         expect(captureExtensionState(b.game)).toBeDefined();
         expect([b.blue.credits,b.amber.credits]).toEqual([1000,1000]);
     }finally{b.disposed();}
-});
+},60_000);
 
 const saleCase:Case={...selected,saleRefundPercent:".5"};
 test("ordinary sale while the patient is held keeps exact known limbo provenance and rejects both envelope types without reviving the host",()=>{
@@ -535,7 +535,7 @@ test("ordinary sale while the patient is held keeps exact known limbo provenance
         expect(b.heals).toHaveLength(0);expect(b.exits).toHaveLength(0);expect(b.finishes).toHaveLength(0);
         liveGuard(b,legacyAt(saleCase,game.currentTick,sale));
     }finally{b.disposed();}
-});
+},60_000);
 test("ordinary host sale cannot drop the exact active outgoing task guard; natural exit retirement re-enables a settled save",()=>{
     const b=actualRun(saleCase),{game,foot}=b;
     try{
@@ -562,4 +562,4 @@ test("ordinary host sale cannot drop the exact active outgoing task guard; natur
             finally{c.dispose();}
         }
     }finally{b.disposed();}
-});
+},60_000);

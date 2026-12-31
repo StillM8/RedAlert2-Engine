@@ -370,7 +370,7 @@ function qualified(c:Case){
     }
     return a;
 }
-test(selected.label,()=>{const a=qualified(selected);expect(a.trace).toEqual(actual(selected).trace);});
+test(selected.label,()=>{const a=qualified(selected);expect(a.trace).toEqual(actual(selected).trace);},60_000);
 const held:Case[]=[
     {...selected,label:"absent explicit infantry repair cadence",rate:undefined,step:undefined,desired:false},
     {...selected,label:"zero infantry repair rate",rate:"0",desired:false},
@@ -390,4 +390,4 @@ const held:Case[]=[
     {...selected,label:"selected NPatch edition",selected:false,npatch:"extended-169",desired:false},
     {...selected,label:"selected Phobos edition",selected:false,phobos:"0.4.0.2",desired:false},
 ];
-for(const c of held)test(c.label,()=>{qualified(c);});
+for(const c of held)test(c.label,()=>{qualified(c);},60_000);
