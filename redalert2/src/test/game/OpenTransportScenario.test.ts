@@ -26,3 +26,37 @@ for(const [name,weapon,damage,armed] of transportCases) test("live transport fir
         }
     }finally{g.dispose();}
 });
+
+
+for(const mode of ["front","rear","blocked"] as const)test("stock voluntary transport evacuation with "+mode+" only opening",()=>{
+    const g=startOpenTransportScenario("closed-transport",{npatchEdition:"none",evacuationRing:mode});
+    try{
+        const r=g.evacuationProbe();
+        expect(r.boarded.hold.heldUnitIds).toEqual([r.before.rider.id]);
+        expect(r.boarded.hold.loadQueueUnitIds).toEqual([]);
+        expect(r.boarded.entries).toHaveLength(1);
+        expect(r.boarded.rider).toMatchObject({id:r.before.rider.id,spawned:false,dead:false,limbo:true,hp:100,owner:r.before.rider.owner});
+        expect(r.ready.host.tile).toEqual(r.before.host.tile);
+        expect(r.ready.host.direction).toBe(r.before.host.direction);
+        expect(r.final.host.tile).toEqual(r.ready.host.tile);
+        expect(r.final.host.hp).toBe(r.ready.host.hp);
+        expect(r.final.host.owner).toBe(r.ready.host.owner);
+        expect(r.final.deaths).toEqual([]);
+        if(mode==="blocked"){
+            expect(r.ready.geometry.every(t=>!t.legal&&t.obstacles.length>0)).toBe(true);
+            expect(r.final.hold).toEqual(r.ready.hold);
+            expect(r.final.rider).toEqual(r.ready.rider);
+            expect(r.final.leaves).toEqual([]);
+            expect(r.final.spawns).toEqual([]);
+        }else{
+            expect(r.ready.geometry.filter(t=>t.legal).map(t=>t.at)).toEqual([r.opening]);
+            expect(r.opening).toEqual(mode==="front"?r.frontCell:r.rearCell);
+            expect(r.final.hold.heldUnitIds).toEqual([]);
+            expect(r.final.hold.loadQueueUnitIds).toEqual([]);
+            expect(r.final.rider).toMatchObject({id:r.before.rider.id,spawned:true,dead:false,limbo:false,hp:100,owner:r.before.rider.owner});
+            expect(r.final.leaves).toHaveLength(1);
+            expect(r.final.leaves[0].id).toBe(r.ready.host.id);
+            expect(r.final.spawns).toEqual([{tick:r.final.leaves[0].tick,id:r.before.rider.id,at:r.opening}]);
+        }
+    }finally{g.dispose();}
+},30000);
