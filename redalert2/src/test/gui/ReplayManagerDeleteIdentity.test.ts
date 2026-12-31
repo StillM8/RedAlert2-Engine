@@ -592,3 +592,71 @@ test("persistent malformed secondary index and failed primary restore report unc
     expect(new TextDecoder().decode(f.dir.files.get(index)!)).toBe("{malformed");
     expect(writes).toBe(3);
 });
+
+test("explicit Delete refuses either cross-keep alias ID without removing recording bytes or index rows", async () => {
+    const f = await fixture();
+    const id = await f.manager.saveReplay(authoredReplay("Collision", 10), false);
+    const temporary = (await f.storage.getManifestExact()).find(row => row.id === id)!;
+    const alias = { ...temporary, id: "kept-alias", name: "Unsaved_" + temporary.name, keep: true };
+    expect(f.storage.getReplayStorageKey(temporary)).toBe(f.storage.getReplayStorageKey(alias));
+    const rows = [temporary, alias, f.entry];
+    await f.storage.saveManifest(rows);
+    const before = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+    expect(await f.storage.getReplayData(temporary)).toBe(await f.storage.getReplayData(alias));
+    for (const row of [temporary, alias]) {
+        await expect(f.manager.deleteReplay(row)).rejects.toBeInstanceOf(ReplayStorageError);
+        expect([...f.dir.files]).toEqual(before);
+        expect(await f.storage.getManifestExact()).toEqual(rows);
+        expect(f.dir.deleted).toEqual([]);
+    }
+    expect((await f.manager.loadReplay(temporary)).finishedTick).toBe(10);
+    expect((await f.manager.loadReplay(alias)).finishedTick).toBe(10);
+});
+
+test("explicit Delete refuses case-only alias IDs in the real case-insensitive filesystem path", async () => {
+    const native = new StagedNativeDirectory();
+    const original = { id: "original", name: "Original", keep: true, timestamp: 42 };
+    const alias = { ...original, id: "alias", name: "original" };
+    const rows = [original, alias];
+    const index = new StagedNativeFile("_INDEX.JSON", JSON.stringify(rows));
+    const storage = new ReplayStorageFileSystem(new RealFileSystemDir(native as unknown as FileSystemDirectoryHandle) as any);
+    const record = new StagedNativeFile(storage.getReplayFileName(original), authoredReplay("Original", 1).serialize());
+    native.files.set(index.name, index);
+    native.files.set(record.name, record);
+    const manager = new ReplayManager(storage);
+    const originalIndex = index.bytes.slice(), originalRecord = record.bytes.slice();
+    expect(storage.getReplayStorageKey(original)).toBe(storage.getReplayStorageKey(alias));
+    expect(await storage.getReplayData(original)).toBe(await storage.getReplayData(alias));
+    for (const row of rows) {
+        await expect(manager.deleteReplay(row)).rejects.toBeInstanceOf(ReplayStorageError);
+        expect(native.removed).toEqual([]);
+        expect(index.bytes).toEqual(originalIndex);
+        expect(record.bytes).toEqual(originalRecord);
+        expect(await storage.getManifestExact()).toEqual(rows);
+    }
+});
+
+test("explicit Delete refuses malformed index without implicit repair or touching any recording", async () => {
+    const f = await fixture(), index = ReplayStorageFileSystem.manifestFileName;
+    f.dir.files.set(index, new TextEncoder().encode("{corrupt"));
+    const before = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+    await expect(f.manager.deleteReplay(f.entry)).rejects.toBeInstanceOf(Error);
+    expect([...f.dir.files]).toEqual(before);
+    expect(f.dir.deleted).toEqual([]);
+});
+
+test("explicit Delete without a canonical storage key refuses before any byte or index mutation", async () => {
+    const f = await fixture(), before = [...f.dir.files].map(([name, bytes]) => [name, bytes.slice()] as const);
+    const manager = new ReplayManager({
+        getManifest: f.storage.getManifest.bind(f.storage),
+        getManifestExact: f.storage.getManifestExact.bind(f.storage),
+        saveManifest: f.storage.saveManifest.bind(f.storage),
+        getReplayData: f.storage.getReplayData.bind(f.storage),
+        hasReplayData: f.storage.hasReplayData.bind(f.storage),
+        saveReplayData: f.storage.saveReplayData.bind(f.storage),
+        deleteReplayData: f.storage.deleteReplayData.bind(f.storage),
+    });
+    await expect(manager.deleteReplay(f.entry)).rejects.toBeInstanceOf(ReplayStorageError);
+    expect([...f.dir.files]).toEqual(before);
+    expect(f.dir.deleted).toEqual([]);
+});

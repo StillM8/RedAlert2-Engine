@@ -299,12 +299,22 @@ export class ReplayManager {
         // manifest inside the serialized mutation, before touching any bytes.
         const requested = { ...entry };
         return this.mutate(async () => {
-            const manifest = await this.loadList();
+            const manifest = await this.readManifestExact();
             const matching = manifest.filter(candidate => candidate.id === requested.id);
             const current = matching[0];
             if (matching.length !== 1 || !current || current.name !== requested.name ||
                 current.keep !== requested.keep || current.timestamp !== requested.timestamp) {
                 throw new ReplayStorageError("Replay changed or no longer exists; refresh the replay list before deleting.");
+            }
+            const key = this.storage.getReplayStorageKey;
+            if (!key) throw new ReplayStorageError("Replay storage does not support safe filename reservations.");
+            const currentKey = key.call(this.storage, current);
+            if (manifest.some(other => other.id !== current.id &&
+                key.call(this.storage, other) === currentKey)) {
+                // Distinct legacy index IDs can name the same recording.
+                // Neither deleting shared bytes nor silently deleting one
+                // index row is the explicitly requested recording deletion.
+                throw new ReplayStorageError("The replay shares its storage filename with another index entry.");
             }
             await this.storage.deleteReplayData(current);
             manifest.splice(manifest.indexOf(current), 1);
