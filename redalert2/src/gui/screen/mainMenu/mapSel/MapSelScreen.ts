@@ -111,6 +111,8 @@ export class MapSelScreen extends MainMenuScreen {
     private initialMapName?: string;
     private pendingSubmit?: CancellationTokenSource;
     private selectionRevision = 0;
+    private importViewRevision = 0;
+    private pendingImport?: CancellationTokenSource;
     constructor(strings: any, jsxRenderer: any, mapFileLoader: MapFileLoader, errorHandler: ErrorHandler, messageBoxApi: MessageBoxApi, localPrefs: LocalPrefs, mapList: MapList, gameModes: GameModes, mapDir: MapDirectory, fsAccessLib: FsAccessLib, sentry: Sentry) {
         super();
         this.strings = strings;
@@ -163,6 +165,7 @@ export class MapSelScreen extends MainMenuScreen {
     private handleSelectGameMode: (gameMode: GameMode) => void;
     private handleSelectSort: (sortType: SortType) => void;
     async onEnter({ gameOpts, usedSlots, lobbyType }: MapSelScreenParams): Promise<void> {
+        this.importViewRevision++;
         await Engine.loadMapList();
         this.updateMapsAndModes();
         this.selectedGameMode = this.availableGameModes!.find((mode) => mode.id === gameOpts.gameMode)!;
@@ -215,6 +218,7 @@ export class MapSelScreen extends MainMenuScreen {
         return sortType;
     }
     private initSidebar(): void {
+        const importViewRevision = this.importViewRevision;
         const buttons = [
             {
                 label: this.strings.get("GUI:UseMap"),
@@ -228,22 +232,7 @@ export class MapSelScreen extends MainMenuScreen {
                     {
                         label: this.strings.get("TS:ImportMap"),
                         tooltip: this.strings.get("STT:ImportMap"),
-                        onClick: async () => {
-                            const cancellationSource = new CancellationTokenSource();
-                            const cleanup = () => cancellationSource.cancel();
-                            this.disposables.add(cleanup);
-                            try {
-                                await this.importMap(cancellationSource.token);
-                            }
-                            catch (error) {
-                                if (!(error instanceof OperationCanceledError)) {
-                                    this.handleMapImportError(error);
-                                }
-                            }
-                            finally {
-                                this.disposables.remove(cleanup);
-                            }
-                        },
+                        onClick: () => this.handleImport(importViewRevision),
                     },
                 ]
                 : []),
@@ -260,6 +249,26 @@ export class MapSelScreen extends MainMenuScreen {
         this.refreshMapInfo();
         this.controller.showSidebarButtons();
     }
+    private async handleImport(viewRevision: number): Promise<void> {
+        // A rendered button belongs to the chooser that created it. Only one
+        // import can be admitted for the current view, including a native picker.
+        if (viewRevision !== this.importViewRevision || this.pendingImport || !this.form) return;
+        const cancellationSource = this.pendingImport = new CancellationTokenSource();
+        const cleanup = () => cancellationSource.cancel();
+        this.disposables.add(cleanup);
+        try {
+            await this.importMap(cancellationSource.token);
+        }
+        catch (error) {
+            if (!cancellationSource.token.isCancelled() && !(error instanceof OperationCanceledError)) {
+                this.handleMapImportError(error);
+            }
+        }
+        finally {
+            this.disposables.remove(cleanup);
+            if (this.pendingImport === cancellationSource) this.pendingImport = undefined;
+        }
+    }
     private async importMap(cancellationToken: CancellationToken): Promise<void> {
         let file: File;
         try {
@@ -274,10 +283,13 @@ export class MapSelScreen extends MainMenuScreen {
                 ],
                 excludeAcceptAllOption: true,
             });
+            cancellationToken.throwIfCancelled();
             const handle = Array.isArray(fileHandle) ? fileHandle[0] : fileHandle;
             file = await handle.getFile();
+            cancellationToken.throwIfCancelled();
         }
         catch (error: any) {
+            cancellationToken.throwIfCancelled();
             if (error.name === "AbortError")
                 return;
             if (error instanceof DOMException) {
@@ -296,10 +308,12 @@ export class MapSelScreen extends MainMenuScreen {
             return;
         }
         const virtualFile = await VirtualFile.fromRealFile(file);
+        cancellationToken.throwIfCancelled();
         let mapFile: MapFile;
         let manifest: MapManifest;
         try {
             const input = await Engine.prepareSelectedProfileMap(virtualFile);
+            cancellationToken.throwIfCancelled();
             mapFile = MapFile.fromProfileFile(input, Engine.getPhobosEdition(), Engine.getPhobosInheritance());
             const supportError = MapSupport.check(mapFile, this.strings);
             if (supportError) {
@@ -309,21 +323,27 @@ export class MapSelScreen extends MainMenuScreen {
             manifest = new MapManifest().fromMapFile(input, this.gameModes.getAll() as any);
         }
         catch (error) {
+            cancellationToken.throwIfCancelled();
+            if (error instanceof OperationCanceledError) throw error;
             console.error(error);
             await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
             return;
         }
         if (mapFile.unknownActionTypes.size || mapFile.unknownEventTypes.size ||
             mapFile.incompleteEventTriggerIds.size || mapFile.incompleteActionTriggerIds.size) {
-            if (!(await this.messageBoxApi.confirm(this.strings.get("TS:MapUnsupportedTriggers"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel")))) {
-                return;
-            }
+            const confirmed = await this.messageBoxApi.confirm(this.strings.get("TS:MapUnsupportedTriggers"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel"));
+            cancellationToken.throwIfCancelled();
+            if (!confirmed) return;
         }
         const gameModes = manifest.gameModes;
         if (!gameModes.length) {
             await this.messageBoxApi.alert(this.strings.get("TS:MapUnsupportedGameMode"), this.strings.get("GUI:Ok"));
             return;
         }
+        // Do not start writing once the chooser has been left. A write that
+        // was already admitted may finish and register its exact map, but
+        // the cancelled continuation must not update a newer chooser.
+        cancellationToken.throwIfCancelled();
         await this.mapDir.writeFile(virtualFile);
         this.mapList.add(manifest);
         cancellationToken.throwIfCancelled();
@@ -440,6 +460,9 @@ export class MapSelScreen extends MainMenuScreen {
         });
     }
     async onLeave(): Promise<void> {
+        this.importViewRevision++;
+        this.pendingImport?.cancel();
+        this.pendingImport = undefined;
         this.computeUsedSlots = undefined;
         this.availableGameModes = undefined;
         this.allMaps = undefined;
