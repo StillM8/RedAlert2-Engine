@@ -49,13 +49,15 @@ Theater=SNOW
 1=${solidOverlayPack(0)}
 [Waypoints]
 0=19019
-1=26026
+1=26026${controls?"\n2=24030":""}
 [Structures]
 0=Blue,HUBA,256,19,22,0,None,0,0,1,Guard,0,0,0,0,0
-1=Amber,HUBB,256,27,23,0,None,0,0,1,Guard,0,0,0,0,0`);
-    const s=startAuthoredNpatchSkirmish(cfg,map,"none",graphics,false,stock?"none":"0.4.0.2");
+1=Amber,HUBB,256,27,23,0,None,0,0,1,Guard,0,0,0,0,0${controls?"\n2=Azure,DEPOT,256,30,24,0,None,0,0,1,Guard,0,0,0,0,0":""}`);
+    const s=startAuthoredNpatchSkirmish(cfg,map,"none",graphics,controls,stock?"none":"0.4.0.2");
     for(let i=0;i<3;i++)s.turns.doGameTurn(s.game.currentTick*s.turns.getTurnMillis());
-    const blue=s.local, amber=s.game.getPlayerByName("Amber"), players=[blue,amber];
+    const blue=s.local, amber=s.game.getPlayerByName("Amber");
+    const azure=controls?s.game.getPlayerByName("Azure"):undefined;
+    const players=azure?[blue,amber,azure]:[blue,amber];
     const sw=(name:Name)=>players.flatMap(p=>p.superWeaponsTrait.getAll()).find(w=>w.name===name);
     const actual=()=>players.flatMap(p=>p.superWeaponsTrait.getAll().map(w=>w.name));
     function render(observer=false,otherTimers=false){
@@ -79,7 +81,7 @@ Theater=SNOW
         expect(actual().length).toBe(4);
         expect(names.every(n=>sw(n).getTimerSeconds()>0)).toBe(true);
     }
-    return {...s,blue,amber,sw,actual,render,labels,verifyRegistered,close(){s.turns.dispose();s.game.dispose();}};
+    return {...s,blue,amber,azure,sw,actual,render,labels,verifyRegistered,close(){s.turns.dispose();s.game.dispose();}};
 }
 
 test("selected Phobos visible superweapon timers sort across real owners ascending from top",()=>{
@@ -114,8 +116,25 @@ test("timer priority never exposes hidden defeated owner ally or enemy timers",(
     const b=battle(["3","99","-9","8"],false,true);
     try{
         b.verifyRegistered();expect(b.sw("East").rules.showTimer).toBe(false);
+        const azure=b.azure!;
+        expect(azure.isCombatant()).toBe(true);
+        expect(azure.getOwnedObjects().some(o=>o.name==="DEPOT"&&o.isSpawned&&!o.isDestroyed)).toBe(true);
+        expect(azure.superWeaponsTrait.getAll()).toEqual([]);
+        expect(b.game.alliances.isFixedAlliance()).toBe(false);
+        expect(b.game.alliances.areAllied(b.blue,azure)).toBe(true);
+        // Preserve the helper's real starting team, then legally break it so
+        // an actual third hostile combatant remains when Blue and Amber ally.
+        b.game.alliances.breakAlliance(b.blue,azure);
+        expect(b.game.alliances.areAllied(b.blue,azure)).toBe(false);
+        expect(b.game.alliances.areAllied(b.amber,azure)).toBe(false);
+        expect(b.game.alliances.areAllied(b.blue,b.amber)).toBe(false);
         expect(b.labels(b.render())).toEqual(["West","North"]);
-        b.game.alliances.setAlliance(b.blue,b.amber,AllianceStatus.Formed);
+        expect(b.game.alliances.canFormAlliance(b.blue,b.amber)).toBe(true);
+        const alliance=b.game.alliances.setAlliance(b.blue,b.amber,AllianceStatus.Formed);
+        expect(alliance.status).toBe(AllianceStatus.Formed);
+        expect(b.game.alliances.areAllied(b.blue,b.amber)).toBe(true);
+        expect(b.game.alliances.areAllied(b.blue,azure)).toBe(false);
+        expect(b.game.alliances.areAllied(b.amber,azure)).toBe(false);
         expect(b.labels(b.render())).toEqual(["North","South"]);
         expect(b.labels(b.render(true))).toEqual(["South"]);
         // Explicit presentation control with actual registered SWs still
