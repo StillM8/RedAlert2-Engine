@@ -118,6 +118,12 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const previousNaval=new Crc32();
             for(const bytes of writes)if(decoder.decode(bytes)!==navalMarker)append.call(previousNaval,bytes);
             expect(previousNaval.get()===actual).toBe(!selected);
+            const refineryMarker="|ordinary-refinery-stale-force-target-v1";
+            expect(writes.filter(bytes=>decoder.decode(bytes)===refineryMarker)).toHaveLength(1);
+            expect(decoder.decode(writes.at(-2)!)).toBe(refineryMarker);
+            const previousRefinery=new Crc32();
+            for(const bytes of writes)if(decoder.decode(bytes)!==refineryMarker)append.call(previousRefinery,bytes);
+            expect(previousRefinery.get()).not.toBe(actual);
         }
         expect(selectedSnapshot?.id).toBe("yr");expect(selectedSnapshot?.activeMod).toBeUndefined();
     }finally{

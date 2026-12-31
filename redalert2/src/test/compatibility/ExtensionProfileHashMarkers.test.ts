@@ -61,7 +61,7 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         const packV2Projected:number[]=[],composedActual:number[]=[],composedNoRefund:number[]=[],composedPriorPack:number[]=[],composedPriorBoth:number[]=[];
         const transportActual:number[]=[],transportOmitted:number[]=[];
         const deployActual:number[]=[],deployOmitted:number[]=[];
-        const loopActual:number[]=[],loopOmitted:number[]=[],guardActual:number[]=[],guardOmitted:number[]=[],depotActual:number[]=[],depotOmitted:number[]=[];
+        const loopActual:number[]=[],loopOmitted:number[]=[],guardActual:number[]=[],guardOmitted:number[]=[],depotActual:number[]=[],depotOmitted:number[]=[],refineryActual:number[]=[],refineryOmitted:number[]=[];
         const freeMcvMarker="|phobos-ordinary-free-mcv-threshold-v1";
         const unionActual:number[]=[],unionOmissions:number[][]=[],incomingNavalActual:number[]=[],incomingNavalOmissions:number[][]=[],historicalCrewOmissions:number[]=[];
         const b91Actual:number[]=[],b91OldCrew:number[]=[],b91NoCrew:number[]=[],b91NoCrush:number[]=[],b91NoPrerequisite:number[]=[],b91NoAI:number[]=[];
@@ -104,7 +104,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const guardMarker="|stock-team-timed-guard-script-v1";
             const guardMarkers=[...loopMarkers,guardMarker];
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
-            const currentMarkers=[...guardMarkers,depotMarker];
+            const depotMarkers=[...guardMarkers,depotMarker];
+            const refineryMarker="|ordinary-refinery-stale-force-target-v1";
+            const currentMarkers=[...depotMarkers,refineryMarker];
             const text=writes.map(bytes=>new TextDecoder().decode(bytes));
             expect(text.filter(value=>value.startsWith("|"))).toEqual(currentMarkers);expect(text.at(-1)).toBe(Engine.getVersion());
             const prefix=writes.slice(0,writes.length-currentMarkers.length-1);
@@ -187,12 +189,15 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             const earlierLoop=crc(prefix,loopMarkers),omittedLoop=crc(prefix,loopMarkers.filter(m=>m!==loopMarker));
             const priorGuard=crc(prefix,guardMarkers);
             const omittedGuard=crc(prefix,guardMarkers.filter(m=>m!==guardMarker));
-            const omittedDepot=crc(prefix,currentMarkers.filter(m=>m!==depotMarker));
+            const priorDepot=crc(prefix,depotMarkers);
+            const omittedDepot=crc(prefix,depotMarkers.filter(m=>m!==depotMarker));
+            const omittedRefinery=crc(prefix,currentMarkers.filter(m=>m!==refineryMarker));
             transportActual.push(earlierTransport);transportOmitted.push(omittedTransport);
             deployActual.push(earlierDeploy);deployOmitted.push(omittedDeploy);
             loopActual.push(earlierLoop);loopOmitted.push(omittedLoop);
             guardActual.push(priorGuard);guardOmitted.push(omittedGuard);
-            depotActual.push(observedHash);depotOmitted.push(omittedDepot);
+            depotActual.push(priorDepot);depotOmitted.push(omittedDepot);
+            refineryActual.push(observedHash);refineryOmitted.push(omittedRefinery);
             expect(omittedTransport).toBe(composedHash);
             expect(earlierTransport).not.toBe(composedHash);
             expect(profileIdentity(earlierTransport)).not.toBe(profileIdentity(composedHash));
@@ -206,8 +211,11 @@ test("the combined opted-in profile fingerprints every independent edition/switc
             expect(priorGuard).not.toBe(earlierLoop);
             expect(profileIdentity(priorGuard)).not.toBe(profileIdentity(earlierLoop));
             expect(omittedDepot).toBe(priorGuard);
-            expect(observedHash).not.toBe(priorGuard);
-            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(priorGuard));
+            expect(priorDepot).not.toBe(priorGuard);
+            expect(profileIdentity(priorDepot)).not.toBe(profileIdentity(priorGuard));
+            expect(omittedRefinery).toBe(priorDepot);
+            expect(observedHash).not.toBe(priorDepot);
+            expect(profileIdentity(observedHash)).not.toBe(profileIdentity(priorDepot));
             packV2Projected.push(packV2Hash);composedActual.push(composedHash);composedNoRefund.push(mergedNoRefund);
             composedPriorPack.push(mergedPriorPack);composedPriorBoth.push(mergedPriorBoth);
             expect(mergedNoRefund).toBe(packV2Hash);
@@ -471,6 +479,9 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         // unconditional paid-depot debit marker then the same version.
         expect(depotActual).toEqual([0x108a288e,0x108a288e,0xe0969f5a,0xcf146b3b,0xcb0a7fe5,0x123cd5f1,0x5d8414c4]);
         expect(depotOmitted).toEqual(guardActual);
+        // Independently invert/reapply the final version around the unconditional refinery marker.
+        expect(refineryActual).toEqual([0xfc70178f,0xfc70178f,0x5ce2655d,0xd8bbe65a,0x8967d8bc,0x5cfd90a2,0x87e45ba2]);
+        expect(refineryOmitted).toEqual(depotActual);
         expect(composeContentIdentity(guardOmitted[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityBefore);
         expect(composeContentIdentity(guardActual[0].toString(16),"yr","authored-profile",undefined)).toBe(stockTeamTimedGuardIdentityAfter);
         expect(composedNoRefund).toEqual(packV2Projected);
@@ -536,29 +547,41 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         // gets the additional independently versioned naval correction.
         const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
         expect(stockWrites.filter(marker=>marker===depotMarker)).toHaveLength(1);
-        expect(stockWrites.at(-2)).toBe(depotMarker);
+        const refineryMarker="|ordinary-refinery-stale-force-target-v1";
+        expect(stockWrites.filter(marker=>marker===refineryMarker)).toHaveLength(1);
+        expect(stockWrites.at(-3)).toBe(depotMarker);
+        expect(stockWrites.at(-2)).toBe(refineryMarker);
         const armorOnly=new Crc32(),priorStock=new Crc32(),stockBeforeDepot=new Crc32();
         const armorWithDepot=new Crc32(),neitherWithDepot=new Crc32();
+        const stockWithDepot=new Crc32(),armorWithRefinery=new Crc32(),neitherWithRefinery=new Crc32();
         for(const bytes of writes.slice()){
             const marker=decoder.decode(bytes);
-            if(marker!==depotMarker)append.call(stockBeforeDepot,bytes);
-            if(marker!==navalMarker&&marker!==depotMarker)append.call(armorOnly,bytes);
-            if(marker!==navalMarker&&marker!==stockMarker&&marker!==depotMarker)append.call(priorStock,bytes);
-            if(marker!==navalMarker)append.call(armorWithDepot,bytes);
-            if(marker!==navalMarker&&marker!==stockMarker)append.call(neitherWithDepot,bytes);
+            if(marker!==refineryMarker){
+                append.call(stockWithDepot,bytes);
+                if(marker!==depotMarker)append.call(stockBeforeDepot,bytes);
+                if(marker!==navalMarker&&marker!==depotMarker)append.call(armorOnly,bytes);
+                if(marker!==navalMarker&&marker!==stockMarker&&marker!==depotMarker)append.call(priorStock,bytes);
+                if(marker!==navalMarker)append.call(armorWithDepot,bytes);
+                if(marker!==navalMarker&&marker!==stockMarker)append.call(neitherWithDepot,bytes);
+            }
+            if(marker!==navalMarker)append.call(armorWithRefinery,bytes);
+            if(marker!==navalMarker&&marker!==stockMarker)append.call(neitherWithRefinery,bytes);
         }
         expect(priorStock.get()).toBe(guardActual[0]);expect(stockBeforeDepot.get()).not.toBe(armorOnly.get());expect(armorOnly.get()).not.toBe(guardActual[0]);
         // Independent zlib reverse/reappend of the historical tail verifies
         // stock armor/naval projections both before and after the new marker.
         expect(stockBeforeDepot.get()).toBe(0x433fed83);
         expect(armorOnly.get()).toBe(0x721993b2);
-        expect(stockHash).toBe(0xd981a77a);
+        expect(stockWithDepot.get()).toBe(0xd981a77a);
+        expect(stockHash).toBe(0x7aa593b6);
+        expect(armorWithRefinery.get()).toBe(0x15d7f457);
+        expect(neitherWithRefinery.get()).toBe(refineryActual[0]);
         expect(armorWithDepot.get()).toBe(0x427000ad);
         expect(neitherWithDepot.get()).toBe(depotActual[0]);
         const guardMarker="|stock-team-timed-guard-script-v1",oldStock=new Crc32();
         expect(writes.filter(bytes=>decoder.decode(bytes)===guardMarker)).toHaveLength(1);
-        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker&&decoder.decode(bytes)!==depotMarker)append.call(oldStock,bytes);
+        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker&&decoder.decode(bytes)!==depotMarker&&decoder.decode(bytes)!==refineryMarker)append.call(oldStock,bytes);
         expect(oldStock.get()).not.toBe(armorOnly.get());expect(oldStock.get()).not.toBe(loopActual[0]);
-        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(depotActual[0]);
+        Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(refineryActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}
 });
