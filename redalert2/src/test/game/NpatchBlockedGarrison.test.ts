@@ -1,5 +1,6 @@
 import {describe,expect,test} from "bun:test";
-import {runBlockedGarrison,rebindBlockedGarrison} from "../helpers/NpatchBlockedGarrison";
+import {runBlockedGarrison,rebindBlockedGarrison,startBlockedGarrison} from "../helpers/NpatchBlockedGarrison";
+import {MoveResult} from "@/game/gameobject/trait/MoveTrait";
 
 describe("NPatch Extended #169 B52: voluntary blocked garrison evacuation",()=>{
     for(const edition of ["extended-169","none"] as const)for(const owned of [false,true]){
@@ -65,4 +66,41 @@ describe("NPatch Extended #169 B52: voluntary blocked garrison evacuation",()=>{
         expect(r.compared).toBeGreaterThan(100);
         expect(r.equal).toBe(true);
     });
+});
+
+
+test("stock closed shelter releases an actual failed Occupy approach and leaves its rider movable",()=>{
+    const g=startBlockedGarrison({edition:"none",owned:true,closedAtStart:true});
+    try{
+        g.step(25);
+        const r=g.attemptBlockedEntry();
+        expect(r.before.exits.every(e=>e.obstacles.length>0)).toBe(true);
+        expect(r.failed.result).toBe(MoveResult.Fail);
+        expect(r.failed.outside).toBe(true);
+        expect(r.failed.childCount).toBe(0);
+        expect(r.settled.idle).toBe(true);
+        expect(r.settled.parentGone).toBe(true);
+        for(const state of [r.failed,r.settled,r.moved]){
+            expect(state.occupation.occupantObjectIds).toEqual([]);
+            expect(state.owner).toBe(r.before.owner);
+            expect(state.hp).toBe(r.before.hp);
+            expect(state.deaths).toEqual([]);
+            expect(state.releases).toEqual([]);
+            expect(state.exits).toEqual(r.before.exits);
+            expect(state.people.every(a=>a.spawned&&!a.dead&&a.owned&&a.hp===100)).toBe(true);
+        }
+        expect(r.moved.people.find(p=>p.id===r.actorId)?.at).toEqual([25,24]);
+    }finally{g.dispose();}
+});
+
+test("stock open shelter still admits the same actual Occupy orders",()=>{
+    const g=startBlockedGarrison({edition:"none",owned:true});
+    try{
+        g.step(25);const initial=g.read();
+        expect(initial.exits.filter(e=>!e.obstacles.length).map(e=>e.at)).toEqual([[24,22]]);
+        g.enter();const entered=g.read();
+        expect(entered.occupation.occupantObjectIds).toEqual(initial.people.map(p=>p.id));
+        expect(entered.people.every(p=>!p.spawned&&!p.dead&&p.hp===100)).toBe(true);
+        expect(entered.deaths).toEqual([]);
+    }finally{g.dispose();}
 });

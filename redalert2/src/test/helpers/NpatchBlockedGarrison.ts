@@ -2,18 +2,20 @@ import {IniFile} from "@/data/IniFile";
 import {MapFile} from "@/data/MapFile";
 import {EventType} from "@/game/event/EventType";
 import {OrderType} from "@/game/order/OrderType";
+import {GarrisonBuildingTask} from "@/game/gameobject/task/GarrisonBuildingTask";
+import {MoveResult} from "@/game/gameobject/trait/MoveTrait";
 import {captureExtensionState,restoreExtensionState} from "@/game/state/ExtensionStateSnapshot";
 import {startAuthoredNpatchSkirmish} from "./AuthoredNpatchSkirmish";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
-export interface BlockedGarrisonOptions {edition?:NpatchEdition; owned?:boolean;}
+export interface BlockedGarrisonOptions {edition?:NpatchEdition; owned?:boolean; closedAtStart?:boolean;}
 const center=[23,22],door=[24,22],parking=[26,24];
 const ring=Array.from({length:9},(_,i)=>[center[0]+i%3-1,center[1]+Math.floor(i/3)-1]).filter(([x,y])=>x!==center[0]||y!==center[1]);
 const wall=ring.filter(([x,y])=>x!==door[0]||y!==door[1]);
 /** Actual infantry occupation and player-issued movement/deploy orders on an
  * independently authored map. The final obstruction is a real vehicle that
  * drives onto and off the only free neighboring tile. */
-export function startBlockedGarrison({edition="extended-169",owned=false}:BlockedGarrisonOptions={}){
+export function startBlockedGarrison({edition="extended-169",owned=false,closedAtStart=false}:BlockedGarrisonOptions={}){
     const cfg=rules.clone(),graphics=art.clone();
     cfg.mergeWith(new IniFile(`[BuildingTypes]
 1=SHELTER
@@ -69,7 +71,7 @@ Theater=SNOW
 0=Blue,DEPOT,256,19,19,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,30,26,0,None,0,0,1,Guard,0,0,0,0,0
 2=${owned?"Blue":"Civilian"},SHELTER,256,23,22,0,None,0,0,1,Guard,0,0,0,0,0
-${wall.map(([x,y],i)=>(i+3)+"=Blue,OBSTACLE,256,"+x+","+y+",0,None,0,0,1,Guard,0,0,0,0,0").join("\n")}
+${(closedAtStart?ring:wall).map(([x,y],i)=>(i+3)+"=Blue,OBSTACLE,256,"+x+","+y+",0,None,0,0,1,Guard,0,0,0,0,0").join("\n")}
 [Units]
 0=Blue,VAN,256,26,24,0,Guard,None,0,0,0,0,0,0
 [Infantry]
@@ -123,7 +125,28 @@ ${wall.map(([x,y],i)=>(i+3)+"=Blue,OBSTACLE,256,"+x+","+y+",0,None,0,0,1,Guard,0
     };
     const close=()=>{move(door);if(!obstacleState().every(x=>x.obstacles.length))throw Error("Ring remained open "+JSON.stringify(read()));};
     const open=()=>{move(parking);if(obstacleState().filter(x=>!x.obstacles.length).map(x=>key(x.at)).join(";")!==key(door))throw Error("Expected one actual opening "+JSON.stringify(read()));};
-    return {game,read,step,enter,close,open,deploy,beginTrace,getTrace,dispose(){turns.dispose();game.dispose();}};
+    const attemptBlockedEntry=()=>{
+        if(!closedAtStart)throw Error("Blocked entry probe requires the complete static ring");
+        const actor=people[0],before=read();
+        if(!before.exits.every(e=>e.obstacles.length))throw Error("Missing static entry obstruction");
+        actions.orderUnits([actor.id],OrderType.Occupy,building.id);
+        wait(()=>actor.unitOrderTrait.getCurrentTask() instanceof GarrisonBuildingTask,
+            "Actual Occupy order did not start");
+        const approach=actor.unitOrderTrait.getCurrentTask()!;
+        wait(()=>actor.moveTrait.lastMoveResult===MoveResult.Fail,
+            "Actual approach did not terminate with failure");
+        const failed={...read(),result:actor.moveTrait.lastMoveResult,
+            outside:!game.map.tileOccupation.isTileOccupiedBy(actor.tile,building),
+            childCount:approach.children.length};
+        // No Stop or new order may mask a stale entry parent.
+        step(20);
+        const settled={...read(),idle:actor.unitOrderTrait.isIdle(),parentGone:actor.unitOrderTrait.getCurrentTask()!==approach};
+        if(!settled.idle||!settled.parentGone)throw Error("Failed entry parent remained active "+JSON.stringify(settled));
+        actions.orderUnits([actor.id],OrderType.Move,25,24);
+        wait(()=>key(pos(actor))==="25,24"&&actor.unitOrderTrait.isIdle(),"Fresh movement did not finish");
+        return {before,failed,settled,moved:read(),actorId:actor.id};
+    };
+    return {game,read,step,enter,close,open,deploy,beginTrace,getTrace,attemptBlockedEntry,dispose(){turns.dispose();game.dispose();}};
 }
 export function runBlockedGarrison(o:BlockedGarrisonOptions={}){
     const g=startBlockedGarrison(o);
