@@ -63,6 +63,10 @@ for(const mode of ["valid","sole","alternate"] as const)test(`stock explicit har
         return;
     }
     expect(witness.saleIssued).toBe(true);
+    expect(witness.saleQuote).toBe(500);
+    expect(witness.saleAdmission).toEqual({owned:true,spawned:true,ready:true,warped:false,unsellable:false,quote:500});
+    expect(witness.saleEvents).toHaveLength(1);
+    expect(witness.saleEvents[0]).toMatchObject({id:witness.nearId,credits:r.start.credits+500,spawned:false});
     expect(witness.sold).toMatchObject({stored:2,credits:r.start.credits+witness.saleQuote,oldLease:{version:1,docked:[null],reserved:[null]}});
     expect(witness.oldLease).toEqual({version:1,docked:[null],reserved:[null]});
     expect(witness.finalForceTarget).toBeNull();

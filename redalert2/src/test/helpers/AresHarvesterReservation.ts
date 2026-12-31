@@ -4,6 +4,8 @@ import {CombatantSidebarModel} from "@/gui/screen/game/component/hud/viewmodel/C
 import { IniFile } from "@/data/IniFile";
 import { MapFile } from "@/data/MapFile";
 import { OrderType } from "@/game/order/OrderType";
+import { BuildStatus } from "@/game/gameobject/Building";
+import { EventType } from "@/game/event/EventType";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { ReturnOreTask } from "@/game/gameobject/task/harvester/ReturnOreTask";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
@@ -107,6 +109,10 @@ Wheel=100%
 [OverlayTypes]
 ${overlayNames.map((name,i)=>`${102+i}=${name}`).join("\n")}
 ${overlayNames.map(name=>`[${name}]\nTiberium=yes\nLand=Tiberium`).join("\n")}`));
+    // The independent synthetic rules omit RefundPercent (default zero),
+    // and a zero quote intentionally prevents the entire sell lifecycle.
+    // Author an ordinary refundable sale only in the two sale probes.
+    if(saleProbe==="sole"||saleProbe==="alternate")cfg.mergeWith(new IniFile("[General]\nRefundPercent=50%"));
     if(purchase)cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.08
 [BuildingTypes]
@@ -212,6 +218,14 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
         const transitions:any[]=[],unloads:any[]=[];
         const nearDock=refinery.dockTrait;
         const saleQuote=saleProbe&&saleProbe!=="valid"?game.sellTrait.computeRefundValue(refinery):0;
+        const saleEvents:{id:number;tick:number;credits:number;spawned:boolean}[]=[];
+        if(saleProbe==="sole"||saleProbe==="alternate"){
+            if(saleQuote!==500)throw Error("Expected exact authored refinery sale quote 500, received "+saleQuote);
+            game.events.subscribe(EventType.ObjectSell,(event:any)=>{
+                if(event.target===refinery)saleEvents.push({id:refinery.id,tick:game.currentTick,credits:local.credits,spawned:refinery.isSpawned});
+            });
+        }
+        let saleAdmission:null|{owned:boolean;spawned:boolean;ready:boolean;warped:boolean;unsellable:boolean;quote:number}=null;
         let explicitIssued=false,saleIssued=false,explicitReservation:any=null,sold:any=null,alternateReservation:any=null;
         for(let i=0;i<(saleProbe?1200:600);i++){
             if(two&&game.currentTick===120)actions.orderUnits([service.id],OrderType.Move,27,34);
@@ -242,6 +256,10 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
                 if(explicitIssued&&!explicitReservation&&current instanceof ReturnOreTask&&rawTask.explicitOrder&&rawTask.forceTarget===refinery&&rawTask.target===refinery&&now.reserved&&!now.docked){
                     explicitReservation={...now,host:refinery.id,slot:rawTask.reservedDockNumber};
                     if(saleProbe!=="valid"){
+                        saleAdmission={owned:refinery.owner===local,spawned:refinery.isSpawned,ready:refinery.buildStatus===BuildStatus.Ready,
+                            warped:refinery.warpedOutTrait.isActive(),unsellable:refinery.rules.unsellable,quote:game.sellTrait.computeRefundValue(refinery)};
+                        if(!saleAdmission.owned||!saleAdmission.spawned||!saleAdmission.ready||saleAdmission.warped||saleAdmission.unsellable||saleAdmission.quote!==500)
+                            throw Error("Refinery sale not actually eligible "+JSON.stringify(saleAdmission));
                         actions.sellBuilding(refinery.id);
                         saleIssued=true;
                     }
@@ -273,7 +291,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
             const body=units()[0];if(!body||units().length!==1||q.status!==QueueStatus.Idle)throw Error("Did not deliver one paid unit");
             produced={quote,committed,bankAtOrder:paid.credits,bankAfter:local.credits,paid:body.purchaseValue,id:body.id,owner:body.owner.name,hp:body.healthTrait.getHitPoints(),birth:game.currentTick};
         }
-        const saleResult=saleProbe?{mode:saleProbe,saleIssued,saleQuote,explicitIssued,explicitReservation,sold,
+        const saleResult=saleProbe?{mode:saleProbe,saleIssued,saleQuote,saleAdmission,saleEvents,explicitIssued,explicitReservation,sold,
             alternateReservation,oldLease:nearDock.captureState(),final:read(),nearId:refinery.id,farId:far?.id??null,
             finalForceTarget:(miner.unitOrderTrait.getCurrentTask() as any)?.forceTarget?.id??null}:undefined;
         return {mode,two,...(saleResult?{saleResult}:{}),...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay,...(queueProbe.blockStaging?{initialBlockers}:{})}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
