@@ -1,4 +1,6 @@
 import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
+import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 
 // Supported Westwood ScriptType instructions. Reject programs containing unknown
 // actions rather than manufacturing the later effects of an unexecuted action.
@@ -27,19 +29,65 @@ export function isStockTeamObjectiveAction(action: number): boolean {
     return action === 12 || action === 38 || action === 40;
 }
 
-function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolean {
+function hasStockTeamObjectivePolicy(context: any): boolean {
     return context?.gameOpts?.stockTeamObjectiveScripts === true &&
         context.campaignMode === true && context.soloCampaignSelection === true &&
         context.rules?.multiEngineerPolicy === "legacy" &&
         context.rules?.phobosEdition === "none" && context.rules?.npatchEdition === "none" &&
-        isOfflineSoloCampaignReplayOpts(context.gameOpts) &&
-        step.argument < (step.action === 40 ? 100 : 50);
+        isOfflineSoloCampaignReplayOpts(context.gameOpts);
+}
+function validStockTeamObjectiveStep(context: any, step: TeamScriptStep): boolean {
+    return hasStockTeamObjectivePolicy(context) && step.argument < (step.action === 40 ? 100 : 50);
+}
+
+/** Real in-bounds Ground waypoint identity for the narrow physical patrol. */
+export function stockTeamLoopWaypoint(context: any, argument: number) {
+    if (!Number.isSafeInteger(argument) || argument < 0) return undefined;
+    const map=context?.map,tile=map?.getTileAtWaypoint?.(argument);
+    return tile && map.tiles?.getByMapCoords?.(tile.rx,tile.ry)===tile && map.isWithinBounds?.(tile) &&
+        map.getTileZone?.(tile)===ZoneType.Ground && !map.tileOccupation?.getBridgeOnTile?.(tile) ? tile : undefined;
 }
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    if(value.some(step=>step?.action===5)){
+        // Only one bounded positive ordinary timer between two distinct
+        // real Ground waypoints, not arbitrary guard/move/control flow.
+        if(value.length!==3||value[0]?.action!==3||value[1]?.action!==5||value[2]?.action!==3||
+            !hasStockTeamObjectivePolicy(context)||hasLanCanonicalHashMarker(context.gameOpts)||
+            !Number.isSafeInteger(value[1].argument)||value[1].argument<1||value[1].argument>120)return false;
+        const a=stockTeamLoopWaypoint(context,value[0].argument),b=stockTeamLoopWaypoint(context,value[2].argument);
+        return !!a&&!!b&&a!==b;
+    }
+    const jumpIndex=value.findIndex(step=>step?.action===6);
+    if(jumpIndex>=0){
+        // The proved stock loop is one terminal backward jump (one-based
+        // authored line number) over at least two distinct real waypoint
+        // moves. No general control flow, other instruction, cargo or toggle.
+        if(value.length<3||value.length>50||jumpIndex!==value.length-1||
+            !hasStockTeamObjectivePolicy(context)||hasLanCanonicalHashMarker(context.gameOpts)||
+            !Number.isSafeInteger(value[jumpIndex].argument)||value[jumpIndex].argument<1||
+            value[jumpIndex].argument>jumpIndex-1)return false;
+        const targets=value.slice(0,jumpIndex).map(step=>step?.action===3?stockTeamLoopWaypoint(context,step.argument):undefined);
+        return targets.every(Boolean)&&new Set(targets).size===targets.length;
+    }
+    const boarding = value.filter(step => step?.action === 14);
+    // Only a single explicit initial load is qualified. The other stock
+    // instructions retain their existing admission, including whole-program
+    // refusal for any unfamiliar argument or instruction.
+    if (boarding.length && (boarding.length !== 1 || value[0]?.action !== 14 ||
+        !hasStockTeamObjectivePolicy(context) || hasLanCanonicalHashMarker(context.gameOpts))) return false;
+    const deploy = value.findIndex(step => step?.action === 9);
+    // One ordinary stationary infantry stance change, optionally after real
+    // movement and before existing flag/flash instructions. No combined cargo,
+    // ownership transition, second toggle, or subsequent movement is admitted.
+    if (deploy >= 0 && (!hasStockTeamObjectivePolicy(context) ||
+        hasLanCanonicalHashMarker(context.gameOpts) ||
+        value.slice(0, deploy).some(step => ![3, 4].includes(step?.action)) ||
+        value.slice(deploy + 1).some(step => ![12, 38, 39, 40, 50].includes(step?.action)))) return false;
     return value.every(step => step && Number.isSafeInteger(step.argument) && step.argument >= 0 &&
-        (step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
+        ([9, 14].includes(step.action) ? step.argument === 0 :
+            step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
             isStockTeamObjectiveAction(step.action) ? validStockTeamObjectiveStep(context, step) :
             [3, 8, 20, 39, 50].includes(step.action) && (step.action !== 8 || step.argument <= 3)));
 }

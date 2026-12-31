@@ -16,15 +16,16 @@ import {ObjectType} from "@/engine/type/ObjectType";
 import {QueueType,QueueStatus} from "@/game/player/production/ProductionQueue";
 import {FactoryType} from "@/game/rules/TechnoRules";
 import {EventType} from "@/game/event/EventType";
+import {BuildStatus} from "@/game/gameobject/Building";
 import {SoloPlayTurnManager} from "@/network/gamestate/SoloPlayTurnManager";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
 export type AircraftOptions={edition:NpatchEdition,limit:number,limitSwitch?:boolean,disable?:boolean,
     direct?:boolean,loss?:boolean,factories?:1|2,phobosEdition?:"none"|"0.4.0.2",beforeTicks?:number,afterTicks?:number,
-    builtAt?:boolean,airportBound?:boolean,padAircraft?:boolean,noPrereq?:boolean,aresEdit?:boolean,transport?:boolean,carryall?:boolean,spawned?:boolean,dockOnlyA?:boolean,humanQuantity?:number,initialBank?:number};
+    builtAt?:boolean,airportBound?:boolean,padAircraft?:boolean,noPrereq?:boolean,aresEdit?:boolean,transport?:boolean,carryall?:boolean,spawned?:boolean,dockOnlyA?:boolean,humanQuantity?:number,initialBank?:number,capacityRefund?:"remove"|"tail"|"prerequisite"|"recover"};
 export function runF04PaidAircraft({edition,limit,limitSwitch,disable=true,direct=false,loss=false,factories=2,phobosEdition="none",
-    beforeTicks=250,afterTicks=500,builtAt=false,airportBound=true,padAircraft=true,noPrereq=false,aresEdit=false,transport=false,carryall=false,spawned=false,dockOnlyA=false,humanQuantity=3,initialBank=3000}:AircraftOptions){
+    beforeTicks=250,afterTicks=500,builtAt=false,airportBound=true,padAircraft=true,noPrereq=false,aresEdit=false,transport=false,carryall=false,spawned=false,dockOnlyA=false,humanQuantity=3,initialBank=3000,capacityRefund}:AircraftOptions){
     const chosen="ORCA",otype=ObjectType.Aircraft,qtype=QueueType.Aircrafts,ftype=FactoryType.AircraftType;
     const cfg=rules.clone(),graphics=art.clone(),cost=300,bank=initialBank;
     cfg.mergeWith(new IniFile(`[General]
@@ -70,7 +71,7 @@ NumberOfDocks=1
 Owner=Indigo,Ochre
 Strength=10000
 Cost=200
-TechLevel=-1
+${capacityRefund?"TechLevel=1\nBuildCat=Tech\nAdjacent=8\nPrerequisite=DEPOT\nSoylent=100":"TechLevel=-1"}
 Sight=10
 [FIELD_B]
 Factory=AircraftType
@@ -79,7 +80,7 @@ NumberOfDocks=1
 Owner=Indigo,Ochre
 Strength=10000
 Cost=200
-TechLevel=-1
+${capacityRefund?"TechLevel=1\nBuildCat=Tech\nAdjacent=8\nPrerequisite=DEPOT\nSoylent=100":"TechLevel=-1"}
 Sight=10
 [UNBUILT]
 Owner=Indigo,Ochre
@@ -143,7 +144,7 @@ Foot=0%
 Winged=100%`));
     graphics.mergeWith(new IniFile(`[FIELD_A]\nFoundation=1x1\nDockingOffset0=0,0,0\n[FIELD_B]\nFoundation=1x1\nDockingOffset0=0,0,0\n[UNBUILT]\nFoundation=1x1\n[${chosen}]\nVoxel=yes`));
     const objects=[
-        ["Blue","DEPOT",17,16],["Blue","FIELD_A",19,17],["Blue","FIELD_B",21,17],
+        ["Blue","DEPOT",17,16],["Blue","FIELD_A",19,17],...(capacityRefund==="prerequisite"?[]:[["Blue","FIELD_B",21,17]]),
         ["Spawn2","DEPOT",29,26],["Spawn2","FIELD_A",24,23],...(factories===2?[["Spawn2","FIELD_B",28,23]]:[])
 ] ;
     const map=new MapFile().fromString(`[Basic]
@@ -168,13 +169,13 @@ ${objects.map(([house,type,x,y],i)=>`${i}=${house},${type},256,${x},${y},0,None,
 `);
     const terrain={getTileImage:(n:number)=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false};
     const modes=new GameModes(new IniFile("[Battle]\n0=Battle,Authored paid aircraft factory,fixture.ini,standard,yes"),()=>cfg);
-    const aiPlayers=[{countryId:1,colorId:1,startPos:1,teamId:1,difficulty:AiDifficulty.Brutal}];
+    const aiPlayers=capacityRefund?[]:[{countryId:1,colorId:1,startPos:1,teamId:1,difficulty:AiDifficulty.Brutal}];
     const commands:string[]=[];
     const game=GameFactory.create(map as any,terrain,cfg,graphics,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits:bank,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,
-        humanPlayers:[{name:"Blue",countryId:0,colorId:0,startPos:0,teamId:0}],aiPlayers} as any,
+        humanPlayers:[{name:"Blue",countryId:0,colorId:0,startPos:0,teamId:0},...(capacityRefund?[{name:"Amber",countryId:1,colorId:1,startPos:1,teamId:1}]:[])],aiPlayers} as any,
         modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),{debug:(text:string)=>commands.push(text)},"legacy",edition,phobosEdition);
-    const blue=game.getPlayerByName("Blue"),bot=game.getPlayerByName(game.getAiPlayerName(aiPlayers[0]));
+    const blue=game.getPlayerByName("Blue"),bot=game.getPlayerByName(capacityRefund?"Amber":game.getAiPlayerName(aiPlayers[0]));
     game.init(blue);game.start();
     const setup=(p:any)=>{
         const q=new ActionQueue(),f=new ActionFactory();new ActionFactoryReg().register(f,game,p.name);
@@ -219,6 +220,53 @@ ${objects.map(([house,type,x,y],i)=>`${i}=${house},${type},256,${x},${y},0,None,
     try{
         step(1);
         const initial=watch();
+        if(capacityRefund){
+            // Real human queue/tick, actual field sale and ordinary optional
+            // paid replacement. No injected credits, queue fields or object state.
+            const wanted=(capacityRefund==="remove"||capacityRefund==="recover")?1:0;
+            const requested=capacityRefund==="prerequisite"?1:2;
+            function waitFor(condition:()=>boolean,what:string,max=1800){
+                for(let n=0;n<max&&!condition();n++)tick();
+                if(!condition())throw Error(what+" not reached "+JSON.stringify(watch()));
+            }
+            local.api.queueForProduction(qtype,otype,chosen,requested);tick();
+            const admitted=watch();
+            waitFor(()=>owned(blue).length===wanted&&!!humanq.getFirst()&&
+                humanq.getFirst()!.creditsSpent>0&&humanq.getFirst()!.creditsSpent<cost&&blue.credits===0,"real partly-paid aircraft ticket");
+            const before=watch(),front=humanq.getFirst()!;
+            const field=[...blue.buildings].find((b:any)=>b.factoryTrait?.type===ftype&&
+                b.dockTrait?.getAvailableDockCount()===1);
+            if(!field)throw Error("No actual empty owned field");
+            const fieldId=field.id,fieldName=field.name,at:[number,number]=[field.tile.rx,field.tile.ry];
+            const saleQuote=game.sellTrait.computeRefundValue(field),sales:Array<{id:number,bank:number,spent:number|null,size:number}>=[];
+            game.events.subscribe(EventType.ObjectSell,(e:any)=>{
+                if(e.target.id===fieldId)sales.push({id:e.target.id,bank:blue.credits,
+                    spent:humanq.getFirst()?.creditsSpent??null,size:humanq.currentSize});
+            });
+            const quoteAvailabilityBefore=blue.production.isAvailableForProduction(type);
+            local.api.sellObject(fieldId);tick();
+            waitFor(()=>sales.length===1&&humanq.maxSize===(capacityRefund==="tail"?1:0),"actual field sale and new queue capacity");
+            const after=watch(),frontSurvives=humanq.getFirst()===front,removedFrontSpent=front.creditsSpent,
+                quoteAvailabilityAfter=blue.production.isAvailableForProduction(type);
+            // The settled bank must not receive a second aircraft refund on
+            // subsequent ticks. For a surviving ticket, normal spending may continue.
+            step(8);const delayed=watch();
+            let recovery:null|{ready:ReturnType<typeof watch>;placed:ReturnType<typeof watch>;fresh:ReturnType<typeof watch>;fieldId:number;freshSpent:number}=null;
+            if(capacityRefund==="recover"){
+                const structures=blue.production.getQueue(QueueType.Structures);
+                local.api.queueForProduction(QueueType.Structures,ObjectType.Building,fieldName,1);tick();
+                waitFor(()=>structures.status===QueueStatus.Ready,"actual paid replacement field");
+                const ready=watch();local.api.placeBuilding(fieldName,...at);tick();
+                waitFor(()=>[...blue.buildings].some((b:any)=>b.name===fieldName&&b.id!==fieldId&&b.buildStatus===BuildStatus.Ready)&&humanq.maxSize===1,"replacement field ready and physical capacity");
+                const placed=watch(),newField=[...blue.buildings].find((b:any)=>b.name===fieldName&&b.id!==fieldId)!;
+                local.api.queueForProduction(qtype,otype,chosen,1);tick();
+                waitFor(()=>!!humanq.getFirst()&&humanq.getFirst()!.creditsSpent>0,"fresh genuine aircraft purchase");
+                recovery={ready,placed,fresh:watch(),fieldId:newField.id,freshSpent:humanq.getFirst()!.creditsSpent};
+            }
+            return {kind:"air",chosen,ruleState,qtype,cost,bank,initial,admitted,before,after,lost:null,wire,
+                adds:commands.filter(c=>c.includes("Add to queue "+chosen)),allOrders:commands.filter(c=>c.includes(chosen)),botName:bot.name,
+                capacityRefundTrace:{fieldId,fieldName,at,saleQuote,sales,frontSurvives,removedFrontSpent,quoteAvailabilityBefore,quoteAvailabilityAfter,delayed,recovery}};
+        }
         if(direct){submit(UpdateType.Add,3);submit(UpdateType.AddNext,9);}
         else{local.api.queueForProduction(qtype,otype,chosen,humanQuantity);tick();}
         const admitted=watch();

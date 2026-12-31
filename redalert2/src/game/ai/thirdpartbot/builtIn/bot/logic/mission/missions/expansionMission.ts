@@ -258,6 +258,7 @@ export class PackConyardMission extends Mission {
         uniqueName: string,
         private conyardId: number,
         logger: DebugLogger,
+        private readonly onOrdinaryPack?: (tick: number) => void,
     ) {
         super(uniqueName, logger);
     }
@@ -270,7 +271,34 @@ export class PackConyardMission extends Mission {
             // maybe it died, or unpacked already
             return disbandMission();
         }
+        const admission = game.getOrdinaryAiConyardPackAdmission?.(context.player.name, this.conyardId);
+        if (admission !== undefined && (!admission || context.hasBuildingRequestInCurrentPass?.())) {
+            // Let the ordinary construction request win, without consuming
+            // the expansion cooldown or touching the production queue.
+            return disbandMission();
+        }
+        if (admission === true && game.hasOrdinaryCoastalYardAiPolicy?.()) {
+            const deferred = context.deferredOrdinaryConyardPack;
+            if (deferred && !deferred.emit) {
+                deferred.emit = () => {
+                    if (game.getOrdinaryAiConyardPackAdmission(context.player.name, this.conyardId) !== true) return;
+                    const current = game.getGameObjectData(this.conyardId);
+                    if (!current) return;
+                    actionsApi.orderUnits([this.conyardId], OrderType.Move, current.tile.rx, current.tile.ry);
+                    this.onOrdinaryPack?.(game.getCurrentTick());
+                };
+            }
+            // The emitted Add witness is tested after the queue controller;
+            // no speculative Move or cooldown has been consumed yet.
+            return disbandMission();
+        }
         actionsApi.orderUnits([this.conyardId], OrderType.Move, conyardOrMcv.tile.rx, conyardOrMcv.tile.ry);
+        if (admission === true) {
+            this.onOrdinaryPack?.(game.getCurrentTick());
+            // One eligible order starts the normal morph task. Do not keep
+            // ordering a yard whose BuildDown is already in progress.
+            return disbandMission();
+        }
         return noop();
     }
 
@@ -362,7 +390,6 @@ export class ExpansionMissionFactory {
         ) {
             return;
         }
-        // TODO: do not pack up if currently producing something from the conyard
 
         // Antares' AIBaseNormal makes the AI use the normal (non-inner) base
         // layout: it keeps its buildings together around one construction
@@ -389,11 +416,15 @@ export class ExpansionMissionFactory {
             .filter(isTechnoRulesObject)
             .filter((obj) => obj.rules.refinery);
         if (refineryNearconyard.length > 0) {
-            missionController.addMission(
-                new PackConyardMission("pack-up-" + selectedConyard.id, selectedConyard.id, logger),
-            );
+            const admission = game.getOrdinaryAiConyardPackAdmission?.(player.name, selectedConyard.id);
+            if (admission !== undefined && (!admission || context.deferredOrdinaryConyardPack?.emit ||
+                [...missionController.getRequestedUnitTypes().values()].some(request => request.specificLocation !== null))) return;
+            const mission = new PackConyardMission("pack-up-" + selectedConyard.id, selectedConyard.id, logger,
+                admission === undefined ? undefined : tick => { this.lastConyardPackAt = tick; });
+            const accepted = missionController.addMission(mission);
+            if (admission !== undefined && !accepted) return;
             logger("Time to pack the conyard and expand", false);
-            this.lastConyardPackAt = game.getCurrentTick();
+            if (admission === undefined) this.lastConyardPackAt = game.getCurrentTick();
         } else {
             logger("Not time to pack up, no refinery yet");
         }

@@ -12,7 +12,9 @@ import { SoloPlayTurnManager } from "@/network/gamestate/SoloPlayTurnManager";
 import { BoxedVar } from "@/util/BoxedVar";
 import { rules,art,solidOverlayPack } from "@/test/helpers/AuthoredRelayContent";
 
-export function carryallSkirmish(carryallTags="",cargoTags="",cargoOwner="Blue", waterCells:string[]=[], cargoName="VAN") {
+import type { PhobosEdition } from "@/extensions/phobos/MissionVariables";
+
+export function carryallSkirmish(carryallTags="",cargoTags="",cargoOwner="Blue", waterCells:string[]=[], cargoName="VAN", phobosEdition:PhobosEdition="none") {
     const config=rules.clone(), artwork=art.clone();
     config.mergeWith(new IniFile(`[General]
 FlightLevel=256
@@ -93,7 +95,7 @@ Theater=SNOW
     const players=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,config,artwork,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits:0,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:true,cratesAppear:false,superWeapons:false,humanPlayers:players,aiPlayers:[]} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none",phobosEdition);
     const blue=game.getPlayerByName("Blue");game.init(blue);game.start();
     const carrier=game.world.getAllObjects().find(o=>o.name==="SKYLIFT") as any;
     const cargo=game.world.getAllObjects().find(o=>o.name===cargoName) as any;

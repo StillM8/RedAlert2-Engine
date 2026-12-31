@@ -6,7 +6,7 @@ import { Replay } from '@/network/gamestate/Replay';
 import { ScreenType } from '@/gui/screen/ScreenType';
 import { KeepReplayBox } from '@/gui/screen/replay/KeepReplayBox';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
-import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
+import { ReplayKeepRecoveryError, ReplayStorageError } from '@/gui/replay/ReplayStorageError';
 import { ResourceLoader } from '@/engine/ResourceLoader';
 import { Engine } from '@/engine/Engine';
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
@@ -103,17 +103,21 @@ export class ReplaySelScreen extends MainMenuScreen {
     private currentReplayUrl?: string;
     private replayDetailsTask?: Task<void>;
     private loadAttempt?: symbol;
+    private view?: symbol;
+    private deleteAttempt?: symbol;
+    private listRefresh?: symbol;
     constructor(private engineVersion: string, private engineModHash: string, private activeMod?: string, private oldClientsBaseUrl?: string, private rootController?: RootController, private strings?: Strings, private jsxRenderer?: JsxRenderer, private errorHandler?: ErrorHandler, private messageBoxApi?: MessageBoxApi, private replayManager?: ReplayManager, private uiScene?: UiScene, private rules?: Rules, private sentry?: any) {
         super();
         this.title = this.strings?.get("GUI:Replays") || "Replays";
         this.disposables = new CompositeDisposable();
-        this.handleSelectReplay = this.handleSelectReplay.bind(this);
     }
-    private handleSelectReplay = (replay: ReplayMeta, doubleClick?: boolean): void => {
-        const isNewSelection = this.selectedReplay?.id !== replay.id;
+    private handleSelectReplay(view: symbol, replay: ReplayMeta, doubleClick?: boolean): void {
+        if (this.view !== view || !this.availableReplays.includes(replay)) return;
+        const isNewSelection = this.selectedReplay !== replay;
         this.selectedReplay = replay;
         if (isNewSelection) {
             this.loadAttempt = undefined;
+            if (doubleClick) this.replayDetailsTask?.cancel();
             this.updateSidebarButtons();
         }
         this.form?.applyOptions((options: any) => {
@@ -126,23 +130,30 @@ export class ReplaySelScreen extends MainMenuScreen {
         else {
             this.loadReplayDetails(replay);
         }
-    };
+    }
     async onEnter(): Promise<void> {
+        if (this.view) this.releaseView();
+        const view = this.view = Symbol("replay-view");
+        this.deleteAttempt = undefined;
         this.loadAttempt = undefined;
         this.selectedReplay = undefined;
         this.availableReplays = [];
+        this.form = undefined;
         this.controller?.toggleMainVideo(false);
-        this.initForm();
+        this.initForm(view);
         try {
-            this.availableReplays = await this.replayManager!.loadList(true);
+            const list = await this.replayManager!.loadList(true);
+            if (this.view !== view) return;
+            this.availableReplays = list.map(entry => ({ ...entry }));
         }
         catch (error: any) {
+            if (this.view !== view) return;
             if (!(error instanceof IOError) &&
                 !(error instanceof FileNotFoundError) &&
                 !(error instanceof StorageQuotaError)) {
                 this.sentry?.captureException(new Error(`Failed to load replay list (${error.name ?? error.message})`, { cause: error }));
             }
-            this.handleError(error, this.strings!.get("GUI:ReplayListError"));
+            this.handleError(error, this.strings!.get("GUI:ReplayListError"), view);
             return;
         }
         this.selectedReplay = this.availableReplays[0];
@@ -154,39 +165,38 @@ export class ReplaySelScreen extends MainMenuScreen {
             this.loadReplayDetails(this.selectedReplay);
         }
         this.initSidebar();
-        this.initFileInput();
+        this.initFileInput(view);
     }
-    private initForm(): void {
+    private initForm(view: symbol): void {
         this.controller?.setMainComponent(this.jsxRenderer!.render(jsx(HtmlView, {
-            innerRef: (ref: any) => (this.form = ref),
+            innerRef: (ref: any) => { if (this.view === view) this.form = ref; },
             component: ReplaySel,
             props: {
                 strings: this.strings,
                 replays: undefined,
                 selectedReplay: undefined,
                 selectedReplayDetails: undefined,
-                onSelectReplay: this.handleSelectReplay
+                onSelectReplay: (replay: ReplayMeta, doubleClick?: boolean) => this.handleSelectReplay(view, replay, doubleClick)
             }
         }))[0]);
     }
-    private initFileInput(): void {
+    private initFileInput(view: symbol): void {
         const input = this.fileInput = document.createElement("input");
         input.setAttribute("type", "file");
         input.setAttribute("accept", Replay.extension);
         input.setAttribute("style", "display: none");
         document.body.appendChild(input);
         const handleChange = async (): Promise<void> => {
-            const file = this.fileInput?.files?.[0];
-            if (!file)
+            const file = input.files?.[0];
+            if (this.view !== view || this.fileInput !== input || !file)
                 return;
             try {
                 await this.replayManager!.importReplay(file);
-                this.availableReplays = await this.replayManager!.loadList();
-                this.form?.applyOptions((options: any) => {
-                    options.replays = this.availableReplays;
-                });
+                if (this.view !== view) return;
+                await this.reloadReplayRows(view);
             }
             catch (error: any) {
+                if (this.view !== view) return;
                 let message: string;
                 if (error instanceof StorageQuotaError) {
                     message = this.strings!.get("ts:storage_quota_exceeded");
@@ -202,25 +212,68 @@ export class ReplaySelScreen extends MainMenuScreen {
         };
         input.addEventListener("change", handleChange);
         this.disposables.add(() => {
-            if (this.fileInput) {
-                document.body.removeChild(this.fileInput);
-                this.fileInput.removeEventListener("change", handleChange);
-                this.fileInput = undefined;
-            }
+            input.removeEventListener("change", handleChange);
+            input.remove();
+            if (this.fileInput === input) this.fileInput = undefined;
         });
     }
+    private async reloadReplayRows(view: symbol, preserveUnchangedSelection = false, forceRefresh = false): Promise<void> {
+        if (this.view !== view) return;
+        const refresh = this.listRefresh = Symbol("replay-list-refresh");
+        try {
+            const list = await this.replayManager!.loadList(forceRefresh);
+            if (this.view === view && this.listRefresh === refresh) {
+                this.refreshReplayRows(view, list, preserveUnchangedSelection);
+            }
+        }
+        catch (error) {
+            if (this.view === view && this.listRefresh === refresh) {
+                this.listRefresh = undefined;
+                throw error;
+            }
+        }
+    }
+
+    // Existing import/rename list refreshes publish new row identities. A
+    // post-delete refresh also includes newly added/renamed rows, but leaves
+    // an unchanged surviving selection (and its details/load) intact.
+    private refreshReplayRows(view: symbol, list: ReplayMeta[], preserveUnchangedSelection = false): void {
+        if (this.view !== view) return;
+        const previous = this.selectedReplay;
+        const selected = previous && list.find(entry => entry.id === previous.id);
+        const unchanged = preserveUnchangedSelection && !!previous && !!selected &&
+            selected.name === previous.name && selected.keep === previous.keep && selected.timestamp === previous.timestamp;
+        this.availableReplays = list.map(entry => unchanged && entry === selected ? previous! : { ...entry });
+        this.selectedReplay = this.availableReplays.find(entry => entry.id === previous?.id);
+        if (!unchanged) {
+            this.loadAttempt = undefined;
+            this.replayDetailsTask?.cancel();
+        }
+        this.form?.applyOptions((options: any) => {
+            options.replays = this.availableReplays;
+            options.selectedReplay = this.selectedReplay;
+            if (!unchanged) options.selectedReplayDetails = undefined;
+        });
+        if (!unchanged && this.selectedReplay) this.loadReplayDetails(this.selectedReplay);
+        this.updateSidebarButtons();
+        this.listRefresh = undefined;
+    }
+
     private initSidebar(): void {
         this.updateSidebarButtons();
         this.controller?.showSidebarButtons();
     }
     private updateSidebarButtons(): void {
         const replayMeta = this.getSelectedReplayMeta();
+        const view = this.view;
+        const isCurrentRow = () => !!view && this.view === view && !!replayMeta &&
+            this.selectedReplay === replayMeta && this.availableReplays.includes(replayMeta);
         this.controller?.setSidebarButtons([
             {
                 label: this.strings!.get("GUI:LoadReplay"),
                 disabled: !this.selectedReplay,
                 onClick: () => {
-                    this.loadSelectedReplay();
+                    if (isCurrentRow()) this.loadSelectedReplay();
                 }
             },
             {
@@ -228,26 +281,39 @@ export class ReplaySelScreen extends MainMenuScreen {
                 tooltip: replayMeta?.keep ? undefined : this.strings!.get("STT:KeepReplay"),
                 disabled: !this.selectedReplay,
                 onClick: () => {
-                    this.showKeepReplayBox(replayMeta!.name, (name: string) => {
-                        this.replayManager!.keepReplay(replayMeta!.id, name)
-                            .then(async () => {
-                            this.availableReplays = await this.replayManager!.loadList();
-                            this.selectedReplay = this.getSelectedReplayMeta();
-                            this.form?.applyOptions((options: any) => {
-                                options.replays = this.availableReplays;
-                            });
-                            this.updateSidebarButtons();
-                        })
-                            .catch((error: any) => {
+                    if (!isCurrentRow()) return;
+                    this.showKeepReplayBox(replayMeta!.name, async (name: string) => {
+                        if (!isCurrentRow()) return;
+                        try {
+                            await this.replayManager!.keepReplay(replayMeta!.id, name);
+                            if (this.view !== view) return;
+                            await this.reloadReplayRows(view!);
+                        }
+                        catch (error: any) {
+                            if (this.view !== view) return;
                             let message: string;
-                            if (error instanceof ReplayExistsError) {
+                            if (error instanceof ReplayKeepRecoveryError) {
+                                message = error.message;
+                                // A failed rollback has no verified index. Never
+                                // invoke the legacy auto-repair path for it.
+                                if (error.outcome === "saved-cleanup-uncertain") {
+                                    try {
+                                        await this.reloadReplayRows(view!, true, true);
+                                    }
+                                    catch {
+                                        message += " The list could not be refreshed. Leave and reopen the replay list before making further changes.";
+                                    }
+                                    if (this.view !== view) return;
+                                }
+                            }
+                            else if (error instanceof ReplayExistsError) {
                                 message = this.strings!.get("GUI:ReplayExistsError");
                             }
                             else {
                                 message = this.strings!.get("GUI:SaveReplayError");
                             }
                             this.errorHandler!.handle(error, message, () => { });
-                        });
+                        }
                     });
                 }
             },
@@ -255,6 +321,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                 label: this.strings!.get("GUI:ImportReplay"),
                 tooltip: this.strings!.get("STT:ImportReplay"),
                 onClick: () => {
+                    if (!view || this.view !== view) return;
                     if (this.fileInput?.click !== undefined) {
                         this.fileInput.click();
                     }
@@ -270,36 +337,64 @@ export class ReplaySelScreen extends MainMenuScreen {
                 tooltip: this.strings!.get("STT:ExportReplay"),
                 disabled: !this.selectedReplay,
                 onClick: () => {
-                    this.exportCurrentReplay().catch((error: any) => this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { }));
+                    if (isCurrentRow()) this.exportCurrentReplay().catch((error: any) => {
+                        if (this.view === view) this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
+                    });
                 }
             },
             {
                 label: this.strings!.get("GUI:DeleteReplay"),
                 disabled: !this.selectedReplay,
                 onClick: async () => {
-                    const replayMeta = this.getSelectedReplayMeta();
-                    if (!replayMeta)
-                        return;
-                    const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ConfirmDeleteReplay", replayMeta.name), this.strings!.get("GUI:Ok"), this.strings!.get("GUI:Cancel"));
-                    if (confirmed) {
-                        try {
-                            await this.replayManager!.deleteReplay(replayMeta);
+                    if (!isCurrentRow() || !replayMeta || this.deleteAttempt) return;
+                    const attempt = this.deleteAttempt = Symbol("delete-replay");
+                    const isCurrent = () => this.view === view && this.deleteAttempt === attempt;
+                    let deleted = false;
+                    try {
+                        const confirmed = await this.messageBoxApi!.confirm(
+                            this.strings!.get("GUI:ConfirmDeleteReplay", replayMeta.name),
+                            this.strings!.get("GUI:Ok"), this.strings!.get("GUI:Cancel"));
+                        // A refreshed/replaced row or departed view has no
+                        // authority to admit an old confirmation. Once
+                        // admitted, only the exact confirmed ID is deleted.
+                        if (!confirmed || !isCurrent() || !this.availableReplays.includes(replayMeta)) return;
+                        await this.replayManager!.deleteReplay(replayMeta);
+                        deleted = true;
+                        if (!isCurrent()) return;
+                        // A list read begun before this deletion may still
+                        // contain its row; it cannot republish it afterward.
+                        this.listRefresh = undefined;
+                        this.availableReplays = this.availableReplays.filter(entry => entry.id !== replayMeta.id);
+                        const removedSelected = this.selectedReplay?.id === replayMeta.id;
+                        if (removedSelected) {
+                            this.selectedReplay = undefined;
+                            this.loadAttempt = undefined;
+                            this.replayDetailsTask?.cancel();
+                            this.replayDetailsTask = undefined;
                         }
-                        catch (error: any) {
-                            const message = error instanceof StorageQuotaError
-                                ? this.strings!.get("ts:storage_quota_exceeded")
-                                : this.strings!.get("GUI:DeleteReplayError");
-                            this.errorHandler!.handle(error, message, () => { });
-                            return;
-                        }
-                        this.selectedReplay = undefined;
-                        this.availableReplays = await this.replayManager!.loadList();
                         this.form?.applyOptions((options: any) => {
                             options.replays = this.availableReplays;
-                            options.selectedReplay = undefined;
-                            options.selectedReplayDetails = undefined;
+                            options.selectedReplay = this.selectedReplay;
+                            if (removedSelected) options.selectedReplayDetails = undefined;
                         });
                         this.updateSidebarButtons();
+                        // A prior import/keep operation may have completed
+                        // while its list read was pending. Read the actual new
+                        // manifest rather than losing those unrelated rows.
+                        await this.reloadReplayRows(view!, true);
+                    }
+                    catch (error: any) {
+                        if (isCurrent()) {
+                            const message = deleted
+                                ? this.strings!.get("GUI:ReplayListError")
+                                : error instanceof StorageQuotaError
+                                    ? this.strings!.get("ts:storage_quota_exceeded")
+                                    : this.strings!.get("GUI:DeleteReplayError");
+                            this.errorHandler!.handle(error, message, () => { });
+                        }
+                    }
+                    finally {
+                        if (isCurrent()) this.deleteAttempt = undefined;
                     }
                 }
             },
@@ -307,7 +402,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                 label: this.strings!.get("GUI:Back"),
                 isBottom: true,
                 onClick: () => {
-                    this.controller?.popScreen();
+                    if (view && this.view === view) this.controller?.popScreen();
                 }
             }
         ]);
@@ -429,25 +524,43 @@ export class ReplaySelScreen extends MainMenuScreen {
     private getSelectedReplayMeta(): ReplayMeta | undefined {
         if (!this.selectedReplay)
             return undefined;
-        return this.availableReplays.find(replay => replay.id === this.selectedReplay!.id);
+        return this.availableReplays.find(replay => replay === this.selectedReplay);
     }
-    async onLeave(): Promise<void> {
+    private releaseView(): void {
+        this.view = undefined;
+        this.deleteAttempt = undefined;
+        this.listRefresh = undefined;
         this.loadAttempt = undefined;
         this.selectedReplay = undefined;
         if (this.currentReplayUrl) {
             URL.revokeObjectURL(this.currentReplayUrl);
+            this.currentReplayUrl = undefined;
         }
         this.clientVersions = undefined;
-        this.availableReplays.length = 0;
+        this.availableReplays = [];
         this.form = undefined;
         this.messageBoxApi?.destroy();
         this.disposables.dispose();
         this.replayDetailsTask?.cancel();
         this.replayDetailsTask = undefined;
+    }
+    async onLeave(): Promise<void> {
+        this.releaseView();
         this.controller?.setMainComponent();
         await this.controller?.hideSidebarButtons();
     }
+    async onStack(): Promise<void> {
+        await this.onLeave();
+    }
+    onUnstack(): Promise<void> {
+        return this.onEnter();
+    }
+    destroy(): void {
+        if (this.view) this.releaseView();
+    }
     private loadReplayDetails(replay: ReplayMeta): void {
+        const view = this.view;
+        const isCurrent = () => this.view === view && this.selectedReplay === replay;
         this.replayDetailsTask?.cancel();
         this.replayDetailsTask = new Task(async (cancellationToken) => {
             const serialized = await this.replayManager!.loadSerializedReplay(replay);
@@ -498,12 +611,12 @@ export class ReplaySelScreen extends MainMenuScreen {
                 mapName: gameOpts?.mapTitle,
                 players
             };
-            this.form?.applyOptions((options: any) => {
+            if (isCurrent()) this.form?.applyOptions((options: any) => {
                 options.selectedReplayDetails = details;
             });
         });
         this.replayDetailsTask.start().catch((error: any) => {
-            if (!(error instanceof OperationCanceledError)) {
+            if (isCurrent() && !(error instanceof OperationCanceledError)) {
                 console.error(error);
             }
         });
@@ -511,9 +624,9 @@ export class ReplaySelScreen extends MainMenuScreen {
     private getAvailablePlayerColors(): string[] {
         return [...this.rules!.getMultiplayerColors().values()].map((color: any) => color.asHexString());
     }
-    private handleError(error: any, message: string): void {
+    private handleError(error: any, message: string, view: symbol): void {
         this.errorHandler!.handle(error, message, () => {
-            this.rootController!.goToScreen(ScreenType.MainMenuRoot);
+            if (this.view === view) this.rootController!.goToScreen(ScreenType.MainMenuRoot);
         });
     }
 }

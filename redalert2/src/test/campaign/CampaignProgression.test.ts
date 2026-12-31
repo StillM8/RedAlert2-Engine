@@ -10,8 +10,13 @@ import {
     resolveNextCampaignLaunch,
 } from "@/campaign/CampaignLaunch";
 import type { CampaignCatalog, CampaignLaunch } from "@/campaign/CampaignTypes";
-import { ScoreScreen, getScoreCampaignVictory } from "@/gui/screen/mainMenu/score/ScoreScreen";
+import { ScoreScreen, getScoreCampaignVictory, type ScoreScreenOptions } from "@/gui/screen/mainMenu/score/ScoreScreen";
 import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
+import { MainMenuController } from "@/gui/screen/mainMenu/MainMenuController";
+import { RootController } from "@/gui/screen/RootController";
+import { EventDispatcher } from "@/util/event";
+import { MainMenu, type ButtonConfig } from "@/gui/screen/mainMenu/component/MainMenu";
+import { MenuButtonState } from "@/gui/screen/mainMenu/component/MenuSlotAnimationRunner";
 
 function catalog(): CampaignCatalog {
     return parseCampaignIni({
@@ -34,7 +39,11 @@ function launch(catalogValue: CampaignCatalog = catalog()): CampaignLaunch {
     })!;
 }
 
-function screenHarness(catalogValue: CampaignCatalog = catalog()) {
+function screenHarness(catalogValue: CampaignCatalog = catalog(), options: {
+    catalogLoader?: ScoreScreenOptions["catalogLoader"];
+    rootTransition?: () => Promise<void>;
+    menuTransition?: () => Promise<void>;
+} = {}) {
     const buttons: any[] = [];
     const mainMenuCalls: any[] = [];
     const rootCalls: any[] = [];
@@ -46,9 +55,21 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
         setMainComponent: () => undefined,
         goToScreen: (screenType: MainMenuScreenType, params?: any) => mainMenuCalls.push({ screenType, params }),
         hideSidebarButtons: async () => undefined,
+        ...(options.menuTransition ? {
+            goToScreenBlocking: (screenType: MainMenuScreenType, params?: any) => {
+                mainMenuCalls.push({ screenType, params });
+                return options.menuTransition!();
+            },
+        } : {}),
     };
     const rootController = {
         goToScreen: (screenType: ScreenType, params?: any) => rootCalls.push({ screenType, params }),
+        ...(options.rootTransition ? {
+            goToScreenBlocking: (screenType: ScreenType, params?: any) => {
+                rootCalls.push({ screenType, params });
+                return options.rootTransition!();
+            },
+        } : {}),
     };
     const strings = {
         get: (key: string) => key,
@@ -59,14 +80,14 @@ function screenHarness(catalogValue: CampaignCatalog = catalog()) {
         undefined,
         undefined,
         rootController,
-        { catalog: catalogValue },
+        options.catalogLoader ? { catalogLoader: options.catalogLoader } : { catalog: catalogValue },
     );
     screen.setController(controller);
     const tableProps = () => {
         const children = rendered.at(-1)?.props.children;
         return (Array.isArray(children) ? children : [children]).find(node => node?.props?.component?.name === "ScoreTable")?.props.props;
     };
-    return { screen, buttons, mainMenuCalls, rootCalls, tableProps };
+    return { screen, buttons, mainMenuCalls, rootCalls, tableProps, rendered };
 }
 
 function player(defeated = false): any {
@@ -239,6 +260,65 @@ describe("campaign score routing", () => {
         expect(harness.rootCalls[0].params.saveMissionStart).toBeUndefined();
     });
 
+    test("places campaign defeat Retry in the normal native sidebar slot and Return at the bottom", async () => {
+        const source = catalog();
+        const current = launch(source);
+        // Use the actual MainMenu placement, state and click dispatch methods.
+        // Only the SHP-backed renderer/widget endpoints are authored stand-ins.
+        function nativeSlots(slotCount: number, configs: ButtonConfig[]) {
+            const state = Array.from({ length: slotCount }, () => ({
+                buttonState: MenuButtonState.Hidden,
+            }));
+            const widgets: { buttonConfig?: Pick<ButtonConfig, "label" | "tooltip" | "disabled"> }[] =
+                Array.from({ length: slotCount }, () => ({}));
+            const menu: MainMenu = Object.assign(Object.create(MainMenu.prototype), {
+                sidebarSlots: state.map(runner => ({
+                    getAnimationRunner: () => runner,
+                    setVisible: () => undefined,
+                })),
+                sidebarButtons: widgets.map(widget => ({
+                    applyOptions: (fn: (options: typeof widget) => void) => fn(widget),
+                    show: () => undefined,
+                })),
+                sidebarButtonConfigs: [],
+                sidebarMpSlotContainer: { setVisible: () => undefined },
+                sidebarMpSlotContentEl: { applyOptions: (fn: (options: object) => void) => fn({}), show: () => undefined },
+                sidebarCollapsed: false,
+            });
+            menu.setButtons(configs);
+            menu.updateSidebarButtons();
+            expect(widgets.map(widget => widget.buttonConfig?.label)).toEqual([
+                "GUI:Retry", ...Array(slotCount - 2).fill(undefined), "GUI:Return",
+            ]);
+            expect(state.map(slot => slot.buttonState)).toEqual([
+                MenuButtonState.Normal, ...Array(slotCount - 2).fill(MenuButtonState.Hidden), MenuButtonState.Normal,
+            ]);
+            expect(widgets[0].buttonConfig?.disabled).toBe(false);
+            expect(widgets[slotCount - 1].buttonConfig?.disabled).toBe(false);
+            return menu;
+        }
+
+        for (const slotCount of [4, 8]) {
+            const retry = screenHarness(source);
+            await retry.screen.onEnter(params(current, { victory: false, scripted: true }));
+            nativeSlots(slotCount, retry.buttons).onSidebarButtonClick(0);
+            expect(retry.rootCalls).toHaveLength(1);
+            expect(retry.rootCalls[0].screenType).toBe(ScreenType.Game);
+            expect(retry.rootCalls[0].params.campaignLaunch).toBe(current);
+            expect(retry.rootCalls[0].params.gameOpts.difficulty).toBe("hard");
+            expect(retry.rootCalls[0].params.saveMissionStart).toBeUndefined();
+            expect(retry.mainMenuCalls).toHaveLength(0);
+
+            const back = screenHarness(source);
+            const returnParams = { from: "authored-defeat" };
+            const returnTo = { screenType: MainMenuScreenType.CampaignSelection, params: returnParams };
+            await back.screen.onEnter(params(current, { victory: false, scripted: true }, { returnTo }));
+            nativeSlots(slotCount, back.buttons).onSidebarButtonClick(slotCount - 1);
+            expect(back.mainMenuCalls).toEqual([{ screenType: returnTo.screenType, params: returnParams }]);
+            expect(back.rootCalls).toHaveLength(0);
+        }
+    });
+
     test("routes a missing next mission to campaign selection", async () => {
         const source = catalog();
         const current = launch(source);
@@ -355,5 +435,304 @@ describe("score continuation through a mapsel sequence with one selectable battl
         const next = resolveNextCampaignLaunch(current, source)!;
         expect([next.battleId, next.nextScenario]).toEqual(["PASS_BATTLE", "custom.map"]);
         expect(resolveNextCampaignLaunch(current, source, {nextScenario:"diversion.map"})?.nextScenario).toBeUndefined();
+    });
+});
+
+
+function deferredScore<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+}
+
+describe("campaign score entry ownership", () => {
+    test("late catalog success or failure from score A cannot replace live score B", async () => {
+        for (const fail of [false, true]) {
+            const source = catalog();
+            const old = deferredScore<CampaignCatalog>();
+            let loads = 0;
+            const h = screenHarness(source, { catalogLoader: () => ++loads === 1 ? old.promise : source });
+            const a = h.screen.onEnter(params(launch(source), { victory: true, scripted: true }));
+            expect(loads).toBe(1);
+            await h.screen.onLeave();
+            const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+            await h.screen.onEnter(params(fresh, { victory: true, scripted: true }));
+            expect(loads).toBe(2);
+            const current = h.buttons[0];
+            expect(current.label).toBe("GUI:NextMission");
+            const renderCount = h.rendered.length;
+            if (fail) old.reject(new Error("old catalog unreadable"));
+            else old.resolve(source);
+            await a;
+            expect(h.rendered).toHaveLength(renderCount);
+            expect(h.buttons[0]).toBe(current);
+            expect(h.rootCalls).toHaveLength(0);
+            current.onClick();
+            expect(h.rootCalls).toHaveLength(1);
+            expect(h.rootCalls[0].params.campaignLaunch.mapFile).toBe("three.map");
+            expect(h.rootCalls[0].params.gameOpts.difficulty).toBe("easy");
+            expect(h.rootCalls[0].params.saveMissionStart).toBe(true);
+        }
+    });
+
+    test("abandoned automatic SkipScore cannot start a mission after leave stack or destroy", async () => {
+        for (const event of ["leave", "stack", "destroy"] as const) {
+            for (const fail of [false, true]) {
+                const source = catalog(), old = deferredScore<CampaignCatalog>();
+                let loads = 0;
+                const h = screenHarness(source, { catalogLoader: () => { ++loads; return old.promise; } });
+                const pending = h.screen.onEnter(params(launch(source), { victory: true, scripted: true }, { skipScore: true }));
+                expect(loads).toBe(1);
+                if (event === "leave") await h.screen.onLeave();
+                else if (event === "stack") await h.screen.onStack();
+                else h.screen.destroy();
+                if (fail) old.reject(new Error("old load failed"));
+                else old.resolve(source);
+                await pending;
+                expect(h.rootCalls).toHaveLength(0);
+                expect(h.mainMenuCalls).toHaveLength(0);
+                expect(h.buttons).toHaveLength(0);
+                expect(h.rendered).toHaveLength(0);
+            }
+        }
+    });
+
+    test("retained score actions cannot launch or navigate a newer entry", async () => {
+        const source = catalog(), current = launch(source);
+        const h = screenHarness(source);
+        await h.screen.onEnter(params(current, { victory: true, scripted: true }));
+        const obsoleteNext = h.buttons[0].onClick;
+        await h.screen.onLeave();
+        await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+        const obsoleteRetry = h.buttons[0].onClick, obsoleteReturn = h.buttons[1].onClick;
+        // A direct reentry also revokes the previous entry, even before leave.
+        const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+        await h.screen.onEnter(params(fresh, { victory: false, scripted: true }));
+        obsoleteNext();
+        obsoleteRetry();
+        obsoleteReturn();
+        expect(h.rootCalls).toHaveLength(0);
+        expect(h.mainMenuCalls).toHaveLength(0);
+        h.buttons[0].onClick();
+        expect(h.rootCalls).toHaveLength(1);
+        expect(h.rootCalls[0].params.campaignLaunch).toBe(fresh);
+        expect(h.rootCalls[0].params.gameOpts.difficulty).toBe("easy");
+        expect(h.rootCalls[0].params.saveMissionStart).toBeUndefined();
+    });
+
+    test("live Retry Return and Next each admit only a single transition", async () => {
+        const source = catalog(), current = launch(source);
+        for (const choice of ["Retry", "Return", "Next"] as const) {
+            const pending = deferredScore<void>();
+            const h = screenHarness(source, {
+                rootTransition: () => pending.promise,
+                menuTransition: () => pending.promise,
+            });
+            const victory = choice === "Next";
+            await h.screen.onEnter(params(current, { victory, scripted: true }));
+            const first = h.buttons[choice === "Return" ? 1 : 0];
+            first.onClick();
+            first.onClick();
+            if (!victory) h.buttons[choice === "Return" ? 0 : 1].onClick();
+            expect(h.rootCalls).toHaveLength(choice === "Return" ? 0 : 1);
+            expect(h.mainMenuCalls).toHaveLength(choice === "Return" ? 1 : 0);
+            pending.resolve(undefined);
+            await pending.promise;
+            first.onClick();
+            expect(h.rootCalls).toHaveLength(choice === "Return" ? 0 : 1);
+            expect(h.mainMenuCalls).toHaveLength(choice === "Return" ? 1 : 0);
+        }
+    });
+
+    test("failed live campaign navigation allows retry without duplicating fallback", async () => {
+        const source = catalog(), current = launch(source);
+        let transitions = 0;
+        const old = deferredScore<void>();
+        const h = screenHarness(source, { rootTransition: () => {
+            ++transitions;
+            if (transitions === 1) throw new Error("synchronous pre-leave failure");
+            if (transitions === 2) return old.promise;
+            return Promise.resolve();
+        } });
+        await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+        h.buttons[0].onClick();
+        expect(transitions).toBe(1);
+        h.buttons[0].onClick();
+        h.buttons[1].onClick();
+        expect(transitions).toBe(2);
+        expect(h.mainMenuCalls).toHaveLength(0);
+        old.reject(new Error("asynchronous pre-leave failure"));
+        await old.promise.catch(() => undefined);
+        h.buttons[0].onClick();
+        h.buttons[0].onClick();
+        expect(transitions).toBe(3);
+        expect(h.rootCalls).toHaveLength(3);
+        expect(h.rootCalls.every(call => call.params.campaignLaunch === current)).toBe(true);
+        expect(h.mainMenuCalls).toHaveLength(0);
+    });
+
+    test("automatic SkipScore failure restores manual Next only while its view remains live", async () => {
+        const source = catalog(), current = launch(source);
+        for (const abandoned of [false, true]) {
+            const pending = deferredScore<void>();
+            let transitions = 0;
+            const h = screenHarness(source, { rootTransition: () => ++transitions === 1 ? pending.promise : Promise.resolve() });
+            await h.screen.onEnter(params(current, { victory: true, scripted: true }, { skipScore: true }));
+            expect(transitions).toBe(1);
+            expect(h.buttons).toHaveLength(0);
+            if (abandoned) {
+                await h.screen.onLeave();
+                await h.screen.onEnter(params(current, { victory: false, scripted: true }));
+            }
+            pending.reject(new Error("automatic transition unavailable"));
+            await pending.promise.catch(() => undefined);
+            if (abandoned) {
+                expect(h.buttons.map(button => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
+                expect(h.rendered).toHaveLength(1);
+                expect(transitions).toBe(1);
+                continue;
+            }
+            expect(h.buttons.map(button => button.label)).toEqual(["GUI:NextMission"]);
+            h.buttons[0].onClick();
+            h.buttons[0].onClick();
+            expect(transitions).toBe(2);
+            expect(h.rootCalls[1].params.campaignLaunch.mapFile).toBe("two.map");
+            expect(h.rootCalls[1].params.gameOpts.difficulty).toBe("hard");
+            expect(h.rootCalls[1].params.saveMissionStart).toBe(true);
+        }
+    });
+});
+
+
+/** Actual MainMenuController and RootController, authored widget endpoints
+ * only. Hide failure follows the real sidebar event/rejection path. */
+function scoreMenuFixture(source: CampaignCatalog, loader?: ScoreScreenOptions["catalogLoader"]) {
+    const titles: string[] = [], contents: unknown[] = [], music: unknown[] = [];
+    const routes: Array<number | undefined> = [], launches: any[] = [];
+    let buttons: ButtonConfig[] = [], collapsed = false, hideFailures = 0;
+    const toggle = new EventDispatcher<object, boolean>();
+    const menu = {
+        setSidebarTitle: (title: string) => titles.push(title),
+        setContentComponent: (content?: unknown) => contents.push(content),
+        setButtons: (value: ButtonConfig[]) => { buttons = value; },
+        isSidebarCollapsed: () => collapsed,
+        onSidebarToggle: toggle,
+        hideButtons() {
+            if (hideFailures) {
+                --hideFailures;
+                throw new Error("authored sidebar hide failure");
+            }
+            collapsed = true;
+            toggle.dispatch(menu, false);
+        },
+        showButtons() { collapsed = false; },
+    };
+    const controller = new MainMenuController(menu, undefined, {
+        async play(value: unknown) { music.push(value); },
+    });
+    const root = new RootController();
+    const screen = new ScoreScreen({ get: (key: string) => key }, { render: () => [{}] },
+        undefined, undefined, root, loader ? { catalogLoader: loader } : { catalog: source });
+    screen.setController(controller);
+    controller.addScreen(MainMenuScreenType.Score, screen);
+    controller.onScreenChange.subscribe(value => routes.push(value));
+    root.addScreen(ScreenType.MainMenuRoot, {
+        onEnter: (value: any) => controller.pushScreen(MainMenuScreenType.Score, value),
+        onLeave: () => controller.leaveCurrentScreen(),
+    });
+    root.addScreen(ScreenType.Game, {
+        onEnter: (value: any) => { launches.push(value); },
+        onLeave: () => undefined,
+    });
+    return { controller, root, screen, titles, contents, music, routes, launches,
+        buttons: () => buttons, failNextHide: () => { ++hideFailures; } };
+}
+const drainScoreTransitions = async () => {
+    for (let i = 0; i < 24; ++i) await Promise.resolve();
+};
+
+describe("campaign score actual controller boundaries", () => {
+    test("failed actual sidebar hide restores live score title content and fresh Retry", async () => {
+        const source = catalog(), current = launch(source);
+        const f = scoreMenuFixture(source);
+        try {
+            await f.root.pushScreen(ScreenType.MainMenuRoot, params(current, { victory: false, scripted: true }));
+            const oldRetry = f.buttons()[0], oldReturn = f.buttons()[1];
+            expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+            expect(f.contents.at(-1)).toBeDefined();
+            f.failNextHide();
+            oldRetry.onClick?.();
+            await drainScoreTransitions();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.MainMenuRoot);
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.launches).toHaveLength(0);
+            expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+            expect(f.contents.at(-1)).toBeDefined();
+            expect(f.buttons().map(button => button.label)).toEqual(["GUI:Retry", "GUI:Return"]);
+            expect(f.buttons()[0]).not.toBe(oldRetry);
+            oldRetry.onClick?.();
+            oldReturn.onClick?.();
+            await drainScoreTransitions();
+            expect(f.launches).toHaveLength(0);
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            f.buttons()[0].onClick?.();
+            await drainScoreTransitions();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.Game);
+            expect(f.launches).toHaveLength(1);
+            expect(f.launches[0].campaignLaunch).toBe(current);
+            expect(f.launches[0].gameOpts.difficulty).toBe("hard");
+            expect(f.launches[0].saveMissionStart).toBeUndefined();
+        }
+        finally {
+            f.controller.destroy();
+            f.root.destroy();
+        }
+    });
+
+    test("superseded same-score controller entry cannot dispatch or apply stale title and music", async () => {
+        for (const oldFirst of [true, false]) {
+            const source = catalog(), a = deferredScore<CampaignCatalog>(), b = deferredScore<CampaignCatalog>();
+            let loads = 0;
+            const f = scoreMenuFixture(source, () => ++loads === 1 ? a.promise : b.promise);
+            try {
+                const old = f.controller.pushScreen(MainMenuScreenType.Score, params(launch(source), { victory: true, scripted: true }, { skipScore: true }));
+                expect(loads).toBe(1);
+                await f.controller.popScreen();
+                const fresh = createCampaignLaunch(source.campaigns[1], { difficulty: "easy", side: 1 })!;
+                const live = f.controller.pushScreen(MainMenuScreenType.Score, params(fresh, { victory: true, scripted: true }));
+                expect(loads).toBe(2);
+                expect(f.controller.getCurrentScreen()).toBe(f.screen);
+                if (oldFirst) {
+                    const titles = f.titles.slice();
+                    a.resolve(source);
+                    await old;
+                    expect(f.routes).toEqual([undefined]);
+                    expect(f.titles).toEqual(titles);
+                    expect(f.music).toHaveLength(0);
+                    expect(f.launches).toHaveLength(0);
+                    b.resolve(source);
+                    await live;
+                }
+                else {
+                    b.resolve(source);
+                    await live;
+                    const titles = f.titles.slice(), contents = f.contents.slice();
+                    a.reject(new Error("old catalog failed after current entry"));
+                    await old;
+                    expect(f.titles).toEqual(titles);
+                    expect(f.contents).toEqual(contents);
+                }
+                expect(f.routes).toEqual([undefined, MainMenuScreenType.Score]);
+                expect(f.titles.at(-1)).toBe("GUI:SkirmishScore");
+                expect(f.music).toHaveLength(1);
+                expect(f.launches).toHaveLength(0);
+                expect(f.buttons().map(button => button.label)).toEqual(["GUI:NextMission"]);
+            }
+            finally {
+                f.controller.destroy();
+                f.root.destroy();
+            }
+        }
     });
 });

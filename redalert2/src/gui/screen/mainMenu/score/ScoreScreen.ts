@@ -61,6 +61,7 @@ export interface ScoreScreenParams {
 }
 export interface ScoreScreenRootController {
     goToScreen(screenType: ScreenType, params?: any): void;
+    goToScreenBlocking?(screenType: ScreenType, params?: any): Promise<void>;
 }
 export interface ScoreScreenOptions {
     catalog?: CampaignCatalog;
@@ -237,6 +238,18 @@ export function resolveAresCampaignScoreTheme(
         : presentation.underParTheme;
 }
 
+/** A score entry owns its catalog result and every campaign navigation
+ * callback. A newer entry, leave or destruction revokes that ownership. */
+interface ScoreView {
+    params: ScoreScreenParams;
+    campaign: boolean;
+    victory: boolean;
+    launch?: CampaignLaunch;
+    nextLaunch?: CampaignLaunch;
+    nextResolved: boolean;
+    navigationStarted: boolean;
+}
+
 export class ScoreScreen extends MainMenuScreen {
     private strings: any;
     private jsxRenderer: any;
@@ -248,9 +261,8 @@ export class ScoreScreen extends MainMenuScreen {
     private music?: { play(type: MusicType): Promise<void> };
     private rootController?: ScoreScreenRootController;
     private options: ScoreScreenOptions;
-    private campaignLaunch?: CampaignLaunch;
-    private nextCampaignLaunch?: CampaignLaunch;
-    private navigationStarted = false;
+    private view?: ScoreView;
+    private viewGeneration = 0;
     constructor(
         strings: any,
         jsxRenderer: any,
@@ -274,19 +286,33 @@ export class ScoreScreen extends MainMenuScreen {
         this.musicType = MusicType.Score;
     }
     async onEnter(params: ScoreScreenParams): Promise<void> {
-        this.navigationStarted = false;
-        this.campaignLaunch = getCampaignLaunch(params);
-        this.nextCampaignLaunch = undefined;
-        const campaign = isCampaignContext(params);
-        const victory = getScoreCampaignVictory(params) ?? true;
-        if (campaign && this.campaignLaunch && victory) {
-            this.nextCampaignLaunch = await this.resolveNextCampaignLaunch(params);
+        ++this.viewGeneration;
+        const view: ScoreView = {
+            params,
+            campaign: isCampaignContext(params),
+            victory: getScoreCampaignVictory(params) ?? true,
+            launch: getCampaignLaunch(params),
+            nextResolved: false,
+            navigationStarted: false,
+        };
+        this.view = view;
+        if (view.campaign && view.launch && view.victory) {
+            const next = await this.resolveNextCampaignLaunch(params, view.launch);
+            if (this.view !== view) return;
+            view.nextLaunch = next;
         }
-        const skipScore = this.resolveSkipScore(params);
-        if (campaign && victory && skipScore) {
-            this.continueCampaign(params);
+        view.nextResolved = true;
+        if (view.campaign && view.victory && this.resolveSkipScore(params, view.launch)) {
+            // Do not await the root transition from its own entry. If it
+            // rejects before leaving this exact score, show its manual action.
+            this.continueCampaign(view, () => this.renderScore(view));
             return;
         }
+        this.renderScore(view);
+    }
+    private renderScore(view: ScoreView): void {
+        if (this.view !== view) return;
+        const { params, campaign } = view;
         this.title = params.singlePlayer
             ? this.strings.get("GUI:SkirmishScore")
             : this.strings.get("GUI:MultiplayerScore");
@@ -301,17 +327,17 @@ export class ScoreScreen extends MainMenuScreen {
             params.localPlayer.country?.sideDefinition,
         );
         this.updateScoreMusic(params, undefined);
-        this.initView(params, campaign, victory);
+        this.initView(view);
         if (!params.singlePlayer && !campaign) {
             this.loadGameReport(params.game, params);
         }
     }
-    private resolveSkipScore(params: ScoreScreenParams): boolean {
+    private resolveSkipScore(params: ScoreScreenParams, launch?: CampaignLaunch): boolean {
         const result = campaignResult(params);
         const values = [
             params.skipScore,
             result?.skipScore,
-            (this.campaignLaunch as any)?.skipScore,
+            (launch as any)?.skipScore,
             params.campaignState?.skipScore,
             params.campaignSession?.skipScore,
         ];
@@ -334,17 +360,14 @@ export class ScoreScreen extends MainMenuScreen {
         }
         return false;
     }
-    private async resolveNextCampaignLaunch(params: ScoreScreenParams): Promise<CampaignLaunch | undefined> {
-        if (!this.campaignLaunch) {
-            return undefined;
-        }
+    private async resolveNextCampaignLaunch(params: ScoreScreenParams, launch: CampaignLaunch): Promise<CampaignLaunch | undefined> {
         try {
-            return await loadNextCampaignLaunch(this.campaignLaunch, {
+            return await loadNextCampaignLaunch(launch, {
                 catalog: params.catalog ?? this.options.catalog,
                 loadCatalog: this.options.catalogLoader,
                 nextScenario: params.nextScenario,
                 altNextScenario: params.altNextScenario,
-                endOfGame: params.endOfGame ?? (this.campaignLaunch as any)?.endOfGame,
+                endOfGame: params.endOfGame ?? (launch as any)?.endOfGame,
                 nextMission: params.campaignState?.nextMission,
                 result: campaignResult(params),
                 campaignState: params.campaignState,
@@ -355,25 +378,25 @@ export class ScoreScreen extends MainMenuScreen {
             return undefined;
         }
     }
-    private getSidebarButtons(params: ScoreScreenParams, campaign: boolean, victory: boolean): any[] {
+    private getSidebarButtons(view: ScoreView): any[] {
+        const { params, campaign, victory } = view;
         if (campaign) {
             if (!victory) {
                 return [
                     {
                         label: this.strings.get("GUI:Retry") || "Retry",
                         tooltip: this.strings.get("STT:MPScoreButtonContinue"),
-                        isBottom: true,
-                        onClick: () => this.retryCampaign(params),
+                        onClick: () => this.retryCampaign(view),
                     },
                     {
                         label: this.strings.get("GUI:Return") || "Return",
                         tooltip: this.strings.get("GUI:Back"),
                         isBottom: true,
-                        onClick: () => this.returnFromScore(params),
+                        onClick: () => this.returnFromScore(view),
                     },
                 ];
             }
-            const label = this.nextCampaignLaunch
+            const label = view.nextLaunch
                 ? this.strings.get("GUI:NextMission") || this.strings.get("GUI:Continue") || "Next Mission"
                 : this.strings.get("GUI:Continue") || "Continue";
             return [
@@ -381,7 +404,7 @@ export class ScoreScreen extends MainMenuScreen {
                     label,
                     tooltip: this.strings.get("STT:MPScoreButtonContinue"),
                     isBottom: true,
-                    onClick: () => this.continueCampaign(params),
+                    onClick: () => this.continueCampaign(view),
                 },
             ];
         }
@@ -398,43 +421,71 @@ export class ScoreScreen extends MainMenuScreen {
             },
         ];
     }
-    private continueCampaign(params: ScoreScreenParams): void {
-        if (this.navigationStarted) {
-            return;
+    private beginCampaignNavigation(view: ScoreView, action: () => void | Promise<void>, onFailure?: () => void): void {
+        if (this.view !== view || view.navigationStarted) return;
+        view.navigationStarted = true;
+        const failed = (error: unknown) => {
+            console.error("[ScoreScreen] Campaign navigation failed:", error);
+            // A transition may already have disposed/replaced the score. In
+            // that case never re-enter or mutate the old view.
+            if (this.view !== view) return;
+            view.navigationStarted = false;
+            try {
+                onFailure?.();
+            }
+            catch (renderError) {
+                console.error("[ScoreScreen] Could not restore campaign score actions:", renderError);
+            }
+        };
+        try {
+            Promise.resolve(action()).catch(failed);
         }
-        this.navigationStarted = true;
-        if (this.nextCampaignLaunch) {
-            this.launchCampaign(this.nextCampaignLaunch, params, true);
-            return;
+        catch (error) {
+            failed(error);
         }
-        const route = new MainMenuRoute(MainMenuScreenType.CampaignSelection, {
-            returnTo: new MainMenuRoute(MainMenuScreenType.Home, undefined),
-        });
-        this.controller?.goToScreen(route.screenType, route.params);
     }
-    private retryCampaign(params: ScoreScreenParams): void {
-        if (!this.campaignLaunch || this.navigationStarted) {
-            return;
+    private navigate(controller: any, screenType: number, params?: any): void | Promise<void> {
+        if (typeof controller?.goToScreenBlocking === "function") {
+            return controller.goToScreenBlocking(screenType, params);
         }
-        this.navigationStarted = true;
-        this.launchCampaign(this.campaignLaunch, params);
+        if (typeof controller?.goToScreen === "function") {
+            return controller.goToScreen(screenType, params);
+        }
+        throw new Error("Campaign score navigation controller unavailable");
     }
-    private launchCampaign(launch: CampaignLaunch, params: ScoreScreenParams, saveMissionStart = false): void {
+    private continueCampaign(view: ScoreView, onFailure?: () => void): void {
+        this.beginCampaignNavigation(view, () => {
+            if (view.nextLaunch) {
+                return this.launchCampaign(view.nextLaunch, view.params, true);
+            }
+            const route = new MainMenuRoute(MainMenuScreenType.CampaignSelection, {
+                returnTo: new MainMenuRoute(MainMenuScreenType.Home, undefined),
+            });
+            return this.navigate(this.controller, route.screenType, route.params);
+        }, onFailure);
+    }
+    private retryCampaign(view: ScoreView): void {
+        const launch = view.launch;
+        if (!launch) return;
+        this.beginCampaignNavigation(view, () => this.launchCampaign(launch, view.params));
+    }
+    private launchCampaign(launch: CampaignLaunch, params: ScoreScreenParams, saveMissionStart = false): void | Promise<void> {
         const screenParams = campaignLaunchToGameScreenParams(launch, {
             returnTo: params.returnTo,
         });
-        const controller: any = this.rootController ?? this.controller;
-        controller?.goToScreen?.(ScreenType.Game, saveMissionStart ? { ...screenParams, saveMissionStart: true } : screenParams);
+        return this.navigate(this.rootController ?? this.controller, ScreenType.Game,
+            saveMissionStart ? { ...screenParams, saveMissionStart: true } : screenParams);
     }
-    private returnFromScore(params: ScoreScreenParams): void {
-        const returnTo = params.returnTo ?? {
+    private returnFromScore(view: ScoreView): void {
+        const returnTo = view.params.returnTo ?? {
             screenType: MainMenuScreenType.Home,
             params: undefined,
         };
-        this.controller?.goToScreen(returnTo.screenType, returnTo.params);
+        this.beginCampaignNavigation(view, () => this.navigate(this.controller, returnTo.screenType, returnTo.params));
     }
-    private initView(params: ScoreScreenParams, campaign: boolean, victory: boolean): void {
-        this.controller.setSidebarButtons(this.getSidebarButtons(params, campaign, victory));
+    private initView(view: ScoreView): void {
+        const { params, campaign } = view;
+        this.controller.setSidebarButtons(this.getSidebarButtons(view));
         this.controller.showSidebarButtons();
         const { game, localPlayer, singlePlayer, tournament } = params;
         const side = localPlayer.country?.side ?? SideType.GDI;
@@ -574,12 +625,48 @@ export class ScoreScreen extends MainMenuScreen {
         const speed = (params.game as any)?.speed?.value ?? 1;
         return Math.floor(currentTime / 1000 / (speed || 1));
     }
-    async onLeave(): Promise<void> {
+    private invalidateView(): void {
+        ++this.viewGeneration;
+        this.view = undefined;
         if (this.reportUpdateTask) {
             this.reportUpdateTask.cancel();
             this.reportUpdateTask = undefined;
         }
-        await this.controller.hideSidebarButtons();
+    }
+    async onLeave(): Promise<void> {
+        const view = this.view;
+        const controller = this.controller;
+        this.invalidateView();
+        const generation = this.viewGeneration;
+        try {
+            await controller.hideSidebarButtons();
+        }
+        catch (error) {
+            // MainMenuController has already cleared content/title before
+            // attempting the hide. Only a failed leave of this still-current
+            // campaign score may restore its view, with fresh callbacks.
+            if (view?.campaign && this.viewGeneration === generation &&
+                this.controller === controller && controller.getCurrentScreen?.() === this) {
+                const restored = { ...view, navigationStarted: false };
+                this.view = restored;
+                if (!restored.nextResolved && restored.launch && restored.victory) {
+                    // A leave can fail even while the old catalog is pending.
+                    // Resolve independently for the fresh view, never reuse
+                    // that abandoned result or automatically launch again.
+                    const next = await this.resolveNextCampaignLaunch(restored.params, restored.launch);
+                    if (this.view !== restored || this.viewGeneration !== generation ||
+                        controller.getCurrentScreen?.() !== this) throw error;
+                    restored.nextLaunch = next;
+                    restored.nextResolved = true;
+                }
+                this.renderScore(restored);
+                controller.setSidebarTitle(this.title ?? "");
+            }
+            throw error;
+        }
+    }
+    destroy(): void {
+        this.invalidateView();
     }
     async onStack(): Promise<void> {
         await this.onLeave();

@@ -65,7 +65,7 @@ let view:any;const renderer={render:(el:any)=>{
 }};
 const prefs={getItem:(k:string)=>sessionStorage.getItem(k)??undefined,setItem:(k:string,v:string)=>sessionStorage.setItem(k,v),removeItem:(k:string)=>sessionStorage.removeItem(k)};
 const messages={alert:async(s:string)=>{w.gate.alerts.push(s);},show:(s:string)=>{w.gate.errors.push(s);},confirm:async()=>true,destroy:noop};
-const root={createGame:(id:string,stamp:number,_g:string,playerName:string,opts:any,solo:boolean)=>{
+const root={createGameBlocking:async(id:string,stamp:number,_g:string,playerName:string,opts:any,solo:boolean)=>{
     const f=files.get(opts.mapName)!;
     if(MapDigest.compute(f)!==opts.mapDigest||f.getSize()!==opts.mapSizeBytes)throw Error("Wrong map bytes at Start");
     const map=MapFile.fromProfileFile(f.freshReader(),"none");

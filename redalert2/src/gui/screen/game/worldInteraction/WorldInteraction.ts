@@ -84,6 +84,8 @@ export class WorldInteraction {
     private readonly resetScrollInput = (): void => {
         // A release may go to the menu, another document, or another application.
         this.queuedMouseMoveEvent = undefined;
+        // Abandon Type Select before any later synthetic key release.
+        this.keyboardHandler.cancelHeldTypeSelect?.();
         this.arrowScrollHandler.cancel();
         this.customScrollHandler.cancel();
         this.mapScrollHandler.resetInput();

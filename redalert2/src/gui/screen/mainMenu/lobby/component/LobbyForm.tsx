@@ -7,6 +7,7 @@ import { CountrySelect } from "@/gui/component/CountrySelect";
 import { ColorSelect } from "@/gui/component/ColorSelect";
 import { PingIndicator } from "@/gui/component/PingIndicator";
 import { AiDifficulty } from "@/game/gameopts/GameOpts";
+import { LAN_CUSTOM_AI_BLOCK_REASON, LAN_UNSUPPORTED_CUSTOM_AI_OPTION } from "@/game/gameopts/LanAiPolicy";
 import { Image } from "@/gui/component/Image";
 import { StartPosSelect } from "@/gui/component/StartPosSelect";
 import { TeamSelect } from "@/gui/component/TeamSelect";
@@ -51,6 +52,7 @@ interface LobbyFormProps {
     teamsRequired: boolean;
     maxTeams: number;
     availableAiNames: any;
+    lanBuiltInAiOnly?: boolean;
     onSlotChange: (occupation: number, slotIndex: number, aiDifficulty?: any, customBotId?: string) => void;
     onToggleShortGame: (checked: boolean) => void;
     onToggleMcvRepacks: (checked: boolean) => void;
@@ -81,6 +83,8 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
         return AiDifficulty[key as keyof typeof AiDifficulty] ?? AiDifficulty.Easy;
     }
     onPlayerSelect = (value: string, slotIndex: number) => {
+        if (this.props.lanBuiltInAiOnly &&
+            (value===LAN_UNSUPPORTED_CUSTOM_AI_OPTION || value==='Custom' || value.startsWith('Custom:'))) return;
         let occupation: number;
         let aiDifficulty: any;
         let customBotId: string | undefined;
@@ -296,7 +300,12 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
         if (displayOccupation === SlotOccupation.Occupied &&
             slot.type === SlotType.Ai) {
             optionsMap.delete(SlotOccupation.Occupied);
-            if (slot.customBotId && this.props.availableAiNames.has(`Custom:${slot.customBotId}`)) {
+            if (this.props.lanBuiltInAiOnly && slot.lanUnsupportedCustomAi) {
+                selectedValue=LAN_UNSUPPORTED_CUSTOM_AI_OPTION;
+                const id=typeof slot.lanCustomAiId==='string' && slot.lanCustomAiId
+                    ?slot.lanCustomAiId.slice(0,24):undefined;
+                optionsMap.set(LAN_UNSUPPORTED_CUSTOM_AI_OPTION,id?`Custom: ${id} (LAN unsupported)`:'Custom AI (LAN unsupported)');
+            } else if (slot.customBotId && this.props.availableAiNames.has(`Custom:${slot.customBotId}`)) {
                 selectedValue = `Custom:${slot.customBotId}`;
             } else {
                 const diffKey = AiDifficulty[slot.aiDifficulty];
@@ -319,7 +328,9 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                 slot.occupation !== SlotOccupation.Occupied) ||
                 (value === SlotOccupation.Open && isSingleplayer)
                 ? null
-                : (<Option key={value} value={"" + value} label={label} tooltip={isSingleplayer
+                : (<Option key={value} value={"" + value} label={label}
+                    disabled={value===LAN_UNSUPPORTED_CUSTOM_AI_OPTION}
+                    tooltip={value===LAN_UNSUPPORTED_CUSTOM_AI_OPTION?LAN_CUSTOM_AI_BLOCK_REASON:isSingleplayer
                         ? (() => {
                             let tooltipKey: string | undefined;
                             if (value === SlotOccupation.Closed) {

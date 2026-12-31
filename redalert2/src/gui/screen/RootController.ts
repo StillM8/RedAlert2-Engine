@@ -16,6 +16,14 @@ export class RootController extends Controller {
         return super.pushScreen(screenType, params);
     }
     createGame(gameId: string, timestamp: number, gameServer?: string, playerName?: string, gameOpts?: any, singlePlayer?: boolean, tournament?: boolean, mapTransfer: boolean = false, createPrivateGame: boolean = false, returnTo?: any): void {
+        this.goToScreen(ScreenType.Game, this.createGameParams(gameId, timestamp, gameServer, playerName, gameOpts, singlePlayer, tournament, mapTransfer, createPrivateGame, returnTo));
+    }
+    // Skirmish alone owns the admission until its root transition completes
+    // or rejects. Keep the existing fire-and-forget API for other callers.
+    createGameBlocking(gameId: string, timestamp: number, gameServer?: string, playerName?: string, gameOpts?: any, singlePlayer?: boolean, tournament?: boolean, mapTransfer: boolean = false, createPrivateGame: boolean = false, returnTo?: any): Promise<void> {
+        return this.goToScreenBlocking(ScreenType.Game, this.createGameParams(gameId, timestamp, gameServer, playerName, gameOpts, singlePlayer, tournament, mapTransfer, createPrivateGame, returnTo));
+    }
+    private createGameParams(gameId: string, timestamp: number, gameServer?: string, playerName?: string, gameOpts?: any, singlePlayer?: boolean, tournament?: boolean, mapTransfer: boolean = false, createPrivateGame: boolean = false, returnTo?: any) {
         if (!this.serverRegions) {
             throw new Error('Server regions must be loaded first');
         }
@@ -26,7 +34,7 @@ export class RootController extends Controller {
             }
             gservUrl = gameServer;
         }
-        this.goToScreen(ScreenType.Game, {
+        return {
             create: true,
             gameId,
             timestamp,
@@ -38,7 +46,7 @@ export class RootController extends Controller {
             createPrivateGame,
             gservUrl,
             returnTo,
-        });
+        };
     }
     joinGame(gameId: string, timestamp: number, gservUrl: string, playerName?: string, tournament?: boolean, mapTransfer: boolean = false, returnTo?: any): void {
         if (!this.serverRegions) {

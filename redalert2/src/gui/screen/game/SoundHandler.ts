@@ -869,7 +869,11 @@ export class SoundHandler {
                     sound = this.directAttackVoice(unit, orderType, target);
                     break;
                 case OrderFeedbackType.Move:
-                    sound = unit.rules.voiceMove;
+                    sound = this.game.rules?.phobosEdition === "0.4.0.2" &&
+                        orderType === OrderType.Carryall && unit.owner === this.player &&
+                        unit.isAircraft?.() && unit.rules.carryall && unit.rules.phobosVoicePickup &&
+                        target?.tile && !unit.carryallTrait?.cargo && unit.carryallTrait?.canLift(target.obj)
+                        ? unit.rules.phobosVoicePickup : unit.rules.voiceMove;
                     break;
                 case OrderFeedbackType.Enter:
                     sound = unit.rules.voiceEnter || unit.rules.voiceMove;

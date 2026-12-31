@@ -54,20 +54,18 @@ export class MissionBriefingScreen extends GameMenuScreen {
     onEnter(params: {mapTitle:string;mapName:string;text:string}): void {
         const title=this.strings.get("GUI:MissionBriefing");
         const backLabel=this.strings.get("GUI:Back");
-        let returning=false;
-        const onBack=()=>{
-            if(returning)return;
-            returning=true;
-            void this.controller?.popScreen();
-        };
+        const onBack=()=>{void this.controller?.popScreen();};
         this.controller?.toggleContentAreaVisibility(true);
         this.controller?.setSidebarButtons([{label:backLabel,isBottom:true,onClick:onBack}]);
         this.controller?.showSidebarButtons();
-        const [component]=this.jsxRenderer.render(jsx(HtmlView,{
-            width:"100%",height:"100%",component:MissionBriefingPanel,
-            props:{title,mapTitle:params.mapTitle,mapName:params.mapName,text:params.text,backLabel,onBack},
-        }));
-        this.controller?.setMainComponent(component);
+        const controller=this.controller;
+        if(controller)controller.setMainViewFactory(()=>{
+            const [component]=this.jsxRenderer.render(jsx(HtmlView,{
+                width:"100%",height:"100%",component:MissionBriefingPanel,
+                props:{title,mapTitle:params.mapTitle,mapName:params.mapName,text:params.text,backLabel,onBack:controller.captureViewAction(onBack)},
+            }));
+            return component;
+        });
     }
 
     onLeave(): void {

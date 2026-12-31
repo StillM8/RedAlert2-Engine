@@ -23,7 +23,7 @@ import {ActionQueue} from "@/game/action/ActionQueue";
 import {ActionsApi} from "@/game/api/ActionsApi";
 import {BoxedVar} from "@/util/BoxedVar";
 import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
-export interface TerrainAccessConfig {passable?:string;buildable?:string;foot?:boolean;stock?:boolean;npatch?:boolean;occupied?:boolean;shape?:boolean;custom?:boolean;second?:boolean;mixed?:boolean;outside?:boolean;wall?:boolean;water?:boolean;waterTile?:boolean;ramp?:boolean;shortSight?:boolean;noManual?:boolean;partial?:boolean;crushable?:boolean;}
+export interface TerrainAccessConfig {passable?:string;buildable?:string;foot?:boolean;wheel?:boolean;stock?:boolean;npatch?:boolean;occupied?:boolean;shape?:boolean;custom?:boolean;second?:boolean;mixed?:boolean;outside?:boolean;wall?:boolean;water?:boolean;waterTile?:boolean;ramp?:boolean;shortSight?:boolean;noManual?:boolean;partial?:boolean;crushable?:boolean;}
 export function terrainAccessBattle(cfg:TerrainAccessConfig={},resume?:Replay){
     const rulesIni=rules.clone().mergeWith(new IniFile(`[General]
 BuildSpeed=0.01
@@ -71,7 +71,7 @@ Owner=Indigo,Ochre
 Speed=6
 ROT=10
 Sight=${cfg.shortSight?1:12}
-SpeedType=Track
+SpeedType=${cfg.wheel?"Wheel":"Track"}
 MovementZone=Normal
 Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
 MoveToShroud=${cfg.shortSight?"no":"yes"}
@@ -197,7 +197,7 @@ ${cfg.foot?"0=Blue,FOOT,256,19,22,1,Guard,0,None,0,0,0,0,0":""}
         snap(){const r=new Replay();Object.assign(r,{gameOpts:replay.gameOpts,actionRecords:replay.actionRecords.map(a=>({...a})),worldState:captureWorldState(game),extensionState:captureExtensionState(game)});r.finish(game.currentTick);return r.serialize();},
         state(){return {world:captureWorldState(game),extension:captureExtensionState(game),hash:game.getHash()};},
         shrouded:()=>game.mapShroudTrait.getPlayerShroud(local)!.isShrouded(grove.tile),
-        speed:()=>game.map.terrain.getPassableSpeed(grove.tile,cfg.foot?SpeedType.Foot:SpeedType.Track,!!cfg.foot,false),
+        speed:()=>game.map.terrain.getPassableSpeed(grove.tile,actor.rules.speedType,!!cfg.foot,false),
         obstacles:()=>game.map.terrain.findObstacles({tile:grove.tile,onBridge:false},actor).map(o=>({name:o.obj.name,static:o.static})),
         moveOnto(){actions.orderUnits([actor.id],OrderType.Move,22,22);},
         buy(){actions.queueForProduction(QueueType.Structures,ObjectType.Building,"STATION",1);wait(()=>queue.status===QueueStatus.Ready);return read();},

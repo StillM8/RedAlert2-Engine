@@ -165,3 +165,22 @@ test("ordinary paid depot leaf and exact graph initialization fresh processes",(
     const identity=Bun.spawnSync([process.execPath,"-e",'import {BuildStatus as leaf} from "./src/game/gameobject/BuildStatus";import {BuildStatus as published} from "./src/game/gameobject/Building";if(leaf!==published||leaf.BuildUp!==0||leaf.Ready!==1||leaf.BuildDown!==2)throw Error("Changed BuildStatus identity or values");'],{cwd,stdout:"pipe",stderr:"pipe"});
     expect(identity.exitCode,new TextDecoder().decode(identity.stderr)).toBe(0);
 },30000);
+
+for(const mode of ["unaffordable-whole-hp","affordable-whole-hp"] as const)test(`stock actual depot whole HP affordability ${mode}`,()=>{
+    const a=scenario(undefined,mode);
+    try{
+        a.prepare();
+        const u=a.units()[0], before=mode==="unaffordable-whole-hp"?1:2;
+        expect(a.births).toHaveLength(1);
+        expect(a.births[0]).toMatchObject({value:240,paid:true,spawned:true});
+        expect(u.healthTrait.getHitPoints()).toBe(200);
+        expect(a.local.credits).toBe(before);
+        a.until(()=>u.traits.get(DockableTrait).dock===a.depot);
+        a.step(30);
+        expect(a.depot.dockTrait.captureState()).toEqual({version:1,docked:[u.id],reserved:[null]});
+        expect(u.healthTrait.getHitPoints()).toBe(mode==="unaffordable-whole-hp"?200:201);
+        expect(a.local.credits).toBe(mode==="unaffordable-whole-hp"?1:0);
+        expect(a.repairs.filter(e=>e.type==="start")).toHaveLength(mode==="unaffordable-whole-hp"?0:1);
+        expect(a.repairs.filter(e=>e.type==="finish")).toHaveLength(0);
+    }finally{a.dispose();}
+},30000);

@@ -1,6 +1,6 @@
 import { localBridgePlan,type LocalBridgePlan } from './CnCNetGameDatagram';
 /** Local XNA launcher checks. Never resolve a file-supplied URL, path or peer. */
-import { parseCnCNetSession, type CnCNetMatchSession } from './CnCNetSession';
+import { parseCnCNetSession, parseLegacyV2AllocatedSlot, type CnCNetMatchSession } from './CnCNetSession';
 export const MAX_SPAWN_BYTES = 256 * 1024,
     MAX_MAP_BYTES = 64 * 1024 * 1024;
 export interface LaunchPlayer {
@@ -87,10 +87,12 @@ const knownSettings = new Set(
         ' ',
     ),
 );
-export function inspectCnCNetLaunch(text: string): LaunchCheck {
+/** Explicit mode is out-of-band evidence. Do not infer it from Protocol,
+ * endpoint, sign of a Port, or any default setting in the launch file. */
+export function inspectCnCNetLaunch(text: string, routingMode?: "legacy-v2"): LaunchCheck {
     const sections = readLaunchSections(text),
         f = sections.get('settings'),
-        session = parseCnCNetSession((n) => sections.get(n.toLowerCase()));
+        session = parseCnCNetSession((n) => sections.get(n.toLowerCase()), routingMode);
     if (!f || !session)
         throw new Error('No valid multiplayer launch session (check GameID, Port and network settings).');
     flag(f.get('host'), 'Host');
@@ -105,13 +107,20 @@ export function inspectCnCNetLaunch(text: string): LaunchCheck {
         if (i < count !== !!p) throw new Error('PlayerCount disagrees with [Other' + i + '].');
         if (p) {
             players.push(player(p));
-            otherGamePorts.push(
-                p.has('port') ? integer(p.get('port'), 'Other' + i + '.Port', 1, 65535) : undefined,
-            );
+            const port = p.get('port');
+            if (routingMode === "legacy-v2") {
+                const slot = parseLegacyV2AllocatedSlot(port);
+                if (slot === undefined) throw new Error('Invalid or missing Legacy V2 Other' + i + ' slot.');
+                otherGamePorts.push(slot);
+            } else {
+                otherGamePorts.push(p.has('port') ? integer(port, 'Other' + i + '.Port', 1, 65535) : undefined);
+            }
         }
     }
     if (new Set(players.map((p) => p.name.toLowerCase())).size !== players.length)
         throw new Error('Duplicate player names in launch roster.');
+    if (routingMode === "legacy-v2" && new Set([session.port, ...otherGamePorts]).size !== players.length)
+        throw new Error('Duplicate Legacy V2 allocated slots in launch roster.');
     const sha = f.get('mapsha1'),
         extraSettings = new Map([...f].filter(([k]) => !knownSettings.has(k))),
         houseSettings = new Map<string, string>();

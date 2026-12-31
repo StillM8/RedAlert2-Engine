@@ -31,6 +31,7 @@ import { HudFactory } from '@/gui/screen/game/HudFactory';
 import type { SidePresentation } from '@/extensions/ares/AresSides';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { Replay } from '@/network/gamestate/Replay';
+import { ReplaySaveRecoveryError } from '@/gui/replay/ReplayStorageError';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
 import { SoloPlayTurnManager } from '@/network/gamestate/SoloPlayTurnManager';
 import { LanLockstepTurnManager } from '@/network/lan/LanLockstepTurnManager';
@@ -57,6 +58,7 @@ import { MapSupport } from '@/engine/MapSupport';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts';
 import { assertCanonicalLanLaunch, assertCanonicalLanAssignments, hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { hasUnsupportedLanAi, LAN_CUSTOM_AI_BLOCK_REASON } from "@/game/gameopts/LanAiPolicy";
 import { isOfflineSoloCampaignReplayOpts } from '@/game/gameopts/CampaignReplayOpts';
 import { canRecordOfflineSkirmishReplayOpts, hasSkirmishReplayContentMarker,
     isPreparedOfflineSkirmishReplayOpts, SKIRMISH_PREPARED_CONTENT_IDENTITY } from '@/game/gameopts/SkirmishReplayOpts';
@@ -241,6 +243,7 @@ export class GameScreen extends RootScreen {
                 throw new Error("Canonical LAN history cannot be loaded as a solo or server match");
             }
             if (isLanGame) {
+                if (hasUnsupportedLanAi(gameOpts)) throw new Error(LAN_CUSTOM_AI_BLOCK_REASON);
                 assertCanonicalLanLaunch(gameOpts, timestamp);
                 assertCanonicalLanAssignments(gameOpts,lanLaunch.humanAssignments,lanLaunch.localPeerId,lanLaunch.localPlayerName);
                 // The launch advertises the finalized room content, never the
@@ -1727,7 +1730,8 @@ export class GameScreen extends RootScreen {
         menu.onSave.subscribe(() => {
             this.saveGame(game).catch((error: any) => {
                 console.error('[GameScreen] Failed to save game', error);
-                this.toastApi?.push?.(this.strings.get('GUI:SaveReplayError'));
+                this.toastApi?.push?.(error instanceof ReplaySaveRecoveryError
+                    ? error.message : this.strings.get('GUI:SaveReplayError'));
             });
         });
     }

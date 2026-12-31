@@ -94,7 +94,7 @@ const controls:Intent[]=[
  {tick:90,player:'Blue',kind:'place',cell:[20,22]}, // occupied by own yard
  {tick:120,player:'Blue',kind:'place',cell:[19,22]}
 ];
-export function makeWorld(){
+export function makeWorld(mapBytes=generated()){
  const cfg=rules.clone().mergeWith(new IniFile(`[General]
 BuildSpeed=0.5
 MultipleFactory=1
@@ -123,7 +123,7 @@ Adjacent=8
 BaseNormal=yes
 Sight=4`));
  const graphics=art.clone().mergeWith(new IniFile('[PLANT]\nFoundation=1x1'));
- const game=GameFactory.create(new MapFile(VirtualFile.fromBytes(generated(),'spawnmap.ini')) as any,
+ const game=GameFactory.create(new MapFile(VirtualFile.fromBytes(mapBytes,'spawnmap.ini')) as any,
   {getTileImage:()=>({terrainType:TerrainType.Clear,rampType:0,height:0}),isCliffTile:()=>false,isHighBridgeBoundaryTile:()=>false},cfg,graphics,
   new IniFile(),new IniFile(),[],77,1,{gameMode:0,gameSpeed:5,credits:1000,unitCount:0,maxSlots:2,shortGame:false,cratesAppear:false,superWeapons:false,
     humanPlayers:[{name:'Amber',countryId:1,colorId:4,startPos:0,teamId:0},{name:'Blue',countryId:0,colorId:1,startPos:1,teamId:1}],aiPlayers:[]} as any,
@@ -140,8 +140,11 @@ Sight=4`));
   players:players.map(p=>({name:p.name,credits:p.credits,queue:p.production.getQueue(QueueType.Structures).captureState(),built:p.getUnitsBuilt(ObjectType.Building),
    plants:p.getOwnedObjects().filter(o=>o.name==='PLANT').map((o:any)=>({id:o.id,owner:o.owner.name,price:o.purchaseValue,cell:[o.tile.rx,o.tile.ry],status:o.buildStatus,hp:o.healthTrait.getHitPoints()}))})),
   placements:placements.slice(),rejections:rejections.slice()});
- function independentActions(tick:number,withControls:boolean){
-  const intent=(withControls?controls:positive).find(x=>x.tick===tick);
+ // Legacy YRRP fixtures retain their literal tick10/120 schedule. The
+ // separate authored projection may choose a later natural completed-yard
+ // tick for its one independent ordinary Produce input.
+ function independentActions(tick:number,withControls:boolean,ordinaryProduceTick=10){
+  const intent=(withControls?controls:positive).find(x=>!withControls&&x.kind==='produce'?ordinaryProduceTick===tick:x.tick===tick);
   if(intent){
    const slot=players.findIndex(p=>p.name===intent.player);
    if(intent.kind==='produce')apis[slot].queueForProduction(QueueType.Structures,ObjectType.Building,'PLANT',1);

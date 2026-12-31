@@ -49,6 +49,11 @@ import { getCampaignSession, isCampaignGameOpts, isHumanPlayerInfo } from './gam
 import type { CampaignSession, CnCNetInitialAllianceSetup } from './gameopts/GameOpts';
 import { TheaterType } from '@/engine/TheaterType';
 import { resolveMultiEngineerMode, type MultiEngineerPolicy } from "./rules/MultiEngineerPolicy";
+import { resolveYrOrdinaryAreaArmorPolicy, type YrAreaArmorProfile } from "./rules/YrOrdinaryAreaArmorPolicy";
+import { resolveYrOrdinaryNavalFloatBeachPolicy } from "./rules/YrOrdinaryNavalFloatBeachPolicy";
+import { resolveYrOrdinaryNavalRepairFundsPolicy } from "./rules/YrOrdinaryNavalRepairFundsPolicy";
+import { resolveYrOrdinaryAircraftRearmPriorityPolicy } from "./rules/YrOrdinaryAircraftRearmPriorityPolicy";
+import { resolveYrOrdinaryFactoryPlantResalePolicy } from "./rules/YrOrdinaryFactoryPlantResalePolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -91,7 +96,7 @@ interface CampaignPlayerOptions {
     startIndex?: number;
 }
 export class GameFactory {
-    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none", presentationResourceExists?: ArtResourceExists): Game {
+    static create(gameOptions: GameCreationOptions, mapData: any, baseRules: IniFile, baseArt: IniFile, aiConfig: any, modRules: IniFile, additionalRules: IniFile[], randomSeed1: number | string, randomSeed2: number, gameOpts: GameOpts, gameModeRegistry: GameModeRegistry, isSinglePlayer: boolean, botConfig: any, debugFlags: any, speedCheat: any, debugBotIndex?: any, actionLogger?: any, engineerPolicy: MultiEngineerPolicy = "legacy", npatchEdition: NpatchEdition = "none", phobosEdition: PhobosEdition = "none", presentationResourceExists?: ArtResourceExists, yrAreaArmorProfile?: YrAreaArmorProfile): Game {
         const mapFile = gameOptions as any;
         const campaignSession = getCampaignSession(gameOpts);
         const campaignMode = isCampaignGameOpts(gameOpts) || Boolean(mapFile.isCampaign || campaignSession);
@@ -122,7 +127,12 @@ export class GameFactory {
         }
         mergeAresBountyRuleLayer(mergedRules, mapFile, ordinaryCrushRankReset);
         const mergedArt: IniFile = baseArt.clone().mergeWith(mapFile.artOverrides ?? new IniFile());
-        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition);
+        const rules: Rules = new Rules(mergedRules, debugFlags, engineerPolicy, npatchEdition, phobosEdition,
+            resolveYrOrdinaryAreaArmorPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryNavalFloatBeachPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryNavalRepairFundsPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryAircraftRearmPriorityPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
+            resolveYrOrdinaryFactoryPlantResalePolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count

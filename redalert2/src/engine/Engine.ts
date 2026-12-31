@@ -34,6 +34,11 @@ import { HvaFile } from '../data/HvaFile';
 import { MixinRulesType } from '../game/ini/MixinRulesType';
 import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
+import { resolveYrOrdinaryAreaArmorPolicy, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
+import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
+import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
+import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
 import { gamePathKey } from './GamePath';
 import { mergeAresBountyRuleLayer, mergeAresProfileRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 import { readMultiEngineerPolicy, type MultiEngineerPolicy } from "@/game/rules/MultiEngineerPolicy";
@@ -253,6 +258,11 @@ export class Engine {
     }
     static getActiveMod(): string | undefined {
         return this.activeMod;
+    }
+    static getYrAreaArmorProfile(): YrAreaArmorProfile {
+        const profile = this.getActiveProfile();
+        return Object.freeze({id: profile.id, engine: profile.engine,
+            extensionRuntime: profile.extensionRuntime, activeEngine: this.getActiveEngine(), activeMod: this.getActiveMod()});
     }
     /**
      * Deterministic identity of the effective simulation content.
@@ -734,6 +744,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-cell-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|player-neutral-ground-garrison-approach-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-gather-wait-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-ore-gather-second-cycle-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-easy-neutral-garrison-approach-v2"));
         // Persisted regular trait identifiers are independent of bundle class names.
         crc.append(stringUtils.binaryStringToUint8Array("|stable-regular-world-trait-keys-v1"));
@@ -763,9 +774,38 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-prerequisite-list-count-v1"));
         // Preserve compatible seeded slot identity when AI country weights are authored.
         crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-ai-random-country-weight-v1"));
+        // Ordinary explicit CivilianEnemy changes passive acquisition only
+        // in the implicit Ares-compatible profile, not selected alternate editions.
+        if (this.getNpatchEdition() === "none" && this.getPhobosEdition() === "none") {
+            crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-civilian-enemy-v1"));
+            // Ordinary autonomous expansion defers to real paid construction;
+            // v2 also observes coastal last-resort Add actions after the queue pass.
+            crc.append(stringUtils.binaryStringToUint8Array("|ordinary-ai-conyard-pack-admission-v2"));
+            // Ordinary explicit stationary self-cloak now also applies to Wheel.
+            crc.append(stringUtils.binaryStringToUint8Array("|ares-ordinary-wheel-cloakstop-v1"));
+        }
         const engineerPolicy = this.getMultiEngineerPolicy();
+        if (resolveYrOrdinaryAreaArmorPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_AREA_ARMOR_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_AREA_ARMOR_POLICY));
+        if (resolveYrOrdinaryNavalFloatBeachPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_NAVAL_FLOATBEACH_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_NAVAL_FLOATBEACH_POLICY));
+        if (resolveYrOrdinaryNavalRepairFundsPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY));
+        if (resolveYrOrdinaryAircraftRearmPriorityPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY));
+        if (resolveYrOrdinaryFactoryPlantResalePolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
+        // #169 direct ordinary radiation immunity admission is a pure
+        // NPatch-only rule; retain the existing v53 mixed profile stream.
+        if (this.getNpatchEdition() === "extended-169" && this.getPhobosEdition() === "none")
+            crc.append(stringUtils.binaryStringToUint8Array("|npatch-ordinary-radiation-target-immunity-v1"));
         if(this.getPhobosInclude()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-include-v1"));
         if (this.getPhobosInheritance()) crc.append(stringUtils.binaryStringToUint8Array("|phobos-inheritance-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-named-effects-v7:impact-money-v2:impact-vision-v1:mind-release-v1:disguise-release-v1:parasite-removal-v1:control-range-v1:default-disguise-v1:no-manual-move-v1:disguise-speed-v1:multi-control-fifo-v1:protection-damage-v1:nonprovocative-v1:damage-decloak-v1:initial-strength-v1:force-weapon-disguised-v1:exclude-factory-bonus-v1:organic-protection-disposition-v1:power-plant-enhancer-v1:factory-plant-filter-v1:ground-dock-repair-v1:own-grinder-filter-v1:campaign-redeploy-v1:campaign-action510-v2:terrain-access-v1:build-limit-group-v2:deploy-ammo-unlock-v1:spawn-veterancy-floor-v1"));
@@ -774,13 +814,27 @@ export class Engine {
         if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none")
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-secondary-fallback-v1"));
         if (this.getPhobosEdition() === "0.4.0.2" && this.getNpatchEdition() === "none") {
-            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-direct-target-masks-v1"));
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-direct-target-masks-v2"));
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-airstrike-admission-v1"));
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-rearm-delay-v1"));
         }
         if (this.getPhobosEdition() === "0.4.0.2")
             crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-free-mcv-threshold-v1"));
+        if (this.getPhobosEdition() === "0.4.0.2")
+            crc.append(stringUtils.binaryStringToUint8Array("|phobos-ordinary-wheel-terrain-access-v1"));
         if (this.getPhobosEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|phobos-integer-vars-v2:" + this.getPhobosEdition()));
+        // Physical aircraft queue capacity loss refunds a removed paid front across profiles.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-aircraft-capacity-refund-v1"));
+        // New explicit ordinary stock solo team boarding changes the prepared
+        // deterministic graph; old same-version runtimes must not resume it.
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-transport-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-infantry-deploy-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-waypoint-loop-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-timed-guard-script-v1"));
+        // Paid depot pulses debit only when a whole HP can be restored, in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-no-zero-hp-debit-v1"));
+        // Explicit ore-return targets that no longer admit the harvester recover in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-refinery-stale-force-target-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }

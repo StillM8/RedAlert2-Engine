@@ -9,6 +9,7 @@ export class MainMenuController extends Controller {
     private music?: any;
     private uiSoundSuppressionDepth: number = 0;
     private rerenderQueue: Promise<void> = Promise.resolve();
+    private transitionGeneration = 0;
     private pendingSidebarHideCancellations = new Set<() => void>();
     constructor(mainMenu: any, sound?: any, music?: any) {
         super();
@@ -52,10 +53,14 @@ export class MainMenuController extends Controller {
         return this.currentScreen;
     }
     async pushScreen(screenType: MainMenuScreenType, params?: any): Promise<void> {
+        const generation = ++this.transitionGeneration;
         this.setMainComponent();
         this.setSidebarTitle("");
-        await super.pushScreen(screenType, params);
         const screen = this.screens.get(screenType);
+        const ownsCompletion = () => this.transitionGeneration === generation &&
+            this.getCurrentScreen() === screen;
+        await super.pushScreen(screenType, params, ownsCompletion);
+        if (!ownsCompletion()) return;
         if (screen?.title) {
             this.setSidebarTitle(screen.title);
         }
@@ -70,9 +75,11 @@ export class MainMenuController extends Controller {
         }
     }
     async popScreen(params?: any): Promise<void> {
+        const generation = ++this.transitionGeneration;
         this.setMainComponent();
         this.setSidebarTitle("");
         await super.popScreen(params);
+        if (this.transitionGeneration !== generation) return;
         const currentScreen = this.getCurrentScreen();
         if (currentScreen?.title) {
             this.setSidebarTitle(currentScreen.title);
@@ -221,6 +228,7 @@ export class MainMenuController extends Controller {
                     return;
                 }
                 const rerender = async () => {
+                    ++this.transitionGeneration;
                     await currentScreen.onLeave();
                     await currentScreen.onEnter();
                 };
@@ -236,6 +244,7 @@ export class MainMenuController extends Controller {
         }
     }
     destroy(): void {
+        ++this.transitionGeneration;
         console.log('[MainMenuController] Destroying');
         // Reject before destroying screens: resuming an awaiting route would
         // re-enter a controller whose screen registry is already disposed.

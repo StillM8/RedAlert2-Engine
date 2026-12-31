@@ -18,6 +18,9 @@ import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { MovementZone } from "@/game/type/MovementZone";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { SpeedType } from "@/game/type/SpeedType";
+import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { Coords } from "@/game/Coords";
 import { NotifyTeleport } from "@/game/gameobject/trait/interface/NotifyTeleport";
 import { VhpScan } from "@/game/type/VhpScan";
@@ -54,6 +57,10 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
     }
     isIdle(): boolean {
         return this.attackState === AttackState.Idle;
+    }
+    /** Narrow service admission; no target, intent, or active firing task. */
+    isSettledWithoutTargets(): boolean {
+        return this.attackState===AttackState.Idle&&!this.currentTarget&&!this.retaliateTarget&&!this.opportunityFireTask;
     }
     isFiring(): boolean {
         return this.attackState === AttackState.Firing ||
@@ -544,7 +551,7 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         for (const d of this.scanTechnosAround(e, c, i)) {
             const u = this.selectWeaponFromList(e, d, d.tile, l, i, false, true, true);
             if (u &&
-                this.canPassiveAcquire(d, i) &&
+                this.canPassiveAcquire(d, i, e, u) &&
                 i.isValidTarget(d) &&
                 (r
                     ? this.rangeHelper.isInRange(e, d, u.minRange, r, u.rules.cellRangefinding) &&
@@ -574,11 +581,51 @@ export class AttackTrait implements NotifyTick, NotifyDamage, NotifyTeleport {
         const box = new Box2(s, a);
         return i.map.technosByTile.queryRange(box);
     }
-    canPassiveAcquire(e: any, t: any): boolean {
-        // Antares `CivilianEnemy`: a civilian the AI treats as an enemy may
-        // be acquired like any other hostile.
+    private allowsOrdinaryCivilianEnemyAcquisition(target: any, game: any, source: any, weapon: any): boolean {
+        // Ares 0.7 CivilianEnemy changes multiplayer passive-house neutrality
+        // for auto-acquisition only, not the house, diplomacy or damage policy.
+        // Qualify a plain human idle ground guard and a plain neutral infantry
+        // target; retain other profiles, campaign, AI and special routes.
+        const r = target?.rules, s = source?.rules, w = weapon?.rules;
+        const p = weapon?.projectileRules, h = weapon?.warhead?.rules;
+        return game?.campaignMode === false && game.rules?.npatchEdition === "none" &&
+            game.rules.phobosEdition === "none" &&
+            target.owner?.isNeutral === true && target.owner.country?.isMultiplayerPassive === true &&
+            isAresCivilianEnemy(r) && typeof r.ini?.get("CivilianEnemy") === "string" &&
+            target.isInfantry?.() === true && target.isSpawned === true && !target.isDestroyed && !target.isDisposed &&
+            !target.limboData && !target.onBridge && target.zone === ZoneType.Ground &&
+            r.locomotor === LocomotorType.Infantry && r.movementZone === MovementZone.Infantry && r.speedType === SpeedType.Foot &&
+            target.stance !== StanceType.Paradrop && target.stance !== StanceType.Deployed && target.stance !== StanceType.Cheer &&
+            !r.naval && !r.consideredAircraft && !r.balloonHover && !r.teleporter && !r.deployer &&
+            !r.engineer && !r.agent && !r.infiltrate && !r.occupier && !r.c4 && !r.harvester &&
+            source?.isVehicle?.() === true && source.owner?.isAi === false && source.owner.isCombatant?.() === true &&
+            source.isSpawned === true && !source.isDestroyed && !source.isDisposed && !source.limboData &&
+            source.zone === ZoneType.Ground && !source.onBridge && !source.guardMode &&
+            source.unitOrderTrait?.hasTasks?.() === false &&
+            s.locomotor === LocomotorType.Vehicle && s.movementZone === MovementZone.Normal && s.speedType === SpeedType.Track &&
+            !s.naval && !s.organic && !s.consideredAircraft && !s.balloonHover && !s.teleporter &&
+            !s.deployer && !s.deployFire && !s.isDesolator && !s.isGattling && !s.weaponCount &&
+            !s.gunner && !s.openTopped && !source.transportTrait && !source.gunnerTrait &&
+            weapon === source.primaryWeapon && !source.secondaryWeapon && !source.ammoTrait &&
+            Number.isFinite(w?.damage) && w.damage > 0 && w.burst === 1 &&
+            !w.areaFire && !w.limboLaunch && !w.spawner && !w.suicide && !w.isSonic && !w.isLaser &&
+            !w.isMagBeam && !w.isRadBeam && !w.isElectricBolt && !w.ambientDamage && !w.radLevel && !w.aresChronoPrison &&
+            w.aresApplyDamage !== false && !w.useFireParticles && !w.useSparkParticles &&
+            !s.cloakable && !source.cloakableTrait &&
+            p?.inviso === true && p.isAntiGround === true && !p.isAntiAir && !p.arcing &&
+            !p.airburst && !p.splits && !p.shrapnelCount &&
+            !!h && h.cellSpread === 0 && !h.temporal && !h.mindControl && !h.ivanBomb && !h.bombDisarm &&
+            !h.airstrike && !h.psychedelic && !h.electricAssault && !h.nukeMaker && !h.parasite &&
+            !h.isLocomotor && !h.makesDisguise && !h.aresAttachEffect && !h.radiation && !h.emEffect &&
+            !h.empDuration && !h.ironCurtainDuration && !h.paralyzes && !h.causesDelayKill &&
+            !h.relativeDamage && !h.relativeDamageInfantry && !h.preImpactAnim;
+    }
+    canPassiveAcquire(e: any, t: any, source?: any, weapon?: any): boolean {
+        // Preserve non-neutral CivilianEnemy behavior. Only the narrow
+        // documented multiplayer passive-house override may bypass neutrality.
         const civilian = e.rules.civilian && !isAresCivilianEnemy(e.rules);
-        return (!e.owner.isNeutral &&
+        const neutral = e.owner.isNeutral && !this.allowsOrdinaryCivilianEnemyAcquisition(e, t, source, weapon);
+        return (!neutral &&
             !civilian &&
             !e.rules.insignificant &&
             (e.rules.threatPosed > 1 ||

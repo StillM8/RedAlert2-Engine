@@ -38,7 +38,7 @@ export abstract class Controller {
             console.error('[Controller] Error navigating to screen:', error);
         });
     }
-    async pushScreen(screenType: number, params?: any): Promise<void> {
+    async pushScreen(screenType: number, params?: any, ownsCompletion?: () => boolean): Promise<void> {
         console.log(`[Controller] Pushing screen: ${screenType}`);
         if (this.currentScreen) {
             const currentScreenType = this.getCurrentScreenType();
@@ -56,7 +56,9 @@ export abstract class Controller {
         }
         this.currentScreen = screen;
         await screen.onEnter(params);
-        this._onScreenChange.dispatch(this, screenType);
+        // Main-menu entry may await a catalog while its route is replaced.
+        // Other controllers retain the existing completion behavior.
+        if (!ownsCompletion || ownsCompletion()) this._onScreenChange.dispatch(this, screenType);
     }
     async popScreen(params?: any): Promise<void> {
         console.log('[Controller] Popping screen');

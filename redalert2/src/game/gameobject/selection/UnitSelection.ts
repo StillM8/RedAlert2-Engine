@@ -113,7 +113,19 @@ export class UnitSelection {
             }
         }
     }
-    captureState(): { selected: number[]; groups: [number, number[]][] } {
+    captureState(limits?: { maxSelected: number; maxGroups: number; maxGroupMembers: number }): { selected: number[]; groups: [number, number[]][] } {
+        // Optional offline read budget. Preserve the ordinary unrestricted
+        // capture and all selection behavior when no limits are requested.
+        if (limits) {
+            const { maxSelected, maxGroups, maxGroupMembers } = limits;
+            if (![maxSelected, maxGroups, maxGroupMembers].every(n => Number.isSafeInteger(n) && n >= 0) ||
+                this.selectedUnits.size > maxSelected || this.groups.size > maxGroups) {
+                throw new Error("Selection capture budget exceeded");
+            }
+            for (const units of this.groups.values()) {
+                if (units.size > maxGroupMembers) throw new Error("Selection capture budget exceeded");
+            }
+        }
         return {
             selected: [...this.selectedUnits].map(unit => unit.id).sort((a, b) => a - b),
             groups: [...this.groups.entries()]

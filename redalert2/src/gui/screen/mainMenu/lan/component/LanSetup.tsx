@@ -91,6 +91,7 @@ function describeCompactRoomState(roomSnapshot: LanRoomSnapshot): string {
     if (!roomSnapshot.isRoomActive) {
         return 'Waiting for host sync';
     }
+    if (roomSnapshot.startBlockedReason) return 'Custom AI unsupported';
     if (roomSnapshot.canStart) {
         return 'All connected';
     }
@@ -522,6 +523,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
         const baseProps = pregameController.createLobbyFormProps({
             lobbyType: roomSnapshot.isHost ? LobbyType.MultiplayerHost : LobbyType.MultiplayerGuest,
+            lanBuiltInAiOnly: true,
             activeSlotIndex,
             messages,
             localUsername: meshSnapshot.self.name,

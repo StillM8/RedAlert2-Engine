@@ -3,6 +3,10 @@ import { ObjectType } from "@/engine/type/ObjectType";
 
 import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
+import { stockTeamTransportPair, canStartStockTeamBoarding } from "./StockTeamTransport";
+import { stockTeamDeployMember, canStartStockTeamDeploy } from "./StockTeamInfantryDeploy";
+import { stockTeamLoopMember, canStartStockTeamLoopMove } from "./StockTeamWaypointLoop";
+import { stockTeamTimedGuardMember } from "./StockTeamTimedGuard";
 import { copyTeamScript, hasReplayBoundTeamStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
 export const TEAM_RUNTIME_STATE_VERSION = 1 as const;
@@ -67,6 +71,22 @@ export class TeamRuntime {
         if (!teamId || !memberObjects.length) return false;
         const steps = teamScriptSteps(context, team);
         if (!validTeamProgram(steps, context)) return false;
+        if (steps[0].action === 14) {
+            const pair = stockTeamTransportPair(context, memberObjects);
+            if (!pair || !canStartStockTeamBoarding(context, pair)) return false;
+        }
+        if (steps.some(step => step.action === 9)) {
+            const unit = stockTeamDeployMember(context, team, memberObjects);
+            if (!unit || !canStartStockTeamDeploy(unit)) return false;
+        }
+        if (steps.some(step => step.action === 5)) {
+            const unit=stockTeamTimedGuardMember(context,team,memberObjects);
+            if(!unit||!canStartStockTeamLoopMove(unit)||unit.tile===context.map.getTileAtWaypoint(steps[0].argument))return false;
+        }
+        if (steps.some(step => step.action === 6)) {
+            const unit=stockTeamLoopMember(context,team,memberObjects);
+            if(!unit||!canStartStockTeamLoopMove(unit))return false;
+        }
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
         if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
             [...this.memberships].some(([other, set]) => other !== teamId && set.has(id)))) return false;
@@ -198,6 +218,17 @@ export class TeamRuntime {
         if (JSON.stringify(actual.map(witness)) !== JSON.stringify(expected.map(witness))) {
             throw new Error("Invalid stock team cell script replay state");
         }
+        // The active scripted boarding task still has no restorable codec.
+        // Refuse even a correctly replayed in-flight entry before mutating any
+        // world/trait state; omission is already rejected by the witness.
+        if (actual.some(run => run.steps[run.pc]?.action === 14 && run.lastOrderTick !== null))
+            throw new Error("Unsupported unclassified-task: active stock team boarding");
+        if (actual.some(run => run.steps[run.pc]?.action === 9 && run.lastOrderTick !== null))
+            throw new Error("Unsupported unclassified-task: active stock team infantry deployment");
+        if (actual.some(run => run.steps.some(step=>step.action===5) && run.lastOrderTick !== null))
+            throw new Error("Unsupported active stock team timed guard");
+        if (actual.some(run => run.steps.some(step=>step.action===6) && run.lastOrderTick !== null))
+            throw new Error("Unsupported active stock team waypoint loop");
         return actual.flatMap(run => run.members);
     }
 

@@ -14,6 +14,8 @@ import { NotifyTick } from './interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { getFoundationRallyCell } from '@/game/art/Foundation';
+import { shouldHoldYrOrdinaryNavalRepairFunds } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { shouldDeferYrOrdinaryAircraftRepairForRearm } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 export enum RepairStatus {
     Idle = 0,
     Repairing = 1
@@ -80,6 +82,7 @@ export class UnitRepairTrait {
                 if (unit.zone === ZoneType.Air)
                     continue;
                 if (unit.healthTrait.health < 100 && world.areFriendly(unit, gameObject)) {
+                    if (shouldDeferYrOrdinaryAircraftRepairForRearm(world,unit,gameObject)) continue;
                     const beforeHp=unit.healthTrait.getHitPoints(),beforeCredits=unit.owner.credits;
                     if (selected ? repairDockVehicle(unit, world, gameObject, selected) : this.tickRepair(unit, world, gameObject)) {
                         repairSuccessful = true;
@@ -119,13 +122,15 @@ export class UnitRepairTrait {
         const repairStep = Math.floor(repairRules.repairStep);
         const repairPercent = repairRules.repairPercent;
         let repairAmount: number;
+        let repairCost = 0;
         if (repairPercent) {
             const costPerHP = (repairPercent * unit.purchaseValue) / unit.healthTrait.maxHitPoints;
+            if (shouldHoldYrOrdinaryNavalRepairFunds(world, unit, repairBuilding, repairStep, repairPercent, costPerHP)) return false;
             const maxCost = Math.min(unit.owner.credits, Math.max(1, Math.floor(costPerHP * repairStep)));
             repairAmount = costPerHP && maxCost ? Math.floor(maxCost / costPerHP) : repairStep;
             if (!maxCost)
                 return false;
-            unit.owner.credits -= maxCost;
+            repairCost = maxCost;
         }
         else {
             repairAmount = repairStep;
@@ -133,6 +138,10 @@ export class UnitRepairTrait {
         repairAmount = Math.min(repairAmount, unit.healthTrait.maxHitPoints - unit.healthTrait.getHitPoints());
         if (!repairAmount)
             return false;
+        // A paid depot pulse that cannot afford one whole HP must not
+        // consume the wallet without repairing anything. Keep the existing
+        // successful-pulse fee and rounding.
+        if (repairCost) unit.owner.credits -= repairCost;
         unit.healthTrait.healBy(repairAmount, repairBuilding, world);
         return true;
     }

@@ -39,7 +39,8 @@ test("validated edition, not DLL name or broad NP family, selects the #169 runti
         expect(Engine.computeModHash()).not.toBe(baseline);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,all);
-        expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.computeModHash()).toBe(baseline);
+        expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.computeModHash()).not.toBe(baseline);
+        Engine.setActiveMod("arbitrary");expect(Engine.computeModHash()).toBe(baseline);
     } finally {
         Engine.setActiveEngine(old.engine);internals.activeProfile=old.profile;Engine.vfs=old.vfs;
         internals.iniSourceLoader=old.loader;internals.activeMod=old.mod;internals.npatchEdition=old.edition;

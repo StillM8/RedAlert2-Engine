@@ -90,7 +90,11 @@ export class MinimapModel {
                         : new THREE.Color(topObject.owner.color.asHex());
                 }
                 else if (topObject.isTerrain()) {
-                    color = DEFAULT_COLOR;
+                    // Only after the ordinary visibility/ranking filter: an
+                    // invisible terrain or a higher-priority techno must not
+                    // expose the authored terrain color. Zero is valid black.
+                    const override = topObject.rules.phobosMinimapColor;
+                    color = override === undefined ? DEFAULT_COLOR : new THREE.Color(override);
                 }
                 else if (topObject.isOverlay()) {
                     color = topObject.isTiberium() ? TIBERIUM_COLOR : OVERLAY_COLOR;

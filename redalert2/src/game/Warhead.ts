@@ -52,6 +52,7 @@ import { effectiveShieldArmor, penetratesShield, type ShieldWarheadFilter, type 
 import type { PhobosShieldTrait } from "@/game/gameobject/trait/PhobosShieldTrait";
 import { PhobosShieldBrokenEvent } from "@/game/event/PhobosShieldBrokenEvent";
 import { TriggerAnimEvent } from "@/game/event/TriggerAnimEvent";
+import { yrOrdinaryAreaArmorDamage, YR_ORDINARY_AREA_ARMOR_POLICY, type YrOrdinaryAreaArmorPolicy, type YrAreaArmorBounds } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 interface GameObject {
     id?: number;
     isSpawned: boolean;
@@ -175,6 +176,8 @@ interface GameObjectRules {
     ironCurtainModifier?: number;
     isHuman?: boolean;
     organic?: boolean;
+    naval?: boolean;
+    underwater?: boolean;
     wall: boolean;
     lightningRod?: boolean;
     lightningRodModifier?: number;
@@ -263,6 +266,8 @@ interface WarheadRules extends ShieldWarheadFilter {
 interface WeaponInfo {
     npatchGarrisonFiring?: import("@/extensions/npatch/GarrisonFireAttribution").GarrisonFiringAttribution;
     ordinaryProjectileImpact?: boolean;
+    /** Set only by the actual unmodified ordinary primary/secondary projectile. */
+    yrOrdinaryUnmodifiedProjectile?: boolean;
     /** The projectile already settled its separate per-detonation effects. */
     readonly projectileImpactMoneySettled?:boolean;
     minRange: number;
@@ -320,6 +325,8 @@ interface GameMap {
 interface Player {
     credits:number;
     isAi?:boolean;
+    country?: { id: string };
+    houseName?: string;
     isObserver?:boolean;
     defeated?:boolean;
     isCombatant(): boolean;
@@ -389,6 +396,9 @@ interface EventDispatcher {
     dispatch(event: any): void;
 }
 interface GameRules {
+    yrOrdinaryAreaArmorPolicy?: YrOrdinaryAreaArmorPolicy;
+    yrAreaArmorBounds?: YrAreaArmorBounds;
+    isYrAreaArmorNeutralHouse?(country: string, houseName?: string): boolean;
     npatchEdition?: NpatchEdition;
     general: { cloakDelay: number };
     audioVisual: AudioVisualRules;
@@ -871,6 +881,41 @@ export class Warhead {
             warhead: this
         };
     }
+    /** Native YR 1.001 positive ordinary body integer order. No changes to
+     * damage admission, other geometry, min/max, effects, shield or healing. */
+    private yrOrdinaryVehicleBlastDamage(gameWorld: GameWorld, raw: number, body: number, legacy: number,
+        obj: GameObject, source: GameObject | undefined, sourcePlayer: Player | undefined,
+        directTarget: GameObject | undefined, weaponInfo: WeaponInfo | undefined, centerCoords: Vector3,
+        zone: ZoneType, collisionType: CollisionType | undefined, spread: number, distance: number,
+        customSpread: number | undefined, isWeatherStorm: boolean, friendly: boolean, areaDetonation: boolean): number | undefined {
+        if (gameWorld.rules.yrOrdinaryAreaArmorPolicy !== YR_ORDINARY_AREA_ARMOR_POLICY ||
+            weaponInfo?.ordinaryProjectileImpact !== true || weaponInfo.yrOrdinaryUnmodifiedProjectile !== true ||
+            friendly || areaDetonation || customSpread !== undefined || isWeatherStorm ||
+            zone !== ZoneType.Ground || (collisionType !== undefined && collisionType !== CollisionType.None && collisionType !== CollisionType.Ground) ||
+            spread < 1 || distance <= 0 || !directTarget || !source || !sourcePlayer || source.owner !== sourcePlayer || source === obj) return undefined;
+        const ordinaryVehicle = (o: GameObject) => o.isVehicle() && o.zone === ZoneType.Ground &&
+            !o.onBridge && !o.rules.organic && !o.rules.naval && !o.rules.underwater &&
+            o.tile?.rampType === 0 && o.tile?.onBridgeLandType === undefined;
+        if (!ordinaryVehicle(obj) || !ordinaryVehicle(directTarget) || !ordinaryVehicle(source) ||
+            obj.position.worldPosition.y !== centerCoords.y || directTarget.position.worldPosition.y !== centerCoords.y ||
+            obj.phobosShieldTrait || (obj as TechnoObject).invulnerableTrait?.isActive() ||
+            (directTarget as TechnoObject).invulnerableTrait?.isActive() ||
+            (obj as TechnoObject).warpedOutTrait?.isActive() || (obj as TechnoObject).phobosInnateEffectTrait ||
+            obj.rules.armor < ArmorType.None || obj.rules.armor > ArmorType.Special_2) return undefined;
+        // This first proven slice holds AI difficulty and nonneutral house
+        // bias, allies, and source-less/forced-amount damage outside the fix.
+        const neutralHuman = (owner: Player) => owner.isAi === false && owner.isCombatant() &&
+            !!owner.country && gameWorld.rules.isYrAreaArmorNeutralHouse?.(owner.country.id, owner.houseName) === true;
+        if (!neutralHuman(sourcePlayer) || !neutralHuman(obj.owner) || !neutralHuman(directTarget.owner) ||
+            obj.owner === sourcePlayer || directTarget.owner === sourcePlayer ||
+            gameWorld.alliances.areAllied(obj.owner, sourcePlayer) || gameWorld.alliances.areAllied(directTarget.owner, sourcePlayer)) return undefined;
+        const victim = obj as UnitObject;
+        if ((victim.veteranTrait?.getVeteranArmorMultiplier() ?? 1) !== 1 || victim.crateBonuses.armor !== 1 ||
+            resolveAresAttachEffectCombat({armor: 1}, victim.aresAttachEffectTrait?.getAggregateMultipliers()).effective.armor !== 1) return undefined;
+        return yrOrdinaryAreaArmorDamage(raw, this.rules.verses.get(obj.rules.armor) ?? 1,
+            distance * Coords.LEPTONS_PER_TILE, spread * Coords.LEPTONS_PER_TILE, this.rules.percentAtMax,
+            body, legacy, gameWorld.rules.yrAreaArmorBounds);
+    }
     detonate(gameWorld: GameWorld, baseDamage: number, centerTile: Position, elevation: number, centerCoords: Vector3, zone: ZoneType, collisionType: CollisionType | undefined, target: {
         obj?: GameObject;
         getBridge?(): GameObject;
@@ -1178,6 +1223,11 @@ export class Warhead {
                     return result > 0 ? Math.floor(result) : Math.ceil(result);
                 };
                 let finalDamage = atDistance(damage);
+                const corrected = this.yrOrdinaryVehicleBlastDamage(gameWorld,
+                    baseDamage, damage, finalDamage, obj, sourceObj, sourcePlayer, target.obj,
+                    weaponInfo, centerCoords, zone, collisionType, cellSpread, distance,
+                    customSpread, isWeatherStorm, friendly, areaDetonation);
+                if (corrected !== undefined) finalDamage = corrected;
                 const activeShield = shield?.isActive() &&
                     Number.isFinite(shieldDamage) && Number.isFinite(finalDamage);
                 if (activeShield) {

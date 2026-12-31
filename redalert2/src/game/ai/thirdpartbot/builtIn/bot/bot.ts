@@ -208,9 +208,15 @@ export class BuiltInBot extends Bot {
                 this.logger?.error?.("BuiltIn awareness update failed", err);
             }
 
+            // The coastal-v2 queue controller can choose a last-resort
+            // building without a BaseBuildingMission request. An ordinary
+            // pack is committed only after this update's actual Add actions.
+            const deferredOrdinaryConyardPack: SupabotContext["deferredOrdinaryConyardPack"] =
+                game.hasOrdinaryCoastalYardAiPolicy?.() ? {} : undefined;
             const fullContext: SupabotContext = {
                 ...this.context,
                 matchAwareness: this.matchAwareness,
+                deferredOrdinaryConyardPack,
             };
 
             // hacky resign condition
@@ -257,6 +263,9 @@ export class BuiltInBot extends Bot {
             this.queueController.onAiUpdate(fullContext, threatCache, unitTypeRequests, (message) =>
                 this.logBotStatus(message),
             );
+            if (deferredOrdinaryConyardPack?.emit && this.context.player.actions.hasPendingBuildingQueueAdd() === false) {
+                deferredOrdinaryConyardPack.emit();
+            }
         }
     }
 

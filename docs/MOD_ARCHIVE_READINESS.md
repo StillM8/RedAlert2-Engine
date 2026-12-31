@@ -9,6 +9,13 @@ combine several independent packages in one ZIP or put the manifest several
 wrappers deep. Known game directories such as `INI/` and `MapsMO/` aren't
 packaging wrappers.
 
+The legacy/archive-download route also recognizes a manifest-less archive containing
+only existing loose visual resource types (including theatre tiles), with the
+same generic opt-in. This only admits the archive; it does not validate art or
+guess the target game from a visual suffix. An otherwise ambiguous package
+still defaults to RA2 under the existing profile detector. Use an SDK profile
+declaration or existing game-identifying data for a YR overlay.
+
 For terrain-specific original-folder, ZIP and in-browser rendering checks, see [Player-provided terrain art](LOOSE_TERRAIN_GATE.md).
 
 See [the release-by-release compatibility matrix](DROP_IN_COMPATIBILITY.md) for original art, generic mod precedence, native extension limits, and Reborn.

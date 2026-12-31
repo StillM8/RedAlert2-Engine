@@ -11,6 +11,9 @@ import { ErrorHandler } from "@/ErrorHandler";
 import { CampaignSelectionScreen } from "@/gui/screen/mainMenu/campaign/CampaignSelectionScreen";
 import { MainMenuScreenType, ScreenType } from "@/gui/screen/ScreenType";
 import { MainMenuRoute } from "@/gui/screen/mainMenu/MainMenuRoute";
+import { MainMenuController } from "@/gui/screen/mainMenu/MainMenuController";
+import { RootController } from "@/gui/screen/RootController";
+import { EventDispatcher } from "@/util/event";
 
 function catalog() {
     return parseCampaignIni({
@@ -251,4 +254,137 @@ describe("campaign catalog startup recovery", () => {
             expect(f.screen.launchSelected()).toBeUndefined();
         });
     }
+});
+
+
+async function actualCampaignMenu(beforeRootLeave?: () => Promise<void>) {
+    const errors: string[] = [], contents: unknown[] = [], titles: string[] = [], launches: any[] = [];
+    const toggle = new EventDispatcher<object, boolean>();
+    let buttons: Button[] = [], props: any, collapsed = false, failHide = false;
+    const menu = {
+        setSidebarTitle: (title: string) => titles.push(title),
+        setContentComponent: (value: unknown) => contents.push(value),
+        setButtons: (value: Button[]) => { buttons = value; },
+        isSidebarCollapsed: () => collapsed,
+        onSidebarToggle: toggle,
+        hideButtons() {
+            if (failHide) { failHide = false; throw new Error("authored hide refusal"); }
+            collapsed = true; toggle.dispatch(menu, false);
+        },
+        showButtons() { collapsed = false; },
+    };
+    const root = new RootController(), controller = new MainMenuController(menu);
+    const fixtureCatalog = parseCampaignIni({
+        battle: [{ fileName: "battle.ini", ini: new IniFile(
+            "[Battles]\n1=FIRST\n2=SECOND\n[FIRST]\nScenario=first.map\n[SECOND]\nScenario=second.map") }],
+        battleClients: [], mission: [], mapSelection: [], ui: [],
+    });
+    const route = new MainMenuRoute(MainMenuScreenType.Home, { authored: "return" });
+    const screen = new CampaignSelectionScreen({ get: key => key },
+        { render: element => { props = element.props.props; return [{}]; } }, root, undefined,
+        { catalog: fixtureCatalog, errorHandler: { handle: (_error, message) => errors.push(message) } });
+    screen.setController(controller);
+    controller.addScreen(MainMenuScreenType.CampaignSelection, screen);
+    controller.addScreen(MainMenuScreenType.Home, { title: "Home sentinel", onEnter: () => {},
+        onLeave() {}, onStack() {}, onUnstack() {} });
+    root.addScreen(ScreenType.MainMenuRoot, {
+        async onEnter() {
+            await controller.pushScreen(MainMenuScreenType.Home);
+            await controller.pushScreen(MainMenuScreenType.CampaignSelection, { returnTo: route });
+        },
+        async onLeave() {
+            if (beforeRootLeave) await beforeRootLeave();
+            while (controller.getCurrentScreen()) await controller.leaveCurrentScreen();
+        },
+    });
+    root.addScreen(ScreenType.Game, { onEnter: params => { launches.push(params); }, onLeave() {} });
+    await root.pushScreen(ScreenType.MainMenuRoot);
+    return { root, controller, screen, fixtureCatalog, route, errors, contents, titles, launches,
+        props: () => props, buttons: () => buttons, button: (label: string) => buttons.find(b => b.label === label)!,
+        failNextHide: () => { failHide = true; }, destroy() { controller.destroy(); root.destroy(); } };
+}
+
+describe("campaign actual controller navigation ownership", () => {
+    test("actual campaign launch hide refusal restores selected mission and fresh retry controls", async () => {
+        const f = await actualCampaignMenu();
+        try {
+            f.screen.selectCampaign(f.fixtureCatalog.campaigns[1]);
+            f.screen.setDifficulty("hard");
+            f.screen.setBuildOffAlly(true);
+            const oldProps = f.props(), oldStart = f.button("GUI:StartGame"), oldBack = f.button("GUI:Back");
+            f.failNextHide();
+            await oldStart.onClick();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.MainMenuRoot);
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.contents.at(-1)).toBeDefined();
+            expect(f.titles.at(-1)).toBe("GUI:Campaign");
+            expect(f.props()).not.toBe(oldProps);
+            expect(f.props().selected).toBe(f.fixtureCatalog.campaigns[1]);
+            expect(f.props().difficulty).toBe("hard");
+            expect(f.props().buildOffAlly).toBe(true);
+            expect(f.errors).toHaveLength(1);
+            await oldStart.onClick(); await oldBack.onClick(); oldProps.onLaunch();
+            expect(f.launches).toEqual([]);
+            await f.button("GUI:StartGame").onClick();
+            expect(f.root.getCurrentScreenType()).toBe(ScreenType.Game);
+            expect(f.launches).toHaveLength(1);
+            expect(f.launches[0].campaignLaunch).toBe(f.screen.getLastLaunch());
+            expect(f.launches[0].campaignLaunch).toMatchObject({ mapFile: "second.map", difficulty: "hard", buildOffAlly: true });
+            expect(f.launches[0].returnTo).toBe(f.route);
+        } finally { f.destroy(); }
+    });
+
+    test("pending campaign departure admits one launch and ignores competing controls", async () => {
+        const gate = deferred<void>(), entered = deferred<void>();
+        const f = await actualCampaignMenu(() => { entered.resolve(); return gate.promise; });
+        try {
+            const old = f.props(), start = f.button("GUI:StartGame"), back = f.button("GUI:Back");
+            const pending = start.onClick();
+            await entered.promise;
+            await start.onClick(); await back.onClick(); old.onLaunch();
+            old.onSelect(f.fixtureCatalog.campaigns[1]); old.onDifficultyChange("hard"); old.onBuildOffAllyChange(true);
+            expect(f.screen.launchSelected()).toBeUndefined();
+            expect(f.launches).toEqual([]);
+            gate.resolve(); await pending;
+            expect(f.launches).toHaveLength(1);
+            expect(f.launches[0].campaignLaunch).toMatchObject({ mapFile: "first.map", difficulty: "normal", buildOffAlly: false });
+            expect(f.errors).toEqual([]);
+        } finally { f.destroy(); }
+    });
+
+    test("stale campaign departure rejection cannot report or replace a newer view", async () => {
+        const gate = deferred<void>(), entered = deferred<void>();
+        const f = await actualCampaignMenu(() => { entered.resolve(); return gate.promise; });
+        try {
+            const pending = f.button("GUI:StartGame").onClick();
+            await entered.promise;
+            await f.controller.goToScreenBlocking(MainMenuScreenType.CampaignSelection, { returnTo: f.route });
+            f.screen.selectCampaign(f.fixtureCatalog.campaigns[1]);
+            const props = f.props(), buttons = f.buttons(), titles = [...f.titles], contents = [...f.contents];
+            gate.reject(new Error("abandoned departure")); await pending;
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.props()).toBe(props);
+            expect(f.buttons()).toBe(buttons);
+            expect(f.titles).toEqual(titles);
+            expect(f.contents).toEqual(contents);
+            expect(f.errors).toEqual([]);
+            expect(f.launches).toEqual([]);
+        } finally { f.destroy(); }
+    });
+
+    test("actual campaign Back hide refusal restores fresh Back and can return Home", async () => {
+        const f = await actualCampaignMenu();
+        try {
+            const oldBack = f.button("GUI:Back");
+            f.failNextHide(); await oldBack.onClick();
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            expect(f.errors).toHaveLength(1);
+            expect(f.button("GUI:Back")).not.toBe(oldBack);
+            await oldBack.onClick();
+            expect(f.controller.getCurrentScreen()).toBe(f.screen);
+            await f.button("GUI:Back").onClick();
+            expect(f.controller.getCurrentScreenType()).toBe(MainMenuScreenType.Home);
+            expect(f.titles.at(-1)).toBe("Home sentinel");
+        } finally { f.destroy(); }
+    });
 });

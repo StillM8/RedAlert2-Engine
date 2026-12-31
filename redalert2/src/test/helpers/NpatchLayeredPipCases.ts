@@ -1,7 +1,8 @@
 import {PipColor} from "@/game/type/PipColor";
 export type PipLayerCase={
     name:string,base?:[string,string],mod?:[string?,string?],late?:[string?,string?],map?:[string?,string?],
-    effective:[string|null,string|null],color:PipColor,frame:number,stock?:boolean
+    effective:[string|null,string|null],color:PipColor,frame:number,stock?:boolean,
+    phobosHealthProbe?:{flag?:boolean,selected:boolean}
 };
 export const pipLayerCases:PipLayerCase[]=[
     {name:"base-retained",base:["Blue","PersonBlue"],effective:["Blue","PersonBlue"],color:PipColor.Blue,frame:5},

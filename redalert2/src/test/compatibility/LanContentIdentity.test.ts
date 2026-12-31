@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LanRoomSession } from "@/network/lan/LanRoomSession";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
+import { LAN_CUSTOM_AI_BLOCK_REASON } from "@/game/gameopts/LanAiPolicy";
 import { authoredLanFile,createLanMapFixture } from "../helpers/LanMapRoom";
 import { blockedExitIdentityBefore, blockedExitIdentityAfter } from "../helpers/BlockedInfantryExitIdentity";
 import { powerWeaponIdentityAfter, powerWeaponIncompatibleIdentities } from "../helpers/PowerWeaponIdentity";
@@ -15,6 +17,11 @@ import { b91BulkIdentityCases } from "../helpers/B91BulkCompatibilityIdentity";
 import { ordinaryPaidUnderwaterIdentityCases } from "../helpers/OrdinaryPaidUnderwaterIdentity";
 import { b91UnderwaterUnionIdentityCases } from "../helpers/B91UnderwaterUnionIdentity";
 import { b91ShipPaidUnionIdentityCases } from "../helpers/B91ShipPaidUnionIdentity";
+import { ordinaryAiConyardPackIdentityCases } from "../helpers/OrdinaryAiConyardPackIdentity";
+import { stockTeamTransportIdentityCases } from "../helpers/StockTeamTransportIdentity";
+import { stockTeamInfantryDeployIdentityCases } from "../helpers/StockTeamInfantryDeployIdentity";
+import { stockTeamWaypointLoopIdentityCases } from "../helpers/StockTeamWaypointLoopIdentity";
+import { stockTeamTimedGuardIdentityCases } from "../helpers/StockTeamTimedGuardIdentity";
 import { b95CrateShipUnionIdentityCases } from "../helpers/B95CrateShipUnionIdentity";
 
 function createMeshSession(initialRoom = true) {
@@ -391,7 +398,7 @@ test("otherwise matching local rooms with the older or omitted ordinary paid nav
 
 
 test("otherwise matching local rooms with either parent or an omitted combined compatibility marker cannot launch",async()=>{
-    for(const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases]) for(const identity of [...incompatible,current]){
+    for(const { current, incompatible } of [...b91UnderwaterUnionIdentityCases, ...b91ShipPaidUnionIdentityCases, ...b95CrateShipUnionIdentityCases, ...ordinaryAiConyardPackIdentityCases, ...stockTeamTransportIdentityCases, ...stockTeamInfantryDeployIdentityCases, ...stockTeamWaypointLoopIdentityCases, ...stockTeamTimedGuardIdentityCases]) for(const identity of [...incompatible,current]){
         const matching=identity===current;
         const f=createLanMapFixture([current,identity]);
         try{
@@ -422,4 +429,35 @@ test("otherwise matching local rooms missing B91 behavior revisions cannot launc
             else expect(launches).toHaveLength(0);
         }finally{f.dispose();}
     }
+});
+
+// The real local host generates a normal descriptor. Substitute unsupported
+// AI settings only in copies delivered over the existing authored room
+// fixture, never execute or load any uploaded bot.
+test("matching local room rejects custom AI launch descriptors before guest match admission",async()=>{
+    const f=createLanMapFixture();
+    try{
+        f.initial(authoredLanFile("authored.map","same"));f.connect();await f.flush();f.setBot();await f.flush();
+        const launches:any[]=[],logs:any[]=[];
+        f.guest.onLaunch.subscribe(d=>launches.push(d));f.guest.onLog.subscribe(d=>logs.push(d));
+        const descriptor=f.host.startGame({screenType:0});
+        const sent=f.messages.find(e=>e.payload.type==="start-game")!;
+        expect(sent).toBeDefined();
+        for(const variant of [
+            {difficulty:AiDifficulty.Custom},
+            {difficulty:AiDifficulty.Custom,customBotId:"never-load-this"},
+            {difficulty:AiDifficulty.Normal,customBotId:""},
+            {difficulty:AiDifficulty.Normal,customBotId:null},
+        ]){
+            const changed=structuredClone(descriptor);
+            changed.gameOpts.aiPlayers[2]={...changed.gameOpts.aiPlayers[2]!,...variant} as any;
+            f.deliver({...sent,payload:{type:"start-game",descriptor:changed}});
+            expect(launches).toHaveLength(0);
+            expect(f.guest.getSnapshot().launchDescriptor).toBeUndefined();
+            expect(logs.at(-1)?.text).toBe(LAN_CUSTOM_AI_BLOCK_REASON);
+        }
+        await f.flush();
+        expect(launches).toHaveLength(1);
+        expect(launches[0].gameOpts.aiPlayers[2].difficulty).toBe(AiDifficulty.Normal);
+    }finally{f.dispose();}
 });

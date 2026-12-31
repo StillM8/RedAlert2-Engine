@@ -45,7 +45,7 @@ interface MapFileLoader {
 }
 
 interface RootController {
-    createGame(gameId: string, timestamp: number, gservUrl: string, username: string, gameOpts: any, singlePlayer: boolean, tournament: boolean, mapTransfer: boolean, privateGame: boolean, fallbackRoute: MainMenuRoute): void;
+    createGameBlocking(gameId: string, timestamp: number, gservUrl: string, username: string, gameOpts: any, singlePlayer: boolean, tournament: boolean, mapTransfer: boolean, privateGame: boolean, fallbackRoute: MainMenuRoute): Promise<void>;
 }
 
 interface ErrorHandler {
@@ -73,6 +73,12 @@ interface Rules {
 interface SkirmishUnstackParams extends PregameMapSelectionResult {
 }
 
+interface SkirmishLaunchView {
+    pregame: PregameController;
+    menuController: any;
+    startRequested: boolean;
+}
+
 export class SkirmishScreen extends MainMenuScreen {
     declare public musicType: MusicType;
 
@@ -81,6 +87,7 @@ export class SkirmishScreen extends MainMenuScreen {
     private pregameController?: PregameController;
     private lobbyForm?: any;
     private startupId = 0;
+    private launchView?: SkirmishLaunchView;
 
     constructor(
         private readonly rootController: RootController,
@@ -100,6 +107,7 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     async onEnter(): Promise<void> {
+        this.launchView = undefined;
         const startupId = ++this.startupId;
         try {
             await Engine.loadMapList();
@@ -130,6 +138,7 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     async onStack(): Promise<void> {
+        this.launchView = undefined;
         await this.unrender();
     }
 
@@ -142,6 +151,7 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     async onLeave(): Promise<void> {
+        this.launchView = undefined;
         ++this.startupId;
         this.disposables.dispose();
         this.pregameController = undefined;
@@ -155,6 +165,7 @@ export class SkirmishScreen extends MainMenuScreen {
 
     destroy(): void {
         // The root controller can destroy its screens without calling onLeave.
+        this.launchView = undefined;
         ++this.startupId;
     }
 
@@ -182,8 +193,13 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     private initView(): void {
+        const view = this.launchView = {
+            pregame: this.requirePregameController(),
+            menuController: this.controller,
+            startRequested: false,
+        };
         this.initLobbyForm();
-        this.refreshSidebarButtons();
+        this.refreshSidebarButtons(view);
         this.refreshSidebarMpText();
         this.controller.showSidebarButtons();
     }
@@ -221,18 +237,25 @@ export class SkirmishScreen extends MainMenuScreen {
         this.syncDebugState();
     }
 
-    private refreshSidebarButtons(): void {
+    private isCurrentLaunchView(view: SkirmishLaunchView | undefined): view is SkirmishLaunchView {
+        return view !== undefined && this.launchView === view &&
+            this.pregameController === view.pregame && this.controller === view.menuController &&
+            !view.startRequested;
+    }
+
+    private refreshSidebarButtons(view: SkirmishLaunchView): void {
         this.controller.setSidebarButtons([
             {
                 label: this.strings.get('GUI:StartGame'),
                 tooltip: this.strings.get('STT:SkirmishButtonStartGame'),
-                onClick: () => this.handleStartGame(),
+                onClick: () => this.handleStartGame(view),
             },
             {
                 label: this.strings.get('GUI:ChooseMap'),
                 tooltip: this.strings.get('STT:SkirmishButtonChooseMap'),
                 onClick: () => {
-                    const pregameController = this.requirePregameController();
+                    if (!this.isCurrentLaunchView(view)) return;
+                    const pregameController = view.pregame;
                     this.controller?.pushScreen(MainMenuScreenType.MapSelection, {
                         lobbyType: LobbyType.Singleplayer,
                         gameOpts: pregameController.getGameOpts(),
@@ -243,13 +266,17 @@ export class SkirmishScreen extends MainMenuScreen {
             {
                 label: this.strings.get('GUI:BotUpload') || 'Upload AI Bot',
                 tooltip: this.strings.get('STT:SkirmishButtonUploadBot') || 'Upload a custom AI bot script package',
-                onClick: () => this.showBotUploadDialog(),
+                onClick: () => {
+                    if (this.isCurrentLaunchView(view)) this.showBotUploadDialog();
+                },
             },
             {
                 label: this.strings.get('GUI:Back'),
                 tooltip: this.strings.get('STT:SkirmishButtonBack'),
                 isBottom: true,
-                onClick: () => this.controller?.goToScreen(MainMenuScreenType.Home),
+                onClick: () => {
+                    if (this.isCurrentLaunchView(view)) this.controller?.goToScreen(MainMenuScreenType.Home);
+                },
             },
         ], true);
     }
@@ -289,8 +316,9 @@ export class SkirmishScreen extends MainMenuScreen {
         }
     }
 
-    private handleStartGame(): void {
-        const pregameController = this.requirePregameController();
+    private async handleStartGame(view: SkirmishLaunchView | undefined): Promise<void> {
+        if (!this.isCurrentLaunchView(view)) return;
+        const pregameController = view.pregame;
         const gameOpts = pregameController.getGameOpts();
         const aiCount = gameOpts.aiPlayers.filter(isNotNullOrUndefined).length;
         const humanIsObserver = gameOpts.humanPlayers.length > 0 &&
@@ -312,10 +340,29 @@ export class SkirmishScreen extends MainMenuScreen {
         // the RNG seed exactly on load.
         const timestamp = Math.floor(Date.now() / 1000) * 1000;
         const fallbackRoute = new MainMenuRoute(MainMenuScreenType.Skirmish, {});
-        this.rootController.createGame(gameId, timestamp, '', this.playerName, gameOpts, true, false, false, false, fallbackRoute);
+        // Root navigation is asynchronous. Claim this rendered lobby before
+        // calling it, so a second click (or debug/retained callback) cannot
+        // start another game while the first is leaving the menu.
+        view.startRequested = true;
+        try {
+            await this.rootController.createGameBlocking(gameId, timestamp, '', this.playerName, gameOpts, true, false, false, false, fallbackRoute);
+        }
+        catch (error) {
+            // A synchronous throw or asynchronous rejection before leaving
+            // the lobby must restore retry ability. Never revive an abandoned
+            // view when its old root transition rejects after departure.
+            if (this.launchView === view && this.pregameController === view.pregame && this.controller === view.menuController) {
+                view.startRequested = false;
+                this.errorHandler.handle(error, this.strings.get('WOL:MatchErrorCreatingGame'), () => {});
+            }
+            else {
+                console.error('[SkirmishScreen] Abandoned match transition failed:', error);
+            }
+        }
     }
 
     private syncDebugState(): void {
+        const view = this.launchView;
         const debugRoot = ((window as any).__ra2debug ??= {});
         const snapshot = this.pregameController?.getSnapshot();
         const formProps = this.pregameController ? this.buildFormProps() : undefined;
@@ -342,10 +389,11 @@ export class SkirmishScreen extends MainMenuScreen {
                 }
                 : undefined,
             configureAiCount: isE2eQualificationEnabled() ? (count: number) => {
-                this.requirePregameController().configureDebugAiCount(count);
+                if (!this.isCurrentLaunchView(view)) return;
+                view.pregame.configureDebugAiCount(count);
                 this.syncDebugState();
             } : undefined,
-            startGame: () => this.handleStartGame(),
+            startGame: () => this.handleStartGame(view),
         };
     }
 

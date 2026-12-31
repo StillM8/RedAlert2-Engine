@@ -10,6 +10,9 @@ const valid = (n: number | undefined): n is number =>
     n !== undefined && Number.isInteger(n) && n >= 1 && n <= 65535;
 export function localBridgePlan(launch: LaunchCheck): LocalBridgePlan | undefined {
     const { tunnel, port } = launch.session;
+    // A V2 tunnel may also be on loopback in a local reference lab, but
+    // its Ports are allocated signed slot IDs, not V3 bridge identities.
+    if (launch.session.routingMode === "legacy-v2") return undefined;
     if (!tunnel || tunnel.ip !== '127.0.0.1' || !valid(tunnel.port) || !valid(port)) return undefined;
     const seen = new Set([port]),
         remote = new Map<string, number>();

@@ -14,6 +14,8 @@ test("autosave and immediate manual saves/cleanup preserve every distinct file a
     let stall = false;
     const storage = {
         async getManifest(){return JSON.parse(JSON.stringify(manifest));},
+        async getManifestExact(){return JSON.parse(JSON.stringify(manifest));},
+        getReplayStorageKey: key,
         async saveManifest(rows:any[]){manifest=JSON.parse(JSON.stringify(rows));},
         async getReplayData(entry:any){return files.get(key(entry))!;},
         async hasReplayData(entry:any){return files.has(key(entry));},

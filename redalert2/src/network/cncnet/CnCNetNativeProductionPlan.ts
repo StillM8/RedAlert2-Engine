@@ -190,15 +190,26 @@ export function verifyNativeProductionWorld(b:ProductionBindings,game:Game):void
     }
 }
 
+/** Shared low-level wire encoder for one already-validated project structure Add.
+ * The caller must independently establish admission and identity. */
+export function encodeProjectStructureQueueAdd(engineIndex:number) {
+    const data=new DataStream(9);data.dynamicSize=false;
+    data.writeUint8(QueueType.Structures);data.writeUint8(UpdateType.Add);
+    data.writeUint32(engineIndex);data.writeUint8(ObjectType.Building);data.writeUint16(1);
+    return data.toUint8Array();
+}
+
 /** Encode one already-bound ordinary project production action. */
 export function encodeBoundProductionAction(o:BoundProductionOrder) {
     const produce=o.kind==='produce-structure';
-    const data=new DataStream(produce?9:8);data.dynamicSize=false;
-    if(produce){data.writeUint8(QueueType.Structures);data.writeUint8(UpdateType.Add);}
-    data.writeUint32(o.engineIndex);
-    if(produce){data.writeUint8(ObjectType.Building);data.writeUint16(1);}
-    else {data.writeUint16(o.cell.x);data.writeUint16(o.cell.y);}
+    let bytes:Uint8Array;
+    if(produce) bytes=encodeProjectStructureQueueAdd(o.engineIndex);
+    else {
+        const data=new DataStream(8);data.dynamicSize=false;
+        data.writeUint32(o.engineIndex);data.writeUint16(o.cell.x);data.writeUint16(o.cell.y);
+        bytes=data.toUint8Array();
+    }
     return {capturedFrame:o.capturedFrame,scheduledFrame:o.scheduledFrame,
         type:produce?ActionType.UpdateQueue:ActionType.PlaceBuilding,
-        player:o.enginePlayer,bytes:data.toUint8Array()};
+        player:o.enginePlayer,bytes};
 }

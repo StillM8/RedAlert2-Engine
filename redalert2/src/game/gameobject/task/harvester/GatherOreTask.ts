@@ -1,5 +1,5 @@
 import {capturePaidHarvestReturnOrigin} from "./OrdinaryPaidOreUnloadCheckpoint";
-import {captureOrdinaryPaidGatherIdentity,mintPaidGatherCountdown,startInitialPaidGather,supportedOrdinaryGatherWait,validateOrdinaryGatherParent} from "./OrdinaryPaidOreGatherCheckpoint";
+import {captureOrdinaryPaidGatherIdentity,firstPaidGatherReturnBinding,mintPaidGatherCountdown,startInitialPaidGather,takeSecondPaidGatherSource,supportedOrdinaryGatherWait,validateOrdinaryGatherParent} from "./OrdinaryPaidOreGatherCheckpoint";
 import {ORDINARY_PAID_ORE_GATHER_TASK,ORDINARY_PAID_ORE_GATHER_CHILD,takeInitialPaidGatherSource,bindPaidGatherChild,getPaidGatherChildBinding,
     type InitialPaidGatherSource,type PaidGatherCollectionBinding} from "./OrdinaryPaidOreGatherType";
 import type {PaidHarvesterOrigin} from "./OrdinaryPaidOreUnloadType";
@@ -60,6 +60,13 @@ export class GatherOreTask extends Task {
         task.initialPaidGatherSource=takeInitialPaidGatherSource(game,actor,paid);
         return task;
     }
+    /** The caller gets this source only after the actual first unload payout.
+     * Both automatic and explicit ordinary gathers still use the same task. */
+    static forSecondPaidNaturalGather(game:any,source:InitialPaidGatherSource):GatherOreTask{
+        const task=new GatherOreTask(game,undefined,false);
+        task.initialPaidGatherSource=takeSecondPaidGatherSource(game,source);
+        return task;
+    }
     hasOrdinaryPaidGatherCountdownOrigin():boolean{return !!this.paidGatherCountdown;}
     captureOrdinaryPaidOreGatherCheckpoint():Record<string,unknown>|undefined{
         const actor=this.initialPaidGatherSource?.actor,child=this.children[0];
@@ -112,6 +119,7 @@ export class GatherOreTask extends Task {
     onTick(unit: any): boolean {
         // Once the ordinary blocking child expires, its old collection
         // authorization cannot be applied to another phase or child.
+        const completedCountdown=this.paidGatherCountdown;
         this.paidGatherCountdown=undefined;
         if (this.isCancelling())
             return true;
@@ -202,7 +210,7 @@ export class GatherOreTask extends Task {
             return false;
         }
         if (harvester.isFull()) {
-            this.returnOreIfPossible(unit,true);
+            this.returnOreIfPossible(unit,true,completedCountdown);
             return true;
         }
         const tiberiumOverlay = this.game.map
@@ -346,12 +354,14 @@ export class GatherOreTask extends Task {
             .getObjectsOnTile(tile)
             .find((obj: any) => obj.isBuilding() && obj.rules.refinery);
     }
-    private returnOreIfPossible(unit: any,full=false): void {
+    private returnOreIfPossible(unit: any,full=false,completedCountdown?:PaidGatherCollectionBinding): void {
         if (unit.unitOrderTrait.getTasks().length === 1) {
             const origin=full&&!this.explicitOrder&&!this.forceMoveTried&&this.target===unit.tile&&!this.paidOrdinaryInvalid&&
                 this.paidOrdinaryBails===unit.harvesterTrait.ore&&this.paidOrdinaryOreId!==undefined&&this.paidOrdinaryInitialBails!==undefined
                 ?capturePaidHarvestReturnOrigin(this.game,unit,this.target,this.paidOrdinaryOreId,this.paidOrdinaryInitialBails-this.paidOrdinaryBails):undefined;
-            unit.unitOrderTrait.addTask(origin?ReturnOreTask.forOrdinaryPaidFullHarvest(this.game,unit,origin):new ReturnOreTask(this.game));
+            const first=unit.unitOrderTrait.isIsolatedTask(this)
+                ?firstPaidGatherReturnBinding(this.game,unit,completedCountdown,origin):undefined;
+            unit.unitOrderTrait.addTask(origin?ReturnOreTask.forOrdinaryPaidFullHarvest(this.game,unit,origin,first):new ReturnOreTask(this.game));
         }
     }
     getTargetLinesConfig(unit: any): any {

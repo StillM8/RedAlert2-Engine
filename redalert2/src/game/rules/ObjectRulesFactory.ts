@@ -22,6 +22,7 @@ export class ObjectRulesFactory {
                     aresParticleTypeRules: particleTypeRules,
                     ordinaryAresPrerequisiteListCount,
                 }, armorRegistry, sideRegistry);
+                rules.phobosHealthBarHide = phobosEdition === "0.4.0.2" && ini.getBool("HealthBar.Hide", false);
                 // Passenger extensions are normalized once at rule creation.
                 // Transport/order runtime code never has to re-read raw INI.
                 registerAresPassengerRules(rules, ini);

@@ -34,7 +34,7 @@ export class SellObjectAction extends Action {
                     ? object.buildStatus === BuildStatus.Ready && !object.warpedOutTrait.isActive()
                     : object.traits.find(DockableTrait)?.canSellAtDock(object);
                 if (canSell) {
-                    this.game.sellTrait.sell(object);
+                    this.game.sellTrait.sell(object, object.isVehicle?.() === true);
                 }
             }
         }

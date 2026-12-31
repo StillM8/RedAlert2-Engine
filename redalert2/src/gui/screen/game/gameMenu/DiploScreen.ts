@@ -89,7 +89,8 @@ interface GameMenuController {
     setSidebarButtons(buttons: SidebarButton[]): void;
     showSidebarButtons(): void;
     hideSidebarButtons(): void;
-    setMainComponent(component: any): void;
+    setMainViewFactory(factory: () => any): void;
+    captureViewAction(action: () => void): () => void;
 }
 interface JsxRenderer {
     render(element: any): any[];
@@ -203,7 +204,10 @@ export class DiploScreen extends GameMenuScreen {
         this.controller?.setSidebarButtons(buttons);
         this.controller?.showSidebarButtons();
         const { localPlayer, isSinglePlayer, game } = params;
-        const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+        const controller = this.controller;
+        const renderView = () => {
+            const cancel = controller?.captureViewAction(params.onCancel) ?? (() => {});
+            const [component] = this.jsxRenderer.render(jsx(HtmlView, {
             width: "100%",
             height: "100%",
             component: DiploForm,
@@ -233,11 +237,14 @@ export class DiploScreen extends GameMenuScreen {
                     }
                 },
                 onSendMessage: params.onSendMessage,
-                onCancelMessage: (shouldCancel: boolean) => shouldCancel && params.onCancel(),
+                onCancelMessage: (shouldCancel: boolean) => shouldCancel && cancel(),
                 strings: this.strings,
             },
-        }));
-        this.controller?.setMainComponent(component);
+            }));
+            return component;
+        };
+        if (controller) controller.setMainViewFactory(renderView);
+        else renderView(); // Controllerless form rendering tests do not navigate.
         this.disposables.add(() => (this.form = undefined));
     }
     private buildPlayerInfos(game: Game, localPlayer: Player): PlayerInfo[] {

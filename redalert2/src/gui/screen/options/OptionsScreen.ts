@@ -104,19 +104,23 @@ export class OptionsScreen {
         });
         this.controller.setSidebarButtons(buttons);
         this.controller.showSidebarButtons();
-        const [component] = this.jsxRenderer.render(jsx(HtmlView, {
-            width: "100%",
-            height: "100%",
-            component: GeneralOpts,
-            props: {
-                options: this.options,
-                fullScreen: this.fullScreen,
-                strings: this.strings,
-                inGame: this.inGame,
-                localPrefs: this.localPrefs,
-            },
-        }));
-        this.controller.setMainComponent(component);
+        const renderView = () => {
+            const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+                width: "100%",
+                height: "100%",
+                component: GeneralOpts,
+                props: {
+                    options: this.options,
+                    fullScreen: this.fullScreen,
+                    strings: this.strings,
+                    inGame: this.inGame,
+                    localPrefs: this.localPrefs,
+                },
+            }));
+            return component;
+        };
+        if (this.controller instanceof GameMenuController) this.controller.setMainViewFactory(renderView);
+        else this.controller.setMainComponent(renderView());
     }
     async onLeave(): Promise<void> {
         const optionsStr = this.options.serialize();

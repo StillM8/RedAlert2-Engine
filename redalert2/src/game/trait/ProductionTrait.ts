@@ -164,7 +164,17 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
                 .filter(aircraft => gameState.rules.general.padAircraft.includes(aircraft.name))
                 .length;
             const aircraftQueue = player.production.getQueueForFactory(FactoryType.AircraftType);
+            // Capacity loss trims the same real queue from its tail. If it
+            // removes the already-paid front entirely, refund its committed
+            // amount once (prerequisite cancellation may already have removed
+            // it before this after-tick callback). A surviving front retains
+            // its ordinary paid progress.
+            const front = aircraftQueue.getFirst();
+            const spent = front?.creditsSpent ?? 0;
             aircraftQueue.maxSize = Math.max(0, helipadCapacity - currentAircraft);
+            if (front && spent > 0 && !aircraftQueue.getAll().includes(front)) {
+                player.credits += spent;
+            }
         });
     }
     private tickQueue(

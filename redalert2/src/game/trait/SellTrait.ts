@@ -1,3 +1,4 @@
+import { resolveYrOrdinaryFactoryPlantResale } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
 import { resolveAresFactoryPlantCost } from "@/extensions/ares/AresFactoryPlant";
 import { ObjectSellEvent } from '../event/ObjectSellEvent';
 import { NotifySell } from '../gameobject/trait/interface/NotifySell';
@@ -8,7 +9,7 @@ export class SellTrait {
         this.game = game;
         this.generalRules = generalRules;
     }
-    sell(target: any): void {
+    sell(target: any, explicitPlayerOrder = false): void {
         // Ares Bunker.Raidable buildings are only temporarily controlled by
         // their squatters and explicitly cannot be sold until they revert to
         // the true owner.
@@ -17,6 +18,12 @@ export class SellTrait {
         }
         if (!target.isBuilding() || !target.rules.unsellable) {
             let refundValue = this.computeRefundValue(target);
+            // Only the already validated ordinary explicit SellObjectAction
+            // can opt into the separate current-price payout calculation.
+            // Generic/implicit sale, recycler, crew and UI quotes are unchanged.
+            if (explicitPlayerOrder) {
+                refundValue = resolveYrOrdinaryFactoryPlantResale(this.game, target, refundValue) ?? refundValue;
+            }
             if (refundValue) {
                 if (target.rules.wall) {
                     refundValue = 0;

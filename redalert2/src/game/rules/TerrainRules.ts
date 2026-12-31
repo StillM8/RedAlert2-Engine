@@ -36,6 +36,8 @@ export class TerrainRules extends ObjectRules {
     /** Selected 0.4.0.2 TerrainType options; neither changes the base terrain image. */
     public readonly phobosIsPassable: boolean;
     public readonly phobosCanBeBuiltOn: boolean;
+    /** Packed sRGB terrain minimap override; undefined preserves the ordinary color. */
+    public readonly phobosMinimapColor?: number;
     constructor(type: ObjectType, ini: any, index: number = -1, generalRules?: any, phobosEdition: string = "none") {
         super(type, ini, index, generalRules);
         this.parse();
@@ -44,6 +46,13 @@ export class TerrainRules extends ObjectRules {
         const enabled = (key: string) => /^[YT1]/i.test(ini.getString(key).trim());
         this.phobosIsPassable = phobosEdition === "0.4.0.2" && enabled("IsPassable");
         this.phobosCanBeBuiltOn = phobosEdition === "0.4.0.2" && enabled("CanBeBuiltOn");
+        if (phobosEdition === "0.4.0.2") {
+            const parts = ini.getString("MinimapColor").split(",").map((s: string) => s.trim());
+            if (parts.length === 3 && parts.every((s: string) => /^\d{1,3}$/.test(s) && Number(s) <= 255)) {
+                const [r, g, b] = parts.map(Number);
+                this.phobosMinimapColor = (r << 16) | (g << 8) | b;
+            }
+        }
     }
     protected parse(): void {
         super.parse();

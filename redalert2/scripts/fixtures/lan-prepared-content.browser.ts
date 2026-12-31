@@ -85,7 +85,7 @@ function buildScreen(m:Awaited<ReturnType<typeof setupMount>>,match:LanMatchSess
             const cfg=Engine.getRules().clone().mergeWith(new IniFile("[Clear]\nTrack=100%\nWheel=100%\nFoot=100%\n"));
             const modes=new GameModes(new IniFile("[Battle]\n1=Battle,Fixture,local.ini,standard,yes"),()=>cfg);
             const game=GameFactory.create(map,terrain as any,cfg,Engine.getArt(),Engine.getAi(),new IniFile(),[],gameId,timestamp,opts,
-                modes,solo,{},undefined,new BoxedVar(false),new BoxedVar(-1));
+                modes,solo,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,Engine.getMultiEngineerPolicy(),Engine.getNpatchEdition(),Engine.getPhobosEdition(),undefined,Engine.getYrAreaArmorProfile());
             const orig=game.dispose.bind(game);game.dispose=()=>{disposed++;orig();};
             game.init(playerName===undefined?undefined:game.resolveLocalPlayerForSession(playerName));
             if(options.lateDrift)mountIniFiles(Engine.vfs,"late-authored-rules",
