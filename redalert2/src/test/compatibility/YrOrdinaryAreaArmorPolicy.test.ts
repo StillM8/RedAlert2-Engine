@@ -15,6 +15,7 @@ import { readYrAreaArmorBounds, resolveYrOrdinaryAreaArmorPolicy, yrAreaArmorNeu
 import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
 import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
+import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
 
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
@@ -65,6 +66,20 @@ test("ordinary aircraft rearm priority has an independent selected-stock YR mark
     expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryAircraftRearmPriorityPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary player ground resale has its own mounted stock YR marker and explicit exclusions",()=>{
+    expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY);
+    for(const marker of [YR_ORDINARY_AREA_ARMOR_POLICY,YR_ORDINARY_NAVAL_FLOATBEACH_POLICY,YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY,YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY])
+        expect(YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY).not.toBe(marker);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryFactoryPlantResalePolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryFactoryPlantResalePolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
 test("native min and max are read only as conservative admission bounds",()=>{
@@ -161,16 +176,31 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const airIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===airMarker?[i]:[]);
             expect(airIndices).toHaveLength(selected?1:0);
             if(selected)expect(airIndices[0]).toBe(repairIndices[0]+1);
-            const priorAircraft=new Crc32(),priorRepair=new Crc32();
+            const resaleMarker="|"+YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY;
+            const resaleIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===resaleMarker?[i]:[]);
+            expect(resaleIndices).toHaveLength(selected?1:0);
+            if(selected)expect(resaleIndices[0]).toBe(airIndices[0]+1);
+            // Parent's actually observed vector must be reproduced by exact
+            // removal, and no old marker reordered. The new actual number
+            // is recorded only after this NOT-RUN proposal is executed.
+            const priorResale=new Crc32(),independentProjection=new Crc32(),priorAircraft=new Crc32(),priorRepair=new Crc32();
             for(const bytes of writes){
                 const m=decoder.decode(bytes);
+                if(m===resaleMarker)continue;
+                append.call(priorResale,bytes);
+                append.call(independentProjection,bytes);
+                if(selected&&m===airMarker)append.call(independentProjection,new TextEncoder().encode(resaleMarker));
                 if(m===airMarker)continue;
                 append.call(priorAircraft,bytes);
                 if(m!==repairMarker)append.call(priorRepair,bytes);
             }
             expect(priorAircraft.get()).toBe(priorAircraftRaw[index]);
             expect(priorRepair.get()).toBe(previousRaw[index]);
-            expect(actual).toBe(currentRaw[index]);
+            expect(priorResale.get()).toBe(currentRaw[index]);
+            expect(independentProjection.get()).toBe(actual);
+            expect(actual===currentRaw[index]).toBe(!selected);
+            if(process.env.RA2_RESALE_BASELINE_TRACE==="yes")
+                console.log("Actual resale identity",JSON.stringify({index,selected,prior:priorResale.get().toString(16),actual:actual.toString(16)}));
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===depotMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-3)!)).toBe(depotMarker);
