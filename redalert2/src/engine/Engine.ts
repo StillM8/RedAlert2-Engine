@@ -840,6 +840,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-refinery-stale-force-target-v1"));
         // Failed building entry approaches finish instead of blocking a live actor, in every profile.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-building-entry-failed-approach-v1"));
+        // Voluntary passenger evacuation checks the eighth direction in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-transport-eighth-evacuation-direction-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
