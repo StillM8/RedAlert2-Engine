@@ -11,7 +11,7 @@ export class SelectByTypeCmd {
         this.disposables = new CompositeDisposable();
         this.handleUserSelectionUpdate = (selectionUpdate: any) => {
             if (!selectionUpdate.queryType &&
-                this.keyDownTime) {
+                this.keyDownTime !== undefined) {
                 this.unitSelectionHandler.selectByType();
             }
         };
@@ -23,11 +23,12 @@ export class SelectByTypeCmd {
     execute(isKeyUp: boolean): void {
         const now = Date.now();
         if (isKeyUp) {
-            if (this.keyDownTime &&
-                now - this.keyDownTime <= 1000) {
+            const keyDownTime = this.keyDownTime;
+            this.cancel();
+            if (keyDownTime !== undefined &&
+                now - keyDownTime <= 1000) {
                 this.unitSelectionHandler.selectByType();
             }
-            this.keyDownTime = undefined;
         }
         else {
             if (this.keyDownTime === undefined) {
@@ -35,7 +36,11 @@ export class SelectByTypeCmd {
             }
         }
     }
+    cancel(): void {
+        this.keyDownTime = undefined;
+    }
     dispose(): void {
+        this.cancel();
         this.disposables.dispose();
     }
 }
