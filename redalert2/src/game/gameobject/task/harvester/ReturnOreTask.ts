@@ -120,18 +120,25 @@ export class ReturnOreTask extends Task {
             if (!this.target ||
                 !this.isValidTargetRefinery(this.target, unit) ||
                 unit.tile !== this.findRefineryDockingTile(this.target)) {
+                // An explicitly ordered refinery can be sold or captured while
+                // the approach child is moving. Never reselect that stale dock.
+                if (this.forceTarget && !this.isValidTargetRefinery(this.forceTarget, unit)) {
+                    this.forceTarget = undefined;
+                    this.paidHarvestRouteValid = false;
+                }
                 const refinery = this.forceTarget ?? this.findClosestReachableRefinery(unit);
+                if (this.target !== refinery) {
+                    if (this.target?.dockTrait?.hasReservedDockForUnit(unit)) {
+                        this.target.dockTrait.unreserveDockForUnit(unit);
+                    }
+                    this.reservedDockNumber = undefined;
+                }
+                this.target = refinery;
                 if (!refinery) {
                     this.paidHarvestRouteValid=false;
                     harvesterTrait.status = HarvesterStatus.LookingForRefinery;
                     return true;
                 }
-                if (this.target &&
-                    this.target !== refinery &&
-                    this.target.dockTrait.hasReservedDockForUnit(unit)) {
-                    this.target.dockTrait.unreserveDockForUnit(unit);
-                }
-                this.target = refinery;
                 if(this.paidHarvestOrigin){
                     if(!ordinaryPaidOreRefinery(this.game,unit,refinery)||
                         (this.paidHarvestRefineryId!==undefined&&this.paidHarvestRefineryId!==refinery.id))this.paidHarvestRouteValid=false;
@@ -286,8 +293,8 @@ export class ReturnOreTask extends Task {
         return true;
     }
     private isValidTargetRefinery(refinery: any, unit: any): boolean {
-        return refinery.isSpawned &&
-            this.game.areFriendly(refinery, unit) &&
+        return !!refinery?.isSpawned && !refinery.isDestroyed && !refinery.isDisposed &&
+            !!refinery.dockTrait && this.game.areFriendly(refinery, unit) &&
             !refinery.warpedOutTrait.isActive() &&
             (unit.harvesterTrait?.status === HarvesterStatus.Unloading ||
                 !refinery.empTrait?.isUnderEMP?.());
@@ -303,8 +310,7 @@ export class ReturnOreTask extends Task {
             : undefined;
         const refineries = [...unit.owner.buildings]
             .filter((building: any) => building.rules.refinery &&
-            building.dockTrait &&
-            !building.warpedOutTrait.isActive() &&
+            this.isValidTargetRefinery(building, unit) &&
             this.isReachableRefinery(building, unit, islandIdMap))
             .sort((a: any, b: any) => rangeHelper.distance2(unit, a) - rangeHelper.distance2(unit, b));
         const closestRefinery = refineries[0];
