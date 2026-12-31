@@ -724,6 +724,17 @@ export class TriggerManager {
             !isTriggerEnabledForDifficulty(instance.trigger, context);
     }
 
+    /** Metadata-only scope guard: does not normalize any instance, read event
+     * payloads or hash/capture state. Routine queued game events alone do not
+     * establish authored script state in an otherwise empty manager. */
+    hasScriptedTriggerState(): boolean {
+        return Boolean(this.triggerInstances.size || this.retiredTriggerIds.size ||
+            this.targetsByTag.size || this.tagRuntimes.size || this.globalVariables.size ||
+            this.localVariables.size || this.pendingTagDestructions.size ||
+            this.pendingSemiDetachments.size || this.springingTags.size ||
+            this.allowWinHolds.size || this.phobosVariables);
+    }
+
     getHash(): number {
         const parts: (string | number)[] = ["TriggerManager"];
         for (const id of [...this.triggerInstances.keys()].sort(compareText)) {
