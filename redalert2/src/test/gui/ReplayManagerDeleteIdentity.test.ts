@@ -621,12 +621,23 @@ test("explicit Delete refuses case-only alias IDs in the real case-insensitive f
     const index = new StagedNativeFile("_INDEX.JSON", JSON.stringify(rows));
     const storage = new ReplayStorageFileSystem(new RealFileSystemDir(native as unknown as FileSystemDirectoryHandle) as any);
     const record = new StagedNativeFile(storage.getReplayFileName(original), authoredReplay("Original", 1).serialize());
+    // A stable timestamp on this one authored record, like a native file that has not changed.
+    record.getFile = async () => new File([record.bytes.slice() as any], record.name, { lastModified: original.timestamp });
     native.files.set(index.name, index);
     native.files.set(record.name, record);
     const manager = new ReplayManager(storage);
     const originalIndex = index.bytes.slice(), originalRecord = record.bytes.slice();
     expect(storage.getReplayStorageKey(original)).toBe(storage.getReplayStorageKey(alias));
-    expect(await storage.getReplayData(original)).toBe(await storage.getReplayData(alias));
+    // Native getFile returns a fresh File snapshot on each read; compare
+    // stable metadata and the exact bytes rather than object identity.
+    for (const row of rows) {
+        const data: unknown = await storage.getReplayData(row);
+        if (!(data instanceof File)) throw new Error("Expected native replay File snapshot");
+        expect(data.name).toBe(record.name);
+        expect(data.size).toBe(originalRecord.byteLength);
+        expect(data.lastModified).toBe(original.timestamp);
+        expect(new Uint8Array(await data.arrayBuffer())).toEqual(originalRecord);
+    }
     for (const row of rows) {
         await expect(manager.deleteReplay(row)).rejects.toBeInstanceOf(ReplayStorageError);
         expect(native.removed).toEqual([]);
