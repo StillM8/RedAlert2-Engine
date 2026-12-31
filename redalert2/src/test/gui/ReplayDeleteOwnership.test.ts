@@ -409,3 +409,139 @@ test("ordinary Keep or Rename errors retain the existing generic save message wi
     expect(reads).toEqual([]);
     expect(f.errors).toEqual(["GUI:SaveReplayError"]);
 });
+
+// The real screen and manager run against a synchronous authored DOM sink.
+// No real browser download or external file is produced by these cases.
+function exportSink() {
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const oldCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL")!;
+    const oldRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL")!;
+    const blobs = new Map<string, Blob>(), revoked: string[] = [], downloads: { href: string, filename: string }[] = [];
+    const attached = new Set<any>();
+    let failClick = false, createdAnchors = 0;
+    const doc = {
+        body: { appendChild(link: any) { attached.add(link); } },
+        createElement(tag: string) {
+            expect(tag).toBe("a");
+            createdAnchors++;
+            const attributes = new Map<string, string>();
+            const link = {
+                setAttribute(name: string, value: string) { attributes.set(name, value); },
+                click() {
+                    expect(attached.has(link)).toBe(true);
+                    if (failClick) throw Error("Authored click failure");
+                    downloads.push({ href: attributes.get("href")!, filename: attributes.get("download")! });
+                },
+                remove() { attached.delete(link); },
+            };
+            return link;
+        },
+    };
+    Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: (blob: Blob) => {
+        const id = "blob:authored-export-" + (blobs.size + 1);
+        blobs.set(id, blob); return id;
+    } });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: (url: string) => { revoked.push(url); } });
+    return { blobs, revoked, downloads, attached, created: () => createdAnchors, fail: () => { failClick = true; },
+        dispose() {
+            if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+            else delete (globalThis as any).document;
+            Object.defineProperty(URL, "createObjectURL", oldCreate);
+            Object.defineProperty(URL, "revokeObjectURL", oldRevoke);
+        } };
+}
+
+function exportClick(f: Awaited<ReturnType<typeof fixture>>) {
+    return f.buttons().find(v => v.label === "GUI:ExportReplay").onClick();
+}
+
+test("current replay Export downloads the admitted recording bytes and filename and owns URL until release", async () => {
+    const f = await fixture(), sink = exportSink();
+    try {
+        const data = await f.storage.getReplayData(f.form().selectedReplay);
+        await exportClick(f);
+        expect(sink.downloads).toEqual([{ href: "blob:authored-export-1", filename: "A" + Replay.extension }]);
+        expect(await sink.blobs.get("blob:authored-export-1")!.text()).toBe(data);
+        expect(sink.attached.size).toBe(0);
+        expect(sink.revoked).toEqual([]);
+        await f.screen.onLeave();
+        expect(sink.revoked).toEqual(["blob:authored-export-1"]);
+    }
+    finally { f.screen.destroy(); sink.dispose(); }
+});
+
+test("departed pending replay Export cannot download or revoke the newly entered view export URL", async () => {
+    const f = await fixture(), sink = exportSink(), gate = deferred<string>();
+    try {
+        const read = f.manager.loadSerializedReplay.bind(f.manager);
+        let first = true;
+        f.manager.loadSerializedReplay = meta => { if (first) { first = false; return gate.promise; } return read(meta); };
+        const stale = exportClick(f);
+        await f.screen.onLeave();
+        await f.screen.onEnter();
+        f.select(f.b);
+        await exportClick(f);
+        gate.resolve("old view bytes");
+        await stale;
+        expect(sink.downloads).toEqual([{ href: "blob:authored-export-1", filename: "B" + Replay.extension }]);
+        expect(sink.created()).toBe(1);
+        expect(sink.revoked).toEqual([]);
+        expect(sink.blobs.size).toBe(1);
+        await f.screen.onLeave();
+        expect(sink.revoked).toEqual(["blob:authored-export-1"]);
+    }
+    finally { f.screen.destroy(); sink.dispose(); }
+});
+
+test("out-of-order replay Export only publishes the latest still-current selected row", async () => {
+    const f = await fixture(), sink = exportSink(), first = deferred<string>(), second = deferred<string>();
+    try {
+        f.manager.loadSerializedReplay = meta => meta.id === f.a ? first.promise : second.promise;
+        const older = exportClick(f);
+        f.select(f.b);
+        const newer = exportClick(f);
+        second.resolve("current recording");
+        await newer;
+        first.resolve("older recording");
+        await older;
+        expect(sink.downloads).toEqual([{ href: "blob:authored-export-1", filename: "B" + Replay.extension }]);
+        expect(await sink.blobs.get("blob:authored-export-1")!.text()).toBe("current recording");
+        expect(sink.created()).toBe(1);
+        expect(sink.revoked).toEqual([]);
+    }
+    finally { f.screen.destroy(); sink.dispose(); }
+});
+
+test("stale replay Export rejection after departure does not publish an error or touch DOM", async () => {
+    const f = await fixture(), sink = exportSink(), gate = deferred<string>();
+    try {
+        f.manager.loadSerializedReplay = () => gate.promise;
+        const stale = exportClick(f);
+        await f.screen.onLeave();
+        await f.screen.onEnter();
+        gate.reject(Error("authored stale storage refusal"));
+        await stale;
+        expect(f.errors).toEqual([]);
+        expect(sink.downloads).toEqual([]);
+        expect(sink.created()).toBe(0);
+        expect(sink.revoked).toEqual([]);
+    }
+    finally { f.screen.destroy(); sink.dispose(); }
+});
+
+test("failed current replay Export removes its anchor and revokes only its new URL", async () => {
+    const f = await fixture(), sink = exportSink();
+    try {
+        await exportClick(f);
+        sink.fail();
+        await exportClick(f);
+        expect(sink.downloads).toHaveLength(1);
+        expect(sink.attached.size).toBe(0);
+        expect(sink.revoked).toEqual(["blob:authored-export-2"]);
+        expect(f.errors).toEqual(["GUI:ReplayError"]);
+        await f.screen.onLeave();
+        expect(sink.revoked).toEqual(["blob:authored-export-2", "blob:authored-export-1"]);
+    }
+    finally { f.screen.destroy(); sink.dispose(); }
+});

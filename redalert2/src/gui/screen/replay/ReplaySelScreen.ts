@@ -105,6 +105,7 @@ export class ReplaySelScreen extends MainMenuScreen {
     private loadAttempt?: symbol;
     private view?: symbol;
     private deleteAttempt?: symbol;
+    private exportAttempt?: symbol;
     private listRefresh?: symbol;
     constructor(private engineVersion: string, private engineModHash: string, private activeMod?: string, private oldClientsBaseUrl?: string, private rootController?: RootController, private strings?: Strings, private jsxRenderer?: JsxRenderer, private errorHandler?: ErrorHandler, private messageBoxApi?: MessageBoxApi, private replayManager?: ReplayManager, private uiScene?: UiScene, private rules?: Rules, private sentry?: any) {
         super();
@@ -337,9 +338,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                 tooltip: this.strings!.get("STT:ExportReplay"),
                 disabled: !this.selectedReplay,
                 onClick: () => {
-                    if (isCurrentRow()) this.exportCurrentReplay().catch((error: any) => {
-                        if (this.view === view) this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
-                    });
+                    if (isCurrentRow()) return this.exportCurrentReplay(view!, replayMeta!);
                 }
             },
             {
@@ -503,23 +502,44 @@ export class ReplaySelScreen extends MainMenuScreen {
         this.uiScene!.add(component);
         this.disposables.add(component, () => this.uiScene!.remove(component));
     }
-    private async exportCurrentReplay(): Promise<void> {
-        const replay = this.getSelectedReplayMeta();
-        if (!replay) {
-            throw new Error("No replay selected");
+    private async exportCurrentReplay(view: symbol, replay: ReplayMeta): Promise<void> {
+        const attempt = this.exportAttempt = Symbol("export-replay");
+        const isCurrent = () => this.view === view && this.exportAttempt === attempt &&
+            this.selectedReplay === replay && this.availableReplays.includes(replay);
+        if (!isCurrent()) return;
+        try {
+            const serialized = await this.replayManager!.loadSerializedReplay(replay);
+            if (!isCurrent()) return;
+            const blob = new Blob([serialized], { type: "application/octet-stream" });
+            const url = URL.createObjectURL(blob);
+            let link: HTMLAnchorElement | undefined;
+            let retained = false;
+            try {
+                link = document.createElement("a");
+                link.setAttribute("href", url);
+                link.setAttribute("download", replay.name + Replay.extension);
+                document.body.appendChild(link);
+                link.click();
+                // Only a successful, still-current export may replace the
+                // previous view-owned URL.
+                if (isCurrent()) {
+                    const previous = this.currentReplayUrl;
+                    this.currentReplayUrl = url;
+                    retained = true;
+                    if (previous) URL.revokeObjectURL(previous);
+                }
+            }
+            finally {
+                try { link?.remove(); }
+                finally { if (!retained) URL.revokeObjectURL(url); }
+            }
         }
-        const serialized = await this.replayManager!.loadSerializedReplay(replay);
-        if (this.currentReplayUrl) {
-            URL.revokeObjectURL(this.currentReplayUrl);
+        catch (error: any) {
+            if (isCurrent()) this.errorHandler!.handle(error, this.strings!.get("GUI:ReplayError"), () => { });
         }
-        const blob = new Blob([serialized], { type: "application/octet-stream" });
-        this.currentReplayUrl = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", this.currentReplayUrl);
-        link.setAttribute("download", replay.name + Replay.extension);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        finally {
+            if (this.exportAttempt === attempt) this.exportAttempt = undefined;
+        }
     }
     private getSelectedReplayMeta(): ReplayMeta | undefined {
         if (!this.selectedReplay)
@@ -529,6 +549,7 @@ export class ReplaySelScreen extends MainMenuScreen {
     private releaseView(): void {
         this.view = undefined;
         this.deleteAttempt = undefined;
+        this.exportAttempt = undefined;
         this.listRefresh = undefined;
         this.loadAttempt = undefined;
         this.selectedReplay = undefined;
