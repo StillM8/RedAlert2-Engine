@@ -63,6 +63,7 @@ export class ObjectArt {
     public static readonly DEFAULT_LINE_TRAIL_DEC = 16;
     private static readonly MISSING_CAMEO = "xxicon";
     public sequences: Map<SequenceType, any> = new Map();
+    public phobosOnlyUseLandSequences = false;
     public dockingOffsets: Vector3[] = [];
     public dockUnloadCell?: AresDockUnloadCell;
     public dockUnloadFacing?: number;
@@ -223,6 +224,7 @@ export class ObjectArt {
         const result = new this(objectType, rules, selectedArt);
         result.alternateTheaterImageName = alternateTheaterImageName;
         if (objectType === ObjectType.Infantry) {
+            result.phobosOnlyUseLandSequences = selectedArt.getBool("OnlyUseLandSequences", false);
             const sequenceName = selectedArt.getString("Sequence");
             if (sequenceName) {
                 const sequenceSection = iniData.getSection(sequenceName);

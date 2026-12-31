@@ -460,7 +460,16 @@ export class Infantry {
             this.updateShapeFrame(facingNumber);
         }
     }
+    /** Override only living sequence selection, never actual zone or the
+     * shoreline transition, sound, death or targeting paths. Use the real
+     * InfantryType image setting, not an apparent disguise image. */
+    private livingSequenceZone(zone: ZoneType): ZoneType {
+        return zone === ZoneType.Water && this.rules.phobosEdition === "0.4.0.2" &&
+            !this.gameObject.isDestroyed && !this.gameObject.isCrashing &&
+            this.gameObject.art.phobosOnlyUseLandSequences ? ZoneType.Ground : zone;
+    }
     findIdleSequence(zone: ZoneType, stance: StanceType, art: any): SequenceType | undefined {
+        zone = this.livingSequenceZone(zone);
         let sequences = sequenceMap.getIdleSequenceBy(zone, stance);
         if (sequences?.length) {
             sequences = sequences.filter((seq) => art.sequences.has(seq));
@@ -480,7 +489,7 @@ export class Infantry {
         this.posWrap.add(this.deadBodyAnimRenderable.get3DObject());
     }
     findSequenceBy(zone: ZoneType, stance: StanceType, isMoving: boolean, isFiring: boolean, isPanicked: boolean): SequenceType | undefined {
-        const sequence = sequenceMap.findSequence(zone, stance, isMoving, isFiring, isPanicked, [...this.objectArt.sequences.keys()]);
+        const sequence = sequenceMap.findSequence(this.livingSequenceZone(zone), stance, isMoving, isFiring, isPanicked, [...this.objectArt.sequences.keys()]);
         if (sequence !== undefined)
             return sequence;
         console.warn(`Couldn't find a sequence for infantry "${this.gameObject.name}" ` +
