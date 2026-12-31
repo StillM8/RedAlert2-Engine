@@ -176,7 +176,11 @@ Theater=SNOW
     const handler=new SoundHandler(game,observed,{play:noop},sink,game.events,{addSystemMessage:noop},{get:(key:string)=>key},local);
     handler.init();
     const palette=new Palette(Uint8Array.from({length:768},(_,i)=>i%64));
-    const image=ShpFile.fromVirtualFile(VirtualFile.fromBytes(authoredResultShp(4,4,sequenceProbe?Array.from({length:11},(_,i)=>3+i):[3]),"probe-swimmer.shp"));
+    // Infantry SHP art has paired shadow frames. Preserve all eleven authored
+    // drawable sequence IDs, followed by eleven matching palette-1 shadows.
+    // The existing shoreline-only fixture retains its original one-frame SHP.
+    const frameIndices=sequenceProbe?[...Array.from({length:11},(_,i)=>3+i),...Array<number>(11).fill(1)]:[3];
+    const image=ShpFile.fromVirtualFile(VirtualFile.fromBytes(authoredResultShp(4,4,frameIndices),"probe-swimmer.shp"));
     const imageFinder={findByObjectArt:()=>image};
     const adapter={create(entity:any){
         if(entity.isInfantry()){
@@ -247,9 +251,13 @@ Theater=SNOW
         until(()=>rider.moveTrait.isIdle(),"Disembarked rider did not settle");
         move(rider,25,22);const riderWet=capture();
         move(rider,29,22);const riderDry=capture();
+        const shape=sequenceProbe?(visual() as any)?.shpRenderable:undefined;
+        const artwork=sequenceProbe?{rawFrameCount:image.numImages,drawableFrameCount:shape?.frameCount,
+            shadowPresent:!!shape?.getShadowMesh(),shadowBuilderFrameCount:shape?.shadowRenderable?.builder?.frameCount,
+            pairedShadows:image.images.slice(11).every(frame=>frame.imageData.length===16&&frame.imageData.every(index=>index===1))}:undefined;
         return {edition,open,initial,boarded,wet,swimmerWet,swimmerDry,dry,unloaded,riderWet,riderDry,
             carriedCalls,events,calls,rows,lifetimes,water:ZoneType.Water,ground:ZoneType.Ground,
-            sequenceReport:sequenceProbe?{sequences,settled,idle,fire,shots,flag:walker.art.phobosOnlyUseLandSequences,edition:game.rules.phobosEdition}:undefined};
+            sequenceReport:sequenceProbe?{sequences,settled,idle,fire,shots,artwork,flag:walker.art.phobosOnlyUseLandSequences,edition:game.rules.phobosEdition}:undefined};
     }finally{handler.dispose();worldSound.dispose();manager.dispose();world.dispose();lighting.dispose();turns.dispose();game.dispose();(IsoCoords as any).worldOrigin=beforeIso;CanvasUtils.canvasFromRgbaImageData=originalCanvas;
         if(headless)for(const [key,texture] of TextureUtils.cache)if(!originalTextures.has(key)){texture.dispose();TextureUtils.cache.delete(key);}}
 }

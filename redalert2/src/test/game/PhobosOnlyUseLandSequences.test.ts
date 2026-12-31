@@ -8,6 +8,8 @@ const frames=new Map([[Seq.Ready,0],[Seq.Guard,1],[Seq.Walk,2],[Seq.Swim,3],[Seq
 const groundStill=[Seq.Ready,Seq.Guard,Seq.Idle1,Seq.Idle2],waterStill=[Seq.Tread,Seq.WetIdle1,Seq.WetIdle2];
 function verify(a:ReturnType<typeof run>,landOnly:boolean,missingWalk=false){
     const r=a.sequenceReport!;
+    expect(r.artwork).toMatchObject({rawFrameCount:22,drawableFrameCount:11,shadowPresent:true,pairedShadows:true});
+    if(r.artwork?.shadowBuilderFrameCount!==undefined)expect(r.artwork.shadowBuilderFrameCount).toBe(22);
     expect(a.swimmerWet.walker.zone).toBe(a.water);expect(a.swimmerDry.walker.zone).toBe(a.ground);
     expect(a.swimmerWet.walker.rendered&&a.swimmerDry.walker.rendered).toBe(true);
     const waterMove=r.sequences.filter(x=>x.phase==="into-water"&&x.zone===a.water&&x.moving);
