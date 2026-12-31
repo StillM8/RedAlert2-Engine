@@ -121,10 +121,9 @@ test("timer priority never exposes hidden defeated owner ally or enemy timers",(
         expect(azure.getOwnedObjects().some(o=>o.name==="DEPOT"&&o.isSpawned&&!o.isDestroyed)).toBe(true);
         expect(azure.superWeaponsTrait.getAll()).toEqual([]);
         expect(b.game.alliances.isFixedAlliance()).toBe(false);
-        expect(b.game.alliances.areAllied(b.blue,azure)).toBe(true);
-        // Preserve the helper's real starting team, then legally break it so
-        // an actual third hostile combatant remains when Blue and Amber ally.
-        b.game.alliances.breakAlliance(b.blue,azure);
+        // Authored team IDs only create alliances when initial teams are enabled.
+        // If the helper admitted one, break it through the real alliance API.
+        if(b.game.alliances.areAllied(b.blue,azure)) b.game.alliances.breakAlliance(b.blue,azure);
         expect(b.game.alliances.areAllied(b.blue,azure)).toBe(false);
         expect(b.game.alliances.areAllied(b.amber,azure)).toBe(false);
         expect(b.game.alliances.areAllied(b.blue,b.amber)).toBe(false);
