@@ -32,12 +32,14 @@ import {rules,art,solidOverlayPack} from "./AuthoredRelayContent";
 import {authoredResultShp} from "./AuthoredResultBanner";
 import type {NpatchEdition} from "@/extensions/npatch/Edition";
 
+export type LandSequenceProbe={tag?:string,stock?:boolean,wrongRules?:boolean,missingLandMove?:boolean};
+
 const noop=()=>{};
 /** Actual boarding, carrier water/land transitions and personal swimming.
  * Shipping RenderableManager owns the infantry renderable's lifetime and
  * actual Infantry.update dispatches through WorldSound. Only art leaves
  * unrelated to infantry and the final playback device are substituted. */
-export function runPassengerShoreline(edition:NpatchEdition="extended-169",open=true,headless=false){
+export function runPassengerShoreline(edition:NpatchEdition="extended-169",open=true,headless=false,sequenceProbe?:LandSequenceProbe){
     const defs=rules.clone().mergeWith(new IniFile(`[General]
 HoverHeight=64
 HoverBob=0.1
@@ -72,13 +74,14 @@ Sight=10
 Size=1
 EnterWaterSound=ProbeEnter
 LeaveWaterSound=ProbeLeave
+${sequenceProbe?.wrongRules?"OnlyUseLandSequences=yes":""}
 Primary=ProbeRiderShot
 CanPassiveAquire=no
 CanRetaliate=no
 [ProbeRiderShot]
 Damage=1
-ROF=300
-Range=5
+ROF=${sequenceProbe?5:300}
+Range=${sequenceProbe?12:5}
 Speed=100
 Projectile=ProbeProjectile
 Warhead=DAMAGE
@@ -95,16 +98,19 @@ Hover=100%
 Foot=0%`));
     const graphics=art.clone().mergeWith(new IniFile(`[SWIMMER]
 Sequence=ProbeSeq
+${sequenceProbe&&!sequenceProbe.wrongRules&&sequenceProbe.tag!==undefined?"OnlyUseLandSequences="+sequenceProbe.tag:""}
+${sequenceProbe?"FireUp=3":""}
 [ProbeSeq]
 Ready=0,1,0
-Guard=0,1,0
-Walk=0,1,0
-Swim=0,1,0
-Tread=0,1,0
-Idle1=0,1,0
-Idle2=0,1,0
-WetIdle1=0,1,0
-WetIdle2=0,1,0`));
+Guard=${sequenceProbe?1:0},1,0
+${sequenceProbe?.missingLandMove?"":"Walk="+(sequenceProbe?2:0)+",1,0"}
+Swim=${sequenceProbe?3:0},1,0
+Tread=${sequenceProbe?4:0},1,0
+Idle1=${sequenceProbe?5:0},1,0
+Idle2=${sequenceProbe?6:0},1,0
+WetIdle1=${sequenceProbe?7:0},1,0
+WetIdle2=${sequenceProbe?8:0},1,0
+${sequenceProbe?"FireUp=9,1,0\nWetAttack=10,1,0":""}`));
     const map=new MapFile().fromString(`[Basic]
 Name=Authored open-topped shoreline
 MultiplayerOnly=yes
@@ -134,7 +140,7 @@ Theater=SNOW
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,defs,graphics,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits:1000,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:true,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",edition);
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy",edition,sequenceProbe&&!sequenceProbe.stock?"0.4.0.2":"none");
     const local=game.getPlayerByName("Blue");game.init(local);game.start();
     const objects=game.world.getAllObjects() as any[],carrier=objects.find(o=>o.name==="VAN"),rider=objects.find(o=>o.name==="SWIMMER"&&o.tile.ry===22),
         walker=objects.find(o=>o.name==="SWIMMER"&&o.tile.ry===24);
@@ -170,7 +176,7 @@ Theater=SNOW
     const handler=new SoundHandler(game,observed,{play:noop},sink,game.events,{addSystemMessage:noop},{get:(key:string)=>key},local);
     handler.init();
     const palette=new Palette(Uint8Array.from({length:768},(_,i)=>i%64));
-    const image=ShpFile.fromVirtualFile(VirtualFile.fromBytes(authoredResultShp(4,4,[3]),"probe-swimmer.shp"));
+    const image=ShpFile.fromVirtualFile(VirtualFile.fromBytes(authoredResultShp(4,4,sequenceProbe?Array.from({length:11},(_,i)=>3+i):[3]),"probe-swimmer.shp"));
     const imageFinder={findByObjectArt:()=>image};
     const adapter={create(entity:any){
         if(entity.isInfantry()){
@@ -191,7 +197,15 @@ Theater=SNOW
         rendered:!!manager.getRenderableByGameObject(unit)});
     const capture=()=>({tick:game.currentTick,hash:game.getHash(),carrier:snapshot(carrier),rider:snapshot(rider),walker:snapshot(walker),cargo:carrier.transportTrait.units.map((u:any)=>u.id),armed:carrier.openToppedTrait?.getArmedPassengerCount()??0});
     const draw=()=>world.update(game.currentTick*turns.getTurnMillis());
-    const step=()=>{turns.doGameTurn(game.currentTick*turns.getTurnMillis());draw();rows.push(capture());};
+    const sequences:{tick:number,phase:string,zone:number,moving:boolean,firing:boolean,sequence:number|undefined,startFrame:number|undefined,frame:number|undefined}[]=[];
+    let phase="", shots=0;
+    const probeTarget=sequenceProbe?objects.find(o=>o.isBuilding()&&o.owner.name==="Amber"):undefined;
+    if(sequenceProbe)game.events.subscribe(EventType.WeaponFire,(e:any)=>{if(e.gameObject===walker)shots++;});
+    const visual=()=>manager.getRenderableByGameObject(walker) as Infantry;
+    const sample=()=>{const renderer=visual() as any,params=renderer?.currentSequenceParams;
+        return {tick:game.currentTick,phase,zone:walker.zone,moving:walker.isMoving,firing:walker.isFiring,
+            sequence:params?.type,startFrame:params?.startFrame,frame:renderer?.shpRenderable?.builder?.getFrame?.()};};
+    const step=()=>{turns.doGameTurn(game.currentTick*turns.getTurnMillis());draw();rows.push(capture());if(sequenceProbe)sequences.push(sample());};
     const until=(predicate:()=>boolean,label:string,limit=350)=>{for(let i=0;i<limit&&!predicate();i++)step();if(!predicate())throw Error(label+" "+JSON.stringify(capture()));};
     const move=(unit:any,x:number,y:number)=>{actions.orderUnits([unit.id],OrderType.Move,x,y);until(()=>unit.tile.rx===x&&unit.tile.ry===y&&unit.moveTrait.isIdle(),"Move failed");};
     const originalCanvas=CanvasUtils.canvasFromRgbaImageData,originalTextures=new Set(TextureUtils.cache.keys());
@@ -205,8 +219,27 @@ Theater=SNOW
         const boarded=capture(),boardCallCount=calls.length;
         move(carrier,25,22);const wet=capture();
         // Independent positive cue control while the cargo is still held.
-        move(walker,25,24);const swimmerWet=capture();
-        move(walker,21,24);const swimmerDry=capture();
+        const settled:any[]=[],idle:any[]=[],fire:any[]=[];
+        function probeAt(label:string){
+            if(!sequenceProbe)return;
+            phase=label+"-settled";settled.push(sample());
+            const renderable=visual();
+            // Directly exercise the same living idle choice used by update;
+            // both authored alternatives have distinct frame IDs. No world
+            // RNG or forced idle/stance/camera state is injected.
+            const idleSequence=renderable.findIdleSequence(walker.zone,walker.stance,walker.art);
+            idle.push({zone:walker.zone,sequence:idleSequence,startFrame:walker.art.sequences.get(idleSequence)?.startFrame});
+            if(!probeTarget)throw Error("Authored firing target missing");
+            const before=shots;
+            phase=label+"-fire";
+            actions.orderUnits([walker.id],OrderType.Attack,probeTarget.id);
+            until(()=>shots>before,"Actual swimmer shot missing",200);
+            fire.push({zone:walker.zone,shots:shots-before,rows:sequences.filter(r=>r.phase===phase&&r.firing)});
+            actions.orderUnits([walker.id],OrderType.Stop);
+            until(()=>!walker.isFiring&&walker.moveTrait.isIdle()&&!walker.unitOrderTrait.hasTasks(),"Swimmer stop missing",200);
+        }
+        phase="into-water";move(walker,25,24);const swimmerWet=capture();probeAt("water");
+        phase="onto-land";move(walker,21,24);const swimmerDry=capture();probeAt("land");
         move(carrier,29,22);const dry=capture(),carriedCalls=calls.slice(boardCallCount);
         actions.orderUnits([carrier.id],OrderType.DeploySelected);
         until(()=>rider.isSpawned&&!carrier.transportTrait.units.length,"Actual evacuation missing");
@@ -215,7 +248,8 @@ Theater=SNOW
         move(rider,25,22);const riderWet=capture();
         move(rider,29,22);const riderDry=capture();
         return {edition,open,initial,boarded,wet,swimmerWet,swimmerDry,dry,unloaded,riderWet,riderDry,
-            carriedCalls,events,calls,rows,lifetimes,water:ZoneType.Water,ground:ZoneType.Ground};
+            carriedCalls,events,calls,rows,lifetimes,water:ZoneType.Water,ground:ZoneType.Ground,
+            sequenceReport:sequenceProbe?{sequences,settled,idle,fire,shots,flag:walker.art.phobosOnlyUseLandSequences,edition:game.rules.phobosEdition}:undefined};
     }finally{handler.dispose();worldSound.dispose();manager.dispose();world.dispose();lighting.dispose();turns.dispose();game.dispose();(IsoCoords as any).worldOrigin=beforeIso;CanvasUtils.canvasFromRgbaImageData=originalCanvas;
         if(headless)for(const [key,texture] of TextureUtils.cache)if(!originalTextures.has(key)){texture.dispose();TextureUtils.cache.delete(key);}}
 }
