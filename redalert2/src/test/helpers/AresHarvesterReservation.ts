@@ -32,7 +32,8 @@ function oneOverlayPack(base:number,value:number){
     }
     return uint8ArrayToBase64String(Uint8Array.from(bytes));
 }
-export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2|20;blockStaging?:true}){
+export function harvesterReservationSkirmish(mode:Case,two=false,purchase?:{phobos:boolean,allow:boolean},queueProbe?:{distance:2|20;blockStaging?:true},saleProbe?:"valid"|"sole"|"alternate"){
+    if(saleProbe&&(two||purchase||queueProbe||mode!=="ground-default"))throw Error("Invalid explicit refinery sale fixture");
     if(queueProbe?.blockStaging&&(two||purchase||queueProbe.distance!==2||mode!=="ground-default"))throw Error("Invalid blocked staging fixture mode");
     const chrono=mode.startsWith("chrono"),inverse=mode.includes("inverse");
     const override=mode.endsWith("high")?"Harvester.TooFarDistance=20":mode.endsWith("low")?"Harvester.TooFarDistance=3":"";
@@ -157,7 +158,7 @@ Theater=SNOW
 0=Blue,REF,256,25,28,0,None,0,0,1,Guard,0,0,0,0,0
 1=Amber,DEPOT,256,36,35,0,None,0,0,1,Guard,0,0,0,0,0
 ${purchase?"3=Blue,BARR,256,33,32,0,None,0,0,1,Guard,0,0,0,0,0":""}
-${two?"2=Blue,REF,256,39,30,0,None,0,0,1,Guard,0,0,0,0,0":""}
+${two||saleProbe==="alternate"?"2=Blue,REF,256,39,30,0,None,0,0,1,Guard,0,0,0,0,0":""}
 [Units]
 0=Blue,MINER,256,31,26,0,Guard,None,0,0,0,0,0
 ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockStaging?"2=Blue,SERVICE,256,28,31,0,Guard,None,0,0,0,0,0\n3=Blue,SERVICE,256,29,30,0,Guard,None,0,0,0,0,0\n4=Blue,SERVICE,256,29,29,0,Guard,None,0,0,0,0,0\n5=Blue,SERVICE,256,29,28,0,Guard,None,0,0,0,0,0\n6=Blue,SERVICE,256,28,27,0,Guard,None,0,0,0,0,0":""}`);
@@ -168,7 +169,7 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
     const tile=(t:any)=>[t.rx,t.ry];
     const tick=()=>turns.doGameTurn(game.currentTick*turns.getTurnMillis());
     const read=()=>({tick:game.currentTick,position:tile(miner.tile),facing:miner.direction,stored:miner.harvesterTrait.getStoredTiberium(),
-        state:miner.harvesterTrait.status,docked:refinery.dockTrait.isDocked(miner),occupancy:refinery.dockTrait.occupiesDockTile(miner),reserved:refinery.dockTrait.hasReservedDockForUnit(miner),farReserved:!!far?.dockTrait.hasReservedDockForUnit(miner),farDocked:!!far?.dockTrait.isDocked(miner),farOccupancy:!!far?.dockTrait.occupiesDockTile(miner),serviceDocked:!!service&&refinery.dockTrait.isDocked(service),credits:local.credits});
+        state:miner.harvesterTrait.status,docked:refinery.dockTrait.isDocked(miner),occupancy:refinery.isSpawned&&refinery.dockTrait.occupiesDockTile(miner),reserved:refinery.dockTrait.hasReservedDockForUnit(miner),farReserved:!!far?.dockTrait.hasReservedDockForUnit(miner),farDocked:!!far?.dockTrait.isDocked(miner),farOccupancy:!!far?.dockTrait.occupiesDockTile(miner),serviceDocked:!!service&&refinery.dockTrait.isDocked(service),credits:local.credits});
     try{
         if(!miner||!refinery)throw Error("Missing refinery fixture objects");
         const ore=game.world.getAllObjects().find(o=>o.isOverlay()&&(o as any).isTiberium())!;
@@ -209,7 +210,10 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
         tick();tick();if(two)actions.orderUnits([service.id],OrderType.Dock,refinery.id);actions.orderUnits([miner.id],OrderType.Gather,...orePos);
         let maxCargo=0,loaded:any=null,reserved:any=null,paid:any=null,prev=read(),jump:any=null;
         const transitions:any[]=[],unloads:any[]=[];
-        for(let i=0;i<600;i++){
+        const nearDock=refinery.dockTrait;
+        const saleQuote=saleProbe&&saleProbe!=="valid"?game.sellTrait.computeRefundValue(refinery):0;
+        let explicitIssued=false,saleIssued=false,explicitReservation:any=null,sold:any=null,alternateReservation:any=null;
+        for(let i=0;i<(saleProbe?1200:600);i++){
             if(two&&game.currentTick===120)actions.orderUnits([service.id],OrderType.Move,27,34);
             tick();const now=read();maxCargo=Math.max(maxCargo,now.stored);
             if(queueProbe){
@@ -229,7 +233,29 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
             if(!jump&&Math.hypot(now.position[0]-prev.position[0],now.position[1]-prev.position[1])>1.5)jump={before:prev,after:now};
             if(prev.state!==now.state||prev.reserved!==now.reserved||prev.farReserved!==now.farReserved||prev.serviceDocked!==now.serviceDocked)transitions.push(now);
             if(now.state===HarvesterStatus.Unloading)unloads.push(now);
-            if(now.credits>start.credits){paid=now;break;}
+            if(saleProbe){
+                const current=miner.unitOrderTrait.getCurrentTask(),rawTask=current as any;
+                if(!explicitIssued&&now.stored===2){
+                    actions.orderUnits([miner.id],OrderType.Dock,refinery.id);
+                    explicitIssued=true;
+                }
+                if(explicitIssued&&!explicitReservation&&current instanceof ReturnOreTask&&rawTask.explicitOrder&&rawTask.forceTarget===refinery&&rawTask.target===refinery&&now.reserved&&!now.docked){
+                    explicitReservation={...now,host:refinery.id,slot:rawTask.reservedDockNumber};
+                    if(saleProbe!=="valid"){
+                        actions.sellBuilding(refinery.id);
+                        saleIssued=true;
+                    }
+                }
+                if(saleIssued&&!sold&&!refinery.isSpawned){
+                    sold={...now,disposed:refinery.isDisposed,saleQuote,oldLease:nearDock.captureState()};
+                }
+                if(sold&&far&&!alternateReservation&&current instanceof ReturnOreTask&&rawTask.target===far&&rawTask.forceTarget===undefined&&now.farReserved){
+                    alternateReservation={...now,host:far.id,slot:rawTask.reservedDockNumber,oldLease:nearDock.captureState()};
+                }
+                const expected= start.credits+(sold?saleQuote:0)+50;
+                if(explicitReservation&&(saleProbe==="valid"||sold)&&now.credits>=expected){paid=now;break;}
+                if(saleProbe==="sole"&&sold&&now.state===HarvesterStatus.LookingForRefinery&&!(current instanceof ReturnOreTask))break;
+            }else if(now.credits>start.credits){paid=now;break;}
             prev=now;
         }
         const postPay:ReturnType<typeof read>[]=[];
@@ -247,7 +273,10 @@ ${two?"1=Blue,SERVICE,256,28,29,0,Guard,None,0,0,0,0,0":""}${queueProbe?.blockSt
             const body=units()[0];if(!body||units().length!==1||q.status!==QueueStatus.Idle)throw Error("Did not deliver one paid unit");
             produced={quote,committed,bankAtOrder:paid.credits,bankAfter:local.credits,paid:body.purchaseValue,id:body.id,owner:body.owner.name,hp:body.healthTrait.getHitPoints(),birth:game.currentTick};
         }
-        return {mode,two,...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay,...(queueProbe.blockStaging?{initialBlockers}:{})}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
+        const saleResult=saleProbe?{mode:saleProbe,saleIssued,saleQuote,explicitIssued,explicitReservation,sold,
+            alternateReservation,oldLease:nearDock.captureState(),final:read(),nearId:refinery.id,farId:far?.id??null,
+            finalForceTarget:(miner.unitOrderTrait.getCurrentTask() as any)?.forceTarget?.id??null}:undefined;
+        return {mode,two,...(saleResult?{saleResult}:{}),...(produced?{produced}:{}),...(queueProbe?{queueProbe:{geometry,firstQueue,firstDeparture,tail:queueTail,postPay,...(queueProbe.blockStaging?{initialBlockers}:{})}}:{}),start,raw,teleporter:miner.rules.teleporter,locomotor:miner.rules.locomotor,override:miner.rules.aresAntaresType?.harvester?.tooFarDistance??null,
             general:[game.rules.general.harvesterTooFarDistance,game.rules.general.chronoHarvTooFarDistance],loaded,reserved,jump,paid,final:read(),maxCargo,transitions,
             unload:unloads[0]??null,dockTile:nearTile,farTile,distance:reserved?Math.hypot(reserved.position[0]-(reserved.farReserved?farTile!:nearTile)[0],reserved.position[1]-(reserved.farReserved?farTile!:nearTile)[1]):null};
     }finally{turns.dispose();game.dispose();}

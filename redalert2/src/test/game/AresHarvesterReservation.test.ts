@@ -1,4 +1,5 @@
 import {describe,test,expect} from "bun:test";
+import {HarvesterStatus} from "@/game/gameobject/trait/HarvesterTrait";
 import {harvesterReservationSkirmish,reservationCases} from "../helpers/AresHarvesterReservation";
 
 function assertPaid(r:ReturnType<typeof harvesterReservationSkirmish>){
@@ -47,3 +48,31 @@ describe("Ares harvester type-dependent reservation threshold",()=>{
         }
     },30000);
 });
+
+for(const mode of ["valid","sole","alternate"] as const)test(`stock explicit harvester refinery target ${mode} actual sale fallback`,()=>{
+    const r=harvesterReservationSkirmish("ground-default",false,undefined,undefined,mode);
+    const witness=r.saleResult!;
+    expect(r.teleporter).toBe(false);
+    expect(witness.explicitIssued).toBe(true);
+    expect(witness.explicitReservation).toMatchObject({stored:2,reserved:true,docked:false,host:witness.nearId,slot:0,credits:r.start.credits});
+    if(mode==="valid"){
+        expect(witness.saleIssued).toBe(false);
+        expect(witness.sold).toBeNull();
+        expect(r.paid).toMatchObject({stored:0,credits:r.start.credits+50});
+        expect(r.unload.docked).toBe(true);
+        return;
+    }
+    expect(witness.saleIssued).toBe(true);
+    expect(witness.sold).toMatchObject({stored:2,credits:r.start.credits+witness.saleQuote,oldLease:{version:1,docked:[null],reserved:[null]}});
+    expect(witness.oldLease).toEqual({version:1,docked:[null],reserved:[null]});
+    expect(witness.finalForceTarget).toBeNull();
+    if(mode==="sole"){
+        expect(r.paid).toBeNull();
+        expect(witness.final).toMatchObject({stored:2,credits:r.start.credits+witness.saleQuote,reserved:false,docked:false,state:HarvesterStatus.LookingForRefinery});
+        expect(witness.alternateReservation).toBeNull();
+    }else{
+        expect(witness.alternateReservation).toMatchObject({stored:2,host:witness.farId,slot:0,farReserved:true});
+        expect(r.paid).toMatchObject({stored:0,credits:r.start.credits+witness.saleQuote+50});
+        expect(r.unload.farDocked).toBe(true);
+    }
+},30000);
