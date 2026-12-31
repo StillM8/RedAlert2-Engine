@@ -9,6 +9,7 @@ import { IniFile } from "@/data/IniFile";
 import { GameModes } from "@/game/ini/GameModes";
 import { MapList } from "@/engine/MapList";
 import { MapDigest } from "@/engine/MapDigest";
+import { gamePathKey } from "@/engine/GamePath";
 
 const previousWindow=Object.getOwnPropertyDescriptor(globalThis, "window");
 if (!(globalThis as any).window) Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{}});
@@ -35,24 +36,26 @@ async function run(body:(f:any)=>Promise<void>,enableImport=false) {
     await model.initialize();
     const reads:any[]=[],alerts:string[]=[],pops:any[]=[],errors:any[]=[],captures:any[]=[];
     const pickers:any[]=[],writes:any[]=[],confirmations:any[]=[];
+    const stored=new Map<string,Uint8Array>();
     let uiWrites=0,prepareHook:((f:VirtualFile)=>Promise<VirtualFile>)|undefined;
-    const makeFile=(name="imported.map")=>new File(["[Basic]\nName="+name+"\nGameMode=standard\n[Waypoints]\n0=1001\n1=2002"],name);
+    const makeFile=(name="imported.map",title=name)=>new File(["[Basic]\nName="+title+"\nGameMode=standard\n[Waypoints]\n0=1001\n1=2002"],name);
     let props:any,buttons:any[],formVisible=true,buttonsVisible=true;
     const pop=async(result:any)=>{pops.push(result);model.applyMapSelection(result);};
     const form={show(){formVisible=true;},hide(){formVisible=false;},applyOptions:(f:any)=>{uiWrites++;f(props);}};
-    const screen=new MapSelScreen(strings,{render:(node:any)=>{props=node.props.props;node.props.innerRef(form);return [{}];}},
+    const createScreen=()=>new MapSelScreen(strings,{render:(node:any)=>{props=node.props.props;node.props.innerRef(form);return [{}];}},
         {load:(name:string)=>{const d=deferred<VirtualFile>();reads.push({name,...d});return d.promise;}},
         {handle:(error:any,message:string)=>{errors.push({error,message});}},
         {alert:async(s:string)=>{alerts.push(s);},confirm:async(s:string)=>{
             if(!enableImport)return true;
             const d=deferred<boolean>();confirmations.push({message:s,...d});return d.promise;
         },destroy(){}},prefs,maps,modes,
-        enableImport?{writeFile:(file:VirtualFile)=>{const d=deferred<void>();writes.push({file,...d});return d.promise;}}:undefined as any,
+        enableImport?{writeFile:(file:VirtualFile)=>{const d=deferred<void>();writes.push({file,...d});return d.promise.then(()=>{stored.set(gamePathKey(file.filename),file.getBytes().slice());});}}:undefined as any,
         enableImport?{showOpenFilePicker:()=>{const d=deferred<any>();pickers.push(d);return d.promise;}}:{} as any,
         {captureException:(error:Error)=>{captures.push(error);}});
-    screen.setController({setSidebarButtons:(b:any[])=>{uiWrites++;buttons=b;},showSidebarButtons:()=>{uiWrites++;buttonsVisible=true;},
+    const controller={setSidebarButtons:(b:any[])=>{uiWrites++;buttons=b;},showSidebarButtons:()=>{uiWrites++;buttonsVisible=true;},
         hideSidebarButtons:()=>{uiWrites++;buttonsVisible=false;},setSidebarMpContent(){uiWrites++;},setSidebarPreview(){uiWrites++;},
-        getSidebarPreviewSize(){return {width:0,height:0};},setMainComponent(){uiWrites++;},popScreen:pop});
+        getSidebarPreviewSize(){return {width:0,height:0};},setMainComponent(){uiWrites++;},popScreen:pop};
+    let screen=createScreen();screen.setController(controller);
     const load=Engine.loadMapList,prepare=Engine.prepareSelectedProfileMap,from=MapFile.fromProfileFile,check=MapSupport.check;
     Engine.loadMapList=async()=>maps;Engine.prepareSelectedProfileMap=async(f:VirtualFile)=>prepareHook?prepareHook(f):f;
     MapFile.fromProfileFile=(f:VirtualFile)=>({name:f.filename,unknownActionTypes:new Set(f.filename==="warning.map"?[999]:[]),
@@ -61,8 +64,9 @@ async function run(body:(f:any)=>Promise<void>,enableImport=false) {
     try{
         const enter=()=>screen.onEnter({gameOpts:model.getGameOpts(),usedSlots:()=>2,lobbyType:0});
         const leave=()=>screen.onLeave();
+        const replaceChooser=async()=>{await leave();screen=createScreen();screen.setController(controller);await enter();};
         await enter();
-        await body({model,files,reads,alerts,pops,errors,captures,pickers,writes,confirmations,maps,makeFile,enter,leave,
+        await body({model,files,reads,alerts,pops,errors,captures,pickers,writes,confirmations,maps,stored,makeFile,enter,leave,replaceChooser,
             prepare:(hook:typeof prepareHook)=>{prepareHook=hook;},ui:()=>uiWrites,props:()=>props,
             importButton:()=>buttons.find(b=>b.label==="TS:ImportMap").onClick,
             select:(name:string,double=false)=>props.onSelectMap(name,double),
@@ -198,4 +202,50 @@ test("admitted map write rejection after departure is silent while current write
     const current=f.importButton()();f.pickers[1].resolve([{getFile:async()=>file}]);await settle();expect(f.writes).toHaveLength(2);
     const error=Error("authored current write failure");f.writes[1].reject(error);await current;
     expect(f.errors).toEqual([{error,message:"TS:ImportMapError"}]);expect(f.captures).toHaveLength(1);expect(f.maps.getByName(file.name)).toBeUndefined();
+},true));
+
+
+test("overlapping admitted map imports reserve same and casefolded filenames across chooser instances",async()=>run(async f=>{
+    const original=f.makeFile("Arena.map","Original"),old=f.importButton()();f.pickers[0].resolve([{getFile:async()=>original}]);await settle();
+    expect(f.writes).toHaveLength(1);expect(f.maps.getByName(original.name)).toBeUndefined();
+    await f.replaceChooser();
+    for (const name of ["Arena.map","arena.map"]) {
+        const alias=f.makeFile(name,"Would overwrite original"),current=f.importButton()();
+        f.pickers.at(-1).resolve([{getFile:async()=>alias}]);await current;
+        expect(f.writes).toHaveLength(1);expect(f.stored.size).toBe(0);expect(f.maps.getByName(name)).toBeUndefined();
+    }
+    expect(f.alerts).toEqual(["TS:ImportMapDuplicateError","TS:ImportMapDuplicateError"]);
+    // A different canonical filename can still finish in the new chooser.
+    const distinct=f.makeFile("Different.map"),other=f.importButton()();f.pickers.at(-1).resolve([{getFile:async()=>distinct}]);await settle();
+    expect(f.writes).toHaveLength(2);f.writes[1].resolve();await other;
+    expect(f.props().selectedMapName).toBe(distinct.name);const ui=f.ui();
+    f.writes[0].resolve();await old;
+    expect(f.ui()).toBe(ui);expect(f.props().selectedMapName).toBe(distinct.name);
+    expect(f.stored.size).toBe(2);expect(f.stored.get(gamePathKey(original.name))).toEqual(new Uint8Array(await original.arrayBuffer()));
+    expect(f.stored.get(gamePathKey(distinct.name))).toEqual(new Uint8Array(await distinct.arrayBuffer()));
+    expect(f.maps.getAll().filter((m:any)=>gamePathKey(m.fileName)===gamePathKey(original.name))).toHaveLength(1);
+    expect(f.maps.getByName("arena.map")?.fileName).toBe(original.name);expect(f.errors).toEqual([]);
+},true));
+
+test("final map import duplicate check refuses a name registered during profile preparation",async()=>run(async f=>{
+    const oldFile=f.makeFile("Race.map","Original"),old=f.importButton()();f.pickers[0].resolve([{getFile:async()=>oldFile}]);await settle();
+    expect(f.writes).toHaveLength(1);await f.replaceChooser();
+    const prepared=deferred<VirtualFile>(),alias=f.makeFile("race.map","Would overwrite original");let preparing=0;
+    f.prepare(()=>{preparing++;return prepared.promise;});const current=f.importButton()();f.pickers[1].resolve([{getFile:async()=>alias}]);await settle();
+    expect(preparing).toBe(1);const ui=f.ui();f.writes[0].resolve();await old;
+    expect(f.ui()).toBe(ui);prepared.resolve(await VirtualFile.fromRealFile(alias));await current;
+    expect(f.writes).toHaveLength(1);expect(f.stored.size).toBe(1);expect(f.stored.get(gamePathKey(oldFile.name))).toEqual(new Uint8Array(await oldFile.arrayBuffer()));
+    expect(f.maps.getAll().filter((m:any)=>gamePathKey(m.fileName)===gamePathKey(oldFile.name))).toHaveLength(1);
+    expect(f.alerts).toEqual(["TS:ImportMapDuplicateError"]);expect(f.errors).toEqual([]);expect(f.props().selectedMapName).toBe("alpha.map");
+},true));
+
+test("rejected admitted import releases canonical reservation for a new chooser retry",async()=>run(async f=>{
+    const oldFile=f.makeFile("Retry.map","Old failed write"),old=f.importButton()();f.pickers[0].resolve([{getFile:async()=>oldFile}]);await settle();
+    expect(f.writes).toHaveLength(1);await f.replaceChooser();const ui=f.ui();
+    f.writes[0].reject(Error("authored departed write rejection"));await old;expect(f.ui()).toBe(ui);expect(f.errors).toEqual([]);
+    const replacement=f.makeFile("retry.map","New verified write"),current=f.importButton()();f.pickers[1].resolve([{getFile:async()=>replacement}]);await settle();
+    expect(f.writes).toHaveLength(2);f.writes[1].resolve();await current;
+    expect(f.stored.size).toBe(1);expect(f.stored.get(gamePathKey(replacement.name))).toEqual(new Uint8Array(await replacement.arrayBuffer()));
+    expect(f.maps.getAll().filter((m:any)=>gamePathKey(m.fileName)===gamePathKey(replacement.name))).toHaveLength(1);
+    expect(f.props().selectedMapName).toBe(replacement.name);expect(f.alerts).toEqual([]);expect(f.errors).toEqual([]);
 },true));
