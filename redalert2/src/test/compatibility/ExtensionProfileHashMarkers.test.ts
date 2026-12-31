@@ -537,11 +537,13 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);writes=[];
         const stockHash=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
-        const navalMarker="|yr-ordinary-visible-floatbeach-mode4-v1",decoder=new TextDecoder();
+        const navalMarker="|yr-ordinary-visible-floatbeach-mode4-v1",repairMarker="|yr-ordinary-naval-full-fee-repair-v1",decoder=new TextDecoder();
         const stockWrites=writes.map(bytes=>decoder.decode(bytes));
         expect(stockWrites.filter(marker=>marker===stockMarker)).toHaveLength(1);
         expect(stockWrites.filter(marker=>marker===navalMarker)).toHaveLength(1);
         expect(stockWrites.indexOf(navalMarker)).toBe(stockWrites.indexOf(stockMarker)+1);
+        expect(stockWrites.filter(marker=>marker===repairMarker)).toHaveLength(1);
+        expect(stockWrites.indexOf(repairMarker)).toBe(stockWrites.indexOf(navalMarker)+1);
         // Preserve the preceding selected armor-only identity projection and
         // all historical named-mod/guard goldens; only new mounted stock YR
         // gets the additional independently versioned naval correction.
@@ -551,11 +553,13 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(stockWrites.filter(marker=>marker===refineryMarker)).toHaveLength(1);
         expect(stockWrites.at(-3)).toBe(depotMarker);
         expect(stockWrites.at(-2)).toBe(refineryMarker);
-        const armorOnly=new Crc32(),priorStock=new Crc32(),stockBeforeDepot=new Crc32();
+        const beforeRepair=new Crc32(),armorOnly=new Crc32(),priorStock=new Crc32(),stockBeforeDepot=new Crc32();
         const armorWithDepot=new Crc32(),neitherWithDepot=new Crc32();
         const stockWithDepot=new Crc32(),armorWithRefinery=new Crc32(),neitherWithRefinery=new Crc32();
         for(const bytes of writes.slice()){
             const marker=decoder.decode(bytes);
+            if(marker===repairMarker)continue;
+            append.call(beforeRepair,bytes);
             if(marker!==refineryMarker){
                 append.call(stockWithDepot,bytes);
                 if(marker!==depotMarker)append.call(stockBeforeDepot,bytes);
@@ -573,14 +577,18 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(stockBeforeDepot.get()).toBe(0x433fed83);
         expect(armorOnly.get()).toBe(0x721993b2);
         expect(stockWithDepot.get()).toBe(0xd981a77a);
-        expect(stockHash).toBe(0x7aa593b6);
+        // Existing coagent full marker stream remains exact in the prior
+        // projection; independently reverse/reappend its common tail around
+        // the additional selected-stock-only repair marker.
+        expect(beforeRepair.get()).toBe(0x7aa593b6);
+        expect(stockHash).toBe(0xc35a8ddb);
         expect(armorWithRefinery.get()).toBe(0x15d7f457);
         expect(neitherWithRefinery.get()).toBe(refineryActual[0]);
         expect(armorWithDepot.get()).toBe(0x427000ad);
         expect(neitherWithDepot.get()).toBe(depotActual[0]);
         const guardMarker="|stock-team-timed-guard-script-v1",oldStock=new Crc32();
         expect(writes.filter(bytes=>decoder.decode(bytes)===guardMarker)).toHaveLength(1);
-        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker&&decoder.decode(bytes)!==depotMarker&&decoder.decode(bytes)!==refineryMarker)append.call(oldStock,bytes);
+        for(const bytes of writes)if(decoder.decode(bytes)!==guardMarker&&decoder.decode(bytes)!==navalMarker&&decoder.decode(bytes)!==repairMarker&&decoder.decode(bytes)!==depotMarker&&decoder.decode(bytes)!==refineryMarker)append.call(oldStock,bytes);
         expect(oldStock.get()).not.toBe(armorOnly.get());expect(oldStock.get()).not.toBe(loopActual[0]);
         Engine.setActiveMod("authored-profile");expect(Engine.computeModHash()).toBe(refineryActual[0]);
     }finally{Crc32.prototype.append=append;Engine.setActiveEngine(oldEngine);Object.assign(e,old);if(oldTheaters)Engine.theaterSettings.set(EngineType.YurisRevenge,oldTheaters);else Engine.theaterSettings.delete(EngineType.YurisRevenge);}

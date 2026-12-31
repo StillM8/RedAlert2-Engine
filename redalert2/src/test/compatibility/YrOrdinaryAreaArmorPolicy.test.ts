@@ -13,6 +13,7 @@ import { readYrAreaArmorBounds, resolveYrOrdinaryAreaArmorPolicy, yrAreaArmorNeu
     yrOrdinaryAreaArmorDamage, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 
 import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
+import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
@@ -36,6 +37,20 @@ test("visible FloatBeach mode4 correction has its own mounted stock YR marker an
     expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryNavalFloatBeachPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary naval full-fee repair has an independent selected-stock YR marker",()=>{
+    expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY);
+    expect(YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY).not.toBe(YR_ORDINARY_AREA_ARMOR_POLICY);
+    expect(YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY).not.toBe(YR_ORDINARY_NAVAL_FLOATBEACH_POLICY);
+    for(const profile of [undefined, {...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge}, {...stock,activeMod:"named"},
+        {...stock,activeMod:""}, {...stock,activeEngine:EngineType.RedAlert2}, {...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryNavalRepairFundsPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalRepairFundsPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
 test("native min and max are read only as conservative admission bounds",()=>{
@@ -100,8 +115,13 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             [GAME_PROFILES["mental-omega"],undefined,[],false], [GAME_PROFILES.yr,"named",[],false],
             [GAME_PROFILES.yr,"named",["npatch-extended-169"],false], [GAME_PROFILES.yr,"named",["phobos-0.4.0.2"],false],
         ] as const;
+        // Actual exact public eeeb parent recorded all six raw identities;
+        // the selected-stock change alone is independently inserted before
+        // the unchanged aircraft/team/depot/refinery/version CRC tail.
+        const previousRaw=[0x7aa593b6,0xfc70178f,0xea8d4256,0xfc70178f,0x5ce2655d,0xd8bbe65a];
+        const currentRaw=[0xc35a8ddb,...previousRaw.slice(1)];
         let selectedSnapshot:YrAreaArmorProfile|undefined;
-        for(const [profile,mod,extensions,selected] of cases){
+        for(const [index,[profile,mod,extensions,selected]] of cases.entries()){
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
@@ -118,6 +138,17 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const previousNaval=new Crc32();
             for(const bytes of writes)if(decoder.decode(bytes)!==navalMarker)append.call(previousNaval,bytes);
             expect(previousNaval.get()===actual).toBe(!selected);
+            const repairMarker="|"+YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY;
+            const repairIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===repairMarker?[i]:[]);
+            expect(repairIndices).toHaveLength(selected?1:0);
+            if(selected)expect(repairIndices[0]).toBe(navalIndices[0]+1);
+            const priorRepair=new Crc32();
+            for(const bytes of writes)if(decoder.decode(bytes)!==repairMarker)append.call(priorRepair,bytes);
+            expect(priorRepair.get()).toBe(previousRaw[index]);
+            expect(actual).toBe(currentRaw[index]);
+            const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
+            expect(writes.filter(bytes=>decoder.decode(bytes)===depotMarker)).toHaveLength(1);
+            expect(decoder.decode(writes.at(-3)!)).toBe(depotMarker);
             const refineryMarker="|ordinary-refinery-stale-force-target-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===refineryMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-2)!)).toBe(refineryMarker);

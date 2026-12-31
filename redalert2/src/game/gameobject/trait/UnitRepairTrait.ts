@@ -14,6 +14,7 @@ import { NotifyTick } from './interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { getFoundationRallyCell } from '@/game/art/Foundation';
+import { shouldHoldYrOrdinaryNavalRepairFunds } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 export enum RepairStatus {
     Idle = 0,
     Repairing = 1
@@ -122,6 +123,7 @@ export class UnitRepairTrait {
         let repairCost = 0;
         if (repairPercent) {
             const costPerHP = (repairPercent * unit.purchaseValue) / unit.healthTrait.maxHitPoints;
+            if (shouldHoldYrOrdinaryNavalRepairFunds(world, unit, repairBuilding, repairStep, repairPercent, costPerHP)) return false;
             const maxCost = Math.min(unit.owner.credits, Math.max(1, Math.floor(costPerHP * repairStep)));
             repairAmount = costPerHP && maxCost ? Math.floor(maxCost / costPerHP) : repairStep;
             if (!maxCost)
