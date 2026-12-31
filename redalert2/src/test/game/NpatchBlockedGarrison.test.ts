@@ -80,6 +80,9 @@ test("stock closed shelter releases an actual failed Occupy approach and leaves 
         expect(r.failed.childCount).toBe(0);
         expect(r.settled.idle).toBe(true);
         expect(r.settled.parentGone).toBe(true);
+        expect(r.settled.tick).toBe(r.failed.tick+20);
+        expect(r.settled.people.find(p=>p.id===r.actorId)?.at)
+            .toEqual(r.failed.people.find(p=>p.id===r.actorId)?.at);
         for(const state of [r.failed,r.settled,r.moved]){
             expect(state.occupation.occupantObjectIds).toEqual([]);
             expect(state.owner).toBe(r.before.owner);
