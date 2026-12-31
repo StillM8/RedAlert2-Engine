@@ -167,6 +167,9 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
         const priorAircraftRaw=[0xc35a8ddb,...previousRaw.slice(1)];
         const currentRaw=[0x30598dd3,...previousRaw.slice(1)];
         const priorHospitalRaw=[0xc7cb52be,...previousRaw.slice(1)];
+        const mergedRaw=[0x867bac9c,0xb64ea294,0x1b70a622,0xb64ea294,0xf46dd6fe,0x6eb947e2];
+        const historicalHospitalRaw=[0x63a1fc18,...previousRaw.slice(1)];
+        const mergedHistorical=[[0xc0bd9e1d, 0xb64ea294, 0x1b70a622, 0xb64ea294, 0xf46dd6fe, 0x6eb947e2], [0xd15145f4, 0xb64ea294, 0x1b70a622, 0xb64ea294, 0xf46dd6fe, 0x6eb947e2], [0x2472f808, 0xb64ea294, 0x1b70a622, 0xb64ea294, 0xf46dd6fe, 0x6eb947e2], [0xdd3d7ee8, 0xb64ea294, 0x1b70a622, 0xb64ea294, 0xf46dd6fe, 0x6eb947e2], [0x867bac9c, 0xb64ea294, 0x1b70a622, 0xb64ea294, 0xf46dd6fe, 0x6eb947e2]];
         let selectedSnapshot:YrAreaArmorProfile|undefined;
         for(const [index,[profile,mod,extensions,selected]] of cases.entries()){
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
@@ -201,22 +204,33 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const hospitalIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===hospitalMarker?[i]:[]);
             expect(hospitalIndices).toHaveLength(selected?1:0);
             if(selected)expect(hospitalIndices[0]).toBe(resaleIndices[0]+1);
+            const entryMarker="|ordinary-building-entry-failed-approach-v1";
+            const genericMarkers=[entryMarker];
+            const historicalWrites=writes.filter(bytes=>!genericMarkers.includes(decoder.decode(bytes)));
+            const priorGeneric=new Crc32();for(const bytes of historicalWrites)append.call(priorGeneric,bytes);
+            expect(priorGeneric.get()).toBe(historicalHospitalRaw[index]);
+            expect(actual).toBe(mergedRaw[index]);
+            const conditional=[repairMarker,airMarker,resaleMarker,hospitalMarker];
+            for(let i=0;i<5;i++){
+                const projection=new Crc32();for(const bytes of writes)if(!conditional.slice(i).includes(decoder.decode(bytes)))append.call(projection,bytes);
+                expect(projection.get()).toBe(mergedHistorical[i][index]);
+            }
             const priorHospital=new Crc32(),newIndependentProjection=new Crc32();
-            for(const bytes of writes){
+            for(const bytes of historicalWrites){
                 const m=decoder.decode(bytes);
                 if(m===hospitalMarker)continue;
                 append.call(priorHospital,bytes);append.call(newIndependentProjection,bytes);
                 if(selected&&m===resaleMarker)append.call(newIndependentProjection,new TextEncoder().encode(hospitalMarker));
             }
             expect(priorHospital.get()).toBe(priorHospitalRaw[index]);
-            expect(newIndependentProjection.get()).toBe(actual);
-            expect(actual===priorHospitalRaw[index]).toBe(!selected);
+            expect(newIndependentProjection.get()).toBe(priorGeneric.get());
+            expect(priorGeneric.get()===priorHospitalRaw[index]).toBe(!selected);
 
             // Parent's actually observed vector must be reproduced by exact
             // removal, and no old marker reordered. The new actual number
             // is recorded only after this NOT-RUN proposal is executed.
             const priorResale=new Crc32(),independentProjection=new Crc32(),priorAircraft=new Crc32(),priorRepair=new Crc32();
-            for(const bytes of writes){
+            for(const bytes of historicalWrites){
                 const m=decoder.decode(bytes);
                 if(m===hospitalMarker||m===resaleMarker)continue;
                 append.call(priorResale,bytes);
@@ -237,13 +251,17 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
                 console.log("Actual hospital identity",JSON.stringify({index,selected,prior:priorHospital.get().toString(16),actual:actual.toString(16)}));
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===depotMarker)).toHaveLength(1);
-            expect(decoder.decode(writes.at(-3)!)).toBe(depotMarker);
+            expect(decoder.decode(writes.at(-4)!)).toBe(depotMarker);
             const refineryMarker="|ordinary-refinery-stale-force-target-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===refineryMarker)).toHaveLength(1);
-            expect(decoder.decode(writes.at(-2)!)).toBe(refineryMarker);
+            expect(decoder.decode(writes.at(-3)!)).toBe(refineryMarker);
             const previousRefinery=new Crc32();
             for(const bytes of writes)if(decoder.decode(bytes)!==refineryMarker)append.call(previousRefinery,bytes);
             expect(previousRefinery.get()).not.toBe(actual);
+            expect(writes.filter(bytes=>decoder.decode(bytes)===entryMarker)).toHaveLength(1);
+            expect(decoder.decode(writes.at(-2 )!)).toBe(entryMarker);
+            const previousEntry=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==entryMarker)append.call(previousEntry,bytes);
+            expect(previousEntry.get()).not.toBe(actual);
         }
         expect(selectedSnapshot?.id).toBe("yr");expect(selectedSnapshot?.activeMod).toBeUndefined();
     }finally{

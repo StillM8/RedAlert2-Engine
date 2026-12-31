@@ -838,6 +838,8 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-no-zero-hp-debit-v1"));
         // Explicit ore-return targets that no longer admit the harvester recover in every profile.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-refinery-stale-force-target-v1"));
+        // Failed building entry approaches finish instead of blocking a live actor, in every profile.
+        crc.append(stringUtils.binaryStringToUint8Array("|ordinary-building-entry-failed-approach-v1"));
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
