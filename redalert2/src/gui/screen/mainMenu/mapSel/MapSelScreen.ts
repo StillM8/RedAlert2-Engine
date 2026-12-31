@@ -18,6 +18,7 @@ import { Engine } from "@/engine/Engine";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { MapManifest } from "@/engine/MapManifest";
 import { NameNotAllowedError } from "@/data/vfs/NameNotAllowedError";
+import { gamePathKey } from "@/engine/GamePath";
 interface GameMode {
     id: number;
     label: string;
@@ -87,6 +88,10 @@ interface MapSelScreenResult {
     changedMapFile?: VirtualFile;
 }
 export class MapSelScreen extends MainMenuScreen {
+    // A committed map list is shared across chooser instances. An admitted
+    // native write is not cancellable, so reserve its canonical identity until
+    // registration succeeds or the write rejects, even across view departure.
+    private static readonly admittedImports = new WeakMap<MapList, Set<string>>();
     private strings: any;
     private jsxRenderer: any;
     private mapFileLoader: MapFileLoader;
@@ -344,8 +349,25 @@ export class MapSelScreen extends MainMenuScreen {
         // was already admitted may finish and register its exact map, but
         // the cancelled continuation must not update a newer chooser.
         cancellationToken.throwIfCancelled();
-        await this.mapDir.writeFile(virtualFile);
-        this.mapList.add(manifest);
+        const key = gamePathKey(manifest.fileName);
+        let admitted = MapSelScreen.admittedImports.get(this.mapList);
+        if (this.mapList.getByName(manifest.fileName) || admitted?.has(key)) {
+            await this.messageBoxApi.alert(this.strings.get("TS:ImportMapDuplicateError", file.name), this.strings.get("GUI:Ok"));
+            return;
+        }
+        if (!admitted) {
+            admitted = new Set<string>();
+            MapSelScreen.admittedImports.set(this.mapList, admitted);
+        }
+        admitted.add(key);
+        try {
+            await this.mapDir.writeFile(virtualFile);
+            this.mapList.add(manifest);
+        }
+        finally {
+            admitted.delete(key);
+            if (!admitted.size) MapSelScreen.admittedImports.delete(this.mapList);
+        }
         cancellationToken.throwIfCancelled();
         this.updateMapsAndModes();
         this.form.applyOptions((options: any) => {
