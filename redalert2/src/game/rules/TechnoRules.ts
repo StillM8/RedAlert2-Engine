@@ -668,6 +668,7 @@ export class TechnoRules extends ObjectRules {
     declare undeploySound?: string;
     declare voiceSelect?: string;
     declare voiceMove?: string;
+    declare phobosVoicePickup?: string;
     declare voiceAttack?: string;
     declare voiceSecondaryWeaponAttack?: string;
     declare voiceSecondaryEliteWeaponAttack?: string;
@@ -1408,6 +1409,8 @@ export class TechnoRules extends ObjectRules {
         this.undeploySound = this.ini.getString("UndeploySound") || undefined;
         this.voiceSelect = this.ini.getString("VoiceSelect") || undefined;
         this.voiceMove = this.ini.getString("VoiceMove") || undefined;
+        this.phobosVoicePickup = this.type === ObjectType.Aircraft && this.carryall
+            ? this.ini.getString("VoicePickup").trim() || undefined : undefined;
         this.voiceAttack = this.ini.getString("VoiceAttack") || undefined;
         this.voiceSecondaryWeaponAttack = this.ini.getString("VoiceSecondaryWeaponAttack") || undefined;
         this.voiceSecondaryEliteWeaponAttack = this.ini.getString("VoiceSecondaryEliteWeaponAttack") || undefined;
