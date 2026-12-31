@@ -59,6 +59,12 @@ export class EnterBuildingTask extends Task {
             this.movePerformed = true;
             this.preventOpportunityFire = true;
         }
+        else {
+            // The only approach child already finished without entering.
+            // Leave the actor outside and release the failed order; keeping
+            // this parent alive cannot produce a new approach by itself.
+            return true;
+        }
         return false;
     }
     getTargetLinesConfig(gameObject: any) {
