@@ -43,6 +43,25 @@ The frame inspector is pinned to the public [recording format](https://github.co
 
 Cloud Linux qualification for this implementation: the full suite passed 2,310 tests (21 content-dependent skips; zero failures), entry typecheck and production build passed, and Chromium opened the local event fixture at 1280×850 and checked the panel at 390×844. No native stock recording was present in the three designated owned-game install directories; this pass does not qualify a stock-application crossplay session.
 
+## Native selection-trigger boundary
+
+The pinned YRRP v1 specification distinguishes ordinary camera/selection
+observations (tag 2) from recorded simulation inputs (tag 5).
+[The native frame codec](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayFrameCodec.cpp#L546-L549)
+requires a non-empty bounded list of unsigned object IDs; the
+[playback routine](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp#L824-L851)
+raises each corresponding attached object's SelectedByPlayer trigger.
+This can change scenario state without adding a normal queued order.
+
+The recording inspector counts these inputs separately from recorded events.
+The ordinary target, move, attack and stop plan commands refuse any such
+input (including a missing inspection result) rather than silently emit a
+potentially stale object/ownership binding. The strict production and mixed
+ground commands already refuse tag 5 while inspecting records. Cosmetic
+tag 2 selections remain supported. An invalid tag 5 block is not accepted
+as an empty list. These checks do not reconstruct native trigger effects,
+establish phase equivalence or enable live CnCNet play.
+
 ## Mapping an original object order into project actions (offline rehearsal)
 
 There is a narrow, inspectable bridge for the native **Repair**, **Sell** and **Deploy** orders targeting an original generic object handle (RTTI 52). It never injects commands into a running match. You must independently identify both installations' corresponding **house slots and live object IDs**. A native file alone cannot tell you which project object has that identity.

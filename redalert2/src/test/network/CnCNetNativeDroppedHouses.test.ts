@@ -119,3 +119,48 @@ test('actual CLI reads a complete local file and reports lifecycle inputs withou
         expect(blocked).toBe(2);expect(result).toBe('');expect(error).toContain('dropped-house lifecycle input');
     }finally{await rm(d,{recursive:true,force:true});}
 });
+
+const withSelectionTrigger=(otherwise:Uint8Array,objectId:number)=>{
+    if(otherwise[0]<=2 || otherwise[0]>=128 || objectId>127)throw Error('Unexpected writer fixture');
+    return Uint8Array.from([2,0,5,2,1,objectId,0,otherwise[0]-2,...otherwise.slice(1)]);
+};
+for(const c of cases)test(c.projection+' refuses a native selection-trigger even when ordinary projected commands match',async()=>{
+    const reference=tape(c.raw,c.ini,c.map,c.frames),changed=tape(withSelectionTrigger(c.raw,73),c.ini,c.map,c.frames);
+    const s=await readNativeRecording(blob(reference));
+    const t=await parse(reference,c.projection),d=await parse(changed,c.projection);
+    expect(t.preview).toEqual(d.preview);expect(t.events).toBe(d.events);
+    expect(c.plan(s,t,c.map).orders.length).toBeGreaterThan(0);
+    expect(t.selectionTriggerCount).toBe(0);expect(d.selectionTriggerCount).toBe(1);
+    expect(()=>c.plan(s,d,c.map)).toThrow('selection-trigger');
+    expect(()=>c.plan(s,{...t,selectionTriggerCount:undefined},c.map)).toThrow('selection-trigger');
+});
+test('CLI refuses a native selection-trigger hidden from normal event count',async()=>{
+    const d=await mkdtemp(join(tmpdir(),'native-selection-trigger-'));
+    try{
+        const path=join(d,'fixture.yrrp'),bindings=join(d,'bindings.json'),map=join(d,'map.ini');
+        await writeFile(path,tape(withSelectionTrigger(nativeMoveBytes,73),moveLaunch,enc(moveMapText()),180));
+        await writeFile(bindings,JSON.stringify(moveBindings));await writeFile(map,enc(moveMapText()));
+        const preview=Bun.spawn([process.execPath,'scripts/qualify-cncnet-replay.ts','native-events',path],
+            {stdout:'pipe',stderr:'pipe'});
+        const [previewCode,previewOut]=await Promise.all([preview.exited,new Response(preview.stdout).text()]);
+        expect(previewCode).toBe(0);expect(previewOut).toContain('1 selection-trigger inputs outside the normal event queue');
+        const plan=Bun.spawn([process.execPath,'scripts/qualify-cncnet-replay.ts','native-move-plan',path,bindings,map],
+            {stdout:'pipe',stderr:'pipe'});
+        const [code,out,error]=await Promise.all([plan.exited,new Response(plan.stdout).text(),new Response(plan.stderr).text()]);
+        expect(code).toBe(2);expect(out).toBe('');expect(error).toContain('selection-trigger');
+    }finally{await rm(d,{recursive:true,force:true});}
+});
+
+test('selection-trigger counts distinguish tag2 and tag5, across all non-strict projections',async()=>{
+    // Frame 0: harmless selection and two uint32-ID trigger springs; frame 1: one more.
+    const raw=[2,0,2,2,1,73,5,7,2,73,255,255,255,255,15,0,2,0,5,2,1,73,0,0];
+    for(const projection of [...projections,'state-hashes'] as Projection[]){
+        const result=await parse(data(raw),projection);
+        expect(result.selectionTriggerCount).toBe(3);expect(result.events).toBe(0);
+    }
+});
+test('malformed native selection-trigger blocks fail closed without reading past their length',async()=>{
+    for(const raw of [[],[0],[129,32],[1],[1,73,0],[1,128,128,128,128,16]])
+        for(const projection of [...projections,'state-hashes'] as Projection[])
+            await expect(parse(data([2,0,5,raw.length,...raw,0,0]),projection)).rejects.toThrow();
+});

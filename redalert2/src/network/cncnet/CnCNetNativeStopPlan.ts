@@ -1,7 +1,7 @@
 /** Explicit ordinary ground Stop rehearsal. YRRP v1 c69d7d7 and native
  * YRpp 5118a57; no assumptions about IDLE/Sleep or live execution. */
 import { sameMapBytes, type NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
 import type { MoveBindings } from './CnCNetNativeMovePlan';
 import { DataStream } from '@/data/DataStream';
 import { ActionType } from '@/game/action/ActionType';
@@ -36,6 +36,7 @@ function bindIds(rows:unknown,max:number,min:number,maxStock:number,minEngine:nu
 export function bindNativeStops(setup:NativeSetup,timeline:NativeTimeline,b:StopBindings,generatedMap:Uint8Array) {
     if(!setup.closedCleanly||!timeline.clean)throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if(!setup.launch||setup.scenarioKind==='campaign')throw new Error('Require a verified multiplayer launch setup.');
     if(!setup.effectiveMap||!generatedMap?.length||!sameMapBytes(setup.effectiveMap,generatedMap))
         throw new Error('Generated map differs from recording; no Stop plan emitted.');

@@ -1,7 +1,7 @@
 /** Bounded offline ordinary ground-move projection for pinned YRRP v1
  * (writer c69d7d7, YRpp 5118a57). No live game, socket or timing controller. */
 import { sameMapBytes, type NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
 import { DataStream } from '@/data/DataStream';
 import { ActionType } from '@/game/action/ActionType';
 import { OrderType } from '@/game/order/OrderType';
@@ -54,6 +54,7 @@ function cell(id:number) {
 export function bindNativeMoves(setup:NativeSetup,timeline:NativeTimeline,b:MoveBindings,generatedMap:Uint8Array) {
     if(!setup.closedCleanly || !timeline.clean) throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if(!setup.launch || setup.scenarioKind==='campaign') throw new Error('Require a verified multiplayer launch setup.');
     if(!setup.effectiveMap || !generatedMap?.length || !sameMapBytes(setup.effectiveMap,generatedMap))
         throw new Error('Generated map differs from recording; no move plan emitted.');

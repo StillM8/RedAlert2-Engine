@@ -2,7 +2,7 @@
  * pinned YRRP v1 writer c69d7d7 and YRpp 5118a57. No native timing, live input,
  * simulation import, network packet, or stock-client compatibility claim. */
 import { sameMapBytes, type NativeRecordedStart, type NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, type NativeOrder, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs, type NativeOrder, type NativeTimeline } from './CnCNetNativeEvents';
 import { ActionType } from '@/game/action/ActionType';
 import { UpdateType } from '@/game/action/UpdateQueueAction';
 import { QueueType } from '@/game/player/production/ProductionQueue';
@@ -124,6 +124,7 @@ export function bindOrdinaryLandStructureOrder(
 export function bindNativeProduction(setup:NativeSetup,timeline:NativeTimeline,b:ProductionBindings,generatedMap:Uint8Array) {
     if(!setup.closedCleanly||!timeline.clean)throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if(!setup.launch||setup.scenarioKind!=='other')throw new Error('Require a verified multiplayer launch setup.');
     if(!setup.effectiveMap||!generatedMap?.length||!sameMapBytes(setup.effectiveMap,generatedMap))
         throw new Error('Generated map differs from recording; no production plan emitted.');

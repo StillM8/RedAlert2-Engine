@@ -119,12 +119,19 @@ for(const mode of ['same-frame','delta','planning','follow','formation','stop','
  if(mode==='formation')expect(t.preview.find(o=>o.capture===30)).toMatchObject({type:5,action:{kind:'formation-mission',mission:2}});
  if(mode==='stop')expect(t.preview.find(o=>o.capture===80)?.action).toMatchObject({kind:'mission',mission:13});
  await expect(readNativeEvents(source,undefined,'production-orders')).rejects.toThrow();
- // The prior permissive move collector does *not* prove full coverage or validate sidebands.
+ // The ordinary move projection still does not prove all-input coverage.
+ // Writer-authored tag5 now explicitly refuses this unsupported simulation input.
  const moves=await readNativeEvents(source,undefined,'move-orders');
  if(moves.kind!=='timeline')throw Error('Expected move preview');
- if(['planning','follow','formation'].includes(mode))
-  expect(()=>bindNativeMoves(s,moves,independentMoves(),generated())).toThrow('Unsupported native Move variant');
- else expect(bindNativeMoves(s,moves,independentMoves(),generated()).otherEvents).toBe(mode==='stop'?3:2);
+ if(mode==='trigger'){
+  expect(moves.selectionTriggerCount).toBeGreaterThan(0);
+  expect(()=>bindNativeMoves(s,moves,independentMoves(),generated())).toThrow('selection-trigger');
+ }else{
+  expect(moves.selectionTriggerCount).toBe(0);
+  if(['planning','follow','formation'].includes(mode))
+   expect(()=>bindNativeMoves(s,moves,independentMoves(),generated())).toThrow('Unsupported native Move variant');
+  else expect(bindNativeMoves(s,moves,independentMoves(),generated()).otherEvents).toBe(mode==='stop'?3:2);
+ }
  console.log('CNC-MIXED-UNSUPPORTED',JSON.stringify({mode,events:t.preview}));
 });
 

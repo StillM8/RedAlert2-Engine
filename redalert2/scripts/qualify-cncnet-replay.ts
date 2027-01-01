@@ -426,6 +426,8 @@ async function main(args: string[]) {
                     '; ' +
                     describeOrder(o.action),
             );
+        if (t.selectionTriggerCount)
+            console.log(t.selectionTriggerCount + ' selection-trigger inputs outside the normal event queue; not implemented in project order rehearsals.');
         if (t.droppedHouseCount) {
             console.log(t.droppedHouseCount + ' dropped-house records outside the normal event queue; not implemented in project order rehearsals.');
             for (const d of t.droppedHouses)

@@ -1,6 +1,6 @@
 /** Offline binding only. No socket, file execution, live-game action queue or implicit ID matching. */
 import type { NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, isNativeBoundTargetType, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs, isNativeBoundTargetType, type NativeTimeline } from './CnCNetNativeEvents';
 import { ActionType } from '@/game/action/ActionType';
 import { OrderType } from '@/game/order/OrderType';
 import { DataStream } from '@/data/DataStream';
@@ -64,6 +64,7 @@ export function bindNativeTargets(
 ): TargetPlan {
     if (!setup.closedCleanly || !timeline.clean) throw new Error('Use a cleanly finished local recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if (
         b?.format !== 'ra2-native-targets-1' ||
         !(typeof b.package === 'string' && b.package && b.package === setup.packageLabel) ||

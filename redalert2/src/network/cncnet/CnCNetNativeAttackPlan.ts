@@ -1,7 +1,7 @@
 /** Local fictional RTS object-attack rehearsal projection for the pinned
  * YRRP v1 writer (c69d7d7) and YRpp 5118a57. No live action queue. */
 import { sameMapBytes, type NativeSetup } from './CnCNetNativeReplay';
-import { requireNoDroppedHouseInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
+import { requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs, type NativeTarget, type NativeTimeline } from './CnCNetNativeEvents';
 import { DataStream } from '@/data/DataStream';
 import { ActionType } from '@/game/action/ActionType';
 import { OrderType } from '@/game/order/OrderType';
@@ -48,6 +48,7 @@ const nil=(t:NativeTarget)=>t?.id===0&&t?.rtti===0;
 export function bindNativeAttacks(setup:NativeSetup,timeline:NativeTimeline,b:AttackBindings,generatedMap:Uint8Array) {
     if(!setup.closedCleanly||!timeline.clean)throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if(!setup.launch||setup.scenarioKind==='campaign')throw new Error('Require a verified multiplayer launch setup.');
     if(!setup.effectiveMap||!generatedMap?.length||!sameMapBytes(setup.effectiveMap,generatedMap))
         throw new Error('Generated map differs from recording; no attack plan emitted.');

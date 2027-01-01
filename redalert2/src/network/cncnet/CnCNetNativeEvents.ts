@@ -154,6 +154,8 @@ export interface NativeTimeline {
     stateSamples: number;
     /** Collected in a separate opt-in projection, never the ordinary preview. */
     stateHashSamples?: NativeFrameHashSample[];
+    /** Number of recorded native SelectedByPlayer trigger springs, not cosmetic selection IDs. */
+    selectionTriggerCount: number;
     droppedHouseCount: number;
     droppedHouses: NativeDroppedHouse[];
     houseSampleCount?: number;
@@ -173,6 +175,12 @@ export interface NativeTimeline {
 export function requireNoDroppedHouseInputs(t:NativeTimeline) {
     if(t.droppedHouseCount!==0 || !Array.isArray(t.droppedHouses) || t.droppedHouses.length!==0)
         throw new Error('Missing or unsupported native dropped-house lifecycle input; ordinary order rehearsal cannot reproduce it.');
+}
+/** YRRP tag 5 can spring attached scenario triggers before ordinary logic.
+ * The partial ordinary order projections cannot interpret those inputs. */
+export function requireNoSelectionTriggerInputs(t:NativeTimeline) {
+    if(t.selectionTriggerCount!==0)
+        throw new Error('Missing or unsupported native selection-trigger input; ordinary order rehearsal cannot reproduce it.');
 }
 const eventName = (type: number) =>
     names[type] ??
@@ -391,6 +399,7 @@ export async function readNativeEvents(
         otherEvents: 0,
         extensionEvents: 0,
         stateSamples: 0,
+        selectionTriggerCount: 0,
         droppedHouseCount: 0,
         droppedHouses: [],
         preview: [],
@@ -463,7 +472,18 @@ export async function readNativeEvents(
             // the pinned writer records some Flag_To_Die calls outside the event queue.
             // Other tags and trailer archives remain opaque.
             if(strictBlocks)checkStrictObservationBlock(tag,bytes.subarray(start,start+len),strictBlocks,strictScope);
-            else if (tag === 9) {
+            else if (tag === 5) {
+                // Pinned native FrameBlock_SelectionTriggers uses non-empty
+                // uint32 unique IDs, max 4096. Count all, even in narrow
+                // order views; these trigger springs are not normal orders.
+                const sub = new Cursor(bytes.subarray(start, start + len));
+                const count = sub.uint();
+                if (count < 1 || count > 4096)
+                    throw new Error('Invalid YRRP selection-trigger count.');
+                for (let j = 0; j < count; j++) sub.uint();
+                if (sub.at !== len) throw new Error('Invalid YRRP selection-trigger block length.');
+                out.selectionTriggerCount += count;
+            } else if (tag === 9) {
                 const sub = new Cursor(bytes.subarray(start, start + len));
                 const count = sub.uint();
                 if (count > 32) throw new Error('Invalid YRRP dropped-house count.');

@@ -227,6 +227,10 @@ export function NativeRecordingPanel() {
                                 {timeline.otherEvents} other events, including {timeline.extensionEvents}{' '}
                                 unknown extensions. These are recorded inputs, not verified match outcomes.
                             </p>
+                            {timeline.selectionTriggerCount > 0 && (
+                                <p>{timeline.selectionTriggerCount} recorded selection-trigger inputs outside the normal
+                                    event queue. They are not implemented in project order rehearsals.</p>
+                            )}
                             {timeline.droppedHouseCount > 0 && (
                                 <section aria-label="Recorded dropped houses">
                                     <h4>Recorded dropped houses</h4>

@@ -2,7 +2,7 @@
  * foot-infantry Move rehearsal for YRRP v1 c69d7d7 / YRpp 5118a57.
  * No native tick alignment, stock playback, live input queue or networking. */
 import {sameMapBytes,type NativeSetup} from './CnCNetNativeReplay';
-import {requireNoDroppedHouseInputs,type NativeTarget,type NativeTimeline} from './CnCNetNativeEvents';
+import {requireNoDroppedHouseInputs,requireNoSelectionTriggerInputs,type NativeTarget,type NativeTimeline} from './CnCNetNativeEvents';
 import {bindOrdinaryLandStructureOrder,encodeBoundProductionAction,validateProductionBindings,
     verifyNativeProductionWorld,type BoundProductionOrder,type ProductionBindings} from './CnCNetNativeProductionPlan';
 import {encodeBoundMoveActions,type BoundGroundMove} from './CnCNetNativeMovePlan';
@@ -62,6 +62,7 @@ function validProjectStart(s:MixedGroundBindings['projectStart']|undefined) {
 export function bindNativeMixedGround(setup:NativeSetup,timeline:NativeTimeline,b:MixedGroundBindings,generatedMap:Uint8Array) {
     if(setup.closedCleanly!==true||timeline.clean!==true)throw new Error('Use a cleanly finished native recording.');
     requireNoDroppedHouseInputs(timeline);
+    requireNoSelectionTriggerInputs(timeline);
     if(!setup.launch||setup.scenarioKind!=='other'||setup.launch.gameMode!=='Battle')
         throw new Error('Require a verified ordinary multiplayer Battle launch setup.');
     if(!setup.effectiveMap||!generatedMap?.length||!sameMapBytes(setup.effectiveMap,generatedMap))
