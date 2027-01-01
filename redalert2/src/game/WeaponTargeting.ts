@@ -1,3 +1,4 @@
+import {permitsYrOrdinaryMedicTarget} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
 import {phobosAirstrikePermitted} from "@/extensions/phobos/AirstrikeEligibility";
 import {ordinaryPhobosTargetPermitted,type OrdinaryPhobosTargetMasks} from "@/extensions/phobos/OrdinaryTargetFilters";
 import { DockableTrait } from "@/game/gameobject/trait/DockableTrait";
@@ -130,6 +131,11 @@ export class WeaponTargeting {
             this.targetChecks.push((target, context, alliances, forcefire, shift) => !((!forcefire && !shift) || !target?.isBuilding() || !target.overpoweredTrait || target.owner !== this.gameObject.owner));
         }
         else if (this.weaponRules.damage < 0) {
+            // Native ordinary foot infantry healers cannot select a vehicle
+            // for negative weapon fire. Shared target check also stops
+            // explicit force orders and active re-admission before firing.
+            this.targetChecks.push((target,cell,game)=>permitsYrOrdinaryMedicTarget(game,this.gameObject,target,cell,
+                this.weaponType,this.weaponRules,this.projectileRules,this.warheadRules));
             // NPatch Extended #169 B37: a passenger-configured repair IFV
             // cannot select an organic vehicle. Keep the rule on the real
             // direct-target path so force orders and active tasks agree, and

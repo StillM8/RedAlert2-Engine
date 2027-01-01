@@ -1,3 +1,4 @@
+import {YR_ORDINARY_MEDIC_TARGET_POLICY,resolveYrOrdinaryMedicTargetPolicy} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
 import {YR_ORDINARY_INFANTRY_PRONE_POLICY,resolveYrOrdinaryInfantryPronePolicy,yrOrdinaryProneDamage} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import {YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,resolveYrOrdinaryBuildingRepairFeePolicy} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
 import {YR_ORDINARY_INCOME_STARTUP_POLICY,resolveYrOrdinaryIncomeStartupPolicy} from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
@@ -194,7 +195,18 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
-            writes=[];const actualWithProne=Engine.computeModHash();
+            writes=[];const actualWithMedic=Engine.computeModHash();
+            const medicMarker="|"+YR_ORDINARY_MEDIC_TARGET_POLICY,medicDecoder=new TextDecoder();
+            const medicIndex=writes.findIndex(bytes=>medicDecoder.decode(bytes)===medicMarker);
+            expect(writes.filter(bytes=>medicDecoder.decode(bytes)===medicMarker)).toHaveLength(selected?1:0);
+            if(selected)expect(medicDecoder.decode(writes[medicIndex-1])).toBe("|"+YR_ORDINARY_INFANTRY_PRONE_POLICY);
+            writes=writes.filter(bytes=>medicDecoder.decode(bytes)!==medicMarker);
+            const beforeMedic=new Crc32(),medicProjection=new Crc32();
+            for(const bytes of writes){append.call(beforeMedic,bytes);append.call(medicProjection,bytes);
+                if(selected&&medicDecoder.decode(bytes)==="|"+YR_ORDINARY_INFANTRY_PRONE_POLICY)
+                    append.call(medicProjection,new TextEncoder().encode(medicMarker));}
+            const actualWithProne=beforeMedic.get();expect(actualWithProne).toBe([0xa81d14b9,0x5e628883,0x0f3a0690,0x5e628883,0x755560e0,0x27a3b1c1][index]);
+            expect(medicProjection.get()).toBe(actualWithMedic);expect(actualWithProne===actualWithMedic).toBe(!selected);
             const proneMarker="|"+YR_ORDINARY_INFANTRY_PRONE_POLICY,proneDecoder=new TextDecoder();
             const proneIndex=writes.findIndex(bytes=>proneDecoder.decode(bytes)===proneMarker);
             expect(writes.filter(bytes=>proneDecoder.decode(bytes)===proneMarker)).toHaveLength(selected?1:0);
@@ -388,4 +400,15 @@ test("ordinary infantry prone marker selects only mounted stock YR and holds unq
     expect(yrOrdinaryProneDamage(13,.5,1.25,8,{min:8,max:1000})).toBeUndefined();
     expect(yrOrdinaryProneDamage(13,.5,1.25,8,{min:1,max:7})).toBeUndefined();
     expect(yrOrdinaryProneDamage(13,.5,1.25,8,undefined)).toBeUndefined();
+});
+
+test("ordinary infantry medic target marker selects only mounted stock YR",()=>{
+    expect(resolveYrOrdinaryMedicTargetPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_MEDIC_TARGET_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryMedicTargetPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryMedicTargetPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryMedicTargetPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryMedicTargetPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
