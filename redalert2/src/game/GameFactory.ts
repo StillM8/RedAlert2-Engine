@@ -55,6 +55,7 @@ import { resolveYrOrdinaryNavalRepairFundsPolicy } from "./rules/YrOrdinaryNaval
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy } from "./rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { resolveYrOrdinaryFactoryPlantResalePolicy } from "./rules/YrOrdinaryFactoryPlantResalePolicy";
 import { resolveYrOrdinaryHospitalTreatmentPolicy } from "./rules/YrOrdinaryHospitalTreatmentPolicy";
+import { resolveYrOrdinaryNavalUnnaturalPolicy } from "./rules/YrOrdinaryNavalUnnaturalPolicy";
 import { mergeAresBountyRuleLayer } from '@/extensions/ares/AresBountyRulesLayer';
 interface GameMode {
     type: number;
@@ -134,7 +135,8 @@ export class GameFactory {
             resolveYrOrdinaryNavalRepairFundsPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
             resolveYrOrdinaryAircraftRearmPriorityPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
             resolveYrOrdinaryFactoryPlantResalePolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
-            resolveYrOrdinaryHospitalTreatmentPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition));
+            resolveYrOrdinaryHospitalTreatmentPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
+            resolveYrOrdinaryNavalUnnaturalPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count

@@ -12,6 +12,7 @@ import { NavalTargeting } from "@/game/type/NavalTargeting";
 import { SpeedType } from "@/game/type/SpeedType";
 import { WeaponType } from "@/game/WeaponType";
 import { yrMode4FloatBeachWeaponPair, type YrOrdinaryNavalFloatBeachPolicy } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
+import { yrMode3UnnaturalWeaponPair, type YrOrdinaryNavalUnnaturalPolicy } from "@/game/rules/YrOrdinaryNavalUnnaturalPolicy";
 import type { InnateEffectTrait } from "@/extensions/phobos/InnateEffects";
 interface GameObject {
     phobosInnateEffectTrait?: InnateEffectTrait;
@@ -99,13 +100,13 @@ interface GameContext {
     landType: LandType;
 }
 interface AllianceSystem {
-    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition; yrOrdinaryNavalFloatBeachPolicy?: YrOrdinaryNavalFloatBeachPolicy };
+    rules?: { phobosEdition?: string; npatchEdition?: NpatchEdition; yrOrdinaryNavalFloatBeachPolicy?: YrOrdinaryNavalFloatBeachPolicy; yrOrdinaryNavalUnnaturalPolicy?: YrOrdinaryNavalUnnaturalPolicy };
     areFriendly(unit1: GameObject, unit2: GameObject): boolean;
     alliances: {
         haveSharedIntel(owner1: any, owner2: any): boolean;
     };
 }
-type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean) => boolean;
+type TargetCheckFunction = (target?: GameObject, context?: GameContext, alliances?: AllianceSystem, forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean, probeMode3Slots?: boolean) => boolean;
 export class WeaponTargeting {
     private targetChecks: TargetCheckFunction[] = [];
     constructor(private weaponType: WeaponType, private projectileRules: ProjectileRules, private weaponRules: WeaponRules, private warheadRules: WarheadRules, private gameObject: GameObject, _generalRules: GeneralRules,
@@ -189,8 +190,8 @@ export class WeaponTargeting {
                 this.targetChecks.push((target) => !target?.isTechno() || !target.rules.unnatural);
             }
         }
-        this.targetChecks.push((target, context, game, forcefire, shift, probeMode4Slots) =>
-            this.canTargetZone(target, context, game, forcefire, shift, probeMode4Slots));
+        this.targetChecks.push((target, context, game, forcefire, shift, probeMode4Slots, probeMode3Slots) =>
+            this.canTargetZone(target, context, game, forcefire, shift, probeMode4Slots, probeMode3Slots));
         if(this.phobosEffectFilter)this.targetChecks.push(target=>this.canApplyPhobosEffectFilter(target));
     }
     /** #169 B36: occupied repair IFVs may service a real fighter at its
@@ -240,8 +241,26 @@ export class WeaponTargeting {
                 targeting.targetChecks.every(check => check(target, context, game, false, false, true));
         });
     }
+    /** Independent mode3 probe, not a request to relax other targeting
+     * conditions or the mode4 selector. Both exact equipped weapons must
+     * pass the normal, hostile force and passive target checks; the pair
+     * also proves all four armor permission modes, including retaliation. */
+    private prefersYrMode3Secondary(target: GameObject | undefined, context: GameContext | undefined,
+        game: AllianceSystem | undefined): boolean {
+        const pair = yrMode3UnnaturalWeaponPair(this.gameObject, target, context, game);
+        if (!pair || !pair.some(w => w.targeting === this)) return false;
+        const modes = [[false, false], [true, false], [false, true]] as const;
+        return pair.every(w => {
+            const targeting = w.targeting;
+            return targeting instanceof WeaponTargeting && targeting.gameObject === this.gameObject &&
+                targeting.weaponType === w.type && targeting.weaponRules === w.rules &&
+                targeting.projectileRules === w.projectileRules && targeting.warheadRules === w.warhead.rules &&
+                modes.every(([force, passive]) => targeting.targetChecks.every(check =>
+                    check(target, context, game, force, passive, false, true)));
+        });
+    }
     private canTargetZone(target?: GameObject, context?: GameContext, game?: AllianceSystem,
-        forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean): boolean {
+        forcefire?: boolean, shift?: boolean, probeMode4Slots?: boolean, probeMode3Slots?: boolean): boolean {
         let zone: ZoneType;
         if (target?.isUnit()) {
             if (target?.isInfantry() &&
@@ -269,6 +288,14 @@ export class WeaponTargeting {
             // existing terrain, special and force/passive target semantics.
             if (probeMode4Slots) return true;
             if (!forcefire && !shift && this.prefersYrFloatBeachSecondary(target, context, game))
+                return this.weaponType === WeaponType.Secondary;
+        }
+        if (zone === ZoneType.Water && this.gameObject.rules.navalTargeting === NavalTargeting.OrganicSecondary) {
+            // The private probe is reached only after the actual current-cell
+            // pair is proven. Retain the ordinary cell/organic/unsupported
+            // and combined force-passive decisions in their original path.
+            if (probeMode3Slots) return true;
+            if (!(forcefire && shift) && this.prefersYrMode3Secondary(target, context, game))
                 return this.weaponType === WeaponType.Secondary;
         }
         return zone === ZoneType.Water

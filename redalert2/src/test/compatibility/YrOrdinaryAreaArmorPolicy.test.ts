@@ -17,6 +17,7 @@ import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
 import {resolveYrOrdinaryHospitalTreatmentPolicy,YR_ORDINARY_HOSPITAL_TREATMENT_POLICY} from "@/game/rules/YrOrdinaryHospitalTreatmentPolicy";
+import { resolveYrOrdinaryNavalUnnaturalPolicy, YR_ORDINARY_NAVAL_UNNATURAL_POLICY } from "@/game/rules/YrOrdinaryNavalUnnaturalPolicy";
 
 const stock: YrAreaArmorProfile = {id:"yr", engine:EngineType.YurisRevenge, activeEngine:EngineType.YurisRevenge};
 test("only explicit selected no-mod legacy Yuri's Revenge admits the independent compatibility marker",()=>{
@@ -98,6 +99,21 @@ test("ordinary manual infantry hospital treatment has its own selected stock YR 
     expect(resolveYrOrdinaryHospitalTreatmentPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
 
+test("ordinary stationary Water Unnatural mode3 has an independent mounted stock YR marker",()=>{
+    expect(resolveYrOrdinaryNavalUnnaturalPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_NAVAL_UNNATURAL_POLICY);
+    for(const marker of [YR_ORDINARY_AREA_ARMOR_POLICY,YR_ORDINARY_NAVAL_FLOATBEACH_POLICY,YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY,
+        YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY,YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY,YR_ORDINARY_HOSPITAL_TREATMENT_POLICY])
+        expect(YR_ORDINARY_NAVAL_UNNATURAL_POLICY).not.toBe(marker);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryNavalUnnaturalPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalUnnaturalPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalUnnaturalPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalUnnaturalPolicy(stock,"legacy","extended-169","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryNavalUnnaturalPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
 test("native min and max are read only as conservative admission bounds",()=>{
     expect(readYrAreaArmorBounds(undefined)).toEqual({min:1,max:1000});
     const parse = (field:string) => readYrAreaArmorBounds(new IniFile("[CombatDamage]\n"+field).getSection("CombatDamage"));
@@ -177,17 +193,22 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             if(selected)selectedSnapshot=context;
             writes=[];const actual=Engine.computeModHash();
             const marker="|"+YR_ORDINARY_AREA_ARMOR_POLICY,decoder=new TextDecoder();
+            const mode3Marker="|"+YR_ORDINARY_NAVAL_UNNATURAL_POLICY;
+            const beforeMode3Writes=writes.filter(bytes=>decoder.decode(bytes)!==mode3Marker);
+            const beforeMode3=new Crc32();for(const bytes of beforeMode3Writes)append.call(beforeMode3,bytes);
+            expect(beforeMode3.get()).toBe(mergedRaw[index]);
+            expect(actual===mergedRaw[index]).toBe(!selected);
             const markerIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===marker?[i]:[]);
             expect(markerIndices).toHaveLength(selected?1:0);
-            const projected=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==marker)append.call(projected,bytes);
-            expect(projected.get()===actual).toBe(!selected);
+            const projected=new Crc32();for(const bytes of beforeMode3Writes)if(decoder.decode(bytes)!==marker)append.call(projected,bytes);
+            expect(projected.get()===beforeMode3.get()).toBe(!selected);
             const navalMarker="|"+YR_ORDINARY_NAVAL_FLOATBEACH_POLICY;
             const navalIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===navalMarker?[i]:[]);
             expect(navalIndices).toHaveLength(selected?1:0);
             if(selected)expect(navalIndices[0]).toBe(markerIndices[0]+1);
             const previousNaval=new Crc32();
-            for(const bytes of writes)if(decoder.decode(bytes)!==navalMarker)append.call(previousNaval,bytes);
-            expect(previousNaval.get()===actual).toBe(!selected);
+            for(const bytes of beforeMode3Writes)if(decoder.decode(bytes)!==navalMarker)append.call(previousNaval,bytes);
+            expect(previousNaval.get()===beforeMode3.get()).toBe(!selected);
             const repairMarker="|"+YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY;
             const repairIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===repairMarker?[i]:[]);
             expect(repairIndices).toHaveLength(selected?1:0);
@@ -204,16 +225,24 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             const hospitalIndices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===hospitalMarker?[i]:[]);
             expect(hospitalIndices).toHaveLength(selected?1:0);
             if(selected)expect(hospitalIndices[0]).toBe(resaleIndices[0]+1);
+            const mode3Indices=writes.flatMap((bytes,i)=>decoder.decode(bytes)===mode3Marker?[i]:[]);
+            expect(mode3Indices).toHaveLength(selected?1:0);
+            if(selected)expect(mode3Indices[0]).toBe(hospitalIndices[0]+1);
+            const mode3Projection=new Crc32();
+            for(const bytes of beforeMode3Writes){
+                const m=decoder.decode(bytes);append.call(mode3Projection,bytes);
+                if(selected&&m===hospitalMarker)append.call(mode3Projection,new TextEncoder().encode(mode3Marker));
+            }
+            expect(mode3Projection.get()).toBe(actual);
             const entryMarker="|ordinary-building-entry-failed-approach-v1";
             const evacuationMarker="|ordinary-transport-eighth-evacuation-direction-v1";
             const genericMarkers=[entryMarker,evacuationMarker];
-            const historicalWrites=writes.filter(bytes=>!genericMarkers.includes(decoder.decode(bytes)));
+            const historicalWrites=beforeMode3Writes.filter(bytes=>!genericMarkers.includes(decoder.decode(bytes)));
             const priorGeneric=new Crc32();for(const bytes of historicalWrites)append.call(priorGeneric,bytes);
             expect(priorGeneric.get()).toBe(historicalHospitalRaw[index]);
-            expect(actual).toBe(mergedRaw[index]);
             const conditional=[repairMarker,airMarker,resaleMarker,hospitalMarker];
             for(let i=0;i<5;i++){
-                const projection=new Crc32();for(const bytes of writes)if(!conditional.slice(i).includes(decoder.decode(bytes)))append.call(projection,bytes);
+                const projection=new Crc32();for(const bytes of beforeMode3Writes)if(!conditional.slice(i).includes(decoder.decode(bytes)))append.call(projection,bytes);
                 expect(projection.get()).toBe(mergedHistorical[i][index]);
             }
             const priorHospital=new Crc32(),newIndependentProjection=new Crc32();
@@ -249,7 +278,9 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             if(process.env.RA2_RESALE_BASELINE_TRACE==="yes")
                 console.log("Historical resale identity projection",JSON.stringify({index,selected,prior:priorResale.get().toString(16),actual:priorHospital.get().toString(16)}));
             if(process.env.RA2_HOSPITAL_BASELINE_TRACE==="yes")
-                console.log("Actual hospital identity",JSON.stringify({index,selected,prior:priorHospital.get().toString(16),actual:actual.toString(16)}));
+                console.log("Actual hospital identity",JSON.stringify({index,selected,prior:priorHospital.get().toString(16),actual:beforeMode3.get().toString(16)}));
+            if(process.env.RA2_MODE3_UNNATURAL_BASELINE_TRACE==="yes")
+                console.log("Actual mode3 identity",JSON.stringify({index,selected,prior:beforeMode3.get().toString(16),actual:actual.toString(16)}));
             const depotMarker="|ordinary-paid-depot-no-zero-hp-debit-v1";
             expect(writes.filter(bytes=>decoder.decode(bytes)===depotMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-5)!)).toBe(depotMarker);
@@ -257,16 +288,16 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             expect(writes.filter(bytes=>decoder.decode(bytes)===refineryMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-4)!)).toBe(refineryMarker);
             const previousRefinery=new Crc32();
-            for(const bytes of writes)if(decoder.decode(bytes)!==refineryMarker)append.call(previousRefinery,bytes);
-            expect(previousRefinery.get()).not.toBe(actual);
+            for(const bytes of beforeMode3Writes)if(decoder.decode(bytes)!==refineryMarker)append.call(previousRefinery,bytes);
+            expect(previousRefinery.get()).not.toBe(beforeMode3.get());
             expect(writes.filter(bytes=>decoder.decode(bytes)===entryMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-3 )!)).toBe(entryMarker);
-            const previousEntry=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==entryMarker)append.call(previousEntry,bytes);
-            expect(previousEntry.get()).not.toBe(actual);
+            const previousEntry=new Crc32();for(const bytes of beforeMode3Writes)if(decoder.decode(bytes)!==entryMarker)append.call(previousEntry,bytes);
+            expect(previousEntry.get()).not.toBe(beforeMode3.get());
             expect(writes.filter(bytes=>decoder.decode(bytes)===evacuationMarker)).toHaveLength(1);
             expect(decoder.decode(writes.at(-2)!)).toBe(evacuationMarker);
-            const previousEvacuation=new Crc32();for(const bytes of writes)if(decoder.decode(bytes)!==evacuationMarker)append.call(previousEvacuation,bytes);
-            expect(previousEvacuation.get()).not.toBe(actual);
+            const previousEvacuation=new Crc32();for(const bytes of beforeMode3Writes)if(decoder.decode(bytes)!==evacuationMarker)append.call(previousEvacuation,bytes);
+            expect(previousEvacuation.get()).not.toBe(beforeMode3.get());
         }
         expect(selectedSnapshot?.id).toBe("yr");expect(selectedSnapshot?.activeMod).toBeUndefined();
     }finally{

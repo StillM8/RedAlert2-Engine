@@ -702,6 +702,11 @@ export class TechnoRules extends ObjectRules {
         this.sideRegistry = sideRegistry;
     }
     private sideRegistry?: AresSideRegistry;
+    /** The ordinary no-multiple-turret qualification cannot use the parsed
+     * Turret=yes convenience count of one as proof that TurretCount was absent. */
+    hasAuthoredTurretCount(): boolean {
+        return this.ini?.has?.("TurretCount") !== false;
+    }
     parse(): void {
         super.parse();
         this.aresSpotlight = parseAresSpotlightRules(this.ini);
