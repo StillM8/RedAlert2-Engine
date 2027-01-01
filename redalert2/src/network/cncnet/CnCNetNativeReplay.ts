@@ -175,6 +175,9 @@ export async function readNativeHeader(file: NativeRecordingSource, signal?: Abo
 export async function readNativeRecording(
     file: NativeRecordingSource,
     signal?: AbortSignal,
+    // Independent caller-supplied routing interpretation, never inferred
+    // from recorded protocol, tunnel address or signed port values.
+    routingMode?: 'legacy-v2',
 ): Promise<NativeRecording> {
     const header = await readNativeHeader(file, signal);
     if (header.kind === 'unknown-version') return header;
@@ -224,7 +227,7 @@ export async function readNativeRecording(
         }
         // Campaign/skirmish/other package INIs may not implement our strict multiplayer contract.
         try {
-            info.launch = inspectCnCNetLaunch(text);
+            info.launch = inspectCnCNetLaunch(text, routingMode);
         } catch {
             /* Metadata remains inspectable; do not assert parity. */
         }
@@ -259,6 +262,18 @@ export function compareNativeSetups(a: NativeSetup, b: NativeSetup) {
         const { differences, unchecked: missing } = compareCnCNetLaunches(a.launch, b.launch, 'recordings');
         different.push(...differences.filter((x) => x !== 'launch option: gamepackageversion'));
         unchecked.push(...missing);
+        const modeA = a.launch.session.routingMode, modeB = b.launch.session.routingMode;
+        if (modeA !== modeB) different.push('recorded launch routing interpretation');
+        else if (modeA === 'legacy-v2') {
+            // STARTV2 associates one allocated signed slot with each name.
+            // The recorder's local slot is Settings.Port; all other slots
+            // are listed in OtherN order. Compare by name, not perspective.
+            const namedSlots = (l: LaunchCheck) => new Map(l.players.map((p, i) =>
+                [p.name, i === 0 ? l.session.port : l.otherGamePorts[i - 1]] as const));
+            const left = namedSlots(a.launch), right = namedSlots(b.launch);
+            if (left.size !== right.size || [...left].some(([name, slot]) => right.get(name) !== slot))
+                different.push('Legacy V2 named allocated slots');
+        }
     }
     if (a.seed !== undefined && b.seed !== undefined && a.seed !== b.seed && !different.includes('seed'))
         different.push('seed');

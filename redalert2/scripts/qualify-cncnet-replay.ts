@@ -147,6 +147,17 @@ async function smallFile(path: string, limit: number) {
     }
 }
 async function main(args: string[]) {
+    // Only these offline recording diagnostics accept the explicit mode.
+    // Never choose it based on the embedded INI, endpoint, or Port sign.
+    const legacyV2 = (args[0] === 'native-setup' || args[0] === 'native-state-compare') &&
+        args.at(-1) === '--legacy-v2';
+    if (legacyV2) args = args.slice(0, -1);
+    const readRecording = async (source: NativeRecordingSource) => {
+        const setup = supported(await readNativeRecording(source, undefined, legacyV2 ? 'legacy-v2' : undefined));
+        if (legacyV2 && !setup.launch)
+            throw new Error('Recording does not establish the explicitly selected Legacy V2 launch settings.');
+        return setup;
+    };
     if (args[0] === 'initial-alliance-compare' && args.length === 3) {
         const load=async(path:string)=>projectCnCNetInitialAlliances(
             new TextDecoder('utf-8',{fatal:true}).decode(await smallFile(path,256*1024)));
@@ -364,16 +375,18 @@ async function main(args: string[]) {
         // Each record's setup and timeline come from the same checked local file
         // handle; no playback or upload, and no join/network operation.
         const load = (path:string) => native(path,async source=>({
-            setup:supported(await readNativeRecording(source)),
+            setup:await readRecording(source),
             timeline:supported(await readNativeEvents(source,undefined,'state-hashes')),
         }));
         const a=await load(args[1]),b=await load(args[2]);
         const result=compareNativeFrameHashes(a.setup,a.timeline,b.setup,b.timeline);
+        if (legacyV2) console.log('Explicit Legacy V2 launch interpretation (offline recordings only).');
         console.log(describeNativeFrameHashComparison(result));
         return result.kind==='match'?0:1;
     }
     if (args[0] === 'native-setup' && (args.length === 2 || args.length === 3)) {
-        const a = supported(await native(args[1], readNativeRecording));
+        const a = await native(args[1], readRecording);
+        if (legacyV2) console.log('Explicit Legacy V2 launch interpretation (offline recordings only).');
         console.log(
             'YRRP v1: ' +
                 (a.closedCleanly
@@ -389,7 +402,7 @@ async function main(args: string[]) {
                     : 'no usable declared file list.'),
         );
         if (args.length === 3) {
-            const b = supported(await native(args[2], readNativeRecording));
+            const b = await native(args[2], readRecording);
             const { different, unchecked } = compareNativeSetups(a, b);
             if (different.length) console.log('Setup differs: ' + different.join(', ') + '.');
             if (unchecked.length) console.log('Not checked: ' + unchecked.join(', ') + '.');
@@ -452,7 +465,7 @@ async function main(args: string[]) {
     }
     if (!(args.length === 0 || (args[0] === 'emit' && args.length === 2)))
         throw new Error(
-            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp | native-sync-dump FILE.txt | native-sync-dump-compare FIRST.txt SECOND.txt | native-production-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-mixed-ground-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
+            'Usage: bun scripts/qualify-cncnet-replay.ts [emit NEW_DIRECTORY | compare REFERENCE.jsonl CANDIDATE.jsonl | map-code-compare SOURCE.map GENERATED.ini [OVERLAY.ini ...] | initial-alliance-compare FIRST-spawn.ini SECOND-spawn.ini | fixed-spawn-compare FIRST-spawn.ini FIRST-spawnmap.ini SECOND-spawn.ini SECOND-spawnmap.ini | native-setup FIRST.yrpl [SECOND.yrpl] [--legacy-v2] | native-events FILE.yrrp | native-state-compare FIRST.yrrp SECOND.yrrp [--legacy-v2] | native-sync-dump FILE.txt | native-sync-dump-compare FIRST.txt SECOND.txt | native-production-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-mixed-ground-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-stop-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-attack-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-move-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-target-plan FILE.yrrp BINDINGS.json GENERATED.ini | native-house-samples FILE.yrrp | native-house-compare FILE.yrrp OBSERVATIONS.json GENERATED.ini]',
         );
     const { expectedTrace, recordFixture, playFixture } = await import('./cncnet-replay-scenario');
     const ref = expectedTrace(),

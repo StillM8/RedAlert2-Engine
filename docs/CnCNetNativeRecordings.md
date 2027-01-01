@@ -252,6 +252,19 @@ truncating the comparison. A completed comparison only reports equality
 or differences in these 16-bit values; collisions are possible and neither
 authorship, full state, commands nor simulation equivalence are established.
 
+### Explicit Legacy V2 recording interpretation (CLI only)
+
+When independent launcher evidence establishes Legacy V2 for both native recordings, use the trailing flag:
+
+```sh
+bun scripts/qualify-cncnet-replay.ts native-setup FIRST.yrrp SECOND.yrrp --legacy-v2
+bun scripts/qualify-cncnet-replay.ts native-state-compare FIRST.yrrp SECOND.yrrp --legacy-v2
+```
+
+A single `native-setup FIRST.yrrp --legacy-v2` validates the selected interpretation without comparing anything. The pinned [V2 allocator](https://github.com/CnCNet/cncnet-server/blob/3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0/CnCNet/Net/Tunnel/TunnelV2.cs#L197-L218) can allocate -32768 through 32766, including -1 and zero. The pinned XNA [STARTV2 writer](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/DXGUI/Multiplayer/GameLobby/CnCNetGameLobby.cs#L1340-L1355) assigns slots by name. The [native launch writer](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/ClientCore/Launch/Spawner/SpawnIniWriter.cs#L275-L285) writes the local signed allocation separately from the positive tunnel socket, and [writes the other named allocations](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/ClientCore/Launch/Spawner/SpawnIniWriter.cs#L402-L409). The [native replay writer](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayFile.Metadata.cpp#L176-L206) embeds the launch bytes as written. Therefore the explicit reader accepts those signed allocations, requires the same named allocation map regardless of recorder perspective and keeps all other setup and checksum requirements. Missing, duplicate or out-of-range allocations fail; the original map digest, recorded package and manifest, generated map bytes, initial state, roster, timing and phase are still required for a positive checksum comparison. Mixed launch interpretations cannot be compared.
+
+No mode is inferred from signs, protocol, endpoint or file contents. The default reader and browser continue to use the ordinary positive-port interpretation, and other diagnostics do not accept this flag. This does not establish routing mode from the file alone, authenticate a match, activate a network route, connect to CnCNet or demonstrate native crossplay.
+
 The authored two-file tests include values zero and 0xFFFF, byte-accurate
 little-endian extraction from the existing pinned-writer fixture, unequal
 durations, a sparse interval, a differing shared frame and invalid context.
