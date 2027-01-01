@@ -40,6 +40,14 @@ export function compareNativeHouseObservations(setup: NativeSetup, timeline: Nat
         !c.map || c.map !== setup.mapLabel || !int(c.seed, -0x80000000, 0xffffffff) || c.seed !== setup.seed ||
         typeof c.build !== 'string' || !c.build.trim() || c.build.length > 192)
         throw new Error('Candidate version or setup differs from recording.');
+    // The pinned writer stamps TotalFrames from the last frame it
+    // successfully wrote, together with CleanShutdown, only after it
+    // writes the end marker and finishes the compressed stream. A valid
+    // final 60-frame sample is not evidence that the intervening tail
+    // agrees with that header. Require the decoded record frontier too;
+    // ordinary non-sample frames need not be contiguous.
+    if (!int(setup.frames, 0, 0x7fffffff) || timeline.firstFrame !== 0 || timeline.lastFrame !== setup.frames)
+        throw new Error('Need complete recorded 60-frame coverage from frame 0: final written frame must match the clean header.');
     const refs = timeline.houseSamples ?? [];
     if (!refs.length || refs.length !== timeline.houseSampleCount)
         throw new Error('A complete native house sample projection is required.');

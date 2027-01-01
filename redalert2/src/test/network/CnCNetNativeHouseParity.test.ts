@@ -17,9 +17,9 @@ import { BuildStatus } from '../../game/gameobject/Building';
 
 const fixtureIni = new URL('./fixtures/cncnet-host.ini', import.meta.url);
 const asBlob = (b: Uint8Array) => new Blob([Uint8Array.from(b)]);
-async function recording(raw = nativeHouseSampleBytes) {
+async function recording(raw = nativeHouseSampleBytes, frames = 60, clean = true) {
     return yrRecording(withRecordedPackage(await readFile(fixtureIni, 'utf8')), generatedMap, {
-        frames: 60, tail: deflateRawSync(raw),
+        frames, clean, tail: deflateRawSync(raw),
     });
 }
 async function ref() {
@@ -145,3 +145,72 @@ test('actual CLI exports native sample and reports first divergence, refuses dif
         expect(bad).toBe(2); expect(partial).toBe(''); expect(error).toContain('Generated map differs');
     } finally { await rm(dir,{recursive:true,force:true}); }
 });
+
+
+// The pinned writer stamps CleanShutdown and its last *written frame*, not
+// the last 60-frame sample. Independently append one literal ordinary frame
+// to the existing authored fixture (whose last written frame is 60).
+function authoredTailAt(frame: 119 | 120) {
+    expect(nativeHouseSampleBytes.at(-1)).toBe(0);
+    const frameHeader=(frame-60)*2+1;
+    // Both deltas fit one byte. CRC 0x5678, zero events, no blocks, end.
+    return Buffer.from([...nativeHouseSampleBytes.subarray(0,-1),frameHeader,0x78,0x56,0,0,0]);
+}
+async function houseEvidence(raw: Buffer, frames: number, clean=true) {
+    const source=asBlob(await recording(raw,frames,clean));
+    const setup=await readNativeRecording(source),timeline=await readNativeEvents(source,undefined,'house-samples');
+    if(setup.kind!=='setup'||timeline.kind!=='timeline')throw Error('Expected authored v1');
+    return {setup,timeline};
+}
+test('house comparison requires exact clean final written frame while retaining sparse ordinary frame coverage',async()=>{
+    const candidate=await fixtureCandidate();
+    const genuine=await houseEvidence(authoredTailAt(119),119);
+    expect([genuine.timeline.firstFrame,genuine.timeline.lastFrame,genuine.setup.frames]).toEqual([0,119,119]);
+    expect(genuine.timeline.houseSamples?.map(row=>row.frame)).toEqual([0,0,60,60]);
+    expect(compareNativeHouseObservations(genuine.setup,genuine.timeline,candidate)).toEqual({compared:4,firstDifference:undefined});
+    for(const [bytes,headerLast,streamLast] of [
+        [nativeHouseSampleBytes,61,60],[nativeHouseSampleBytes,119,60],[authoredTailAt(119),60,119],
+    ] as const) {
+        const evidence=await houseEvidence(bytes,headerLast);
+        expect(evidence.setup.closedCleanly).toBe(true);
+        expect(evidence.timeline.clean).toBe(true);
+        expect(evidence.timeline.lastFrame).toBe(streamLast);
+        expect(evidence.timeline.houseSampleCount).toBe(4);
+        // No actual sample mismatch at frame0/60; old code incorrectly
+        // returns matching observations despite contradictory clean tail.
+        expect(()=>compareNativeHouseObservations(evidence.setup,evidence.timeline,candidate)).toThrow('final written frame');
+    }
+    const missingSample=await houseEvidence(authoredTailAt(120),120);
+    expect(()=>compareNativeHouseObservations(missingSample.setup,missingSample.timeline,candidate)).toThrow('60-frame');
+    const incomplete=await houseEvidence(nativeHouseSampleBytes,119,false);
+    expect(()=>compareNativeHouseObservations(incomplete.setup,incomplete.timeline,candidate)).toThrow('cleanly');
+    await expect(houseEvidence(nativeHouseSampleBytes.subarray(0,-1),119)).rejects.toThrow('Truncated');
+    const validLast=await houseEvidence(nativeHouseSampleBytes,60);
+    expect(()=>compareNativeHouseObservations({...validLast.setup,frames:0x80000000},{...validLast.timeline,lastFrame:0x80000000},candidate)).toThrow('final written frame');
+});
+test('actual house CLI refuses claimed clean tail contradicting the decoded stream; genuine sparse tail still compares',async()=>{
+    const dir=await mkdtemp(join(tmpdir(),'native-house-tail-'));
+    try{
+        const paths=['ref.yrrp','candidate.json','spawnmap.ini'].map(n=>join(dir,n));
+        const candidate=await fixtureCandidate();
+        await Promise.all([writeFile(paths[0],await recording(authoredTailAt(119),119)),writeFile(paths[1],JSON.stringify(candidate)),writeFile(paths[2],generatedMap)]);
+        const cli=fileURLToPath(new URL('../../../scripts/qualify-cncnet-replay.ts',import.meta.url));
+        async function run(args: string[]){
+            const p=Bun.spawn([process.execPath,cli,...args],{stdout:'pipe',stderr:'pipe'});
+            return Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);
+        }
+        const [match,out]=await run(['native-house-compare',...paths]);
+        expect(match).toBe(0);expect(JSON.parse(out).compared).toBe(4);
+        // Same two observed frames and complete samples, but the actual
+        // stream ends at 60 while its clean header asserts frame119.
+        await writeFile(paths[0],await recording(nativeHouseSampleBytes,119));
+        const [sampleStatus,sampleOut]=await run(['native-house-samples',paths[0]]);
+        expect(sampleStatus).toBe(0);expect(JSON.parse(sampleOut).samples).toHaveLength(4); // viewer is not parity
+        const [bad,partial,error]=await run(['native-house-compare',...paths]);
+        if(bad===0)console.log("CNC-HOUSE-TAIL-RED: header last=119, stream last=60, old CLI says",partial.trim());
+        expect(bad).toBe(2);expect(partial).toBe('');expect(error).toContain('final written frame');
+        await writeFile(paths[0],await recording(nativeHouseSampleBytes.subarray(0,-1),119));
+        const [malformed,malformedOut,malformedError]=await run(['native-house-compare',...paths]);
+        expect(malformed).toBe(2);expect(malformedOut).toBe('');expect(malformedError).toContain('Truncated');
+    }finally{await rm(dir,{recursive:true,force:true});}
+},20000);
