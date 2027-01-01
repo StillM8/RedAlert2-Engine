@@ -128,7 +128,7 @@ jobs:
     name: Validate once + build frontend once
     needs: prepare
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: redalert2
