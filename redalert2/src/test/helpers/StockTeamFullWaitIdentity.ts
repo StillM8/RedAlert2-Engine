@@ -7,6 +7,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const decoder=new TextDecoder(),predecessor="|yr-ordinary-medic-infantry-target-v1",exactMarker="|yr-stock-trigger-house-type-outcome-v1";
     const newMarker="|yr-ordinary-naval-funded-full-step-v1";
     const techMarker="|yr-ordinary-captured-tech-ground-heal-v1";
+    const veteranMarker="|yr-ordinary-direct-exact-first-veteran-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===techMarker)){
+        const projected=projectMarker(actual,writes,append,veteranMarker,techMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===veteranMarker))throw Error("Unexpected selected stock exact veteran marker");
     if(writes.some(bytes=>decoder.decode(bytes)===newMarker)){
         const projected=projectMarker(actual,writes,append,techMarker,newMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

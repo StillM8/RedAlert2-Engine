@@ -6,10 +6,11 @@ import {validNpatchGarrisonRecipient,type GarrisonFiringAttribution} from "@/ext
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import { VeteranLevel } from "./gameobject/unit/VeteranLevel";
 
-export interface KillAttribution extends AresKillAttribution { firingPassenger?: any; firingGarrison?: GarrisonFiringAttribution }
+export interface KillAttribution extends AresKillAttribution { firingPassenger?: any; firingGarrison?: GarrisonFiringAttribution; sourcePlayer?: any }
 
 export function createKillAttribution(killer: any): KillAttribution {
     return { ...createAresKillAttribution(killer),
+        ...(killer?.player!==undefined?{sourcePlayer:killer.player}:{}),
         firingPassenger: killer?.obj?.openToppedTrait?.getFiringPassenger?.(killer.weapon),
         ...(killer?.npatchGarrisonFiring ? {firingGarrison:killer.npatchGarrisonFiring} : {}) };
 }

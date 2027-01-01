@@ -1,3 +1,4 @@
+import {resolveYrOrdinaryExactVeteranPolicy,YR_ORDINARY_EXACT_VETERAN_POLICY} from "@/game/rules/YrOrdinaryExactVeteranPolicy";
 import {resolveYrOrdinaryTechGroundHealPolicy,YR_ORDINARY_TECH_GROUND_HEAL_POLICY} from "@/game/rules/YrOrdinaryTechGroundHealPolicy";
 import {resolveYrStockTriggerOutcomePolicy,YR_STOCK_TRIGGER_OUTCOME_POLICY} from "@/game/rules/YrStockTriggerOutcomePolicy";
 import {resolveYrOrdinaryMedicTargetPolicy,YR_ORDINARY_MEDIC_TARGET_POLICY} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
@@ -834,6 +835,9 @@ export class Engine {
         if(resolveYrOrdinaryTechGroundHealPolicy(this.getYrAreaArmorProfile(),engineerPolicy,
             this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_TECH_GROUND_HEAL_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_TECH_GROUND_HEAL_POLICY));
+        if(resolveYrOrdinaryExactVeteranPolicy(this.getYrAreaArmorProfile(),engineerPolicy,
+            this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_EXACT_VETERAN_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_EXACT_VETERAN_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

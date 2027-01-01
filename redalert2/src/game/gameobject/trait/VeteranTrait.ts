@@ -1,3 +1,4 @@
+import {quoteYrOrdinaryExactFirstVeteran} from "@/game/rules/YrOrdinaryExactVeteranPolicy";
 import { VeteranLevel } from '@/game/gameobject/unit/VeteranLevel';
 import { fnv32aStrings } from '@/util/math';
 import { NotifyTargetDestroy } from '@/game/trait/interface/NotifyTargetDestroy';
@@ -186,7 +187,9 @@ export class VeteranTrait implements NotifyTargetDestroy {
         // Divide the award first: an exactly full rank must remain one,
         // not 0.999… due to rounding a precomputed price multiplier.
         const xpGain = threshold === this.promotionThresh ? award : (award / threshold) * this.promotionThresh;
-        if (this.gainXP(xpGain) && gameManager) {
+        const exactRank=quoteYrOrdinaryExactFirstVeteran(gameManager,source,target,weapon,killAttribution,recipient,
+            this.veteranLevel,this.xp,this.promotionThresh,xpGain);
+        if (this.gainXP(exactRank??xpGain) && gameManager) {
             this.handlePromotion(this.gameObject, gameManager);
         }
     }
