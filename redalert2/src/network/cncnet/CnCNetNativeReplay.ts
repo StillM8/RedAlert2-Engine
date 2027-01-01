@@ -83,7 +83,7 @@ function part(stored: number, raw: number, rawLimit: number, label: string) {
     if ((stored === 0) !== (raw === 0) || stored > EMBEDDED_LIMIT || raw > rawLimit)
         throw new Error('Invalid or oversized embedded ' + label + '.');
 }
-async function inflateExact(block: Pick<Blob, 'stream'>, size: number, label: string, signal?: AbortSignal) {
+export async function inflateExact(block: Pick<Blob, 'stream'>, size: number, label: string, signal?: AbortSignal) {
     abortIfNeeded(signal);
     let inflate: DecompressionStream;
     try {

@@ -265,6 +265,20 @@ A single `native-setup FIRST.yrrp --legacy-v2` validates the selected interpreta
 
 No mode is inferred from signs, protocol, endpoint or file contents. The default reader and browser continue to use the ordinary positive-port interpretation, and other diagnostics do not accept this flag. This does not establish routing mode from the file alone, authenticate a match, activate a network route, connect to CnCNet or demonstrate native crossplay.
 
+### Inspect recorded native house and type identities (CLI only)
+
+For a finished recording with the pinned v1 statistics trailer, run:
+
+```sh
+bun scripts/qualify-cncnet-replay.ts native-identities FIRST.yrrp
+# Only when needed to map the native house to the independently observed player:
+bun scripts/qualify-cncnet-replay.ts native-identities FIRST.yrrp --include-house-names
+```
+
+The [pinned writer](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayStatistics.cpp#L246-L286) captures scenario-loaded type arrays after map types have been appended, at the first house sample or, if still absent, at close. The [TYPE chunk](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayStatistics.cpp#L453-L472) preserves four native type namespaces and the literal heap order within each, not the project's rule indices. Empty array entries remain `null` at their recorded index. The [HOUS records](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayStatistics.cpp#L288-L314) identify tracked native houses by their native array index, country ID and flags in a late/final snapshot (which may freeze at the stats packet), not the initial frame. Passive houses are not tracked. Only the optional explicit flag exposes the local recorded house UI names; neither command prints launcher details, chat, paths, UI type labels or module data.
+
+The projection reads only the bounded declared statistics section, not the frame stream or checkpoint archive; an unsupported, absent, unclean, duplicate/malformed or oversized identity section is refused. It is intentionally limited to ordinary native house indexes 0–31, 4,096 entries per type namespace, and exact printable ASCII type/country identifiers (non-ASCII house UI names use the writer's UTF-16 layout). Other known statistics chunks remain opaque; their envelopes are bounded, and unknown tags are refused by this strict identity projection. Existing recording inspection remains unchanged. The output is **native recorded metadata only**, not a complete roster, live object handle map, startup state, independent authenticity witness or automatic binding to an engine player/type. Preserve genuine owner-held recordings privately, verify the project side separately, and do not claim crossplay from these numeric IDs.
+
 The authored two-file tests include values zero and 0xFFFF, byte-accurate
 little-endian extraction from the existing pinned-writer fixture, unequal
 durations, a sparse interval, a differing shared frame and invalid context.
