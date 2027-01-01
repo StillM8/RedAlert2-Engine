@@ -1,0 +1,282 @@
+import { DataStream } from "@/data/DataStream";
+import { ObjectType } from "@/engine/type/ObjectType";
+import { UpdateQueueAction, UpdateType } from "@/game/action/UpdateQueueAction";
+import { BuildStatus } from "@/game/gameobject/BuildStatus";
+import { FactoryStatus } from "@/game/gameobject/trait/FactoryStatus";
+import { FactoryType } from "@/game/rules/TechnoRules";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { MovementZone } from "@/game/type/MovementZone";
+import { SpeedType } from "@/game/type/SpeedType";
+import { QueueStatus, QueueType } from "@/game/player/production/ProductionQueue";
+import { YR_ORDINARY_AREA_ARMOR_POLICY } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
+import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
+import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
+import { resolveAresFactoryPlantCost } from "@/extensions/ares/AresFactoryPlant";
+import { resolveTeamType, resolveTaskForce, resolveUnitRules, teamScriptSteps, type ResolvedTeamType } from "./TeamReference";
+import { stockTeamLoopWaypoint, validTeamProgram } from "./TeamScriptProgram";
+
+// Runtime state is intentionally also a strict snapshot hold. Only the
+// independently replayed trigger/action history can construct this state.
+type Phase="waiting"|"paid"|"exit"|"script";
+export interface StockCampaignPaidAiDemandState {
+    version:1; team:string; owner:number; house:string; type:string; taskForce:string; script:string;
+    tick:number; typeIndex:number; waypoint:number; flag:number; phase:Phase; detached:boolean; readyPaid:boolean;
+    factory:number|null; price:number|null; actor:number|null; instance:number|null;
+    rally:[number,number]|null; addWire:number[]|null;
+}
+interface Runtime {
+    startScript(context:any,team:ResolvedTeamType,actors:readonly any[]):boolean;
+    getMembers(team:string):number[];
+    getTeamForObject(id:number):string|undefined;
+    paidDemandScriptInstance(team:string,actor:number):number|undefined;
+    cancelPaidDemandScript(instance:number,team:string,actor:number):void;
+}
+type Basis={team:ResolvedTeamType;owner:any;rules:any;taskForce:string;script:string;waypoint:number;flag:number};
+const normal=(s:unknown)=>String(s??"").trim().toLocaleLowerCase("en-US");
+const raw=(s:any,k:string)=>{const value=s?.get?.(k);return Array.isArray(value)?value.join(",").trim():String(value??"").trim();};
+const live=(o:any)=>!!o&&o.isSpawned===true&&!o.isDestroyed&&!o.isDisposed&&!o.limboData;
+const exactListed=(map:any,list:string,name:string)=>!!name&&[...(map?.getSection?.(list)?.entries??[])]
+    .filter(([k,v]:[string,unknown])=>/^(0|[1-9]\d*)$/.test(k)&&String(v).trim()===name).length===1;
+const quietTeamKeys=new Set(["name","house","taskforce","script","waypoint","group","priority","max"]);
+const falseTeamKeys=new Set(["autocreate","reinforce","recruiter","prebuild","loadable","full","droppod","basedefense","suicide","whiner","looserecruit","aggressive","ontransonly","usetransportorigin"]);
+
+function canonicalBasis(context:any,team:ResolvedTeamType,owner:any):Basis|undefined {
+    const map=context?.map?.mapFile, human=context?.getSoloCampaignHuman?.(), house=owner?.mapHouse;
+    if(context?.rules?.yrOrdinaryAreaArmorPolicy!==YR_ORDINARY_AREA_ARMOR_POLICY||
+        context.campaignMode!==true||context.soloCampaignSelection!==true||map?.isCampaign!==true||
+        !isOfflineSoloCampaignReplayOpts(context.gameOpts)||hasLanCanonicalHashMarker(context.gameOpts)||
+        !human||!house||owner===human||owner.isAi!==true||owner.isNeutral||owner.isObserver||
+        owner.country?.isMultiplayerPassive!==false||owner.defeated||owner.resigned||
+        !Number.isSafeInteger(owner.playerListIndex)||owner.playerListIndex<0||
+        house.playerControl!==false||house.productionEnabled===true||
+        normal(map.player)!==normal(human.mapHouse?.name)||!map.houses?.includes(house)||
+        map.houses.filter((h:any)=>normal(h.name)===normal(house.name)||h.index===house.index).length!==1||
+        normal(house.name)!==normal(house.sectionName)||normal(house.country)!==normal(owner.country?.id)||
+        normal(raw(house.section,"Country"))!==normal(owner.country?.id)||
+        raw(team.section,"House")!==house.name||
+        context.getPlayerByHouseName?.(house.name)!==owner||
+        !exactListed(map,"TeamTypes",team.id)||map.getSection(team.id)!==team.section) return undefined;
+    // Deliberately only the ordinary unforced single instance. No implied
+    // fallback house, inherited rule program, autocreate, group stealing or
+    // independent reinforcement behavior is interpreted here.
+    if(raw(team.section,"Group")!=="-1"||raw(team.section,"Max")!=="1")return undefined;
+    for(const [key,value] of team.section.entries){
+        const k=normal(key);
+        if(!quietTeamKeys.has(k)&&!(falseTeamKeys.has(k)&&["no","false","0"].includes(normal(value))))return undefined;
+    }
+    const taskForce=raw(team.section,"TaskForce"),script=raw(team.section,"Script");
+    const task=resolveTaskForce(context,team),scriptSection=map.getSection(script);
+    if(!exactListed(map,"TaskForces",taskForce)||map.getSection(taskForce)!==task||
+        !exactListed(map,"ScriptTypes",script)||!scriptSection||raw(task,"Group")!=="-2")return undefined;
+    // TeamType Group=-1 takes TaskForce's explicitly wildcard Group=-2.
+    // Do not infer native group/mission recruitability from unknown prior units.
+    if([...task!.entries.keys()].some(k=>!["group","name","0"].includes(normal(k))))return undefined;
+    const spec=raw(task,"0").match(/^1,\s*([A-Za-z0-9_]+)$/);
+    const steps=teamScriptSteps(context,team);
+    if(!spec||!validTeamProgram(steps,context)||steps.length!==2||steps[0].action!==3||
+        !stockTeamLoopWaypoint(context,steps[0].argument)||steps[1].action!==39||steps[1].argument>=100||
+        [...scriptSection.entries.keys()].some((k:string)=>!["name","0","1"].includes(normal(k)))||
+        !scriptSection.entries.has("0")||!scriptSection.entries.has("1"))return undefined;
+    const rules=resolveUnitRules(context,spec[1]);
+    if(!rules||rules.name!==spec[1]||rules.type!==ObjectType.Infantry||
+        rules.locomotor!==LocomotorType.Infantry||rules.movementZone!==MovementZone.Infantry||rules.speedType!==SpeedType.Foot||
+        !(rules.speed>0)||!Number.isSafeInteger(rules.cost)||rules.cost<=10||rules.cost>0x7fffffff||Math.fround(rules.cost)!==rules.cost||!Number.isSafeInteger(rules.index)||rules.index<0||rules.index>0xffffffff||
+        rules.consideredAircraft||rules.naval||rules.jumpjet||rules.teleporter||rules.engineer||
+        rules.deployToFire||rules.deploysInto||rules.spawns||rules.missileSpawn||rules.passengers||rules.slaved||
+        rules.enslaves||rules.superWeapon||!rules.isAvailableTo(owner.country))return undefined;
+    return {team,owner,rules,taskForce,script,waypoint:steps[0].argument,flag:steps[1].argument};
+}
+function existing(owner:any,rules:any,except?:any):boolean{
+    return (owner.getOwnedObjects?.(true)??[]).some((obj:any)=>obj!==except&&!obj.isDestroyed&&!obj.isDisposed&&
+        obj.type===ObjectType.Infantry&&obj.name===rules.name);
+}
+// Native TechnoType::Cost_Of multiplies raw cost by HouseType's
+// CostInfantryMult and the owner's FactoryPlant bonuses. The independent
+// Difficulty CostBias is not consumed by this native function. Do not
+// invent a price for unmodeled authored country/parent multipliers.
+function neutralInfantryCost(context:any,owner:any):boolean{
+    const ini=context.rules?.getIni?.(),neutral=(section:any)=>!section?.has?.("CostInfantryMult")||
+        /^1(?:\.0*)?$/.test(raw(section,"CostInfantryMult"));
+    if(!neutral(owner.mapHouse?.section))return false;
+    const seen=new Set<string>();let name=owner.country?.id;
+    for(let i=0;i<8&&name;i++){
+        const key=normal(name),section=ini?.getSection?.(name);
+        if(seen.has(key)||!section||!neutral(section))return false;
+        seen.add(key);
+        const parent=raw(section,"ParentCountry");
+        if(!parent||normal(parent)===key)return true;
+        name=parent;
+    }
+    return false;
+}
+function ordinaryFactory(context:any,owner:any,rules:any){
+    const production=owner.production;
+    if(!production||!neutralInfantryCost(context,owner)||owner.productionEnabled!==true||production.productionEnabled!==true||
+        !production.isAvailableForProduction(rules)||production.usesAresFactoryRouting?.(rules)||
+        production.hasReverseEngineeredPlan?.(rules)||production.hasSecretLabPlan?.(rules)||
+        production.hasPrerequisiteOverride?.(rules)||production.getFactoryCount(FactoryType.InfantryType)!==1)return undefined;
+    const buildings=[...owner.buildings];
+    if(buildings.some((b:any)=>b.factoryTrait?.isCloningVats||b.rules?.cloning||
+        (live(b)&&b.rules?.factoryPlantBonuses?.Infantry!==undefined&&b.rules.factoryPlantBonuses.Infantry!==1)))return undefined;
+    const factories=buildings.filter((b:any)=>b.factoryTrait?.type===FactoryType.InfantryType);
+    const factory=factories[0],trait=factory?.factoryTrait;
+    if(factories.length!==1||!live(factory)||factory.owner!==owner||
+        production.getPrimaryFactory(FactoryType.InfantryType)!==factory||
+        factory.buildStatus!==BuildStatus.Ready||trait.isCloningVats||factory.rules?.factory!==FactoryType.InfantryType||
+        factory.rules?.deployTime||factory.rules?.aresBuilding?.factoryExplicitOnly||factory.getFoundation().custom||
+        factory.warpedOutTrait?.isActive()||factory.poweredTrait?.isPoweredOn()===false||
+        factory.empTrait?.isActive?.()||factory.rules?.hospital||factory.rules?.armory)return undefined;
+    const rally=factory.rallyTrait?.getRallyPoint();
+    if(!rally||rally!==trait.computeDefaultRallyPoint(factory,FactoryType.InfantryType,context.map)||
+        context.map.tiles.getByMapCoords(rally.rx,rally.ry)!==rally||!context.map.isWithinBounds(rally))return undefined;
+    return {factory,rally};
+}
+function addPaidTicket(context:any,owner:any,rules:any):Uint8Array {
+    // Same canonical 9-byte UpdateQueueAction as an ordinary paid add. This
+    // is derived simulation logic, not a local player input or a new action
+    // record. Replay of the genuine CreateTeam/ProductionBegins trigger
+    // deterministically invokes the same existing admission implementation.
+    const stream=new DataStream(9);
+    stream.dynamicSize=false;
+    stream.writeUint8(QueueType.Infantry);stream.writeUint8(UpdateType.Add);
+    stream.writeUint32(rules.index);stream.writeUint8(ObjectType.Infantry);stream.writeUint16(1);
+    const wire=new Uint8Array(stream.buffer,stream.byteOffset,stream.position);
+    const action=new UpdateQueueAction(context);
+    action.unserialize(wire);action.player=owner;
+    action.process();
+    return action.serialize();
+}
+export class StockCampaignPaidAiDemand {
+    private state?:StockCampaignPaidAiDemandState;
+    private binding?:Basis;
+    private ticket?:any;
+    private factory?:any;
+    private actor?:any;
+    private rally?:any;
+    private exitTaskType?:Function;
+
+    capture():StockCampaignPaidAiDemandState|undefined{
+        return this.state?{...this.state,rally:this.state.rally?[...this.state.rally]:null,addWire:this.state.addWire?[...this.state.addWire]:null}:undefined;
+    }
+    hasHold():boolean{return !!this.state;}
+    reservedTeam(id:number):string|undefined{
+        return this.state?.actor===id&&this.state.phase==="exit"?this.state.team:undefined;
+    }
+    request(context:any,team:ResolvedTeamType,owner:any,runtime:Runtime):void{
+        if(this.state)return;
+        const basis=canonicalBasis(context,team,owner);
+        if(!basis||runtime.getMembers(team.id).length||existing(owner,basis.rules))return;
+        this.binding=basis;
+        this.state={version:1,team:team.id,owner:owner.playerListIndex,house:owner.mapHouse.name,type:basis.rules.name,
+            taskForce:basis.taskForce,script:basis.script,tick:context.currentTick,typeIndex:basis.rules.index,waypoint:basis.waypoint,flag:basis.flag,phase:"waiting",detached:false,readyPaid:false,
+            factory:null,price:null,actor:null,instance:null,rally:null,addWire:null};
+    }
+    /** Only detach this new assignment. Native BuildInfantry does not
+     * abandon a factory just because a TeamType is destroyed. */
+    cancelForTeam(team:string,runtime:Runtime):void{
+        if(this.state?.team===team)this.detach(runtime);
+    }
+    compete(owner:any,runtime:Runtime):boolean{
+        if(this.state&&owner===this.binding?.owner){this.detach(runtime);return true;}
+        return false;
+    }
+    private clear():void{
+        this.state=undefined;this.binding=undefined;this.ticket=undefined;this.factory=undefined;this.actor=undefined;this.rally=undefined;this.exitTaskType=undefined;
+    }
+    private detach(runtime:Runtime):void{
+        const s=this.state;
+        if(!s)return;
+        if(s.phase==="waiting"){this.clear();return;}
+        if(s.phase==="script"){
+            runtime.cancelPaidDemandScript(s.instance!,s.team,s.actor!);
+            this.clear();return;
+        }
+        s.detached=true;
+    }
+    update(context:any,runtime:Runtime):void{
+        const s=this.state,b=this.binding;
+        if(!s||!b)return;
+        const {owner,rules,team}=b,queue=owner.production?.getQueue(QueueType.Infantry);
+        const actualTeam=resolveTeamType(context,team.id);
+        const actual=actualTeam&&canonicalBasis(context,actualTeam,owner);
+        const same=!!actual&&actual.team.section===team.section&&actual.rules===rules&&actual.taskForce===s.taskForce&&actual.script===s.script&&actual.waypoint===s.waypoint&&actual.flag===s.flag&&actual.rules.index===s.typeIndex;
+        const possiblePaidActor=s.phase==="paid"&&!queue?.getAll().includes(this.ticket)?this.factory?.factoryTrait?.deliveringUnit:undefined;
+        if(!same||existing(owner,rules,this.actor??possiblePaidActor))this.detach(runtime);
+        if(this.state!==s)return;
+        if(s.phase==="waiting"){
+            if(context.currentTick%8!==0||!queue||queue.status!==QueueStatus.Idle||queue.currentSize!==0||queue.getAll().length!==0)return;
+            const factoryBasis=ordinaryFactory(context,owner,rules);
+            const price=resolveAresFactoryPlantCost(rules,owner,context.rules.npatchEdition,context.rules.phobosEdition);
+            if(!factoryBasis||factoryBasis.factory.factoryTrait.status!==FactoryStatus.Idle||
+                factoryBasis.factory.factoryTrait.deliveringUnit!==undefined||price!==rules.cost||owner.credits<price)return;
+            const wire=addPaidTicket(context,owner,rules);
+            const item=queue.getFirst();
+            if(queue.currentSize!==1||queue.status!==QueueStatus.Active||queue.getAll().length!==1||
+                item?.rules!==rules||item.quantity!==1||item.creditsEach!==price||item.creditsSpent!==0||item.progress!==0){this.clear();return;}
+            this.ticket=item;this.factory=factoryBasis.factory;this.rally=factoryBasis.rally;
+            s.phase="paid";s.factory=this.factory.id;s.price=price;s.rally=[this.rally.rx,this.rally.ry];s.addWire=[...wire];
+            return;
+        }
+        const factory=this.factory,trait=factory?.factoryTrait;
+        if(s.phase==="paid"){
+            if(queue?.getAll().includes(this.ticket)){
+                const stillOrdinary=ordinaryFactory(context,owner,rules);
+                if(!stillOrdinary||stillOrdinary.factory!==factory||stillOrdinary.rally!==this.rally||trait.status!==FactoryStatus.Idle||queue.currentSize!==1||queue.getFirst()!==this.ticket||this.ticket.rules!==rules||this.ticket.quantity!==1||
+                    this.ticket.creditsEach!==s.price||rules.cost!==s.price||!live(factory)||factory.owner!==owner||
+                    owner.production.getPrimaryFactory(FactoryType.InfantryType)!==factory||
+                    factory.rallyTrait?.getRallyPoint()!==this.rally||
+                    factory.buildStatus!==BuildStatus.Ready||!owner.production.isAvailableForProduction(rules))this.detach(runtime);
+                if(queue.status===QueueStatus.Ready&&queue.currentSize===1&&queue.getFirst()===this.ticket&&
+                    this.ticket.rules===rules&&this.ticket.quantity===1&&this.ticket.creditsSpent===s.price&&this.ticket.progress===1)s.readyPaid=true;
+                return; // the normal factory/refund/payment code owns this item
+            }
+            const produced=trait?.deliveringUnit;
+            if(!s.readyPaid||!produced||trait.status!==FactoryStatus.Delivering||!live(produced)||produced.rules!==rules||
+                produced.purchaseValue!==s.price||produced.owner!==owner){this.clear();return;}
+            this.actor=produced;s.actor=produced.id;s.phase="exit";
+            // Existing FactoryTrait owns actual paid delivery/rally evidence.
+            // Remember only the live actual first task's runtime identity;
+            // this binding is not an independent snapshot codec.
+            const tasks=produced.unitOrderTrait?.getTasks?.()??[];
+            if(tasks.length===1)this.exitTaskType=tasks[0]?.constructor;
+            const actualDelivery=trait.capturePaidInfantryExitDelivery?.(factory,produced,context);
+            if(!live(factory)||factory.owner!==owner||factory.rallyTrait?.getRallyPoint()!==this.rally||
+                !actualDelivery||actualDelivery.factory!==s.factory||actualDelivery.member!==s.actor||
+                actualDelivery.rally?.rx!==s.rally?.[0]||actualDelivery.rally?.ry!==s.rally?.[1]||
+                !this.exitTaskType)this.detach(runtime);
+            return;
+        }
+        const actor=this.actor;
+        if(s.phase==="exit"){
+            const actorLive=live(actor),factoryLive=live(factory);
+            if(!actorLive||actor.owner!==owner||actor.rules!==rules||!factoryLive||
+                factory.owner!==owner||factory.rallyTrait?.getRallyPoint()!==this.rally)this.detach(runtime);
+            const heldByActualFactory=factoryLive&&trait?.deliveringUnit===actor;
+            if(s.detached){
+                // A living host still owns its actual existing delivery,
+                // even if this member now belongs elsewhere or is dead.
+                // A destroyed host's stale pointer alone is not a live
+                // binding. Its surviving actor must nevertheless finish
+                // the genuine exit/retry task before dropping this hold.
+                const tasks=actorLive?(actor.unitOrderTrait?.getTasks?.()??[]):[];
+                const leaving=this.exitTaskType?tasks.some((task:any)=>task?.constructor===this.exitTaskType):
+                    actorLive&&!actor.unitOrderTrait?.isIdle?.();
+                if(heldByActualFactory||leaving)return;
+                this.clear();return;
+            }
+            if(heldByActualFactory||!actor.unitOrderTrait?.isIdle?.())return;
+            if(trait?.status!==FactoryStatus.Idle||trait.deliveringUnit!==undefined||actor.tile!==this.rally||
+                trait.unitIsInsideFactory(actor,factory,context)||!trait.unitHasClearedFactory(actor,factory,context)||
+                !runtime.startScript(context,team,[actor])){this.clear();return;}
+            const instance=runtime.paidDemandScriptInstance(team.id,actor.id);
+            if(instance===undefined){this.clear();return;}
+            s.instance=instance;s.phase="script";
+            return;
+        }
+        if(!live(actor)||actor.owner!==owner||actor.rules!==rules)this.detach(runtime);
+    }
+    afterScripts(runtime:Runtime):void{
+        const s=this.state;
+        if(s?.phase==="script"&&runtime.paidDemandScriptInstance(s.team,s.actor!)!==s.instance)this.clear();
+    }
+}

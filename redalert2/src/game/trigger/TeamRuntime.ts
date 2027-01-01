@@ -1,3 +1,4 @@
+import { StockCampaignPaidAiDemand, type StockCampaignPaidAiDemandState } from "./StockCampaignPaidAiDemand";
 import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 
@@ -16,6 +17,7 @@ export interface TeamRuntimeState {
     teams: { id: string; memberIds: number[] }[];
     /** Optional: old saves and games with no active ScriptType remain unchanged. */
     scripts?: TeamScriptState[];
+    pendingPaidAiDemand?: StockCampaignPaidAiDemandState;
 }
 
 function normalized(value: unknown): string {
@@ -62,6 +64,7 @@ export class TeamRuntime {
     private readonly memberships = new Map<string, Set<number>>();
 
     private readonly scripts = new Map<number, TeamScriptState>();
+    private readonly paidDemand = new StockCampaignPaidAiDemand();
 
     constructor(private readonly gameContext?: any) {}
 
@@ -102,11 +105,27 @@ export class TeamRuntime {
         return true;
     }
 
+    requestPaidAiDemand(context:any,team:any,owner:any):void {
+        this.paidDemand.request(context,team,owner,this);
+    }
+    noteCompetingPaidAiDemand(owner:any):boolean {
+        return this.paidDemand.compete(owner,this);
+    }
+    hasActivePaidAiDemand():boolean {return this.paidDemand.hasHold();}
+    paidDemandScriptInstance(team:string,actor:number):number|undefined {
+        return [...this.scripts.values()].find(run=>run.team===team&&run.members.length===1&&run.members[0]===actor)?.instance;
+    }
+    cancelPaidDemandScript(instance:number,team:string,actor:number):void {
+        const run=this.scripts.get(instance);
+        if(run?.team===team&&run.members.length===1&&run.members[0]===actor)this.scripts.delete(instance);
+    }
     update(context: any): void {
-        if (!this.scripts.size) return;
+        this.paidDemand.update(context,this);
+        if (!this.scripts.size) {this.paidDemand.afterScripts(this);return;}
         for (const [id, run] of [...this.scripts].sort(([a],[b]) => a-b)) {
             if (this.scripts.get(id) === run && tickTeamScript(context,run) && this.scripts.get(id) === run) this.scripts.delete(id);
         }
+        this.paidDemand.afterScripts(this);
     }
 
     getMembers(teamId: string): number[] {
@@ -118,7 +137,7 @@ export class TeamRuntime {
     getTeamForObject(objectId: number): string | undefined {
         for (const [teamId, members] of this.memberships) if (members.has(objectId)) return teamId;
         for (const run of this.scripts.values()) if (run.members.includes(objectId)) return run.team;
-        return undefined;
+        return this.paidDemand.reservedTeam(objectId);
     }
 
     recruit(context: any, teamType: any, owner: any): number {
@@ -154,6 +173,7 @@ export class TeamRuntime {
 
     destroy(teamId: string): number {
         const count = this.getMembers(teamId).length;
+        this.paidDemand.cancelForTeam(teamId,this);
         this.memberships.delete(teamId);
         for (const [id, run] of this.scripts) if (run.team === teamId) this.scripts.delete(id);
         return count;
@@ -165,6 +185,7 @@ export class TeamRuntime {
             teams: [...this.memberships.entries()]
                 .map(([id, members]) => ({ id, memberIds: [...members].sort((a, b) => a - b) }))
                 .sort((a, b) => a.id.localeCompare(b.id)),
+            ...(this.paidDemand.hasHold()?{pendingPaidAiDemand:this.paidDemand.capture()}:{}),
             ...(this.scripts.size ? {scripts: [...this.scripts.values()].sort((a,b) => a.instance-b.instance).map(copyTeamScript)} : {}),
         };
     }
@@ -174,6 +195,7 @@ export class TeamRuntime {
             throw new Error("Invalid team runtime state");
         }
         const candidate = state as TeamRuntimeState;
+        if(Object.prototype.hasOwnProperty.call(candidate,"pendingPaidAiDemand")||this.paidDemand.hasHold())throw Error("Unsupported active stock campaign paid AI team demand snapshot");
         if (candidate.version !== TEAM_RUNTIME_STATE_VERSION || !Array.isArray(candidate.teams)) {
             throw new Error("Invalid team runtime state");
         }
@@ -272,6 +294,7 @@ export class TeamRuntime {
             "TeamRuntime",
             ...state.teams.flatMap(team => [team.id, team.memberIds.length, ...team.memberIds]),
             ...(state.scripts ? ["CampaignTeamScripts", JSON.stringify(state.scripts)] : []),
+            ...(state.pendingPaidAiDemand?["StockCampaignPaidAiDemand",JSON.stringify(state.pendingPaidAiDemand)]:[]),
         ]);
     }
 }

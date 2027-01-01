@@ -1,3 +1,4 @@
+import {assertNoActiveStockCampaignPaidAiDemandSnapshot} from "./StockCampaignPaidAiDemandPreflight";
 import {assertNoActiveOrdinaryHospitalSnapshot} from "./YrOrdinaryHospitalPreflight";
 import {preflightOrdinaryBuildingCrew} from "./AresOrdinaryBuildingCrewPreflight";
 import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
@@ -839,6 +840,7 @@ function restoreObjectMembership(object: any, state: WorldObjectState, game: any
 
 export function captureWorldState(game: any): WorldStateSnapshot {
     assertNoActiveOrdinaryHospitalSnapshot(game);
+    assertNoActiveStockCampaignPaidAiDemandSnapshot(game);
     const players = (game?.playerList?.getAll?.() ?? []).map((player: any, index: number) => capturePlayer(player, index));
     const objects = (game?.world?.getAllObjects?.() ?? []).map((object: any) => captureObject(object, game, true));
     const limboById = new Map<number, any>();
@@ -1126,6 +1128,7 @@ function preflightStockTeamCellScripts(parsed: WorldStateSnapshot, game: any,
 
 export function restoreWorldState(game: any, state: unknown, options: WorldStateRestoreOptions = {}): void {
     if(options.strict===true)assertNoActiveOrdinaryHospitalSnapshot(game);
+    assertNoActiveStockCampaignPaidAiDemandSnapshot(game,state);
     const strict = options.strict === true;
     const {neutralGarrison,paidInitialGather,easyNeutralGarrison}=strict?requireExclusiveOrdinaryPersistenceWitnesses(game,state):{neutralGarrison:undefined,paidInitialGather:undefined,easyNeutralGarrison:undefined};
     if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(state);

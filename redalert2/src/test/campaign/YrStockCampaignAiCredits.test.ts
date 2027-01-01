@@ -23,7 +23,7 @@ test("actual ordinary AI house raw Credits=2 initializes at 200, real native-uni
     expect(r.records.map(a=>a[2])).toEqual([16,8,9]);expect(r.births).toEqual([]);
     expect(runCreditDemand({mode:"credit",credits:"2"},120)).toEqual(r);
 },60000);
-test("AI initial-credit correction does not invent a missing paid team-demand controller or turn production on globally",()=>{
+test("AI initial-credit correction retains unproved task-force group and never turns production on globally",()=>{
     const missing=runCreditDemand({mode:"demand",credits:"2"},320);
     expect(missing.final).toMatchObject({ai:200,human:10,aiEnabled:true,humanEnabled:false,available:true,canPay:true,bots:0,arrived:false,ranges:[],members:[],queue:{status:0,items:[]}});
     expect(missing.births).toEqual([]);expect(missing.final.team).toEqual({version:1,teams:[]});

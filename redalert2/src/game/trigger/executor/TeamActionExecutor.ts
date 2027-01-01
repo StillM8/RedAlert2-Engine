@@ -26,8 +26,12 @@ export class TeamActionExecutor extends TriggerExecutor {
             ? resolveHousePlayer(context, house)
             : resolveTriggerHousePlayer(context, this.trigger);
         if (owner) {
+            const competed=runtime.noteCompetingPaidAiDemand?.(owner)===true;
             const members = scriptedTaskForceMembers(context, teamType, owner);
-            if (members && !members.length) return;
+            if (members && !members.length) {
+                if(!competed)runtime.requestPaidAiDemand?.(context,teamType,owner);
+                return;
+            }
             if (!members || !runtime.startScript?.(context, teamType, members)) {
                 runtime.recruit(context, teamType, owner);
             }

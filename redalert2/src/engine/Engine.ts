@@ -1,3 +1,4 @@
+import {YR_STOCK_CAMPAIGN_PAID_AI_DEMAND_POLICY} from "@/game/rules/YrStockCampaignPaidAiDemandPolicy";
 import {resolveYrStockCampaignAiCreditsPolicy,YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY} from "@/game/rules/YrStockCampaignAiCredits";
 import {resolveYrOrdinaryLowPowerPolicy,YR_ORDINARY_LOW_POWER_POLICY} from "@/game/rules/YrOrdinaryLowPowerPolicy";
 import {resolveYrOrdinaryAirReturnPolicy,YR_ORDINARY_AIR_RETURN_POLICY} from "@/game/rules/YrOrdinaryAirReturnPolicy";
@@ -848,7 +849,10 @@ export class Engine {
             this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_LOW_POWER_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_LOW_POWER_POLICY));
         if(resolveYrStockCampaignAiCreditsPolicy(this.getYrAreaArmorProfile(),engineerPolicy,this.getNpatchEdition(),this.getPhobosEdition())===YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY)
-            crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY));
+            {
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_PAID_AI_DEMAND_POLICY));
+            }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

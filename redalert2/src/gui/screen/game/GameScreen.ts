@@ -1,3 +1,4 @@
+import {ActiveStockCampaignPaidAiDemandSnapshotError,assertNoActiveStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
 import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
@@ -239,6 +240,7 @@ export class GameScreen extends RootScreen {
         let skirmishReplayBaseIdentity: string | undefined;
         let lanPreparedIdentity: string | undefined;
         try {
+            assertNoActiveStockCampaignPaidAiDemandSnapshot(undefined,params.resumeReplay?.worldState);
             if (isLanGame && isSinglePlayer) throw new Error("Canonical LAN launch cannot be a solo match");
             if (!isLanGame && (hasLanCanonicalHashMarker(gameOpts) || hasLanCanonicalHashMarker(params.resumeReplay?.gameOpts))) {
                 throw new Error("Canonical LAN history cannot be loaded as a solo or server match");
@@ -1506,6 +1508,7 @@ export class GameScreen extends RootScreen {
         // Selected active treatment has no holder/timer codec. Do not let
         // either best-effort envelope catch turn this into an accidental save.
         assertNoActiveOrdinaryHospitalSnapshot(game);
+        assertNoActiveStockCampaignPaidAiDemandSnapshot(game);
         const pendingSelections = this.gameTurnMgr instanceof SoloPlayTurnManager
             ? this.gameTurnMgr.capturePendingSoloCampaignSelections()
             : undefined;
@@ -1734,7 +1737,7 @@ export class GameScreen extends RootScreen {
         menu.onSave.subscribe(() => {
             this.saveGame(game).catch((error: any) => {
                 console.error('[GameScreen] Failed to save game', error);
-                this.toastApi?.push?.((error instanceof ReplaySaveRecoveryError||error instanceof ActiveOrdinaryHospitalSnapshotError)
+                this.toastApi?.push?.((error instanceof ReplaySaveRecoveryError||error instanceof ActiveOrdinaryHospitalSnapshotError||error instanceof ActiveStockCampaignPaidAiDemandSnapshotError)
                     ? error.message : this.strings.get('GUI:SaveReplayError'));
             });
         });

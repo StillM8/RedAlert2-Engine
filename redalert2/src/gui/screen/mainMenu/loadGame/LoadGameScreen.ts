@@ -1,3 +1,4 @@
+import {assertNoActiveStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { jsx } from '@/gui/jsx/jsx';
 import { HtmlView } from '@/gui/jsx/HtmlView';
 import { ReplaySel } from '@/gui/screen/replay/ReplaySel';
@@ -207,6 +208,7 @@ export class LoadGameScreen extends MainMenuScreen {
             // or a manifest entry that might refer to different bytes.
             const replay = await this.replayManager.loadReplay(save);
             if (!isCurrent()) return;
+            assertNoActiveStockCampaignPaidAiDemandSnapshot(undefined,replay.worldState);
             if (typeof replay?.engineVersion !== 'string' || !replay.engineVersion.trim() ||
                 typeof replay.modHash !== 'string' || !replay.modHash.trim()) {
                 throw new Error('Save has no valid engine/content identity');

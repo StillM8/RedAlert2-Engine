@@ -1,3 +1,4 @@
+import {hasOfferedStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { Renderer } from './engine/gfx/Renderer.js';
 import { isNativeShell, selectNativeMenuVideoSource } from './shell/nativeShell.js';
 import { UiScene } from './gui/UiScene.js';
@@ -498,6 +499,10 @@ export class Gui {
                 return undefined;
             }
             const replay = await replayManager.loadReplay(entry);
+            if(hasOfferedStockCampaignPaidAiDemandSnapshot(replay.worldState)){
+                this.localPrefs.removeItem(StorageKey.BackgroundResume);
+                return undefined;
+            }
             const playerName = replay.gameOpts?.humanPlayers?.[0]?.name;
             if (replay.engineVersion !== this.appVersion ||
                 replay.modHash !== marker.modHash ||

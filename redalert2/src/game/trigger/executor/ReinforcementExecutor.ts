@@ -32,6 +32,7 @@ export class ReinforcementExecutor extends TriggerExecutor {
         if (!owner || !tile) {
             return;
         }
+        context.teamRuntime?.noteCompetingPaidAiDemand?.(owner);
         const spawned: any[] = [];
         for (const entry of taskForceEntries(context, teamType)) {
             const rules = resolveUnitRules(context, entry.type);

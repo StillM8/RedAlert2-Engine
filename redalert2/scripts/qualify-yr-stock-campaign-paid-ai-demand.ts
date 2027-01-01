@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+const entry="/scripts/fixtures/yr-stock-campaign-paid-ai-demand.browser.ts";
+const oldRoot=process.env.RA2_OLD_SOURCE_ROOT;if(!oldRoot)throw Error("Need exact frozen previous source with identical authored fixture");
+const build=async(root:string)=>{const r=await Bun.build({entrypoints:[root+entry],target:"browser",define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});if(!r.success)throw Error(r.logs.map(l=>l.message).join("\n"));return r.outputs.find(o=>o.path.endsWith(".js"))!.text();};
+const old=await build(oldRoot),newCode=await build(import.meta.dir+"/..");
+const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined});
+const origin="http://127.0.0.1:4436",external:string[]=[],pageErrors:string[]=[],consoleErrors:string[]=[];
+const assertRows=(x:any[],y:any[])=>{
+ assert.equal(x.length,y.length);
+ assert.deepEqual(x.map(Object.keys),y.map(Object.keys));
+ const a=JSON.stringify(x),b=JSON.stringify(y);
+ assert.equal(a.length,b.length);assert.equal(a===b,true,"Exact canonical replay rows differ");
+};
+try{
+ for(const creatorOld of [true,false]){
+  const ctx=await browser.newContext({serviceWorkers:"block"});
+  await ctx.route("**/*",r=>{const u=new URL(r.request().url());if(u.origin!==origin||!["/","/old.js","/new.js"].includes(u.pathname)){external.push(u.origin+u.pathname);return r.abort();}
+   if(u.pathname==="/old.js"||u.pathname==="/new.js")return r.fulfill({contentType:"text/javascript",body:u.pathname==="/old.js"?old:newCode});
+   return r.fulfill({contentType:"text/html",body:'<!doctype html><script type="module" src="'+(u.searchParams.has("old")?"/old.js":"/new.js")+'"></script>'});});
+  await ctx.routeWebSocket("**/*",s=>{external.push(s.url());s.close();});
+  await ctx.addInitScript(()=>{const w=window as any;w.authoredPlaybackCalls=[];HTMLMediaElement.prototype.play=function(){w.authoredPlaybackCalls.push("HTMLMediaElement.play");return Promise.reject(Error("Media disabled"));};if(w.AudioBufferSourceNode)w.AudioBufferSourceNode.prototype.start=function(){w.authoredPlaybackCalls.push("AudioBufferSourceNode.start");throw Error("Audio disabled");};});
+  const page=async<T>(useOld:boolean,fn:(p:any)=>Promise<T>)=>{const p=await ctx.newPage();p.on("pageerror",e=>pageErrors.push(String(e)));p.on("dialog",d=>{pageErrors.push("dialog "+d.type());void d.dismiss();});p.on("console",m=>{if(m.type()==="error"){consoleErrors.push(m.text());console.log("browser console error",m.text());}});try{await p.goto(origin+(useOld?"/?old=1":"/"));await p.waitForFunction(()=>typeof(window as any).createPaidMission==="function");return await fn(p);}finally{await p.close();}};
+  const r:any=await page(creatorOld,p=>p.evaluate(()=>(window as any).createPaidMission("normal")));
+  console.log("CREATOR",JSON.stringify({creatorOld,result:r}));
+  assert.deepEqual(r.init.banks,[10,200]);assert.deepEqual(r.init.raw,[10,2]);assert.deepEqual(r.initialSave.worldBanks?.map((a:any)=>a[1]),[10,200,0]);
+  assert.equal(r.initialSave.finishedTick,0);assert.equal(r.final.ended,!creatorOld);
+  assert.equal(r.final.tick,creatorOld?320:123);assert.deepEqual(r.final.banks,[10,creatorOld?200:100]);assert.equal(r.final.flags[0],!creatorOld);
+  assert.equal(r.score,creatorOld?null:"gui:gameresultvictory");
+  assert.deepEqual(r.events,creatorOld?[]:[{tick:63,target:"RANGER",owner:"Guard",id:7,paid:true,price:100,hp:100}]);
+  assert.deepEqual(r.errors,[]);assert.deepEqual(r.media,[]);assert.deepEqual(r.playback,[]);
+  assert.equal(r.active.unchanged,true);
+  if(creatorOld){assert.equal(r.active.error,null);assert(r.active.marker);assert.equal(r.active.after-r.active.before,2);}
+  else {assert.match(r.active.error,/active stock campaign paid AI team demand/i);assert.equal(r.active.marker,null);assert.equal(r.active.after,r.active.before);assert(r.forged);}
+  assert.equal(r.complete.identity,r.identity);assert.equal(r.complete.finishedTick,r.final.tick);assert.equal(r.complete.records.length,1);assert.equal(r.complete.records[0][2],16);
+  assert(r.witness.every((x:any)=>x.profile.id==="yr"&&x.profile.engine===4&&x.profile.activeEngine===4&&x.preInit.bank===200&&x.preInit.raw===2&&x.postInit.bank===200));
+  const cases=[["load",r.initialId],["direct-load",r.initialId],["background",null],["viewer",r.terminalId],["direct-viewer",r.terminalId]];
+  for(const targetOld of [!creatorOld,creatorOld]){
+   for(const [kind,entryId] of cases){
+    let id=entryId,marker:any;
+    if(kind==="background"){const b:any=await page(creatorOld,p=>p.evaluate(()=>(window as any).createPaidBackground()));console.log("BACKGROUND",JSON.stringify({creatorOld,targetOld,result:b}));assert.deepEqual(b.row,r.init);assert.equal(b.record.finishedTick,0);id=b.id;marker=b.marker;}
+    const x:any=await page(targetOld,p=>p.evaluate(({kind,id,marker})=>(window as any).openPaidMission({kind,id,marker}),{kind,id,marker}));
+    console.log("OPEN",JSON.stringify({creatorOld,targetOld,result:x}));assert.deepEqual(x.media,[]);assert.deepEqual(x.playback,[]);
+    if(targetOld!==creatorOld){assert(!x.admitted);assert.deepEqual(x.witness,[]);assert.equal(x.rows.length,0);assert.notEqual(x.identity,r.identity);}
+    else {assert(x.admitted&&x.finished);assert.deepEqual(x.errors,[]);assert.deepEqual(x.notices,[]);assert.equal(x.identity,r.identity);assert.deepEqual(x.restored,r.init);assertRows(x.rows,r.rows);assert.deepEqual(x.final,r.final);}
+   }
+  }
+  // A deliberately forged payload is not the actual rejected save. Prove
+  // every selector/direct/background path refuses before any GameLoader.
+  if(!creatorOld){
+   for(const kind of ["load","direct-load","background","viewer","direct-viewer"]){
+    const id=kind==="background"?r.forged.autoId:r.forged.id,marker=kind==="background"?r.forged.marker:undefined;
+    const x:any=await page(false,p=>p.evaluate(({kind,id,marker})=>(window as any).openPaidMission({kind,id,marker}),{kind,id,marker}));
+    console.log("FORGED",JSON.stringify(x));assert(!x.admitted);assert.deepEqual(x.witness,[]);assert.equal(x.rows.length,0);assert.deepEqual(x.media,[]);assert.deepEqual(x.playback,[]);
+   }
+   const z:any=await page(false,p=>p.evaluate(()=>(window as any).createPaidMission("settled")));
+   console.log("SETTLED",JSON.stringify(z));
+   assert(z.settled);assert.equal(z.settled.row.tick,130);assert.deepEqual(z.settled.row.banks,[10,100]);assert.equal(z.settled.row.ended,false);assert.equal(z.settled.row.team.pendingPaidAiDemand,undefined);assert.equal(z.final.ended,true);
+   assert.deepEqual(z.errors,[]);assert.deepEqual(z.media,[]);assert.deepEqual(z.playback,[]);
+   for(const kind of ["load","direct-load"]){
+    const x:any=await page(false,p=>p.evaluate(({kind,id})=>(window as any).openPaidMission({kind,id,scenario:"settled"}),{kind,id:z.settled.id}));
+    console.log("SETTLED_OPEN",JSON.stringify(x));assert(x.admitted&&x.finished);assert.deepEqual(x.restored,z.settled.row);assertRows(x.rows,z.rows.slice(130));assert.deepEqual(x.final,z.final);assert.deepEqual(x.media,[]);assert.deepEqual(x.playback,[]);
+   }
+  }
+  await ctx.close();
+ }
+ assert.deepEqual(external,[]);assert.deepEqual(pageErrors,[]);assert.deepEqual(consoleErrors,[]);
+ console.log("PASS exact ordinary paid AI demand, real mounted campaign factory/arrival/Score, cold settled/active-refused/forged/cross identity gates",browser.version());
+}finally{await browser.close();}

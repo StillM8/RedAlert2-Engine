@@ -1,3 +1,4 @@
+import {assertNoActiveStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { jsx } from '@/gui/jsx/jsx';
 import { HtmlView } from '@/gui/jsx/HtmlView';
@@ -462,6 +463,7 @@ export class ReplaySelScreen extends MainMenuScreen {
             }
             const loadedReplay = await this.replayManager!.loadReplay(replay);
             if (!isCurrent()) return;
+            assertNoActiveStockCampaignPaidAiDemandSnapshot(undefined,loadedReplay.worldState);
             // Ensure the actual record is still the one whose header and
             // identity were checked; editing/replacing a replay during a
             // deferred content mount must not bypass admission.

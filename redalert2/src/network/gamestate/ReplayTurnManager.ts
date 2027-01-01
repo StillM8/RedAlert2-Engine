@@ -1,3 +1,4 @@
+import {assertNoActiveStockCampaignPaidAiDemandSnapshot,preflightStockCampaignPaidAiDemandReplay} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import {preflightOrdinaryHospitalSnapshotResume} from "@/game/state/YrOrdinaryHospitalPreflight";
 import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
 import {guardOfferedNeutralGarrisonResume,preflightPlayerNeutralGarrisonResume,validatePlayerNeutralGarrisonHistory} from "@/game/state/PlayerNeutralGroundGarrisonPreflight";
@@ -57,6 +58,7 @@ export class ReplayTurnManager {
                 throw new Error("Canonical LAN replay game, seed or order context mismatch");
             }
         }
+        assertNoActiveStockCampaignPaidAiDemandSnapshot(undefined,replay.worldState);
         guardExclusiveOrdinaryPersistenceOffer(replay);
         const offeredNeutral=guardOfferedNeutralGarrisonResume(replay,"actionRecords","finishedTick");
         if(offeredNeutral)
@@ -133,6 +135,7 @@ export class ReplayTurnManager {
         if (Number.isSafeInteger(finishedTick) && finishedTick >= 0 && tick >= finishedTick) {
             try{
                 preflightOrdinaryHospitalSnapshotResume(this.game,this.replay.worldState,this.replay.extensionState);
+                preflightStockCampaignPaidAiDemandReplay(this.game,this.replay.worldState,this.replay.extensionState);
             }catch(error){
                 this.setErrorState();throw error;
             }
