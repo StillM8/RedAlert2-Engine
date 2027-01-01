@@ -10,6 +10,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const veteranMarker="|yr-ordinary-direct-exact-first-veteran-v1";
     const airReturnMarker="|yr-ordinary-uncached-near-primary-air-return-v1";
     const lowPowerMarker="|yr-ordinary-single-factory-low-power-rate-v1";
+    const aiCreditsMarker="|yr-stock-campaign-ai-credits-hundreds-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===lowPowerMarker)){
+        const projected=projectMarker(actual,writes,append,aiCreditsMarker,lowPowerMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===aiCreditsMarker))throw Error("Unexpected selected stock campaign AI credit marker");
     if(writes.some(bytes=>decoder.decode(bytes)===airReturnMarker)){
         const projected=projectMarker(actual,writes,append,lowPowerMarker,airReturnMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

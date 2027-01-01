@@ -1,3 +1,4 @@
+import {resolveYrStockCampaignAiCreditsPolicy,initialYrStockCampaignHouseCredits,type YrStockCampaignAiCreditsPolicy} from "./rules/YrStockCampaignAiCredits";
 import {resolveYrOrdinaryLowPowerPolicy} from "./rules/YrOrdinaryLowPowerPolicy";
 import {resolveYrOrdinaryAirReturnPolicy} from "./rules/YrOrdinaryAirReturnPolicy";
 import {resolveYrOrdinaryExactVeteranPolicy} from "./rules/YrOrdinaryExactVeteranPolicy";
@@ -213,7 +214,8 @@ export class GameFactory {
             campaignMode,
         );
         if (campaignMode) {
-            this.createCampaignPlayers(game, mapFile, rules, playerFactory, campaignSession);
+            this.createCampaignPlayers(game, mapFile, rules, playerFactory, campaignSession,
+                resolveYrStockCampaignAiCreditsPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),isSinglePlayer);
         }
         else {
             const randomGen: GameOptRandomGen = GameOptRandomGen.factory(randomSeed1, randomSeed2);
@@ -304,7 +306,7 @@ export class GameFactory {
             game.alliances.forceAlliance(players[a],players[b]);
         }
     }
-    private static createCampaignPlayers(game: Game, mapFile: any, rules: Rules, playerFactory: PlayerFactory, session?: CampaignSession): void {
+    private static createCampaignPlayers(game: Game, mapFile: any, rules: Rules, playerFactory: PlayerFactory, session: CampaignSession|undefined, aiCreditsPolicy: YrStockCampaignAiCreditsPolicy, solo: boolean): void {
         const houses = Array.isArray(mapFile.houses) ? mapFile.houses : [];
         const basicPlayer = String(mapFile.player ?? "").trim();
         const humanHouse = resolveCampaignPlayerHouse(houses, basicPlayer, session?.playerHouse);
@@ -337,7 +339,7 @@ export class GameFactory {
                         houseIndex: house.index,
                         mapHouse: house,
                         isCombatant: true,
-                        credits: house.credits,
+                        credits: initialYrStockCampaignHouseCredits(aiCreditsPolicy,mapFile,game.gameOpts,solo,humanHouse,house,resolved.country.id),
                         techLevel: house.techLevel ?? rules.mpDialogSettings.techLevel,
                         productionEnabled: house.productionEnabled === true,
                         startLocation,
