@@ -9,6 +9,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const techMarker="|yr-ordinary-captured-tech-ground-heal-v1";
     const veteranMarker="|yr-ordinary-direct-exact-first-veteran-v1";
     const airReturnMarker="|yr-ordinary-uncached-near-primary-air-return-v1";
+    const lowPowerMarker="|yr-ordinary-single-factory-low-power-rate-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===airReturnMarker)){
+        const projected=projectMarker(actual,writes,append,lowPowerMarker,airReturnMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===lowPowerMarker))throw Error("Unexpected selected stock low power marker");
     if(writes.some(bytes=>decoder.decode(bytes)===veteranMarker)){
         const projected=projectMarker(actual,writes,append,airReturnMarker,veteranMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

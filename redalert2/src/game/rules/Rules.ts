@@ -1,3 +1,4 @@
+import {YR_ORDINARY_LOW_POWER_POLICY,type YrOrdinaryLowPowerPolicy} from "./YrOrdinaryLowPowerPolicy";
 import {YR_ORDINARY_AIR_RETURN_POLICY,type YrOrdinaryAirReturnPolicy} from "./YrOrdinaryAirReturnPolicy";
 import {YR_ORDINARY_EXACT_VETERAN_POLICY,type YrOrdinaryExactVeteranPolicy} from "./YrOrdinaryExactVeteranPolicy";
 import {YR_ORDINARY_TECH_GROUND_HEAL_POLICY,type YrOrdinaryTechGroundHealPolicy} from "./YrOrdinaryTechGroundHealPolicy";
@@ -242,6 +243,7 @@ export class Rules {
     public readonly yrOrdinaryFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy;
     public readonly yrOrdinaryHospitalTreatmentPolicy: YrOrdinaryHospitalTreatmentPolicy;
     public readonly yrOrdinaryMedicTargetPolicy:YrOrdinaryMedicTargetPolicy;
+    public readonly yrOrdinaryLowPowerPolicy:YrOrdinaryLowPowerPolicy;
     public readonly yrOrdinaryAirReturnPolicy:YrOrdinaryAirReturnPolicy;
     public readonly yrOrdinaryExactVeteranPolicy:YrOrdinaryExactVeteranPolicy;
     public readonly yrOrdinaryTechGroundHealPolicy:YrOrdinaryTechGroundHealPolicy;
@@ -256,7 +258,9 @@ export class Rules {
         return this.yrOrdinaryAreaArmorPolicy === YR_ORDINARY_AREA_ARMOR_POLICY &&
             yrAreaArmorNeutralHouse(this.ini, country, houseName);
     }
-    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy", yrIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy = "legacy",yrBuildingRepairFeePolicy:YrOrdinaryBuildingRepairFeePolicy="legacy",yrInfantryPronePolicy:YrOrdinaryInfantryPronePolicy="legacy",yrMedicTargetPolicy:YrOrdinaryMedicTargetPolicy="legacy",yrTriggerOutcomePolicy:YrStockTriggerOutcomePolicy="legacy",yrTriggerCountryTypes?:readonly string[],yrTechGroundHealPolicy:YrOrdinaryTechGroundHealPolicy="legacy",yrExactVeteranPolicy:YrOrdinaryExactVeteranPolicy="legacy",yrAirReturnPolicy:YrOrdinaryAirReturnPolicy="legacy") {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy", yrIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy = "legacy",yrBuildingRepairFeePolicy:YrOrdinaryBuildingRepairFeePolicy="legacy",yrInfantryPronePolicy:YrOrdinaryInfantryPronePolicy="legacy",yrMedicTargetPolicy:YrOrdinaryMedicTargetPolicy="legacy",yrTriggerOutcomePolicy:YrStockTriggerOutcomePolicy="legacy",yrTriggerCountryTypes?:readonly string[],yrTechGroundHealPolicy:YrOrdinaryTechGroundHealPolicy="legacy",yrExactVeteranPolicy:YrOrdinaryExactVeteranPolicy="legacy",yrAirReturnPolicy:YrOrdinaryAirReturnPolicy="legacy",yrLowPowerPolicy:YrOrdinaryLowPowerPolicy="legacy") {
+        this.yrOrdinaryLowPowerPolicy=yrLowPowerPolicy===YR_ORDINARY_LOW_POWER_POLICY&&
+            multiEngineerPolicy==="legacy"&&npatchEdition==="none"&&phobosEdition==="none"?YR_ORDINARY_LOW_POWER_POLICY:"legacy";
         this.yrOrdinaryAirReturnPolicy=yrAirReturnPolicy===YR_ORDINARY_AIR_RETURN_POLICY&&
             multiEngineerPolicy==="legacy"&&npatchEdition==="none"&&phobosEdition==="none"?YR_ORDINARY_AIR_RETURN_POLICY:"legacy";
         this.yrOrdinaryExactVeteranPolicy=yrExactVeteranPolicy===YR_ORDINARY_EXACT_VETERAN_POLICY&&

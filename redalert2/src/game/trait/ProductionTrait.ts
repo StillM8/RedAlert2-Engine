@@ -1,3 +1,4 @@
+import {selectYrOrdinaryLowPowerRate} from "@/game/rules/YrOrdinaryLowPowerPolicy";
 import { isSelectedPhobosBuildLimitGroup } from "@/extensions/phobos/BuildLimitGroup";
 import { NotifyTick } from "@/game/trait/interface/NotifyTick";
 import { NotifyUnspawn } from "@/game/trait/interface/NotifyUnspawn";
@@ -242,7 +243,8 @@ export class ProductionTrait implements NotifyTick, NotifySpawn, NotifyUnspawn, 
                 // Preserve the legacy path for rules without authored BuildTime tags.
                 const multipleFactoryPenalty = 1 / GameMath.pow(general.multipleFactory, factoryCount - 1);
                 const wallSpeedModifier = itemRules.wall ? 1 / general.wallBuildSpeedCoefficient : 1;
-                const speed = this.baseBuildSpeed * buildSpeedModifier * multipleFactoryPenalty * wallSpeedModifier;
+                const ordinaryRate = selectYrOrdinaryLowPowerRate(gameState, player, queue, currentItem, factoryType, factoryCount, buildSpeedModifier) ?? buildSpeedModifier;
+                const speed = this.baseBuildSpeed * ordinaryRate * multipleFactoryPenalty * wallSpeedModifier;
                 buildTime = floorTo((itemCost / speed) * itemRules.buildTimeMultiplier, 54);
             }
         }

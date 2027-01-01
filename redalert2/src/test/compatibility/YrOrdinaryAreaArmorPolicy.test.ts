@@ -1,3 +1,4 @@
+import {YR_ORDINARY_LOW_POWER_POLICY,resolveYrOrdinaryLowPowerPolicy} from "@/game/rules/YrOrdinaryLowPowerPolicy";
 import {YR_ORDINARY_AIR_RETURN_POLICY,resolveYrOrdinaryAirReturnPolicy} from "@/game/rules/YrOrdinaryAirReturnPolicy";
 import {priorStockTeamWaitIdentity} from "../helpers/StockTeamFullWaitIdentity";
 import {YR_ORDINARY_MEDIC_TARGET_POLICY,resolveYrOrdinaryMedicTargetPolicy} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
@@ -428,4 +429,15 @@ test("ordinary unbound air return has independent mounted stock marker and holds
     expect(resolveYrOrdinaryAirReturnPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryAirReturnPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryAirReturnPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary single-factory low power has independent mounted stock marker and holds excluded profiles",()=>{
+    expect(resolveYrOrdinaryLowPowerPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_LOW_POWER_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryLowPowerPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryLowPowerPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryLowPowerPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryLowPowerPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
