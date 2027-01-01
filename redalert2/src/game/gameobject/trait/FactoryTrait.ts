@@ -336,6 +336,42 @@ export class FactoryTrait {
         return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
             rally:{rx:point.rx,ry:point.ry},rallyNode:null};
     }
+    /** Read-only ordinary campaign AI vehicle delivery geometry. Unlike the
+     * single-leg player snapshot codec, this recognizes only the separately
+     * qualified rectangular stock-like internal + default outside rally route.
+     * Never move/scatter a blocker or reissue a factory exit from this query. */
+    getCampaignVehicleExitGeometry(building:any,world:any,actor?:any):{spawn:any;internal:any;rally:any}|undefined{
+        const map=world.map,foundation=building.getFoundation(),rally=building.rallyTrait?.getRallyPoint();
+        if(this.type!==FactoryType.UnitType||this.isCloningVats||!building.rules.weaponsFactory||building.rules.naval||
+            building.rules.waterBound||building.rules.underwater||foundation.custom||foundation.cells?.length||foundation.outline?.length||
+            !["1x1","3x2","3x3","3x4"].includes(`${foundation.width}x${foundation.height}`)||
+            !rally||rally!==this.computeDefaultRallyPoint(building,this.type,map))return undefined;
+        const ground=(t:any)=>!!t&&map.tiles.getByMapCoords(t.rx,t.ry)===t&&map.mapBounds.isWithinBounds(t)&&
+            !map.tileOccupation.getBridgeOnTile(t)&&map.getTileZone(t)===ZoneType.Ground;
+        const spawnCoords=this.computeExitCoords(building,this.type),spawn=map.tiles.getByMapCoords(spawnCoords.rx,spawnCoords.ry),
+            internal=this.computeInternalRallyPoint(building,this.type,rally,map);
+        const footprint=map.tileOccupation.calculateTilesForGameObject(building.tile,building);
+        if(!ground(spawn)||!ground(internal)||!ground(rally)||!footprint.includes(spawn)||footprint.includes(rally)||
+            (internal!==rally&&!footprint.includes(internal))||footprint.length!==foundation.width*foundation.height||
+            footprint.some((t:any)=>!ground(t)||map.tileOccupation.getGroundObjectsOnTile(t).some((o:any)=>o!==building&&o!==actor))||
+            map.tileOccupation.getGroundObjectsOnTile(rally).some((o:any)=>o!==actor)||
+            map.terrain.getPassableSpeed(rally,SpeedType.Track,false,false)<=0)return undefined;
+        return {spawn,internal,rally};
+    }
+    captureCampaignPaidVehicleExitDelivery(building:any,unit:any,world:any):{internal:any;rally:any;task:any}|undefined{
+        const geometry=this.getCampaignVehicleExitGeometry(building,world,unit),delivery=this.deliveryRally;
+        if(!geometry||this.status!==FactoryStatus.Delivering||this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||
+            this.exitRetryTicks!==90||!unit.isVehicle?.()||unit.owner!==building.owner||!unit.owner.isAi||
+            unit.zone!==ZoneType.Ground||unit.onBridge||unit.tile!==geometry.spawn||!this.unitIsInsideFactory(unit,building,world)||
+            !delivery||delivery.rallyPoint!==geometry.internal||!world.world?.hasObjectId(unit.id)||world.world.getObjectById(unit.id)!==unit||
+            !world.world.hasObjectId(building.id)||world.world.getObjectById(building.id)!==building||
+            !unit.owner.getOwnedObjects(true).includes(unit)||!unit.owner.getOwnedObjects(true).includes(building))return undefined;
+        const node=delivery.rallyNode;
+        if(geometry.internal===geometry.rally?node!==undefined:!node||node.tile!==geometry.rally||!!node.onBridge)return undefined;
+        const tasks=unit.unitOrderTrait?.getTasks?.()??[],task=tasks[0];
+        if(tasks.length!==1||!task?.matchesCampaignVehicleFirstExit?.(world,building,geometry.internal,node))return undefined;
+        return {internal:geometry.internal,rally:geometry.rally,task};
+    }
     /** Only the exact live ordinary paid vehicle member before footprint
      * clearance; never used to create/retry a delivery or change its rally. */
     capturePaidVehicleExitDelivery(building:any,unit:any,world:any):Record<string,unknown>|undefined{

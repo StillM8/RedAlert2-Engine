@@ -36,6 +36,25 @@ export class ExitFactoryTask extends MoveTask {
         this.preventOpportunityFire = true;
         this.cancellable = false;
     }
+    /** The campaign controller observes this concrete unmarked AI exit,
+     * independently of the deliberately human-only paid snapshot codec. */
+    matchesCampaignVehicleFirstExit(world:any,host:any,internal:any,node:any):boolean{
+        return this.constructor===ExitFactoryTask&&this.game===world&&this.factory===host&&this.targetTile===internal&&
+            this.rallyPoint===node&&!this.paidActor&&!this.paidVehicle&&!this.cancellable&&
+            (this.status===TaskStatus.NotStarted||this.status===TaskStatus.Running)&&!this.rampBlockersPushed;
+    }
+    /** Observe the same normal task's actual internal or outside phase.
+     * The ordinary task itself changes target/cancellability at the real
+     * ramp clearance. This does not construct, retarget or restore a task. */
+    campaignVehicleExitLeg(world:any,host:any,internal:any,rally:any):"internal"|"outer"|undefined{
+        if(this.constructor!==ExitFactoryTask||this.game!==world||this.factory!==host||this.paidActor||this.paidVehicle||
+            (this.status!==TaskStatus.NotStarted&&this.status!==TaskStatus.Running))return undefined;
+        if(internal===rally)return this.targetTile===rally&&!this.rallyPoint&&!this.cancellable?"outer":undefined;
+        if(this.rallyPoint?.tile!==rally||this.rallyPoint.onBridge)return undefined;
+        if(this.targetTile===internal&&!this.cancellable)return "internal";
+        if(this.targetTile===rally&&this.cancellable)return "outer";
+        return undefined;
+    }
     static forPaidInfantryDelivery(game:any,factory:any,targetTile:any,rallyPoint:any,actor:any,price:number):ExitFactoryTask{
         return new ExitFactoryTask(game,factory,targetTile,rallyPoint,actor,price);
     }

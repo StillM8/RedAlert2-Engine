@@ -2,6 +2,7 @@ import {deferredMount,deferredCommon,closeLive} from "./campaign-replay-admissio
 import {mapText} from "@/test/helpers/BranchingCampaign";
 import {creditRules,creditArt} from "@/test/helpers/YrStockCampaignAiCreditScenario";
 import {paidDemandMap} from "@/test/helpers/YrStockCampaignPaidDemandScenario";
+import {vehicleDemandMap,vehicleDemandProfile} from "@/test/helpers/YrStockCampaignPaidVehicleDemandScenario";
 import {QueueType} from "@/game/player/production/ProductionQueue";
 import {Replay} from "@/network/gamestate/Replay";
 import {Engine} from "@/engine/Engine";
@@ -36,11 +37,16 @@ import {createRoot} from "react-dom/client";
 import {ScoreTable} from "@/gui/screen/mainMenu/score/ScoreTable";
 const w=window as any,noop=()=>{},strings={get:(s:string,...args:any[])=>args.length?s+" "+args.join(" "):s},pause=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 const prefs={getItem:(k:string)=>localStorage.getItem(k)??undefined,setItem:(k:string,v:string)=>{localStorage.setItem(k,v);return true;},removeItem:(k:string)=>localStorage.removeItem(k)};
+const vehicleProbe=new URLSearchParams(location.search).get("kind")==="vehicle";
+const settleTick=vehicleProbe?240:130,memberName=vehicleProbe?"SCOUT":"RANGER";
 async function mount(scenario:"normal"|"settled"="normal"){
  const useDefault=new URLSearchParams(location.search).get("group")==="default";
- const authored=paidDemandMap(mapText(1),{scenario,...(useDefault?{teamGroup:null,taskForceGroup:null}:{})});
+ const group=useDefault?{teamGroup:null,taskForceGroup:null}:{teamGroup:"-1",taskForceGroup:"-2"};
+ const v={scenario,...group,eco:"ownable" as const,iq:"0",foundation:"3x2"};
+ const authored=vehicleProbe?vehicleDemandMap(mapText(1),v):paidDemandMap(mapText(1),{scenario,...group});
+ const overlay=vehicleProbe?vehicleDemandProfile(v):{rulesOverlay:creditRules,artOverlay:creditArt};
  const m=await deferredMount(50,authored,{},"[Battle]\n1=Battle,Authored,fixture.ini,standard,yes");
- mountIniFiles(m.vfs,"authored-credit-scenario",{[Engine.customRulesFileName]:creditRules.toString(),[Engine.customArtFileName]:creditArt.toString(),[Engine.getTheaterSettings(Engine.getActiveEngine(),TheaterType.Snow).theaterIni]:"[General]\n[TileSet0000]\nTilesInSet=1\nFileName=fixturetile\nSetName=Authored"},ResourceLayer.MapOverride);
+ mountIniFiles(m.vfs,"authored-credit-scenario",{[Engine.customRulesFileName]:overlay.rulesOverlay.toString(),[Engine.customArtFileName]:overlay.artOverlay.toString(),[Engine.getTheaterSettings(Engine.getActiveEngine(),TheaterType.Snow).theaterIni]:"[General]\n[TileSet0000]\nTilesInSet=1\nFileName=fixturetile\nSetName=Authored"},ResourceLayer.MapOverride);
  await Engine.prepareMatchContent();
  const media:any[]=[],audioPattern=/\.(wav|mp3|ogg|flac|aac|m4a|aud|bik|webm|mp4|aif|aiff|voc)(?:$|[?#])/i;
  for(const method of ["openFile","openFileWithRfs","fileExists","resolveFile","getFile"]){const old=(m.vfs as any)[method];if(typeof old==="function")(m.vfs as any)[method]=function(n:any,...args:any[]){if(typeof n==="string"&&audioPattern.test(n)){media.push([method,n]);throw Error("Media access forbidden");}return old.call(this,n,...args);};}
@@ -57,7 +63,7 @@ async function mount(scenario:"normal"|"settled"="normal"){
   const ai=g.getPlayerByHouseName("Guard");
   const preInit={bank:ai.credits,raw:ai.mapHouse.credits};
   g.init(name===undefined?undefined:g.resolveLocalPlayerForSession(name));
-  witness.push({name:name??null,profile:Engine.getYrAreaArmorProfile(),content:Engine.getContentIdentity(),preInit,postInit:{bank:ai.credits,raw:ai.mapHouse.credits},map:opts.mapDigest,solo});
+  witness.push({name:name??null,profile:Engine.getYrAreaArmorProfile(),content:Engine.getContentIdentity(),preInit,postInit:{bank:ai.credits,raw:ai.mapHouse.credits},map:opts.mapDigest,solo,...(vehicleProbe?{priority:{iq:ai.mapHouse.iq,harvesters:g.rules.general.harvesterUnit,refineries:(g.rules.ai as any).buildRefinery}}:{})});
   progress?.onLoadProgress?.(100);return {game:g,theater,hudSide:0,cameoFilenames:[]};
  }};
  const dir=await(await navigator.storage.getDirectory()).getDirectoryHandle("campaign-paid-demand-proof",{create:true});
@@ -65,11 +71,11 @@ async function mount(scenario:"normal"|"settled"="normal"){
  return {m,storage,gameLoader,witness,media};
 }
 function read(g:any){
- const p=g.getPlayerByHouseName("Lead"),a=g.getPlayerByHouseName("Guard"),q=a.production.getQueue(QueueType.Infantry),f=a.production.getPrimaryFactory(FactoryType.InfantryType);
+ const p=g.getPlayerByHouseName("Lead"),a=g.getPlayerByHouseName("Guard"),q=a.production.getQueue(vehicleProbe?QueueType.Vehicles:QueueType.Infantry),f=a.production.getPrimaryFactory(vehicleProbe?FactoryType.UnitType:FactoryType.InfantryType);
  return {tick:g.currentTick,hash:g.getHash(),rng:g.prng.getHash(),banks:[p.credits,a.credits],raw:[p.mapHouse.credits,a.mapHouse.credits],
   flags:[8,9,10].map(n=>g.triggers.getLocalVariable(n)),production:[p.productionEnabled,a.productionEnabled],queue:q.captureState(),
   team:g.teamRuntime.captureState(),factory:f?{id:f.id,member:f.factoryTrait.deliveringUnit?.id??null,status:f.factoryTrait.status}:null,
-  people:a.getOwnedObjects(true).filter((o:any)=>o.name==="RANGER"&&!o.isDestroyed).map((u:any)=>({id:u.id,tile:[u.tile.rx,u.tile.ry],hp:u.healthTrait.getHitPoints(),purchase:u.purchaseValue??null,tasks:u.unitOrderTrait.getTasks().map((t:any)=>t.constructor.name)})),
+  people:a.getOwnedObjects(true).filter((o:any)=>o.name===memberName&&!o.isDestroyed).map((u:any)=>({id:u.id,tile:[u.tile.rx,u.tile.ry],hp:u.healthTrait.getHitPoints(),purchase:u.purchaseValue??null,tasks:u.unitOrderTrait.getTasks().map((t:any)=>t.constructor.name)})),
   ended:g.status===GameStatus.Ended,victory:g.campaignResult?.victory??null,
   result:g.campaignResult?{outcome:g.campaignResult.outcome,victory:g.campaignResult.victory,scripted:g.campaignResult.scripted,house:g.campaignResult.house?[g.campaignResult.house.playerListIndex,g.campaignResult.house.houseName??g.campaignResult.house.name]:null,houseName:g.campaignResult.houseName,nextScenario:g.campaignResult.nextScenario,altNextScenario:g.campaignResult.altNextScenario,endOfGame:g.campaignResult.endOfGame,skipScore:g.campaignResult.skipScore}:null};
 }
@@ -100,7 +106,7 @@ w.createPaidMission=async(scenario:"normal"|"settled"="normal")=>{
  await s.saveGame(s.game);const initialEntry=(await x.storage.loadList(true)).find(e=>e.name.startsWith("[SAVE] "))!;
  const initialSave=await x.storage.loadReplay(initialEntry);const rows:any[]=[];select(s);
  let active:any,settled:any,forged:any;
- while(s.game.status!==GameStatus.Ended&&s.game.currentTick<(scenario==="settled"?131:320)){
+ while(s.game.status!==GameStatus.Ended&&s.game.currentTick<(scenario==="settled"?settleTick+1:320)){
   rows.push(advance(s));
   if(s.game.currentTick===20&&scenario==="normal"){
    const before=(await x.storage.loadListExact()).length,hash=s.game.getHash();let error:string|null=null;
@@ -116,7 +122,7 @@ w.createPaidMission=async(scenario:"normal"|"settled"="normal")=>{
     forged={id,autoId,marker:{replayId:autoId,engineVersion:rec.engineVersion,modHash:rec.modHash,profileId:Engine.getActiveProfile().id,modId:Engine.getActiveMod()??null}};
    }
   }
-  if(scenario==="settled"&&s.game.currentTick===130){
+  if(scenario==="settled"&&s.game.currentTick===settleTick){
    const row=read(s.game);await s.saveGame(s.game);
    const list=await x.storage.loadListExact();const entry=list.find(e=>e.id!==initialEntry.id&&e.name.startsWith("[SAVE] "))!;
    settled={row,id:entry.id,record:receipt(await x.storage.loadReplay(entry))};select(s,true);
@@ -165,8 +171,8 @@ w.openPaidMission=async({kind,id,marker,scenario="normal"}:{kind:string,id:strin
   try{await s.onEnter(route);if(s.game){admitted=true;while(s.gameTurnMgr.isResuming()&&!s.gameTurnMgr.getErrorState())s.gameTurnMgr.doGameTurn(0);
    restored=read(s.game);
    if(s.game.currentTick===0)select(s);
-   while(s.game.status!==GameStatus.Ended&&s.game.currentTick<(scenario==="settled"?131:320)){
-    if(scenario==="settled"&&s.game.currentTick===130)select(s,true);
+   while(s.game.status!==GameStatus.Ended&&s.game.currentTick<(scenario==="settled"?settleTick+1:320)){
+    if(scenario==="settled"&&s.game.currentTick===settleTick)select(s,true);
     rows.push(advance(s));
    }
    finished=true;final=read(s.game);

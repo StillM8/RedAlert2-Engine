@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import {chromium} from "playwright";
 const entry="/scripts/fixtures/yr-stock-campaign-paid-ai-demand.browser.ts";
 const group=process.env.RA2_PAID_DEMAND_PROBE_GROUP??"wildcard";
+const kind=process.env.RA2_PAID_DEMAND_PROBE_KIND??"infantry";
+if(!["infantry","vehicle"].includes(kind))throw Error("Unknown authored paid demand member kind");
+const vehicle=kind==="vehicle",settleTick=vehicle?240:130,expectedEnd=vehicle?196:123;
 if(!["wildcard","default"].includes(group))throw Error("Unknown authored paid-demand qualification group");
 const oldRoot=process.env.RA2_OLD_SOURCE_ROOT;if(!oldRoot)throw Error("Need exact frozen previous source with identical authored fixture");
 const build=async(root:string)=>{const r=await Bun.build({entrypoints:[root+entry],target:"browser",define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});if(!r.success)throw Error(r.logs.map(l=>l.message).join("\n"));return r.outputs.find(o=>o.path.endsWith(".js"))!.text();};
@@ -22,20 +25,21 @@ try{
    return r.fulfill({contentType:"text/html",body:'<!doctype html><script type="module" src="'+(u.searchParams.has("old")?"/old.js":"/new.js")+'"></script>'});});
   await ctx.routeWebSocket("**/*",s=>{external.push(s.url());s.close();});
   await ctx.addInitScript(()=>{const w=window as any;w.authoredPlaybackCalls=[];HTMLMediaElement.prototype.play=function(){w.authoredPlaybackCalls.push("HTMLMediaElement.play");return Promise.reject(Error("Media disabled"));};if(w.AudioBufferSourceNode)w.AudioBufferSourceNode.prototype.start=function(){w.authoredPlaybackCalls.push("AudioBufferSourceNode.start");throw Error("Audio disabled");};});
-  const page=async<T>(useOld:boolean,fn:(p:any)=>Promise<T>)=>{const p=await ctx.newPage();p.on("pageerror",e=>pageErrors.push(String(e)));p.on("dialog",d=>{pageErrors.push("dialog "+d.type());void d.dismiss();});p.on("console",m=>{if(m.type()==="error"){consoleErrors.push(m.text());console.log("browser console error",m.text());}});try{const params=new URLSearchParams({group});if(useOld)params.set("old","1");await p.goto(origin+"/?"+params);await p.waitForFunction(()=>typeof(window as any).createPaidMission==="function");return await fn(p);}finally{await p.close();}};
+  const page=async<T>(useOld:boolean,fn:(p:any)=>Promise<T>)=>{const p=await ctx.newPage();p.on("pageerror",e=>pageErrors.push(String(e)));p.on("dialog",d=>{pageErrors.push("dialog "+d.type());void d.dismiss();});p.on("console",m=>{if(m.type()==="error"){consoleErrors.push(m.text());console.log("browser console error",m.text());}});try{const params=new URLSearchParams({group,kind});if(useOld)params.set("old","1");await p.goto(origin+"/?"+params);await p.waitForFunction(()=>typeof(window as any).createPaidMission==="function");return await fn(p);}finally{await p.close();}};
   const r:any=await page(creatorOld,p=>p.evaluate(()=>(window as any).createPaidMission("normal")));
   console.log("CREATOR",JSON.stringify({creatorOld,result:r}));
   assert.deepEqual(r.init.banks,[10,200]);assert.deepEqual(r.init.raw,[10,2]);assert.deepEqual(r.initialSave.worldBanks?.map((a:any)=>a[1]),[10,200,0]);
   assert.equal(r.initialSave.finishedTick,0);assert.equal(r.final.ended,!creatorOld);
-  assert.equal(r.final.tick,creatorOld?320:123);assert.deepEqual(r.final.banks,[10,creatorOld?200:100]);assert.equal(r.final.flags[0],!creatorOld);
+  assert.equal(r.final.tick,creatorOld?320:expectedEnd);assert.deepEqual(r.final.banks,[10,creatorOld?200:100]);assert.equal(r.final.flags[0],!creatorOld);
   assert.equal(r.score,creatorOld?null:"gui:gameresultvictory");
-  assert.deepEqual(r.events,creatorOld?[]:[{tick:63,target:"RANGER",owner:"Guard",id:7,paid:true,price:100,hp:100}]);
+  assert.deepEqual(r.events,creatorOld?[]:[{tick:63,target:vehicle?"SCOUT":"RANGER",owner:"Guard",id:7,paid:true,price:100,hp:vehicle?200:100}]);
   assert.deepEqual(r.errors,[]);assert.deepEqual(r.media,[]);assert.deepEqual(r.playback,[]);
   assert.equal(r.active.unchanged,true);
   if(creatorOld){assert.equal(r.active.error,null);assert(r.active.marker);assert.equal(r.active.after-r.active.before,2);}
   else {assert.match(r.active.error,/active stock campaign paid AI team demand/i);assert.equal(r.active.marker,null);assert.equal(r.active.after,r.active.before);assert(r.forged);}
   assert.equal(r.complete.identity,r.identity);assert.equal(r.complete.finishedTick,r.final.tick);assert.equal(r.complete.records.length,1);assert.equal(r.complete.records[0][2],16);
   assert(r.witness.every((x:any)=>x.profile.id==="yr"&&x.profile.engine===4&&x.profile.activeEngine===4&&x.preInit.bank===200&&x.preInit.raw===2&&x.postInit.bank===200));
+  if(vehicle)assert(r.witness.every((x:any)=>x.priority.iq===0&&JSON.stringify(x.priority.harvesters)===JSON.stringify(["MINERPROOF"])&&JSON.stringify(x.priority.refineries)===JSON.stringify(["SLAVEPOST"])));
   const cases=[["load",r.initialId],["direct-load",r.initialId],["background",null],["viewer",r.terminalId],["direct-viewer",r.terminalId]];
   for(const targetOld of [!creatorOld,creatorOld]){
    for(const [kind,entryId] of cases){
@@ -57,11 +61,11 @@ try{
    }
    const z:any=await page(false,p=>p.evaluate(()=>(window as any).createPaidMission("settled")));
    console.log("SETTLED",JSON.stringify(z));
-   assert(z.settled);assert.equal(z.settled.row.tick,130);assert.deepEqual(z.settled.row.banks,[10,100]);assert.equal(z.settled.row.ended,false);assert.equal(z.settled.row.team.pendingPaidAiDemand,undefined);assert.equal(z.final.ended,true);
+   assert(z.settled);assert.equal(z.settled.row.tick,settleTick);assert.deepEqual(z.settled.row.banks,[10,100]);assert.equal(z.settled.row.ended,false);assert.equal(z.settled.row.team.pendingPaidAiDemand,undefined);assert.equal(z.final.ended,true);
    assert.deepEqual(z.errors,[]);assert.deepEqual(z.media,[]);assert.deepEqual(z.playback,[]);
    for(const kind of ["load","direct-load"]){
     const x:any=await page(false,p=>p.evaluate(({kind,id})=>(window as any).openPaidMission({kind,id,scenario:"settled"}),{kind,id:z.settled.id}));
-    console.log("SETTLED_OPEN",JSON.stringify(x));assert(x.admitted&&x.finished);assert.deepEqual(x.restored,z.settled.row);assertRows(x.rows,z.rows.slice(130));assert.deepEqual(x.final,z.final);assert.deepEqual(x.media,[]);assert.deepEqual(x.playback,[]);
+    console.log("SETTLED_OPEN",JSON.stringify(x));assert(x.admitted&&x.finished);assert.deepEqual(x.restored,z.settled.row);assertRows(x.rows,z.rows.slice(settleTick));assert.deepEqual(x.final,z.final);assert.deepEqual(x.media,[]);assert.deepEqual(x.playback,[]);
    }
   }
   await ctx.close();
