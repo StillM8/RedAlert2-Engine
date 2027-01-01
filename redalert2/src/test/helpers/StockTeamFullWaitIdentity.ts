@@ -5,6 +5,11 @@ import {Crc32} from "@/data/Crc32";
 // stream by inserting exactly one marker after the previous script marker.
 export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],append:typeof Crc32.prototype.append){
     const decoder=new TextDecoder(),predecessor="|yr-ordinary-medic-infantry-target-v1",exactMarker="|yr-stock-trigger-house-type-outcome-v1";
+    const newMarker="|yr-ordinary-naval-funded-full-step-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===exactMarker)){
+        const projected=projectMarker(actual,writes,append,newMarker,exactMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===newMarker))throw Error("Unexpected selected stock naval repair step marker");
     if(writes.some(bytes=>decoder.decode(bytes)===predecessor)){
         const projected=projectMarker(actual,writes,append,exactMarker,predecessor);
         actual=projected.priorHash;writes=projected.priorWrites;

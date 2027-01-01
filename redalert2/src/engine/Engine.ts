@@ -41,7 +41,7 @@ import { AppLogger } from '../util/logger';
 import { GAME_PROFILES, type GameProfileDescriptor } from './GameProfile';
 import { resolveYrOrdinaryAreaArmorPolicy, YR_ORDINARY_AREA_ARMOR_POLICY, type YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import { resolveYrOrdinaryNavalFloatBeachPolicy, YR_ORDINARY_NAVAL_FLOATBEACH_POLICY } from "@/game/rules/YrOrdinaryNavalFloatBeachPolicy";
-import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { resolveYrOrdinaryNavalRepairFundsPolicy, YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY, YR_ORDINARY_NAVAL_REPAIR_STEP_MARKER } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 import { resolveYrOrdinaryAircraftRearmPriorityPolicy, YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 import { resolveYrOrdinaryFactoryPlantResalePolicy, YR_ORDINARY_FACTORY_PLANT_RESALE_POLICY } from "@/game/rules/YrOrdinaryFactoryPlantResalePolicy";
 import {resolveYrOrdinaryHospitalTreatmentPolicy,YR_ORDINARY_HOSPITAL_TREATMENT_POLICY} from "@/game/rules/YrOrdinaryHospitalTreatmentPolicy";
@@ -827,6 +827,9 @@ export class Engine {
         if(resolveYrStockTriggerOutcomePolicy(this.getYrAreaArmorProfile(),engineerPolicy,
             this.getNpatchEdition(),this.getPhobosEdition())===YR_STOCK_TRIGGER_OUTCOME_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_TRIGGER_OUTCOME_POLICY));
+        if (resolveYrOrdinaryNavalRepairFundsPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_NAVAL_REPAIR_FUNDS_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_NAVAL_REPAIR_STEP_MARKER));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

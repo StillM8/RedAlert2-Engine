@@ -14,7 +14,7 @@ import { NotifyTick } from './interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';
 import { getFoundationRallyCell } from '@/game/art/Foundation';
-import { shouldHoldYrOrdinaryNavalRepairFunds } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
+import { shouldHoldYrOrdinaryNavalRepairFunds, quoteYrOrdinaryNavalFundedRepairStep } from "@/game/rules/YrOrdinaryNavalRepairFundsPolicy";
 import { shouldDeferYrOrdinaryAircraftRepairForRearm } from "@/game/rules/YrOrdinaryAircraftRearmPriorityPolicy";
 export enum RepairStatus {
     Idle = 0,
@@ -131,6 +131,8 @@ export class UnitRepairTrait {
             if (!maxCost)
                 return false;
             repairCost = maxCost;
+            repairAmount = quoteYrOrdinaryNavalFundedRepairStep(world,unit,repairBuilding,
+                repairStep,repairPercent,costPerHP,repairCost,repairAmount) ?? repairAmount;
         }
         else {
             repairAmount = repairStep;
