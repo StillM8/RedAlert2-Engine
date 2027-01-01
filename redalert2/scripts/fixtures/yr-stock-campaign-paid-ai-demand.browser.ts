@@ -37,7 +37,8 @@ import {ScoreTable} from "@/gui/screen/mainMenu/score/ScoreTable";
 const w=window as any,noop=()=>{},strings={get:(s:string,...args:any[])=>args.length?s+" "+args.join(" "):s},pause=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 const prefs={getItem:(k:string)=>localStorage.getItem(k)??undefined,setItem:(k:string,v:string)=>{localStorage.setItem(k,v);return true;},removeItem:(k:string)=>localStorage.removeItem(k)};
 async function mount(scenario:"normal"|"settled"="normal"){
- const authored=paidDemandMap(mapText(1),{scenario});
+ const useDefault=new URLSearchParams(location.search).get("group")==="default";
+ const authored=paidDemandMap(mapText(1),{scenario,...(useDefault?{teamGroup:null,taskForceGroup:null}:{})});
  const m=await deferredMount(50,authored,{},"[Battle]\n1=Battle,Authored,fixture.ini,standard,yes");
  mountIniFiles(m.vfs,"authored-credit-scenario",{[Engine.customRulesFileName]:creditRules.toString(),[Engine.customArtFileName]:creditArt.toString(),[Engine.getTheaterSettings(Engine.getActiveEngine(),TheaterType.Snow).theaterIni]:"[General]\n[TileSet0000]\nTilesInSet=1\nFileName=fixturetile\nSetName=Authored"},ResourceLayer.MapOverride);
  await Engine.prepareMatchContent();

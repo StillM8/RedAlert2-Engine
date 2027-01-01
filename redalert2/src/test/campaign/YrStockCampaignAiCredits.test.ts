@@ -23,12 +23,12 @@ test("actual ordinary AI house raw Credits=2 initializes at 200, real native-uni
     expect(r.records.map(a=>a[2])).toEqual([16,8,9]);expect(r.births).toEqual([]);
     expect(runCreditDemand({mode:"credit",credits:"2"},120)).toEqual(r);
 },60000);
-test("AI initial-credit correction retains unproved task-force group and never turns production on globally",()=>{
-    const missing=runCreditDemand({mode:"demand",credits:"2"},320);
-    expect(missing.final).toMatchObject({ai:200,human:10,aiEnabled:true,humanEnabled:false,available:true,canPay:true,bots:0,arrived:false,ranges:[],members:[],queue:{status:0,items:[]}});
-    expect(missing.births).toEqual([]);expect(missing.final.team).toEqual({version:1,teams:[]});
+test("AI credit prerequisite now funds the independently qualified default-group demand without globally enabling production",()=>{
+    const demand=runCreditDemand({mode:"demand",credits:"2"},320);
+    expect(demand.final).toMatchObject({tick:123,ai:100,human:10,aiEnabled:true,humanEnabled:false,available:true,canPay:true,bots:0,arrived:true,ended:true,ranges:[[7,24,24,100]],members:[],queue:{status:0,items:[]}});
+    expect(demand.births).toEqual([{tick:63,owner:"Guard",id:7,name:"RANGER",paid:true,price:100,hp:100}]);expect(demand.final.team).toEqual({version:1,teams:[]});
     const noStart=runCreditDemand({mode:"no-start",credits:"2"},120);
-    expect(noStart.final).toMatchObject({ai:200,aiEnabled:false,humanEnabled:false,available:false,bots:0});
+    expect(noStart.final).toMatchObject({ai:200,aiEnabled:false,humanEnabled:false,available:false,bots:0,arrived:false,queue:{status:0,items:[]}});expect(noStart.final.team.pendingPaidAiDemand?.phase).toBe("waiting");expect(noStart.births).toEqual([]);
     const noDemand=runCreditDemand({mode:"no-demand",credits:"2"},120);
     expect(noDemand.final).toMatchObject({ai:200,aiEnabled:true,humanEnabled:false,queue:{status:0,items:[]}});expect(noDemand.births).toEqual([]);
 },60000);

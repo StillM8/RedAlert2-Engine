@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
 const entry="/scripts/fixtures/yr-stock-campaign-paid-ai-demand.browser.ts";
+const group=process.env.RA2_PAID_DEMAND_PROBE_GROUP??"wildcard";
+if(!["wildcard","default"].includes(group))throw Error("Unknown authored paid-demand qualification group");
 const oldRoot=process.env.RA2_OLD_SOURCE_ROOT;if(!oldRoot)throw Error("Need exact frozen previous source with identical authored fixture");
 const build=async(root:string)=>{const r=await Bun.build({entrypoints:[root+entry],target:"browser",define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});if(!r.success)throw Error(r.logs.map(l=>l.message).join("\n"));return r.outputs.find(o=>o.path.endsWith(".js"))!.text();};
 const old=await build(oldRoot),newCode=await build(import.meta.dir+"/..");
@@ -20,7 +22,7 @@ try{
    return r.fulfill({contentType:"text/html",body:'<!doctype html><script type="module" src="'+(u.searchParams.has("old")?"/old.js":"/new.js")+'"></script>'});});
   await ctx.routeWebSocket("**/*",s=>{external.push(s.url());s.close();});
   await ctx.addInitScript(()=>{const w=window as any;w.authoredPlaybackCalls=[];HTMLMediaElement.prototype.play=function(){w.authoredPlaybackCalls.push("HTMLMediaElement.play");return Promise.reject(Error("Media disabled"));};if(w.AudioBufferSourceNode)w.AudioBufferSourceNode.prototype.start=function(){w.authoredPlaybackCalls.push("AudioBufferSourceNode.start");throw Error("Audio disabled");};});
-  const page=async<T>(useOld:boolean,fn:(p:any)=>Promise<T>)=>{const p=await ctx.newPage();p.on("pageerror",e=>pageErrors.push(String(e)));p.on("dialog",d=>{pageErrors.push("dialog "+d.type());void d.dismiss();});p.on("console",m=>{if(m.type()==="error"){consoleErrors.push(m.text());console.log("browser console error",m.text());}});try{await p.goto(origin+(useOld?"/?old=1":"/"));await p.waitForFunction(()=>typeof(window as any).createPaidMission==="function");return await fn(p);}finally{await p.close();}};
+  const page=async<T>(useOld:boolean,fn:(p:any)=>Promise<T>)=>{const p=await ctx.newPage();p.on("pageerror",e=>pageErrors.push(String(e)));p.on("dialog",d=>{pageErrors.push("dialog "+d.type());void d.dismiss();});p.on("console",m=>{if(m.type()==="error"){consoleErrors.push(m.text());console.log("browser console error",m.text());}});try{const params=new URLSearchParams({group});if(useOld)params.set("old","1");await p.goto(origin+"/?"+params);await p.waitForFunction(()=>typeof(window as any).createPaidMission==="function");return await fn(p);}finally{await p.close();}};
   const r:any=await page(creatorOld,p=>p.evaluate(()=>(window as any).createPaidMission("normal")));
   console.log("CREATOR",JSON.stringify({creatorOld,result:r}));
   assert.deepEqual(r.init.banks,[10,200]);assert.deepEqual(r.init.raw,[10,2]);assert.deepEqual(r.initialSave.worldBanks?.map((a:any)=>a[1]),[10,200,0]);

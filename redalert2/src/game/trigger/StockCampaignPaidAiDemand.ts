@@ -1,4 +1,5 @@
 import { DataStream } from "@/data/DataStream";
+import type { IniSection } from "@/data/IniSection";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { UpdateQueueAction, UpdateType } from "@/game/action/UpdateQueueAction";
 import { BuildStatus } from "@/game/gameobject/BuildStatus";
@@ -34,6 +35,20 @@ interface Runtime {
 type Basis={team:ResolvedTeamType;owner:any;rules:any;taskForce:string;script:string;waypoint:number;flag:number};
 const normal=(s:unknown)=>String(s??"").trim().toLocaleLowerCase("en-US");
 const raw=(s:any,k:string)=>{const value=s?.get?.(k);return Array.isArray(value)?value.join(",").trim():String(value??"").trim();};
+// The native TeamType and TaskForce constructors both initialize Group=-1.
+// Their INI readers use that initialized fallback when a key is absent. Our
+// canonical subset never equates an explicit empty/malformed field or inherited
+// group with absence.
+function canonicalOwnGroup(section:IniSection|undefined):"-1"|"-2"|undefined{
+    if(!section)return undefined;
+    const own=[...section.entries.keys()].filter(k=>normal(k)==="group");
+    if(!own.length)return !section.has("Group")&&section.get("Group")===undefined?"-1":undefined;
+    if(own.length!==1)return undefined;
+    const value=section.entries.get(own[0]);
+    if(typeof value!=="string")return undefined;
+    const group=value.trim();
+    return group==="-1"||group==="-2"?group:undefined;
+}
 const live=(o:any)=>!!o&&o.isSpawned===true&&!o.isDestroyed&&!o.isDisposed&&!o.limboData;
 const exactListed=(map:any,list:string,name:string)=>!!name&&[...(map?.getSection?.(list)?.entries??[])]
     .filter(([k,v]:[string,unknown])=>/^(0|[1-9]\d*)$/.test(k)&&String(v).trim()===name).length===1;
@@ -59,7 +74,7 @@ function canonicalBasis(context:any,team:ResolvedTeamType,owner:any):Basis|undef
     // Deliberately only the ordinary unforced single instance. No implied
     // fallback house, inherited rule program, autocreate, group stealing or
     // independent reinforcement behavior is interpreted here.
-    if(raw(team.section,"Group")!=="-1"||raw(team.section,"Max")!=="1")return undefined;
+    if(canonicalOwnGroup(team.section)!=="-1"||raw(team.section,"Max")!=="1")return undefined;
     for(const [key,value] of team.section.entries){
         const k=normal(key);
         if(!quietTeamKeys.has(k)&&!(falseTeamKeys.has(k)&&["no","false","0"].includes(normal(value))))return undefined;
@@ -67,9 +82,10 @@ function canonicalBasis(context:any,team:ResolvedTeamType,owner:any):Basis|undef
     const taskForce=raw(team.section,"TaskForce"),script=raw(team.section,"Script");
     const task=resolveTaskForce(context,team),scriptSection=map.getSection(script);
     if(!exactListed(map,"TaskForces",taskForce)||map.getSection(taskForce)!==task||
-        !exactListed(map,"ScriptTypes",script)||!scriptSection||raw(task,"Group")!=="-2")return undefined;
-    // TeamType Group=-1 takes TaskForce's explicitly wildcard Group=-2.
-    // Do not infer native group/mission recruitability from unknown prior units.
+        !exactListed(map,"ScriptTypes",script)||!scriptSection||!canonicalOwnGroup(task))return undefined;
+    // TeamType Group=-1 takes TaskForce's Group. A newly made native Techno
+    // starts at -1, so either that exact group or -2 wildcard can admit the
+    // one proven new paid member. Never infer group of any preexisting unit.
     if([...task!.entries.keys()].some(k=>!["group","name","0"].includes(normal(k))))return undefined;
     const spec=raw(task,"0").match(/^1,\s*([A-Za-z0-9_]+)$/);
     const steps=teamScriptSteps(context,team);

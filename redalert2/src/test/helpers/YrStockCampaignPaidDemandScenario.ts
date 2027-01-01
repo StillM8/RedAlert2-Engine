@@ -7,12 +7,14 @@ import { QueueType } from "@/game/player/production/ProductionQueue";
 import { FactoryType } from "@/game/rules/TechnoRules";
 import { OrderType } from "@/game/order/OrderType";
 import type { Replay } from "@/network/gamestate/Replay";
-export type PaidVariant = Partial<Variant>&{scenario?:"normal"|"destroy-before"|"destroy-paid"|"competing"|"factory-loss"|"no-factory"|"bad-group"|"delayed-start"|"settled"|"human"|"unsupported"|"multifactory"|"discounted"|"country-discount"|"actor-killed"|"actor-transferred"|"factory-destroyed"|"other-house"|"exit-actor-killed"|"exit-actor-transferred"|"exit-factory-destroyed"; };
+export type PaidVariant = Partial<Variant>&{teamGroup?:string|null;taskForceGroup?:string|null;scenario?:"normal"|"destroy-before"|"destroy-paid"|"competing"|"factory-loss"|"no-factory"|"bad-group"|"delayed-start"|"settled"|"human"|"unsupported"|"multifactory"|"discounted"|"country-discount"|"actor-killed"|"actor-transferred"|"factory-destroyed"|"other-house"|"exit-actor-killed"|"exit-actor-transferred"|"exit-factory-destroyed"; };
 const ops=(...actions:[number,string|number][])=>[actions.length,...actions.flatMap(([id,p2])=>[id,0,p2,0,0,0,0,0])].join(",");
 export function paidDemandMap(source:string,v:PaidVariant={}) {
  const scenario=v.scenario??"normal";
  let s=authoredCreditMap(source,{mode:"demand",credits:"2",...v});
- s=s.replace("[DEMANDFORCE]\n0=1,RANGER","[DEMANDFORCE]\nGroup="+(scenario==="bad-group"?"5":"-2")+"\n0=1,RANGER");
+ const taskGroup=v.taskForceGroup===undefined?(scenario==="bad-group"?"5":"-2"):v.taskForceGroup;
+ s=s.replace("[DEMANDFORCE]\n0=1,RANGER","[DEMANDFORCE]\n"+(taskGroup===null?"":"Group="+taskGroup+"\n")+"0=1,RANGER");
+ if(v.teamGroup!==undefined)s=s.replace("Group=-1\nPriority=7",(v.teamGroup===null?"":"Group="+v.teamGroup+"\n")+"Priority=7");
  if(scenario==="human")s=s.replace("House=Guard\nTaskForce=DEMANDFORCE","House=Lead\nTaskForce=DEMANDFORCE");
  if(scenario==="unsupported")s=s.replace("1=39,8\n","1=39,8\n2=50,1\n");
  if(scenario==="multifactory")s=s.replace("2=Guard,VAULT,","3=Guard,BARRACK,256,27,21,0,None,0,0,1,Guard,0,0,0,0,0\n2=Guard,VAULT,");
