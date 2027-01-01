@@ -71,6 +71,15 @@ export function validTeamProgram(value: unknown, context?: any): value is TeamSc
         const targets=value.slice(0,jumpIndex).map(step=>step?.action===3?stockTeamLoopWaypoint(context,step.argument):undefined);
         return targets.every(Boolean)&&new Set(targets).size===targets.length;
     }
+    const waits=value.filter(step=>step?.action===43);
+    // Native wait-until-fully-loaded is only admitted in this narrow
+    // already-verified explicit ordinary carrier delivery: board, wait,
+    // one genuine ground waypoint, unload, then known ownership/flags.
+    if(waits.length&&(waits.length!==1||value.length<4||value[0]?.action!==14||
+        value[1]?.action!==43||value[1].argument!==0||value[2]?.action!==3||
+        !stockTeamLoopWaypoint(context,value[2].argument)||value[3]?.action!==8||
+        value.slice(4).some(step=>![20,12,38,39,40,50].includes(step?.action))||
+        !hasStockTeamObjectivePolicy(context)||hasLanCanonicalHashMarker(context.gameOpts)))return false;
     const boarding = value.filter(step => step?.action === 14);
     // Only a single explicit initial load is qualified. The other stock
     // instructions retain their existing admission, including whole-program
@@ -86,7 +95,7 @@ export function validTeamProgram(value: unknown, context?: any): value is TeamSc
         value.slice(0, deploy).some(step => ![3, 4].includes(step?.action)) ||
         value.slice(deploy + 1).some(step => ![12, 38, 39, 40, 50].includes(step?.action)))) return false;
     return value.every(step => step && Number.isSafeInteger(step.argument) && step.argument >= 0 &&
-        ([9, 14].includes(step.action) ? step.argument === 0 :
+        ([9, 14, 43].includes(step.action) ? step.argument === 0 :
             step.action === 4 ? !!stockTeamCellTile(context, step.argument) :
             isStockTeamObjectiveAction(step.action) ? validStockTeamObjectiveStep(context, step) :
             [3, 8, 20, 39, 50].includes(step.action) && (step.action !== 8 || step.argument <= 3)));

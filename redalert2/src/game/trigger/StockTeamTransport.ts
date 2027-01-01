@@ -58,3 +58,22 @@ export function canStartStockTeamBoarding(context:any,pair: StockTeamTransportPa
         context.map.terrain.getPassableSpeed(host.tile,rider.rules.speedType,true,false) > 0 &&
         host.transportTrait.unitFitsInside(rider);
 }
+
+/** ScriptType 43 source match: native compares each member's passenger
+ * count, not an authored capacity-by-size approximation. Restrict this
+ * first slice to the known one ordinary size-one rider / one conventional
+ * one- or two-seat carrier, holding all of the extension payload rules. */
+export function stockTeamFullLoadBasis(pair:StockTeamTransportPair):number|undefined{
+    const {host,rider}=pair,capacity=host.rules?.passengers;
+    if((capacity!==1&&capacity!==2)||host.transportTrait?.getMaxCapacity()!==capacity||
+        rider.rules?.size!==1||rider.rules?.passengers!==0||rider.transportTrait||
+        ["Passengers.BySize","Passengers.Allowed","Passengers.Disallowed","InitialPayload.Types","InitialPayload.Nums",
+            "InfantryAbsorb","UnitAbsorb","Promote.IncludePassengers","NoManualEnter","NoManualUnload"].some(key=>host.rules.ini?.has?.(key)||rider.rules.ini?.has?.(key)))return undefined;
+    return capacity;
+}
+export function stockTeamFullLoadState(context:any,pair:StockTeamTransportPair):"full"|"waiting"|undefined{
+    const capacity=stockTeamFullLoadBasis(pair);
+    if(capacity===undefined||!stockTeamRiderLoaded(context,pair)||pair.host.transportTrait.hasQueuedEntry()||
+        pair.host.transportTrait.getOccupiedCapacity()!==1)return undefined;
+    return pair.host.transportTrait.units.length===capacity?"full":"waiting";
+}

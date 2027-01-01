@@ -854,6 +854,7 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-infantry-deploy-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-waypoint-loop-script-v1"));
         crc.append(stringUtils.binaryStringToUint8Array("|stock-team-timed-guard-script-v1"));
+        crc.append(stringUtils.binaryStringToUint8Array("|stock-team-wait-fully-loaded-v1"));
         // Paid depot pulses debit only when a whole HP can be restored, in every profile.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-paid-depot-no-zero-hp-debit-v1"));
         // Explicit ore-return targets that no longer admit the harvester recover in every profile.

@@ -7,12 +7,16 @@ import { EventType } from "@/game/event/EventType";
 import { GameStatus } from "@/game/Game";
 import { Replay } from "@/network/gamestate/Replay";
 
-export type TransportProgram = "board" | "recruit" | "recruit-lost" | "preloaded" | "foot" | "arg" | "tail" | "repeat" | "late" | "multi" | "no-fit" | "no-host";
+export type TransportProgram = "board" | "recruit" | "recruit-lost" | "preloaded" | "foot" | "arg" | "tail" | "repeat" | "late" | "multi" | "no-fit" | "no-host" | "wait-full" | "wait-partial" | "wait-arg" | "wait-late" | "wait-without-board" | "wait-special" | "wait-too-many" | "wait-bad-size";
 export type TransportScope = "stock" | "legacy" | "phobos" | "npatch" | "multiplayer";
 export const goal = [24,23];
 const ops=(...actions:[number,string|number][])=>[actions.length,...actions.flatMap(([id,p2])=>[id,0,p2,0,0,0,0,0])].join(",");
 export function transportMission(program:TransportProgram, source:string) {
-    const lines=program==="foot"?["3,2","20,0","39,8"]:
+    const lines=["wait-full","wait-partial","wait-special","wait-too-many","wait-bad-size"].includes(program)?["14,0","43,0","3,2","8,2","20,0","39,8"]:
+        program==="wait-arg"?["14,0","43,1","3,2","8,2","20,0","39,8"]:
+        program==="wait-late"?["14,0","3,2","43,0","8,2","20,0","39,8"]:
+        program==="wait-without-board"?["43,0","3,2","8,2","20,0","39,8"]:
+        program==="foot"?["3,2","20,0","39,8"]:
         [...(program==="preloaded"?[]:[...(program==="late"?["3,2"]:[]),program==="arg"?"14,1":"14,0",
             ...(program==="repeat"?["14,0"]:[])]),
             "3,2","8,2","20,0",...(program==="tail"?["999,0"]:[]),"39,8"];
@@ -33,7 +37,7 @@ export function transportMission(program:TransportProgram, source:string) {
         +roster.map((line,i)=>i+"="+line).join("\n")
         +"\n[ScriptTypes]\n0=CARGOSCRIPT\n[CARGOSCRIPT]\nName=Physical passenger delivery\n"
         +lines.map((line,i)=>i+"="+line).join("\n")
-        +"\n[VAN]\nSpeedType=Wheel\nMovementZone=Normal\nROT=15\nPassengers=1\nSizeLimit="+(program==="no-fit"?0:1)+"\nSize=2\n[MECHANIC]\nSize=1\n[Clear]\nFoot=100%\nWheel=100%\nTrack=100%\n";
+        +"\n[VAN]\nSpeedType=Wheel\nMovementZone=Normal\nROT=15\nPassengers="+(program==="wait-too-many"?3:["wait-partial","wait-bad-size"].includes(program)?2:1)+(program==="wait-special"?"\nPassengers.BySize=no":"")+"\nSizeLimit="+(program==="no-fit"?0:program==="wait-bad-size"?2:1)+"\nSize=2\n[MECHANIC]\nSize="+(program==="wait-bad-size"?2:1)+"\n[Clear]\nFoot=100%\nWheel=100%\nTrack=100%\n";
 }
 export function startTransportMission(program:TransportProgram,scope:TransportScope="stock",resume?:Replay,viewer=false) {
     const opts=resume?.gameOpts??campaignLaunchToGameScreenParams(createCampaignLaunch(campaignCatalog.campaigns[0],{difficulty:"hard"})!).gameOpts;

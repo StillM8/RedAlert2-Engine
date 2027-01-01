@@ -1,3 +1,4 @@
+import {priorStockTeamWaitIdentity} from "../helpers/StockTeamFullWaitIdentity";
 import {YR_ORDINARY_MEDIC_TARGET_POLICY,resolveYrOrdinaryMedicTargetPolicy} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
 import {YR_ORDINARY_INFANTRY_PRONE_POLICY,resolveYrOrdinaryInfantryPronePolicy,yrOrdinaryProneDamage} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import {YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,resolveYrOrdinaryBuildingRepairFeePolicy} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
@@ -195,7 +196,10 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
-            writes=[];const actualWithMedic=Engine.computeModHash();
+            writes=[];const actualWithWait=Engine.computeModHash();
+            const beforeWait=priorStockTeamWaitIdentity(actualWithWait,writes,append);
+            writes=beforeWait.priorWrites;
+            const actualWithMedic=beforeWait.priorHash;
             const medicMarker="|"+YR_ORDINARY_MEDIC_TARGET_POLICY,medicDecoder=new TextDecoder();
             const medicIndex=writes.findIndex(bytes=>medicDecoder.decode(bytes)===medicMarker);
             expect(writes.filter(bytes=>medicDecoder.decode(bytes)===medicMarker)).toHaveLength(selected?1:0);

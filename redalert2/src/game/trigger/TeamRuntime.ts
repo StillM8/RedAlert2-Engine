@@ -3,7 +3,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 
 import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
-import { stockTeamTransportPair, canStartStockTeamBoarding } from "./StockTeamTransport";
+import { stockTeamTransportPair, canStartStockTeamBoarding,stockTeamFullLoadBasis } from "./StockTeamTransport";
 import { stockTeamDeployMember, canStartStockTeamDeploy } from "./StockTeamInfantryDeploy";
 import { stockTeamLoopMember, canStartStockTeamLoopMove } from "./StockTeamWaypointLoop";
 import { stockTeamTimedGuardMember } from "./StockTeamTimedGuard";
@@ -73,7 +73,8 @@ export class TeamRuntime {
         if (!validTeamProgram(steps, context)) return false;
         if (steps[0].action === 14) {
             const pair = stockTeamTransportPair(context, memberObjects);
-            if (!pair || !canStartStockTeamBoarding(context, pair)) return false;
+            if (!pair || !canStartStockTeamBoarding(context, pair) ||
+                steps.some(step=>step.action===43)&&stockTeamFullLoadBasis(pair)===undefined) return false;
         }
         if (steps.some(step => step.action === 9)) {
             const unit = stockTeamDeployMember(context, team, memberObjects);

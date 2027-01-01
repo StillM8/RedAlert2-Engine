@@ -5,7 +5,7 @@ import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { stockTeamDeployMember, issueStockTeamDeploy, consumeStockTeamDeployReceipt } from "./StockTeamInfantryDeploy";
 import { tickStockTeamWaypointLoop } from "./StockTeamWaypointLoop";
 import { tickStockTeamTimedGuard } from "./StockTeamTimedGuard";
-import { stockTeamTransportPair, stockTeamRiderLoaded, canStartStockTeamBoarding } from "./StockTeamTransport";
+import { stockTeamTransportPair, stockTeamRiderLoaded, canStartStockTeamBoarding,stockTeamFullLoadState } from "./StockTeamTransport";
 import { resolveHousePlayer } from "./HouseReference";
 import { resolveTeamType, teamScriptSteps } from "./TeamReference";
 
@@ -144,6 +144,15 @@ export function tickTeamScript(context: any, run: TeamScriptState): boolean {
                 return true; // entry was interrupted or failed, no false goal
             }
             return false;
+        }
+        case 43: {
+            // Genuine current live held rider only; do not reissue a
+            // board/move action or manufacture completion for partial cargo.
+            const pair=stockTeamTransportPair(context,live);
+            const state=pair&&stockTeamFullLoadState(context,pair);
+            if(state===undefined)return true;
+            if(state==="waiting")return false;
+            break;
         }
         case 3:
         case 4: { // Move to authored waypoint or stock absolute cell. Cargo travels with its carrier.
