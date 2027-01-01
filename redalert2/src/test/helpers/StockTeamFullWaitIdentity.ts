@@ -4,6 +4,11 @@ import {Crc32} from "@/data/Crc32";
 // campaign script marker. Independently reconstruct the observed new raw
 // stream by inserting exactly one marker after the previous script marker.
 export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],append:typeof Crc32.prototype.append){
+    const decoder=new TextDecoder(),predecessor="|yr-ordinary-medic-infantry-target-v1",exactMarker="|yr-stock-trigger-house-type-outcome-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===predecessor)){
+        const projected=projectMarker(actual,writes,append,exactMarker,predecessor);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===exactMarker))throw Error("Unexpected selected stock outcome marker");
     const beforeDelete=priorStockTeamDeleteIdentity(actual,writes,append);
     actual=beforeDelete.priorHash;writes=beforeDelete.priorWrites;
     return projectMarker(actual,writes,append,"|stock-team-wait-fully-loaded-v1","|stock-team-timed-guard-script-v1");

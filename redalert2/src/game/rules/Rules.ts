@@ -1,3 +1,4 @@
+import {YR_STOCK_TRIGGER_OUTCOME_POLICY,type YrStockTriggerOutcomePolicy} from "./YrStockTriggerOutcomePolicy";
 import {YR_ORDINARY_MEDIC_TARGET_POLICY,type YrOrdinaryMedicTargetPolicy} from "./YrOrdinaryMedicTargetPolicy";
 import {YR_ORDINARY_INFANTRY_PRONE_POLICY,type YrOrdinaryInfantryPronePolicy} from "./YrOrdinaryInfantryPronePolicy";
 import {YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,type YrOrdinaryBuildingRepairFeePolicy} from "./YrOrdinaryBuildingRepairFeePolicy";
@@ -238,6 +239,8 @@ export class Rules {
     public readonly yrOrdinaryFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy;
     public readonly yrOrdinaryHospitalTreatmentPolicy: YrOrdinaryHospitalTreatmentPolicy;
     public readonly yrOrdinaryMedicTargetPolicy:YrOrdinaryMedicTargetPolicy;
+    public readonly yrStockTriggerOutcomePolicy:YrStockTriggerOutcomePolicy;
+    public readonly stockYrTriggerCountryTypes?:readonly string[];
     public readonly yrOrdinaryInfantryPronePolicy: YrOrdinaryInfantryPronePolicy;
     public readonly yrOrdinaryBuildingRepairFeePolicy: YrOrdinaryBuildingRepairFeePolicy;
     public readonly yrOrdinaryIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy;
@@ -247,7 +250,10 @@ export class Rules {
         return this.yrOrdinaryAreaArmorPolicy === YR_ORDINARY_AREA_ARMOR_POLICY &&
             yrAreaArmorNeutralHouse(this.ini, country, houseName);
     }
-    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy", yrIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy = "legacy",yrBuildingRepairFeePolicy:YrOrdinaryBuildingRepairFeePolicy="legacy",yrInfantryPronePolicy:YrOrdinaryInfantryPronePolicy="legacy",yrMedicTargetPolicy:YrOrdinaryMedicTargetPolicy="legacy") {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy", yrIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy = "legacy",yrBuildingRepairFeePolicy:YrOrdinaryBuildingRepairFeePolicy="legacy",yrInfantryPronePolicy:YrOrdinaryInfantryPronePolicy="legacy",yrMedicTargetPolicy:YrOrdinaryMedicTargetPolicy="legacy",yrTriggerOutcomePolicy:YrStockTriggerOutcomePolicy="legacy",yrTriggerCountryTypes?:readonly string[]) {
+        this.yrStockTriggerOutcomePolicy=yrTriggerOutcomePolicy===YR_STOCK_TRIGGER_OUTCOME_POLICY&&
+            multiEngineerPolicy==="legacy"&&npatchEdition==="none"&&phobosEdition==="none"?YR_STOCK_TRIGGER_OUTCOME_POLICY:"legacy";
+        this.stockYrTriggerCountryTypes=this.yrStockTriggerOutcomePolicy===YR_STOCK_TRIGGER_OUTCOME_POLICY?yrTriggerCountryTypes:undefined;
         this.yrOrdinaryMedicTargetPolicy=yrMedicTargetPolicy===YR_ORDINARY_MEDIC_TARGET_POLICY&&
             multiEngineerPolicy==="legacy"&&npatchEdition==="none"&&phobosEdition==="none"
             ?YR_ORDINARY_MEDIC_TARGET_POLICY:"legacy";

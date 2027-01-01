@@ -1,3 +1,4 @@
+import {YR_STOCK_TRIGGER_OUTCOME_POLICY} from "@/game/rules/YrStockTriggerOutcomePolicy";
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import type {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
 import { ConstructionWorker } from "./ConstructionWorker";
@@ -99,6 +100,7 @@ export interface CampaignGameResult {
 type PendingCampaignOutcome = {
     kind: CampaignOutcomeKind;
     house?: any;
+    nativeHumanTypeMatch?: boolean;
 };
 /**
  * How often the Antares `Message.SilosNeeded` message may repeat, in ticks.
@@ -1747,7 +1749,7 @@ export class Game {
             ? this.altNextScenario
             : this.nextScenario;
     }
-    setCampaignOutcome(kind: CampaignOutcomeKind, house?: any): CampaignGameResult | undefined {
+    setCampaignOutcome(kind: CampaignOutcomeKind, house?: any, nativeHumanTypeMatch?:boolean): CampaignGameResult | undefined {
         if (this.campaignResult) {
             return this.campaignResult;
         }
@@ -1755,11 +1757,19 @@ export class Game {
         // perspective in an explicit solo campaign, including an observer
         // replay with no local UI player.
         const local = this.getSoloCampaignHuman() ?? this.localPlayer;
-        const target = house === undefined ? local : this.resolveMapOwner(house);
+        // Native YR TAction_WIN/LOSE compares the data HouseType to
+        // PlayerPtr's HouseType (country), not a map house or alliance.
+        // An exact native type witness comes only from the stock executor.
+        const exactStockType=typeof nativeHumanTypeMatch==="boolean"&&kind!=="force-end"&&!!local&&
+            local===this.getSoloCampaignHuman()&&this.rules.yrStockTriggerOutcomePolicy===YR_STOCK_TRIGGER_OUTCOME_POLICY;
+        const target = house === undefined ? (exactStockType?undefined:local) : this.resolveMapOwner(house);
         const localIsTarget = !target || target === local;
         const localHasAlliedTarget = Boolean(target && local && this.alliances.areAllied(local, target));
         let victory: boolean;
-        if (kind === "force-end") {
+        if (exactStockType) {
+            victory=kind==="win"?nativeHumanTypeMatch===true:nativeHumanTypeMatch===false;
+        }
+        else if (kind === "force-end") {
             victory = !local?.defeated;
         }
         else if (localIsTarget || localHasAlliedTarget) {
@@ -1769,14 +1779,17 @@ export class Game {
             victory = kind === "lose";
         }
         let victoryHouse: any;
-        if (kind === "win" && (localIsTarget || localHasAlliedTarget)) {
+        if(exactStockType){
+            if(victory)victoryHouse=local;
+        }
+        else if (kind === "win" && (localIsTarget || localHasAlliedTarget)) {
             victoryHouse = target;
         }
         else if (kind === "lose" && !localIsTarget && !localHasAlliedTarget) {
             victoryHouse = local;
         }
         if (this.campaignMode && victoryHouse && this.triggers.hasAllowWinHold?.(victoryHouse, this)) {
-            this.pendingCampaignOutcome = { kind, house: target };
+            this.pendingCampaignOutcome = { kind, house: target, ...(exactStockType?{nativeHumanTypeMatch}: {}) };
             return undefined;
         }
         const result: CampaignGameResult = {
@@ -1802,7 +1815,7 @@ export class Game {
             return;
         }
         const pending = this.pendingCampaignOutcome;
-        if (this.setCampaignOutcome(pending.kind, pending.house)) {
+        if (this.setCampaignOutcome(pending.kind, pending.house,pending.nativeHumanTypeMatch)) {
             this.end();
         }
     }
@@ -1871,13 +1884,13 @@ export class Game {
                         throw Error("Invalid canonical solo campaign outcome player slot");
                     target = resolved;
                 }
-                if (!this.setCampaignOutcome(kind, target)) {
+                if (!this.setCampaignOutcome(kind, target, authoredOutcome.nativeHumanTypeMatch)) {
                     return;
                 }
             }
             else if (!result && this.pendingCampaignOutcome) {
                 const pending = this.pendingCampaignOutcome;
-                if (!this.setCampaignOutcome(pending.kind, pending.house)) {
+                if (!this.setCampaignOutcome(pending.kind, pending.house,pending.nativeHumanTypeMatch)) {
                     return;
                 }
             }

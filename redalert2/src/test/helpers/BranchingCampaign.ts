@@ -1,3 +1,4 @@
+import type { YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import type { NpatchEdition } from "@/extensions/npatch/Edition";
 import type { PhobosEdition } from "@/extensions/phobos/MissionVariables";
 // A complete, independently authored mission. The map has two friendly couriers:
@@ -99,7 +100,7 @@ VICTORY=${ops([outcome,"Lead"])}
 export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToGameScreenParams(
     createCampaignLaunch(campaignCatalog.campaigns[0], { difficulty: "hard" })!).gameOpts, authoredResult: 1 | 2 = 1,
     transformMap: (source: string) => string = source => source,
-    profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile},
+    profile?: {edition:PhobosEdition; rulesOverlay?:IniFile; inheritance?:boolean; npatchEdition?:NpatchEdition; artOverlay?:IniFile; yrAreaArmorProfile?:YrAreaArmorProfile},
     isSinglePlayer = true, viewerReplay = false, shippingRoster: boolean | string = viewerReplay) {
     const options = { ...opts, gameSpeed: 5, credits: 0, unitCount: 0, maxSlots: 2,
         shortGame: false, cratesAppear: false, superWeapons: false,
@@ -115,7 +116,7 @@ export function startBranchingCampaign(resume?: Replay, opts = campaignLaunchToG
     const scopedArt=profile?.artOverlay?art.clone().mergeWith(profile.artOverlay):art;
     const game = GameFactory.create(map as any, terrain, rules.clone().setPhobosInheritance(inheritance), scopedArt, new IniFile(), profile?.rulesOverlay ?? new IniFile(), [],
         71, 1, options as any, {getById(){ throw new Error("Campaign does not use skirmish mode"); }} as any, isSinglePlayer,
-        {}, undefined, new BoxedVar(false), new BoxedVar(-1), undefined, "legacy", profile?.npatchEdition ?? "none", profile?.edition ?? "none");
+        {}, undefined, new BoxedVar(false), new BoxedVar(-1), undefined, "legacy", profile?.npatchEdition ?? "none", profile?.edition ?? "none", undefined, profile?.yrAreaArmorProfile);
     // Exercise the same local-session resolution as the shipping Loader
     // and Screen when an actual launch nickname is supplied.
     const local = shippingRoster && isSinglePlayer && !viewerReplay
