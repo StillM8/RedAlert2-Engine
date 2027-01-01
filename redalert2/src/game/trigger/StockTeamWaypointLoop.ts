@@ -36,6 +36,12 @@ export function stockTeamLoopMember(context:any,team:ResolvedTeamType,members:re
         !unit.moveTrait||!unit.unitOrderTrait||unit.moveTrait.isDisabled()||unit.stance!==StanceType.None)return undefined;
     return unit;
 }
+export function stockTeamDepartureMember(context:any,team:ResolvedTeamType,members:readonly any[]):any|undefined{
+    const unit=stockTeamLoopMember(context,team,members);
+    // Only ordinary unarmed foot couriers are qualified for noncombat
+    // disposal on this path. Do not remove an active combatant or parcel.
+    return unit&&!unit.primaryWeapon&&!unit.secondaryWeapon&&!unit.rules.spawned&&!unit.rules.slaved?unit:undefined;
+}
 export function canStartStockTeamLoopMove(unit:any):boolean{
     return unit.moveTrait.moveState===MoveState.Idle&&unit.unitOrderTrait.isIdle();
 }
@@ -47,9 +53,21 @@ export function canStartStockTeamLoopMove(unit:any):boolean{
 const activeMoves=new WeakMap<TeamScriptState,MoveTask>();
 export function tickStockTeamWaypointLoop(context:any,run:TeamScriptState,live:readonly any[]):boolean{
     const finish=()=>{activeMoves.delete(run);return true;};
-    const team=resolveTeamType(context,run.team),unit=team&&stockTeamLoopMember(context,team,live);
+    const team=resolveTeamType(context,run.team),unit=team&&(run.steps.some(step=>step.action===37)?
+        stockTeamDepartureMember(context,team,live):stockTeamLoopMember(context,team,live));
     if(!unit)return finish();
     const step=run.steps[run.pc];
+    if(step.action===37){
+        const previous=run.steps[run.pc-1],tile=stockTeamLoopWaypoint(context,previous?.argument);
+        if(!tile||unit.tile!==tile||run.lastOrderTick!==null||!canStartStockTeamLoopMove(unit))return finish();
+        // Native TMission_DESTROY_MEMBERS limbos/deletes, not Take_Damage.
+        // The normal unspawn path drops ownership, orders/selection, spatial
+        // indices and the scene; disposal retires the real object, with no
+        // combat loss, damage, kill credit or ObjectDestroy event.
+        context.unspawnObject(unit);
+        unit.dispose();
+        return finish();
+    }
     if(step.action===6){
         const previous=run.steps[run.pc-1],tile=stockTeamLoopWaypoint(context,previous?.argument);
         if(!tile||unit.tile!==tile||run.lastOrderTick!==null||!canStartStockTeamLoopMove(unit))return finish();

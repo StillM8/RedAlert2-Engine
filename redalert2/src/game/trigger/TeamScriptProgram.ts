@@ -59,6 +59,13 @@ export function validTeamProgram(value: unknown, context?: any): value is TeamSc
         const a=stockTeamLoopWaypoint(context,value[0].argument),b=stockTeamLoopWaypoint(context,value[2].argument);
         return !!a&&!!b&&a!==b;
     }
+    if(value.some(step=>step?.action===37)){
+        // Only the verified ordinary on-map departure: one genuine ground
+        // waypoint followed by terminal deletion, never combat destruction.
+        return value.length===2&&value[0]?.action===3&&!!stockTeamLoopWaypoint(context,value[0].argument)&&
+            value[1]?.action===37&&value[1].argument===0&&hasStockTeamObjectivePolicy(context)&&
+            !hasLanCanonicalHashMarker(context.gameOpts);
+    }
     const jumpIndex=value.findIndex(step=>step?.action===6);
     if(jumpIndex>=0){
         // The proved stock loop is one terminal backward jump (one-based

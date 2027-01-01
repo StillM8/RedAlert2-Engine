@@ -5,7 +5,7 @@ import { teamScriptSteps } from "./TeamReference";
 import { validTeamProgram } from "./TeamScriptProgram";
 import { stockTeamTransportPair, canStartStockTeamBoarding,stockTeamFullLoadBasis } from "./StockTeamTransport";
 import { stockTeamDeployMember, canStartStockTeamDeploy } from "./StockTeamInfantryDeploy";
-import { stockTeamLoopMember, canStartStockTeamLoopMove } from "./StockTeamWaypointLoop";
+import { stockTeamLoopMember, stockTeamDepartureMember, canStartStockTeamLoopMove } from "./StockTeamWaypointLoop";
 import { stockTeamTimedGuardMember } from "./StockTeamTimedGuard";
 import { copyTeamScript, hasReplayBoundTeamStep, tickTeamScript, validateTeamScript, type TeamScriptState } from "./TeamScriptRunner";
 
@@ -84,8 +84,8 @@ export class TeamRuntime {
             const unit=stockTeamTimedGuardMember(context,team,memberObjects);
             if(!unit||!canStartStockTeamLoopMove(unit)||unit.tile===context.map.getTileAtWaypoint(steps[0].argument))return false;
         }
-        if (steps.some(step => step.action === 6)) {
-            const unit=stockTeamLoopMember(context,team,memberObjects);
+        if (steps.some(step => step.action === 6 || step.action === 37)) {
+            const unit=steps.some(step=>step.action===37)?stockTeamDepartureMember(context,team,memberObjects):stockTeamLoopMember(context,team,memberObjects);
             if(!unit||!canStartStockTeamLoopMove(unit))return false;
         }
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
@@ -230,6 +230,8 @@ export class TeamRuntime {
             throw new Error("Unsupported active stock team timed guard");
         if (actual.some(run => run.steps.some(step=>step.action===6) && run.lastOrderTick !== null))
             throw new Error("Unsupported active stock team waypoint loop");
+        if (actual.some(run => run.steps.some(step=>step.action===37) && run.lastOrderTick !== null))
+            throw new Error("Unsupported active stock team departure");
         return actual.flatMap(run => run.members);
     }
 
