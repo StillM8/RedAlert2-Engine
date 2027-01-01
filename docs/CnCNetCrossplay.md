@@ -212,6 +212,16 @@ the following layers are different:
   in the host's order, not a V3 ID and not the receiving peer's local
   `OtherN` index. The digest is a routing identifier, **not**
   authentication or evidence of correct game state.
+- Each native tunneled peer descriptor must contain the literal
+  `[OtherN]Ip=0.0.0.0` placeholder from the pinned XNA
+  [launch builder](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/DXGUI/Multiplayer/GameLobby/GameLobbyBase.cs#L1963)
+  and [INI writer](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/ClientCore/Launch/Spawner/SpawnIniWriter.cs#L391-L410).
+  The pinned [spawner](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/Spawner.cpp#L280-L292)
+  stores the declared peer IP and network-order port. In tunnel mode
+  [port matching is mandatory](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/Spawner.cpp#L407-L419);
+  receive [sets the source IP to zero](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/NetHack.cpp#L159-L164)
+  and [resolves both fields to a native local peer slot](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/NetHack.cpp#L74-L89).
+  A correct game ID alone is not complete native endpoint evidence.
 - [YR spawner wrapper](https://github.com/CnCNet/yrpp-spawner/blob/d442aed24d688a38208b3ef3899c64cf0117f835/src/Spawner/NetHack.cpp#L98-L155):
   two big-endian unsigned 16-bit game IDs (source, destination), followed
   by 1–1024 bytes of opaque data. Those are the entire local
@@ -248,8 +258,9 @@ binaries), exact mode/channel, host-ordered roster, separate game/V3 IDs,
 fixed local tunnel endpoint, one distinct launch view per seat, same
 match/seed/timing/options and declared client-version label, independently
 checked original map SHA-1 and bytes, and equal generated map bytes. Missing
-or ambiguous routing IDs, mismatched content/launch declarations, unknown
-peers, malformed lengths, and disagreement between the outer and inner
+or ambiguous routing IDs, mismatched content/launch declarations, missing
+or nonzero OtherN peer IP placeholders, unknown peers, malformed lengths,
+and disagreement between the outer and inner
 sender/destination are refused rather than rewritten. It preserves the opaque
 payload bytes. This conservative lab admission is narrower than actual
 legacy launch-file inspection; e.g. a native launch that omits an original
@@ -284,8 +295,12 @@ buffer also checks byte-preserving delivery at the exact boundary and
 refusal before sending a 1025-byte wire datagram. Platform-specific
 oversized UDP receive behavior (truncation or rejection) is not claimed
 as tested against that server binary. There is no native executable,
-original game asset, public player, server request or recorded real game payload. The
-implementation is independently authored from the cited protocol facts;
+original game asset, public player, server request or recorded real game payload.
+A separate authored fixture routes literal inner game bytes over loopback
+and independently projects the native zero-IP/port lookup, demonstrating
+why an admitted correct game ID with contradictory peer IP is insufficient.
+This is not validation against a running native process. The implementation
+is independently authored from the cited protocol facts;
 project and XNA sources are GPLv3, the spawner project is GPLv3-or-later,
 and its NetHack wrapper has a permissive copyright/license notice. No
 upstream source implementation or game assets are incorporated.

@@ -11,7 +11,7 @@ import {
 } from "./CnCNetGameDatagram";
 import {
     checkLocalOriginalMap, compareCnCNetLaunches, compareLocalGeneratedMaps,
-    inspectCnCNetLaunch, type LaunchCheck,
+    inspectCnCNetLaunch, readLaunchSections, type LaunchCheck,
 } from "./CnCNetLaunchCheck";
 import {
     CnCNetCommand, CNC_NET_TUNNEL_HEADER_SIZE, readCnCNetTunnelPacket,
@@ -159,6 +159,15 @@ export async function admitStaticV3LocalSession(input: StaticV3LocalAdmission, s
         const launch = inspectCnCNetLaunch(view.launchText);
         if (!launch.extraSettings.get("gameclientversion"))
             throw new Error("An explicit launch client-version label is required for the local lab.");
+        // The pinned native Tunnel::RecvFrom replaces the sender address
+        // with zero and the sender ID in the port field. NetHack then
+        // matches *both* against each configured OtherN endpoint.
+        // Require the explicit placeholder emitted by the pinned launcher
+        // before admitting a native-facing local static V3 descriptor.
+        const sections = readLaunchSections(view.launchText);
+        for (let i = 1; i < launch.players.length; i++)
+            if (sections.get("other" + i)?.get("ip") !== "0.0.0.0")
+                throw new Error("Expected the native tunneled peer IP placeholder.");
         return { view, launch, ...verifyLaunchBinding(launch, matchId, roster) };
     });
     const locals = new Set(views.map(v => v.local.name));

@@ -349,3 +349,83 @@ test("raw local static V3 websocket cannot bypass the pinned tunnel wire cap", a
         for (const socket of sockets) socket.close();
     }
 });
+
+// Native tunneled receive identifies a peer by zero IPv4 + sender game ID, not
+// just by game ID. Pinned NetHack.cpp:74-89,161-162, Spawner.cpp:285-292,415-417.
+// Independent test projection of that lookup over the authored native
+// descriptor. Do not use the project launch parser to validate itself.
+function authoredNativeSourceSlot(text: string, inner: Uint8Array): number | undefined {
+    const sourceGameId = inner[0] * 256 + inner[1];
+    const entries = text.split(/\n\[Other([1-7])\]\n/);
+    for (let i = 1; i < entries.length; i += 2) {
+        const remote = entries[i + 1];
+        const ip = /^Ip=(.*)$/m.exec(remote)?.[1];
+        const slot = /^Port=(\d+)$/m.exec(remote)?.[1];
+        if (ip === "0.0.0.0" && Number(slot) === sourceGameId) return +entries[i];
+    }
+    return undefined;
+}
+
+test("static V3 launch admission proves the native tunneled source address as well as the game ID", async () => {
+    const sockets: Socket[] = [];
+    const proxies: Awaited<ReturnType<typeof startStaticV3LocalProxy>>[] = [];
+    const transports: CnCNetV3StaticTransport[] = [];
+    try {
+        const tunnel = await bind(sockets), fakeLauncher = await bind(sockets), fakeGame = await bind(sockets);
+        // The third seat makes Indigo Other2 rather than the first peer
+        // in Gold's perspective; the fixture's local section order is reversed.
+        const good = staticV3Fixture(tunnel.address().port, 3);
+        const guest = good.launchViews[1];
+        expect(guest.launchText).toContain("[Other2]\nName=Indigo");
+        const badText = guest.launchText.replace(
+            /(\[Other2\]\n[\s\S]*?\nIp=)0\.0\.0\.0/, (_, prefix: string) => prefix + "192.0.2.10");
+        expect(badText).not.toBe(guest.launchText);
+        expect(badText).toContain("\nIp=192.0.2.10");
+        const bad = { ...good, launchViews: good.launchViews.map((view, i) =>
+            i === 1 ? { ...view, launchText: badText } : view) };
+        // Never dial the altered descriptor IP. The admitted inert
+        // localhost route, if any, can reveal the mismatch independently.
+        let rejected = false;
+        let admitted;
+        try { admitted = await admitStaticV3LocalSession(bad); } catch { rejected = true; }
+        const cases = [
+            ...(admitted ? [{ seats: admitted, text: badText, expectedSlot: undefined }] : []),
+            { seats: await admitStaticV3LocalSession(good), text: guest.launchText, expectedSlot: 2 },
+        ];
+        for (const { seats, text, expectedSlot } of cases) {
+            const proxy = await startStaticV3LocalProxy({ bridge: seats[0], origin });
+            proxies.push(proxy);
+            const transport = new CnCNetV3StaticTransport(seats[0], proxy.url, url => rawSocket(url));
+            transports.push(transport);
+            const registration = receive(tunnel);
+            transport.connect();
+            expect((await registration).bytes).toEqual(indigoRegistration);
+            await waitFor(() => transport.getState() === "registration-sent", "admitted local route");
+            const browserData = receive(tunnel);
+            transport.sendGameData("Gold", Uint8Array.of(0x00, 0xff, 0x07));
+            const frame = await browserData;
+            expect(frame.bytes).toEqual(forwardOuter);
+            // The independent fake launcher unwraps only the literal outer
+            // IDs and passes all four inner header bytes to the fake game.
+            const launcherData = receive(fakeLauncher);
+            await send(tunnel, frame.bytes, fakeLauncher.address().port);
+            const nativeDatagram = await launcherData;
+            const gameData = receive(fakeGame);
+            await send(fakeLauncher, nativeDatagram.bytes.subarray(8), fakeGame.address().port);
+            const gameFrame = await gameData;
+            expect(gameFrame.bytes).toEqual(forwardInner);
+            expect(authoredNativeSourceSlot(text, gameFrame.bytes)).toBe(expectedSlot);
+            if (expectedSlot === undefined) {
+                console.log("Static V3 roster witness: accepted full game ID", gameFrame.bytes[0] * 256 +
+                    gameFrame.bytes[1], "but native zero-IP/port lookup found no peer slot.");
+            }
+            transport.close();
+            await proxy.ended;
+        }
+        expect(rejected).toBe(true);
+    } finally {
+        for (const t of transports) t.close();
+        for (const proxy of proxies) { proxy.close(); await proxy.ended; }
+        for (const socket of sockets) socket.close();
+    }
+});

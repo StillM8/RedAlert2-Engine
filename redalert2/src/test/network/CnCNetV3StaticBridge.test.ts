@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
+import { inspectCnCNetLaunch } from "../../network/cncnet/CnCNetLaunchCheck";
 import {
     admitStaticV3LocalSession, deriveStaticV3PlayerId, CNC_NET_STATIC_V3_MAX_FRAME, CNC_NET_STATIC_V3_MAX_PAYLOAD,
     type StaticV3LocalAdmission,
@@ -142,4 +143,32 @@ test("asynchronous admission uses the original explicit descriptor, not a later 
     const plans = await admitted;
     expect(plans.map(p => p.local.name)).toEqual(["Indigo", "Gold"]);
     expect(plans[0].tunnelPort).toBe(52000);
+});
+
+
+// The pinned XNA writer uses a literal zero IP for each tunneled peer;
+// generic spawn-file inspection is deliberately not a static V3 admission.
+test("static V3 requires every native OtherN zero-IP placeholder in every launch perspective", async () => {
+    const good = staticV3Fixture(52000, 3);
+    const admitted = await admitStaticV3LocalSession(good);
+    expect(admitted.length).toBe(3);
+    for (let viewIndex = 0; viewIndex < good.launchViews.length; viewIndex++) {
+        for (const slot of [1, 2]) {
+            for (const alternative of ["", "Ip=192.0.2.25\n", "Ip=127.0.0.1\n", "Ip=0\n"]) {
+                const views = good.launchViews.map((view, i) => i !== viewIndex ? view : ({
+                    ...view,
+                    launchText: view.launchText.replace(new RegExp("(\\[Other" + slot +
+                        "\\]\\n[^\\[]*?)Ip=0\\.0\\.0\\.0\\n"),
+                        (_, prefix: string) => prefix + alternative),
+                }));
+                expect(views[viewIndex].launchText).not.toBe(good.launchViews[viewIndex].launchText);
+                // Keep the general-purpose launch inspector unchanged.
+                // Explicit static V3 admission, unlike generic inspection,
+                // must certify the native-facing endpoint descriptor.
+                expect(inspectCnCNetLaunch(views[viewIndex].launchText).players.length).toBe(3);
+                await expect(admitStaticV3LocalSession({ ...good, launchViews: views })).rejects.toThrow(
+                    "Expected the native tunneled peer IP placeholder.");
+            }
+        }
+    }
 });
