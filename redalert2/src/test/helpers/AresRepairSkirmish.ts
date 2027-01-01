@@ -14,17 +14,29 @@ import { SoloPlayTurnManager } from "@/network/gamestate/SoloPlayTurnManager";
 import { RepairMode } from "@/gui/screen/game/worldInteraction/RepairMode";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
+import { Replay } from "@/network/gamestate/Replay";
+import { ReplayRecorder } from "@/network/gamestate/ReplayRecorder";
+import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
+import type { YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import { rules, art, solidOverlayPack } from "./AuthoredRelayContent";
 
 export type RepairCase="pause"|"stock"|"explicit-stop"|"ai"|"cancel"|"capture"|"engineer-yes"|"engineer-no"|"engineer-default"|"restore"|"fraction-restore";
-export function repairSkirmish(mode:RepairCase="pause",restoreFrom?:any):any {
+export interface StockRepairAudit {
+    profile?: YrAreaArmorProfile;
+    credits:number;
+    authoredHealth?:number;
+    rows:any[];
+    serialized?:string;
+    replayInput?:string;
+}
+export function repairSkirmish(mode:RepairCase="pause",restoreFrom?:any,stock?:StockRepairAudit):any {
     const cfg=rules.clone(),ar=art.clone();
     const ai=mode==="ai",engineer=mode.startsWith("engineer"),fraction=mode==="fraction-restore";
     const flag=mode==="stock"?"":mode==="explicit-stop"?"RepairStopOnInsufficientFunds=yes":"RepairStopOnInsufficientFunds=no";
     const targetTags=mode==="engineer-yes"?"Repairable=no\nEngineerRepairable=yes":
         mode==="engineer-no"?"Repairable=yes\nEngineerRepairable=no":"Repairable=yes";
     cfg.mergeWith(new IniFile(`[General]
-RepairPercent=20%
+RepairPercent=${stock?25:20}%
 RepairStep=10
 RepairRate=${fraction?0.025:0.02}
 ${flag}
@@ -33,7 +45,7 @@ ${flag}
 2=INCOME
 [TARGET]
 Strength=100
-Cost=${fraction?230:200}
+Cost=${stock||fraction?230:200}
 Owner=Indigo,Ochre
 Capturable=yes
 ClickRepairable=yes
@@ -50,7 +62,7 @@ ProduceCashDisplay=yes`));
     ar.mergeWith(new IniFile("[TARGET]\nFoundation=2x2\n[INCOME]\nFoundation=1x1"));
     const own=ai?"Spawn2":"Blue",other=ai?"Blue":"Amber";
     const objects=[
-        `${own},TARGET,128,20,20`,
+        `${own},TARGET,${stock?.authoredHealth??128},20,20`,
         `${own},DEPOT,256,18,22`,
         `${other},DEPOT,256,27,24`,
         "Civilian,INCOME,256,24,22",
@@ -81,27 +93,50 @@ ${objects.map((o,i)=>i+"="+o+",0,None,0,0,1,Guard,0,0,0,0,0").join("\n")}
     const humans=(ai?["Blue"]:["Blue","Amber"]).map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const aiPlayers=ai?[{countryId:1,colorId:1,startPos:1,teamId:1,difficulty:AiDifficulty.Medium}]:[];
     const game=GameFactory.create(map as any,terrain,cfg,ar,new IniFile(),new IniFile(),[],71,1,
-        {gameSpeed:5,gameMode:0,credits:engineer?100:fraction?1:0,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,
+        {gameSpeed:5,gameMode:0,credits:stock?.credits??(engineer?100:fraction?1:0),unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,
             cratesAppear:false,superWeapons:false,humanPlayers:humans,aiPlayers} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none","none",undefined,stock?.profile);
     const blue=game.getPlayerByName("Blue");
     const owner=ai?game.getPlayerByName(game.getAiPlayerName(aiPlayers[0])):blue;
     const opponent=ai?blue:game.getPlayerByName("Amber");
     game.init(blue);game.start();
-    const controller=(p:any)=>{
-        const factory=new ActionFactory(),queue=new ActionQueue();
-        new ActionFactoryReg().register(factory,game,blue.name);
-        const turns=new SoloPlayTurnManager(game,p,queue,undefined,{recordActions(){}});
-        turns.init();return {turns,api:new ActionsApi(game as any,factory,queue,p)};
-    };
-    const b=controller(owner),a=controller(opponent);let active=b;
-    const tick=()=>active.turns.doGameTurn(game.currentTick*active.turns.getTurnMillis());
-    const step=(n:number)=>{for(let i=0;i<n;i++)tick();};
     const target=game.world.getAllObjects().find(o=>o.name==="TARGET") as any;
     const income=game.world.getAllObjects().find(o=>o.name==="INCOME") as any;
     const inspect=()=>({hp:target.healthTrait.getHitPoints(),credits:target.owner.credits,
         enabled:!target.autoRepairTrait.isDisabled(),owner:target.owner.name,
         state:target.autoRepairTrait.captureState?.()??null});
+    const row=()=>({tick:game.currentTick,hash:game.getHash(),...inspect()});
+    if(stock?.replayInput){
+        const recording=new Replay();recording.unserialize(stock.replayInput);
+        const factory=new ActionFactory();new ActionFactoryReg().register(factory,game,blue.name);
+        const viewer=new ReplayTurnManager(game,recording,factory);viewer.init();
+        try{
+            while(game.currentTick<recording.finishedTick){
+                if(!viewer.doGameTurn(game.currentTick*viewer.getTurnMillis()))throw Error("Recorded turn refused");
+                stock.rows.push(row());
+            }
+            viewer.doGameTurn(game.currentTick*viewer.getTurnMillis());
+            if(!viewer.isFinished())throw Error("Record-only replay did not finish");
+            return;
+        }finally{viewer.dispose();game.dispose();}
+    }
+    const recording=stock?new Replay():undefined;
+    if(recording){recording.gameOpts=game.gameOpts;recording.gameTimestamp=game.startTimestamp;recording.name="Authored ordinary repair";}
+    const recorder=recording?new ReplayRecorder(game,recording):{recordActions(){}};
+    const controller=(p:any)=>{
+        const factory=new ActionFactory(),queue=new ActionQueue();
+        new ActionFactoryReg().register(factory,game,blue.name);
+        const turns=new SoloPlayTurnManager(game,p,queue,undefined,recorder);
+        turns.init();return {turns,api:new ActionsApi(game as any,factory,queue,p)};
+    };
+    const b=controller(owner),a=controller(opponent);let active=b;
+    const tick=()=>{
+        const advanced=active.turns.doGameTurn(game.currentTick*active.turns.getTurnMillis());
+        if(stock&&advanced)stock.rows.push(row());
+        return advanced;
+    };
+    const step=(n:number)=>{for(let i=0;i<n;i++)tick();};
+
     let wrenchClicks=0;
     const wrench=(p:any,controller:typeof b)=>{
         active=controller;
@@ -135,6 +170,12 @@ ${objects.map((o,i)=>i+"="+o+",0,None,0,0,1,Guard,0,0,0,0,0").join("\n")}
     try{
         step(25);
         const initial=inspect();
+        if(stock){
+            wrench(owner,b);
+            const afterWrench=inspect(),trace=[];
+            for(let i=0;i<180;i++){tick();trace.push(inspect());}
+            return {initial,afterWrench,final:inspect(),trace,wrenchClicks};
+        }
         if(engineer){
             if(mode==="engineer-yes")wrench(owner,b);
             const beforeEngineerWrench=inspect();
@@ -172,5 +213,8 @@ ${objects.map((o,i)=>i+"="+o+",0,None,0,0,1,Guard,0,0,0,0,0").join("\n")}
             return {initial,afterWrench,empty,afterCancel,captured,final:inspect(),wrenchClicks};
         }
         return {initial,afterWrench,empty,afterCancel,...resumeAfterIncome(),wrenchClicks,aiOwner:owner.isAi};
-    }finally {a.turns.dispose();b.turns.dispose();game.dispose();}
+    }finally {
+        if(recording&&stock){recording.finish(game.currentTick);stock.serialized=recording.serialize();}
+        a.turns.dispose();b.turns.dispose();game.dispose();
+    }
 }

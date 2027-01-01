@@ -1,3 +1,4 @@
+import {YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,resolveYrOrdinaryBuildingRepairFeePolicy} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
 import {YR_ORDINARY_INCOME_STARTUP_POLICY,resolveYrOrdinaryIncomeStartupPolicy} from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { expect, test } from "bun:test";
 import { IniFile } from "@/data/IniFile";
@@ -192,7 +193,18 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
-            writes=[];const fullActual=Engine.computeModHash();
+            writes=[];const actualWithRepair=Engine.computeModHash();
+            const repairFeeMarker="|"+YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,feeDecoder=new TextDecoder();
+            const feeIndex=writes.findIndex(bytes=>feeDecoder.decode(bytes)===repairFeeMarker);
+            expect(writes.filter(bytes=>feeDecoder.decode(bytes)===repairFeeMarker)).toHaveLength(selected?1:0);
+            if(selected)expect(feeDecoder.decode(writes[feeIndex-1])).toBe("|"+YR_ORDINARY_INCOME_STARTUP_POLICY);
+            writes=writes.filter(bytes=>feeDecoder.decode(bytes)!==repairFeeMarker);
+            const beforeRepairFee=new Crc32(),repairFeeProjection=new Crc32();
+            for(const bytes of writes){append.call(beforeRepairFee,bytes);append.call(repairFeeProjection,bytes);
+                if(selected&&feeDecoder.decode(bytes)==="|"+YR_ORDINARY_INCOME_STARTUP_POLICY)
+                    append.call(repairFeeProjection,new TextEncoder().encode(repairFeeMarker));}
+            const fullActual=beforeRepairFee.get();expect(fullActual).toBe([0x92acf183,0x5e628883,0x0f3a0690,0x5e628883,0x755560e0,0x27a3b1c1][index]);
+            expect(repairFeeProjection.get()).toBe(actualWithRepair);expect(fullActual===actualWithRepair).toBe(!selected);
             const incomeMarker="|"+YR_ORDINARY_INCOME_STARTUP_POLICY,incomeDecoder=new TextDecoder();
             const fullWrites=writes;
             const incomeIndices=fullWrites.flatMap((bytes,i)=>incomeDecoder.decode(bytes)===incomeMarker?[i]:[]);
@@ -332,4 +344,15 @@ test("ordinary positive neutral income startup policy uses an independent stock-
     expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary building repair whole fee marker selects only mounted stock YR",()=>{
+    expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryBuildingRepairFeePolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });

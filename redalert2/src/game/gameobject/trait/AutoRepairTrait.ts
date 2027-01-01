@@ -1,3 +1,4 @@
+import {quoteYrOrdinaryBuildingRepairFee} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwnerChange";
 import { fnv32aStrings } from "@/util/math";
@@ -53,6 +54,18 @@ export class AutoRepairTrait implements NotifyTick, NotifyOwnerChange {
             this.cooldownTicks += GameSpeed.BASE_TICKS_PER_SECOND * repairRate * 60;
             const repairStep = gameObject.isInfantry() ? repairRules.iRepairStep : repairRules.repairStep;
             const repairPercent = this.freeRepair ? 0 : repairRules.repairPercent;
+            const fullFee=!this.freeRepair&&this.healLeftover===0
+                ?quoteYrOrdinaryBuildingRepairFee(gameObject,game,repairStep,repairPercent):undefined;
+            if(fullFee!==undefined){
+                if(gameObject.owner.credits<fullFee){
+                    this.setDisabled(true);
+                    return;
+                }
+                gameObject.owner.credits-=fullFee;
+                gameObject.healthTrait.healBy(repairStep,gameObject,game);
+                if(gameObject.healthTrait.health===100)this.setDisabled(true);
+                return;
+            }
             let healAmount: number;
             if (repairPercent) {
                 const costPerHP = (repairPercent * gameObject.purchaseValue) / gameObject.healthTrait.maxHitPoints;
