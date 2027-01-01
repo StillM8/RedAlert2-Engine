@@ -1,3 +1,4 @@
+import {YR_ORDINARY_INFANTRY_PRONE_POLICY,resolveYrOrdinaryInfantryPronePolicy,yrOrdinaryProneDamage} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import {YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,resolveYrOrdinaryBuildingRepairFeePolicy} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
 import {YR_ORDINARY_INCOME_STARTUP_POLICY,resolveYrOrdinaryIncomeStartupPolicy} from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { expect, test } from "bun:test";
@@ -193,7 +194,18 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
-            writes=[];const actualWithRepair=Engine.computeModHash();
+            writes=[];const actualWithProne=Engine.computeModHash();
+            const proneMarker="|"+YR_ORDINARY_INFANTRY_PRONE_POLICY,proneDecoder=new TextDecoder();
+            const proneIndex=writes.findIndex(bytes=>proneDecoder.decode(bytes)===proneMarker);
+            expect(writes.filter(bytes=>proneDecoder.decode(bytes)===proneMarker)).toHaveLength(selected?1:0);
+            if(selected)expect(proneDecoder.decode(writes[proneIndex-1])).toBe("|"+YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY);
+            writes=writes.filter(bytes=>proneDecoder.decode(bytes)!==proneMarker);
+            const beforeProne=new Crc32(),proneProjection=new Crc32();
+            for(const bytes of writes){append.call(beforeProne,bytes);append.call(proneProjection,bytes);
+                if(selected&&proneDecoder.decode(bytes)==="|"+YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY)
+                    append.call(proneProjection,new TextEncoder().encode(proneMarker));}
+            const actualWithRepair=beforeProne.get();expect(actualWithRepair).toBe([0x7697dc58,0x5e628883,0x0f3a0690,0x5e628883,0x755560e0,0x27a3b1c1][index]);
+            expect(proneProjection.get()).toBe(actualWithProne);expect(actualWithRepair===actualWithProne).toBe(!selected);
             const repairFeeMarker="|"+YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY,feeDecoder=new TextDecoder();
             const feeIndex=writes.findIndex(bytes=>feeDecoder.decode(bytes)===repairFeeMarker);
             expect(writes.filter(bytes=>feeDecoder.decode(bytes)===repairFeeMarker)).toHaveLength(selected?1:0);
@@ -355,4 +367,25 @@ test("ordinary building repair whole fee marker selects only mounted stock YR",(
     expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryBuildingRepairFeePolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary infantry prone marker selects only mounted stock YR and holds unqualified arithmetic",()=>{
+    expect(resolveYrOrdinaryInfantryPronePolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_INFANTRY_PRONE_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryInfantryPronePolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryInfantryPronePolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryInfantryPronePolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryInfantryPronePolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+    const bounds={min:1,max:1000};
+    expect(yrOrdinaryProneDamage(13,.5,1.25,8,bounds)).toBe(7);
+    expect(yrOrdinaryProneDamage(3,.25,2,1,bounds)).toBe(2);
+    for(const raw of [0,-13,13.5,NaN,Infinity,0x80000000])expect(yrOrdinaryProneDamage(raw,.5,1.25,8,bounds)).toBeUndefined();
+    for(const p of [0,-.5,1.5,NaN,Infinity])expect(yrOrdinaryProneDamage(13,p,1.25,8,bounds)).toBeUndefined();
+    expect(yrOrdinaryProneDamage(13,.5,1.25,0,bounds)).toBeUndefined();
+    expect(yrOrdinaryProneDamage(13,.5,1.25,7,bounds)).toBeUndefined();
+    expect(yrOrdinaryProneDamage(13,.5,1.25,8,{min:8,max:1000})).toBeUndefined();
+    expect(yrOrdinaryProneDamage(13,.5,1.25,8,{min:1,max:7})).toBeUndefined();
+    expect(yrOrdinaryProneDamage(13,.5,1.25,8,undefined)).toBeUndefined();
 });

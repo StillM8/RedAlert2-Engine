@@ -558,7 +558,18 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);writes=[];
-        const actualWithRepair=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
+        const actualWithProne=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
+        const proneMarker="|yr-ordinary-prone-infantry-integer-damage-v1",proneDecoder=new TextDecoder();
+        const proneIndex=writes.findIndex(bytes=>proneDecoder.decode(bytes)===proneMarker);
+        expect(writes.filter(bytes=>proneDecoder.decode(bytes)===proneMarker)).toHaveLength(1);
+        expect(proneDecoder.decode(writes[proneIndex-1])).toBe("|yr-ordinary-building-repair-whole-fee-v1");
+        writes=writes.filter(bytes=>proneDecoder.decode(bytes)!==proneMarker);
+        const beforeProne=new Crc32(),proneProjection=new Crc32();
+        for(const bytes of writes){append.call(beforeProne,bytes);append.call(proneProjection,bytes);
+            if(proneDecoder.decode(bytes)==="|yr-ordinary-building-repair-whole-fee-v1")
+                append.call(proneProjection,new TextEncoder().encode(proneMarker));}
+        const actualWithRepair=beforeProne.get();expect(actualWithRepair).toBe(0x7697dc58);
+        expect(proneProjection.get()).toBe(actualWithProne);expect(actualWithProne).not.toBe(actualWithRepair);
         const repairFeeMarker="|yr-ordinary-building-repair-whole-fee-v1",feeDecoder=new TextDecoder();
         const feeIndex=writes.findIndex(bytes=>feeDecoder.decode(bytes)===repairFeeMarker);
         expect(writes.filter(bytes=>feeDecoder.decode(bytes)===repairFeeMarker)).toHaveLength(1);

@@ -1,3 +1,4 @@
+import {resolveYrOrdinaryInfantryPronePolicy,YR_ORDINARY_INFANTRY_PRONE_POLICY} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import {resolveYrOrdinaryBuildingRepairFeePolicy,YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY} from "@/game/rules/YrOrdinaryBuildingRepairFeePolicy";
 import { resolveYrOrdinaryIncomeStartupPolicy,YR_ORDINARY_INCOME_STARTUP_POLICY } from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { MapDigest } from "./MapDigest";
@@ -815,6 +816,9 @@ export class Engine {
         if(resolveYrOrdinaryBuildingRepairFeePolicy(this.getYrAreaArmorProfile(),engineerPolicy,
             this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_BUILDING_REPAIR_FEE_POLICY));
+        if(resolveYrOrdinaryInfantryPronePolicy(this.getYrAreaArmorProfile(),engineerPolicy,
+            this.getNpatchEdition(),this.getPhobosEdition())===YR_ORDINARY_INFANTRY_PRONE_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_INFANTRY_PRONE_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

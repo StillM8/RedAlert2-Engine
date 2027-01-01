@@ -1,3 +1,4 @@
+import {yrOrdinaryProneDamage,YR_ORDINARY_INFANTRY_PRONE_POLICY,type YrOrdinaryInfantryPronePolicy} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import { PhobosImpactCreditDisplayEvent } from "./event/PhobosImpactCreditDisplayEvent";
 import type {ImpactCreditDisplay} from "@/extensions/phobos/ImpactCreditDisplay";
 import { settleImpactMoney } from "@/extensions/phobos/ImpactMoney";
@@ -396,6 +397,7 @@ interface EventDispatcher {
     dispatch(event: any): void;
 }
 interface GameRules {
+    yrOrdinaryInfantryPronePolicy?:YrOrdinaryInfantryPronePolicy;
     yrOrdinaryAreaArmorPolicy?: YrOrdinaryAreaArmorPolicy;
     yrAreaArmorBounds?: YrAreaArmorBounds;
     isYrAreaArmorNeutralHouse?(country: string, houseName?: string): boolean;
@@ -916,6 +918,35 @@ export class Warhead {
             distance * Coords.LEPTONS_PER_TILE, spread * Coords.LEPTONS_PER_TILE, this.rules.percentAtMax,
             body, legacy, gameWorld.rules.yrAreaArmorBounds);
     }
+    /** Narrow native direct ordinary prone infantry integer boundary.
+     * Reuse established actual unmodified projectile evidence; never
+     * reapply armor/weapon modifiers or change admission/zero damage. */
+    private yrOrdinaryInfantryProneDamage(gameWorld:GameWorld,raw:number,legacy:number,
+        obj:GameObject,source:GameObject|undefined,sourcePlayer:Player|undefined,directTarget:GameObject|undefined,
+        weaponInfo:WeaponInfo|undefined,centerCoords:Vector3,zone:ZoneType,collisionType:CollisionType|undefined,
+        spread:number,distance:number,customSpread:number|undefined,isWeatherStorm:boolean,friendly:boolean,areaDetonation:boolean):number|undefined{
+        if(gameWorld.rules.yrOrdinaryInfantryPronePolicy!==YR_ORDINARY_INFANTRY_PRONE_POLICY||
+            weaponInfo?.ordinaryProjectileImpact!==true||weaponInfo.yrOrdinaryUnmodifiedProjectile!==true||
+            friendly||areaDetonation||customSpread!==undefined||isWeatherStorm||spread!==0||distance!==0||
+            zone!==ZoneType.Ground||(collisionType!==undefined&&collisionType!==CollisionType.None&&collisionType!==CollisionType.Ground)||
+            !source||!sourcePlayer||source.owner!==sourcePlayer||source===obj||obj!==directTarget||
+            !source.isVehicle()||source.zone!==ZoneType.Ground||source.onBridge||source.rules.organic||source.rules.naval||source.rules.underwater||
+            source.tile?.rampType!==0||source.tile?.onBridgeLandType!==undefined||
+            !obj.isInfantry()||!obj.isSpawned||obj.isDestroyed||obj.isDisposed||obj.zone!==ZoneType.Ground||obj.onBridge||
+            !obj.rules.organic||obj.rules.armor!==ArmorType.None||obj.tile?.rampType!==0||obj.tile?.onBridgeLandType!==undefined||
+            obj.position.worldPosition.y!==centerCoords.y||obj.phobosShieldTrait)return undefined;
+        const victim=obj as InfantryObject;
+        if(victim.stance!==StanceType.Prone||!victim.suppressionTrait?.isSuppressed()||
+            victim.invulnerableTrait?.isActive()||victim.warpedOutTrait?.isActive()||victim.phobosInnateEffectTrait||
+            (victim.veteranTrait?.getVeteranArmorMultiplier()??1)!==1||victim.crateBonuses.armor!==1||
+            resolveAresAttachEffectCombat({armor:1},victim.aresAttachEffectTrait?.getAggregateMultipliers()).effective.armor!==1)return undefined;
+        const neutralHuman=(owner:Player)=>owner.isAi===false&&owner.isCombatant()&&!!owner.country&&
+            gameWorld.rules.isYrAreaArmorNeutralHouse?.(owner.country.id,owner.houseName)===true;
+        if(!neutralHuman(sourcePlayer)||!neutralHuman(obj.owner)||obj.owner===sourcePlayer||
+            gameWorld.alliances.areAllied(obj.owner,sourcePlayer))return undefined;
+        return yrOrdinaryProneDamage(raw,this.rules.proneDamage,this.rules.verses.get(obj.rules.armor)??1,
+            legacy,gameWorld.rules.yrAreaArmorBounds);
+    }
     detonate(gameWorld: GameWorld, baseDamage: number, centerTile: Position, elevation: number, centerCoords: Vector3, zone: ZoneType, collisionType: CollisionType | undefined, target: {
         obj?: GameObject;
         getBridge?(): GameObject;
@@ -1228,6 +1259,9 @@ export class Warhead {
                     weaponInfo, centerCoords, zone, collisionType, cellSpread, distance,
                     customSpread, isWeatherStorm, friendly, areaDetonation);
                 if (corrected !== undefined) finalDamage = corrected;
+                const proneCorrected=this.yrOrdinaryInfantryProneDamage(gameWorld,baseDamage,finalDamage,obj,sourceObj,sourcePlayer,
+                    target.obj,weaponInfo,centerCoords,zone,collisionType,cellSpread,distance,customSpread,isWeatherStorm,friendly,areaDetonation);
+                if(proneCorrected!==undefined)finalDamage=proneCorrected;
                 const activeShield = shield?.isActive() &&
                     Number.isFinite(shieldDamage) && Number.isFinite(finalDamage);
                 if (activeShield) {

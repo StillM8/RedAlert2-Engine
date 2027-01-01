@@ -1,3 +1,4 @@
+import {resolveYrOrdinaryInfantryPronePolicy} from "./rules/YrOrdinaryInfantryPronePolicy";
 import {resolveYrOrdinaryBuildingRepairFeePolicy} from "./rules/YrOrdinaryBuildingRepairFeePolicy";
 import { resolveYrOrdinaryIncomeStartupPolicy } from "./rules/YrOrdinaryIncomeStartupPolicy";
 import {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
@@ -140,7 +141,8 @@ export class GameFactory {
             resolveYrOrdinaryHospitalTreatmentPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
             resolveYrOrdinaryNavalUnnaturalPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
             resolveYrOrdinaryIncomeStartupPolicy(yrAreaArmorProfile, engineerPolicy, npatchEdition, phobosEdition),
-            resolveYrOrdinaryBuildingRepairFeePolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition));
+            resolveYrOrdinaryBuildingRepairFeePolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
+            resolveYrOrdinaryInfantryPronePolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count
