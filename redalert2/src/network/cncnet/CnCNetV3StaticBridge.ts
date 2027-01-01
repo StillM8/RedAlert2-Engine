@@ -2,7 +2,8 @@
 // path. References are protocol facts, not imported upstream implementation:
 // XNA aaace622... V3TunnelNegotiationManager (ID/STARTV3),
 // V3GameTunnelBridge and V3TunnelCommunicator (wire); YR spawner d442aed...
-// NetHack.cpp (inner game wrapper). See docs/CnCNetCrossplay.md.
+// NetHack.cpp (inner game wrapper); server 3c2a5e2... TunnelV3.cs
+// (fixed receive buffer). See docs/CnCNetCrossplay.md.
 // This is an opaque transport experiment. It cannot certify native simulation.
 import {
     localBridgePlan, MAX_YR_GAME_PAYLOAD, writeBridgeGameData,
@@ -19,7 +20,14 @@ import {
 
 export const CNC_NET_STATIC_V3_XNA_REFERENCE = "aaace622f55b63e31ab41af42ff16a265d513d84";
 export const CNC_NET_STATIC_V3_SPAWNER_REFERENCE = "d442aed24d688a38208b3ef3899c64cf0117f835";
-export const CNC_NET_STATIC_V3_MAX_FRAME = CNC_NET_TUNNEL_HEADER_SIZE + 4 + MAX_YR_GAME_PAYLOAD;
+// Pinned V3 server ReceiveFrom has a 1024-byte total datagram buffer;
+// unlike the raw NetHack 1024-byte body limit, both headers count here.
+// Do not silently truncate an otherwise valid native datagram or assume
+// that every deployment accepts the full inner payload.
+export const CNC_NET_STATIC_V3_SERVER_REFERENCE = "3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0";
+export const CNC_NET_STATIC_V3_MAX_FRAME = 1024;
+export const CNC_NET_STATIC_V3_MAX_PAYLOAD = Math.min(MAX_YR_GAME_PAYLOAD,
+    CNC_NET_STATIC_V3_MAX_FRAME - CNC_NET_TUNNEL_HEADER_SIZE - 4);
 export const CNC_NET_STATIC_V3_MAX_QUEUED = 64;
 export const CNC_NET_STATIC_V3_MAX_BUFFER = CNC_NET_STATIC_V3_MAX_FRAME * CNC_NET_STATIC_V3_MAX_QUEUED;
 
@@ -219,8 +227,8 @@ export class CnCNetV3StaticBridge {
      * its sender and destination. Static V3 adds only the 8-byte outer header. */
     wrapGameDatagram(datagram: Uint8Array): Uint8Array {
         if (!(datagram instanceof Uint8Array) || datagram.length < 5 ||
-            datagram.length > 4 + MAX_YR_GAME_PAYLOAD)
-            throw new Error("Invalid YR game datagram size.");
+            datagram.length > 4 + CNC_NET_STATIC_V3_MAX_PAYLOAD)
+            throw new Error("YR game datagram exceeds the local static V3 tunnel capacity or is empty.");
         const header = new DataView(datagram.buffer, datagram.byteOffset, datagram.byteLength);
         const destination = this.roster.find(p => p !== this.local && p.gameId === header.getUint16(2, false));
         if (header.getUint16(0, false) !== this.local.gameId || !destination)
@@ -259,7 +267,7 @@ export class CnCNetV3StaticBridge {
             bytes.length > CNC_NET_STATIC_V3_MAX_FRAME) return undefined;
         const frame = readCnCNetTunnelPacket(bytes);
         if (frame.command !== CnCNetCommand.GameData || frame.payload.length < 5 ||
-            frame.payload.length > 4 + MAX_YR_GAME_PAYLOAD) return undefined;
+            frame.payload.length > 4 + CNC_NET_STATIC_V3_MAX_PAYLOAD) return undefined;
         return frame;
     }
 }

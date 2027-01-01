@@ -217,12 +217,22 @@ the following layers are different:
   by 1–1024 bytes of opaque data. Those are the entire local
   game-facing datagram. We do not encode the native reliable event
   protocol that lives inside those bytes.
-- [V3 game bridge](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3GameTunnelBridge.cs#L383-L403)
+- [V3 game bridge](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3GameTunnelBridge.cs#L413-L434)
   adds two little-endian unsigned 32-bit V3 IDs around the **whole**
   game-facing datagram, including its four-byte header. The static path
   adds no trailer. [Registration](https://github.com/CnCNet/xna-cncnet-client/blob/aaace622f55b63e31ab41af42ff16a265d513d84/DXMainClient/Domain/Multiplayer/CnCNet/V3TunnelCommunicator.cs#L265-L332)
   is an eight-byte V3 source-to-zero introduction; writing it is not an
   answered registration, a reachability proof or a game-ready handshake.
+- The separate pinned [V3 server receive path](https://github.com/CnCNet/cncnet-server/blob/3c2a5e2f3aaabf3d0a3e82a133563a269fd7c9c0/CnCNet/Net/Tunnel/TunnelV3.cs#L139-L155)
+  receives into a 1024-byte **total** datagram buffer. The full native
+  game-facing wrapper can therefore exceed the server's capacity after
+  the outer header is added. This local static lab permits at most
+  1012 opaque body bytes (1024 bytes including both headers); a larger
+  frame is refused, never shortened or fragmented. This conservative
+  cap is for the pinned server reference only and does not change the
+  raw NetHack 1024-byte body codec or claim every V3 deployment shares it.
+  The actual server rejects loopback UDP senders; the lab uses a fake
+  endpoint and does not connect to the official server binary.
 - Dynamic V3 has a distinct negotiated path and adds a two-byte
   little-endian sequence trailer with duplicate filtering. Static and
   dynamic use the same outer data framing and opaque body; a receiver
@@ -269,8 +279,12 @@ roster, map, identity, frame and lifecycle cases. The actual wire gate uses
 a WebSocket client and a fixed local UDP relay, separately authored fake
 native launcher and fake game UDP endpoints; it checks exact bytes moving
 in both directions and rejects foreign source, Origin, arbitrary route,
-spoofed IDs and overflow. There is no native executable, original game
-asset, public player, server request or recorded real game payload. The
+spoofed IDs and overflow. An independent modeled 1024-byte receive
+buffer also checks byte-preserving delivery at the exact boundary and
+refusal before sending a 1025-byte wire datagram. Platform-specific
+oversized UDP receive behavior (truncation or rejection) is not claimed
+as tested against that server binary. There is no native executable,
+original game asset, public player, server request or recorded real game payload. The
 implementation is independently authored from the cited protocol facts;
 project and XNA sources are GPLv3, the spawner project is GPLv3-or-later,
 and its NetHack wrapper has a permissive copyright/license notice. No

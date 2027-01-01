@@ -234,3 +234,118 @@ test("local transport rejects public, arbitrary or ambiguous routes before socke
         expect(() => new CnCNetV3StaticTransport(bridge, url, () => { throw Error("not reached"); })).toThrow();
     }
 });
+
+// Pinned server 3c2a5e2 TunnelV3.cs:145,150,217: its total ReceiveFrom
+// buffer is 1024 bytes. A platform can truncate or reject a larger UDP
+// packet; an oversized packet is not a reliably forwardable datagram.
+// The local authored fixture models just a truncating receiver, never the
+// actual service or native reliable-game protocol.
+test("static V3 rejects above the pinned server's total 1024-byte wire capacity before UDP", async () => {
+    const sockets: Socket[] = [];
+    const proxies: Awaited<ReturnType<typeof startStaticV3LocalProxy>>[] = [];
+    const transports: CnCNetV3StaticTransport[] = [];
+    try {
+        const tunnel = await bind(sockets);
+        const seats = await admitStaticV3LocalSession(staticV3Fixture(tunnel.address().port));
+        const endpoints: number[] = [];
+        for (const [i, seat] of seats.entries()) {
+            const proxy = await startStaticV3LocalProxy({ bridge: seat, origin });
+            proxies.push(proxy);
+            const transport = new CnCNetV3StaticTransport(seat, proxy.url, url => rawSocket(url));
+            transports.push(transport);
+            const introduction = receive(tunnel);
+            transport.connect();
+            const announced = await introduction;
+            expect(announced.bytes).toEqual(i === 0 ? indigoRegistration : goldRegistration);
+            endpoints.push(announced.port);
+            await waitFor(() => transport.getState() === "registration-sent", "registered local route");
+        }
+        const [a, b] = transports;
+        // Distinct arbitrary inert octets, including a nonzero final byte.
+        // Wire framing is authored from literal fixture header octets.
+        const atLimit = Uint8Array.from({ length: 1012 }, (_, i) => (i * 31 + 17) % 251);
+        const atLimitWire = Uint8Array.of(...indigoV3, ...goldV3, ...forwardInner.subarray(0, 4), ...atLimit);
+        expect(atLimitWire.length).toBe(1024);
+        let seen = receive(tunnel);
+        a.sendGameData("Gold", atLimit);
+        const accepted = await seen;
+        expect(accepted.bytes).toEqual(atLimitWire);
+        expect(accepted.port).toBe(endpoints[0]);
+        await send(tunnel, accepted.bytes.subarray(0, 1024), endpoints[1]);
+        let received: ReturnType<CnCNetV3StaticTransport["takeInbound"]> = [];
+        await waitFor(() => { received = b.takeInbound(); return received.length > 0; }, "max byte-preserving route");
+        expect(received[0].payload).toEqual(atLimit);
+
+        const aboveLimit = Uint8Array.of(...atLimit, 0xfc);
+        let leaked: Uint8Array | undefined;
+        const onLeak = (bytes: Uint8Array) => { leaked = Uint8Array.from(bytes); };
+        tunnel.on("message", onLeak);
+        try {
+            let rejected = false;
+            try { a.sendGameData("Gold", aboveLimit); } catch { rejected = true; }
+            if (!rejected) {
+                // The old reference emits 1025 bytes; an independently
+                // modeled fixed receive buffer silently loses the final byte.
+                await waitFor(() => !!leaked, "oversized datagram at modeled relay");
+                expect(leaked).toEqual(Uint8Array.of(...atLimitWire, 0xfc));
+                await send(tunnel, leaked!.subarray(0, 1024), endpoints[1]);
+                await waitFor(() => { received = b.takeInbound(); return received.length > 0; }, "truncating relay route");
+                expect(received[0].payload).toEqual(atLimit);
+                console.log("V3 pinned-buffer witness: sent", aboveLimit.length, "body bytes, received", received[0].payload.length);
+            }
+            await sleep(35);
+            expect(rejected).toBe(true);
+            expect(leaked).toBeUndefined();
+            expect(a.getState()).toBe("registration-sent");
+        } finally { tunnel.removeListener("message", onLeak); }
+        // The raw UDP side must not forward a full oversized frame that has
+        // a valid header. Neither malformed data nor second lane is trusted.
+        await send(tunnel, Uint8Array.of(...atLimitWire, 0xfc), endpoints[1]);
+        await sleep(40);
+        expect(b.takeInbound()).toEqual([]);
+        expect(b.getState()).toBe("registration-sent");
+        seen = receive(tunnel);
+        a.sendGameData("Gold", atLimit);
+        expect((await seen).bytes).toEqual(atLimitWire);
+    } finally {
+        for (const transport of transports) transport.close();
+        for (const proxy of proxies) { proxy.close(); await proxy.ended; }
+        for (const socket of sockets) socket.close();
+    }
+});
+
+test("raw local static V3 websocket cannot bypass the pinned tunnel wire cap", async () => {
+    const sockets: Socket[] = [];
+    let proxy: Awaited<ReturnType<typeof startStaticV3LocalProxy>> | undefined;
+    let ws: WebSocket | undefined;
+    try {
+        const tunnel = await bind(sockets);
+        const [seat] = await admitStaticV3LocalSession(staticV3Fixture(tunnel.address().port));
+        proxy = await startStaticV3LocalProxy({ bridge: seat, origin });
+        ws = rawSocket(proxy.url);
+        await waitFor(() => ws!.readyState === 1, "raw websocket");
+        const reg = receive(tunnel);
+        ws.send(indigoRegistration);
+        expect((await reg).bytes).toEqual(indigoRegistration);
+        let extra = 0;
+        const count = () => { extra++; };
+        tunnel.on("message", count);
+        try {
+            // Complete and correctly addressed but one byte above the
+            // pinned tunnel capacity; should never reach the UDP socket.
+            const oversized = Uint8Array.of(...indigoV3, ...goldV3, ...forwardInner.subarray(0, 4),
+                ...new Uint8Array(1013));
+            expect(oversized.length).toBe(1025);
+            ws.send(oversized);
+            await waitFor(() => proxy!.isClosed(), "oversize websocket rejected");
+            await proxy.ended;
+            await sleep(20);
+            expect(extra).toBe(0);
+        } finally { tunnel.removeListener("message", count); }
+    } finally {
+        if (ws && ws.readyState < 2) ws.close();
+        proxy?.close();
+        if (proxy) await proxy.ended;
+        for (const socket of sockets) socket.close();
+    }
+});

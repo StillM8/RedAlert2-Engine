@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
 import {
-    admitStaticV3LocalSession, deriveStaticV3PlayerId, CNC_NET_STATIC_V3_MAX_FRAME,
+    admitStaticV3LocalSession, deriveStaticV3PlayerId, CNC_NET_STATIC_V3_MAX_FRAME, CNC_NET_STATIC_V3_MAX_PAYLOAD,
     type StaticV3LocalAdmission,
 } from "../../network/cncnet/CnCNetV3StaticBridge";
 import {
@@ -51,10 +51,16 @@ test("static V3 wraps the complete native game datagram, with independent litera
     expect(a.readGameData(reverseOuter)).toEqual({
         peer: "Gold", payload: Uint8Array.of(0xfe, 0x2a), gameDatagram: reverseInner,
     });
-    const max = a.encodeGameData("Gold", new Uint8Array(1024));
-    expect(max.length).toBe(CNC_NET_STATIC_V3_MAX_FRAME);
-    expect(b.readGameData(max)?.payload.length).toBe(1024);
-    for (const n of [0, 1025]) expect(() => a.encodeGameData("Gold", new Uint8Array(n))).toThrow();
+    expect(CNC_NET_STATIC_V3_MAX_FRAME).toBe(1024);
+    expect(CNC_NET_STATIC_V3_MAX_PAYLOAD).toBe(1012);
+    const max = a.encodeGameData("Gold", new Uint8Array(1012));
+    expect(max.length).toBe(1024);
+    expect(b.readGameData(max)?.payload.length).toBe(1012);
+    const tooLong = Uint8Array.of(...max, 1);
+    expect(a.isOutgoingGameData(tooLong)).toBe(false);
+    expect(b.readGameData(tooLong)).toBeUndefined();
+    expect(() => a.wrapGameDatagram(tooLong.subarray(8))).toThrow();
+    for (const n of [0, 1013, 1024, 1025]) expect(() => a.encodeGameData("Gold", new Uint8Array(n))).toThrow();
     expect(() => a.encodeGameData("Violet", Uint8Array.of(1))).toThrow();
     expect(() => a.wrapGameDatagram(reverseInner)).toThrow();
 });
