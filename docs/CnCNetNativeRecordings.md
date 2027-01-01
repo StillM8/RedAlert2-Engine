@@ -62,6 +62,15 @@ tag 2 selections remain supported. An invalid tag 5 block is not accepted
 as an empty list. These checks do not reconstruct native trigger effects,
 establish phase equivalence or enable live CnCNet play.
 
+For strict production and mixed-ground input inspection only, one
+single-byte GameSpeed tag (4) at frame zero may repeat the exact valid
+native RecordedGameSpeed header value. The pinned writer starts its
+last-speed state at -1, so this baseline marker is expected even in a
+constant-speed recording; playback already initializes from the header.
+This does not execute a speed event or map native speed indices to
+project speed. Contradictory, malformed, duplicate and all later speed
+markers remain rejected in these strict projections.
+
 ## Mapping an original object order into project actions (offline rehearsal)
 
 There is a narrow, inspectable bridge for the native **Repair**, **Sell** and **Deploy** orders targeting an original generic object handle (RTTI 52). It never injects commands into a running match. You must independently identify both installations' corresponding **house slots and live object IDs**. A native file alone cannot tell you which project object has that identity.

@@ -8,7 +8,7 @@ import {ActionType} from '@/game/action/ActionType';
 import {readNativeRecording} from '@/network/cncnet/CnCNetNativeReplay';
 import {readNativeEvents,type NativeTimeline} from '@/network/cncnet/CnCNetNativeEvents';
 import {bindNativeMixedGround,prepareNativeMixedGroundRehearsal,type MixedGroundBindings} from '@/network/cncnet/CnCNetNativeMixedGroundPlan';
-import {yrRecording} from '../../../scripts/fixtures/yr-recording';
+import {yrRecording,withAuthoredFrameZeroSpeed} from '../../../scripts/fixtures/yr-recording';
 import {mixedRaw,type WriterMode} from '../../../scripts/fixtures/yr-mixed-ground-events';
 import {fixtureBindings,generated,launch,makeWorld,mapText,runLan,runCold} from '../helpers/CnCNetNativeMixedGroundScenario';
 
@@ -33,7 +33,7 @@ const raw=(...records:number[][])=>Uint8Array.from([...records.flat(),0]);
 const tuples=(t:NativeTimeline)=>t.preview.map(o=>[o.capture,o.execute,o.house,o.type]);
 
 for(const mode of ['ordinary','placement-controls'] as const)test('strict actual mixed ground native-format plan reproduces independent paid structure and foot selection LAN/cold world: '+mode,async()=>{
- const {s,t}=await decoded(mixedRaw(mode)),oracle=runLan(mode);
+ const {s,t}=await decoded(withAuthoredFrameZeroSpeed(mixedRaw(mode))),oracle=runLan(mode);
  expect(t).toMatchObject({mixedGroundOrderCount:mode==='ordinary'?4:7,firstFrame:0,lastFrame:179,otherEvents:0,extensionEvents:0});
  expect(t.productionOrderCount).toBeUndefined();expect(t.moveOrderCount).toBeUndefined();
  let prepared:ReturnType<typeof prepareNativeMixedGroundRehearsal>|undefined;
@@ -87,6 +87,25 @@ test('writer-authored mixed unsafe variants and genuine selection-trigger sideba
    expect(w.observe()).toEqual(before);
   }finally{w.game.dispose();}
  }
+});
+
+
+test('strict mixed ground admits one header-identical native frame-zero speed marker and nothing later',async()=>{
+ const old=await decoded(mixedRaw('ordinary'));
+ const startup=await decoded(withAuthoredFrameZeroSpeed(mixedRaw('ordinary')));
+ expect(startup.t).toEqual(old.t);
+ expect(bindNativeMixedGround(startup.s,startup.t,fixtureBindings,generated())).toEqual(
+  bindNativeMixedGround(old.s,old.t,fixtureBindings,generated()));
+ for(const blocks of [[[4,0]],[[4,2,5,0]],[[4,1,4]],[[4,1,7]],[[4,1,5],[4,1,5]]])
+  await expect(decoded(raw(record([produce],blocks),record([move]),record([place])),2)).rejects.toThrow();
+ for(const bytes of [
+  raw(record([produce]),record([move],[[4,1,5]]),record([place])),
+  raw(record([produce],[[4,1,5]]),record([move],[[4,1,5]]),record([place])),
+  Uint8Array.of(4,...record([produce],[[4,1,5]]).slice(1),...record([move]),0)
+ ]) await expect(decoded(bytes,2)).rejects.toThrow('Unsupported mixed ground replay block 4');
+ const f=tape(raw(record([produce],[[4,1,7]]),record([move]),record([place])),2);
+ f.writeUInt32LE(7,1040);
+ await expect(readNativeEvents(new Blob([Uint8Array.from(f)]),undefined,'mixed-ground-orders')).rejects.toThrow();
 });
 
 test('strict mixed collector bounds and refuses unknown/speed/lifecycle/selection blocks and commands on all frames',async()=>{
@@ -198,7 +217,7 @@ test('read-only CLI emits full bound mixed plan or exit2 with zero stdout, never
  const root=await mkdtemp(join(tmpdir(),'cnc-native-mixed-ground-'));
  try{
   const paths=['fixture.yrrp','bindings.json','spawnmap.ini'].map(p=>join(root,p));
-  await Promise.all([writeFile(paths[0],tape(mixedRaw('ordinary'))),writeFile(paths[1],JSON.stringify(fixtureBindings)),writeFile(paths[2],generated())]);
+  await Promise.all([writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(mixedRaw('ordinary')))),writeFile(paths[1],JSON.stringify(fixtureBindings)),writeFile(paths[2],generated())]);
   const run=async()=>{
    const p=Bun.spawn([process.execPath,new URL('../../../scripts/qualify-cncnet-replay.ts',import.meta.url).pathname,'native-mixed-ground-plan',...paths],{stdout:'pipe',stderr:'pipe'});
    const [out,err,exit]=await Promise.all([new Response(p.stdout).text(),new Response(p.stderr).text(),p.exited]);return {out,err,exit};
@@ -210,7 +229,9 @@ test('read-only CLI emits full bound mixed plan or exit2 with zero stdout, never
    await writeFile(paths[0],tape(mixedRaw(mode)));
    const no=await run();expect(no.exit).toBe(2);expect(no.out).toBe('');
   }
-  await writeFile(paths[0],tape(mixedRaw('ordinary')));await writeFile(paths[2],'changed');
+  await writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(mixedRaw('ordinary'),4)));
+  const speed=await run();expect(speed.exit).toBe(2);expect(speed.out).toBe('');expect(speed.err).toContain('Unsupported mixed ground replay block 4');
+  await writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(mixedRaw('ordinary'))));await writeFile(paths[2],'changed');
   const invalid=await run();expect(invalid.exit).toBe(2);expect(invalid.out).toBe('');expect(invalid.err).toContain('Generated map differs');
  }finally{await rm(root,{recursive:true,force:true});}
 },20000);

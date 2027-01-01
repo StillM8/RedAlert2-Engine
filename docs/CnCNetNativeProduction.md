@@ -59,9 +59,19 @@ observations; this gate does not infer tick equivalence or state coverage.
 
 Every event must be ordinary, non-naval BuildingType Produce or Place.
 Suspend, Abandon, other orders, network/control events and unknown
-extensions are rejected; they are not silently omitted. Speed,
-side-channel, selection-trigger, dropped-house and unknown frame blocks
-are rejected. In the pinned [ReplaySystem.cpp](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp)
+extensions are rejected; they are not silently omitted. Side-channel,
+selection-trigger, dropped-house, unknown and changing/later speed
+frame blocks are rejected. One valid single-byte tag4 at frame zero
+identical to the native header speed is permitted as a redundant startup
+observation. The pinned [frame writer reset](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayFrameCodec.cpp#L201-L209)
+sets the last speed to -1 and [writes tag4](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplayFrameCodec.cpp#L314-L319)
+on [the first captured speed](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp#L596-L630).
+Playback [initializes both speed fields from the header](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp#L1417-L1428)
+and [applies tag4 from each recorded frame](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp#L1186-L1192).
+Thus an exact repeated value at frame zero introduces no new recorded
+speed change. Reject duplicates, malformed values, out-of-range header
+or block, and any tag4 away from frame zero (even the same value).
+This is not a converter of native/project speed indices or frame phases. In the pinned [ReplaySystem.cpp](https://github.com/11EJDE11/yrpp-spawner/blob/c69d7d723e4a36759a216e1c59c7bc1c0e475b19/src/Replay/ReplaySystem.cpp)
 (blob 67cd14c2abb66abca28a2a7aadcad1953d4b74c3), the tag5 selection-trigger
 input can execute attached SelectedByPlayer trigger actions before frame
 logic, including changes of house or team creation. It is therefore

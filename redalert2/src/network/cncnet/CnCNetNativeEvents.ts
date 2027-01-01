@@ -291,11 +291,25 @@ export function describeOrder(o: NativeAction) {
 /** Known observation blocks only in the deliberately narrow strict
  * rehearsal branches. Never skip an unknown, selection-trigger, speed, side-channel or drop input while
  * claiming that every supported simulation command is accounted for. */
-function checkStrictObservationBlock(tag:number,bytes:Uint8Array,seen:Set<number>,scope:'production'|'mixed ground') {
+function checkStrictObservationBlock(tag:number,bytes:Uint8Array,seen:Set<number>,scope:'production'|'mixed ground',
+    frame:number,recordedGameSpeed:number) {
     // Pinned ReplaySystem.cpp springs tag5 as TriggerEvent::SelectedByPlayer
     // before frame logic, potentially running Change House or Create Team.
     // This is not the inert selection observation (tag2).
     if(tag===5)throw new Error('Unsupported '+scope+' replay block 5 (selection-trigger simulation input).');
+    // The pinned c69d7d7 writer resets LastRecordedGameSpeed to -1
+    // and emits tag 4 when the captured speed differs. Its playback first
+    // applies the header speed, then the frame's speed block. At native
+    // frame zero only, one identical, valid single-byte setting is a
+    // redundant startup observation. It does not transform speed indices,
+    // execute a speed command or establish native/project timing parity.
+    // A later tag, duplicate, malformed or different value is still held.
+    if(tag===4){
+        if(frame!==0||recordedGameSpeed>6||bytes.length!==1||bytes[0]!==recordedGameSpeed||seen.has(tag))
+            throw new Error('Unsupported '+scope+' replay block 4 (require one header-identical frame-zero startup speed).');
+        seen.add(tag);
+        return;
+    }
     if(![1,2,6,7,8,10].includes(tag))
         throw new Error('Unsupported '+scope+' replay block '+tag+' (speed, side-channel, lifecycle or unknown).');
     if(tag!==8&&seen.has(tag))throw new Error('Duplicate '+scope+' observation block '+tag+'.');
@@ -409,6 +423,8 @@ export async function readNativeEvents(
     const mixedGroundOnly=projection==='mixed-ground-orders';
     const strictOnly=productionOnly||mixedGroundOnly;
     const strictScope=productionOnly?'production':'mixed ground';
+    const recordedGameSpeed=h.view.getUint32(1040,true);
+    if(strictOnly&&recordedGameSpeed>6) throw new Error('Invalid '+strictScope+' recorded game speed index.');
     if(productionOnly) out.productionOrderCount=0;
     if(mixedGroundOnly) out.mixedGroundOrderCount=0;
     if (projection === 'state-hashes') out.stateHashSamples = [];
@@ -471,7 +487,7 @@ export async function readNativeEvents(
             // not viewer/chat records. Tag 9 must be inspected in *every* projection:
             // the pinned writer records some Flag_To_Die calls outside the event queue.
             // Other tags and trailer archives remain opaque.
-            if(strictBlocks)checkStrictObservationBlock(tag,bytes.subarray(start,start+len),strictBlocks,strictScope);
+            if(strictBlocks)checkStrictObservationBlock(tag,bytes.subarray(start,start+len),strictBlocks,strictScope,current,recordedGameSpeed);
             else if (tag === 5) {
                 // Pinned native FrameBlock_SelectionTriggers uses non-empty
                 // uint32 unique IDs, max 4096. Count all, even in narrow

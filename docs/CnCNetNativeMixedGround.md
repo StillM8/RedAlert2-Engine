@@ -36,8 +36,11 @@ The complete strict mixed mode retains all the ordinary strict production
 bounds, including clean recording from frame0 to header last frame, the
 full matching native recordedStart, exact map bytes and ordinary Battle launch roster,
 one zero-delta event/frame, at most 1024 events, no dropped house,
-unknown/speed/lifecycle/side-channel/selection-trigger blocks and no
-partial plan. The only allowed event types are land BuildingType
+unknown/lifecycle/side-channel/selection-trigger blocks, changing or later
+speed blocks and no partial plan. As in strict production, one exact
+single-byte frame-zero tag4 matching the valid native header speed is
+a redundant startup observation, not a timing conversion. Duplicates,
+malformed or contradictory values and every later tag4 remain held. The only allowed event types are land BuildingType
 Produce/Place and standard MEGAMISSION Move=2 with empty Target/Follow,
 planning0, explicit Cell destination and mapped generic handle. Must
 contain both production and movement. Formation, attack/stop/queued or

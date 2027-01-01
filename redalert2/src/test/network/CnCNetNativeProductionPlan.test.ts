@@ -3,7 +3,7 @@ import {deflateRawSync} from 'node:zlib';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {yrRecording} from '../../../scripts/fixtures/yr-recording';
+import {yrRecording,withAuthoredFrameZeroSpeed} from '../../../scripts/fixtures/yr-recording';
 import {productionPlaceBytes,productionControlBytes,productionSelectionTriggerBytes} from '../../../scripts/fixtures/yr-production-events';
 import {readNativeRecording} from '@/network/cncnet/CnCNetNativeReplay';
 import {readNativeEvents} from '@/network/cncnet/CnCNetNativeEvents';
@@ -30,7 +30,7 @@ const raw=(...records:number[][])=>Uint8Array.from([...records.flat(),0]);
 const copy=():ProductionBindings=>structuredClone(fixtureBindings);
 
 for(const controls of [false,true])test('actual native-format production projection replays real paid hold/place through ordinary project LAN and cold replay: '+controls,async()=>{
- const {s,t}=await decoded(controls?productionControlBytes:productionPlaceBytes),oracle=runLan(controls);
+ const {s,t}=await decoded(withAuthoredFrameZeroSpeed(controls?productionControlBytes:productionPlaceBytes)),oracle=runLan(controls);
  let plans:ReturnType<typeof prepareNativeProductionRehearsal>|undefined;
  const actual=runLan(controls,game=>{
   const hash=game.getHash();
@@ -54,6 +54,32 @@ for(const controls of [false,true])test('actual native-format production project
  console.log('CNCPROD-ACTUAL',JSON.stringify({controls,orders:p.plan.orders,records:actual.records,held:held.players[1].queue,placements:after.placements,rejections:after.rejections,observations:actual.trace.length,cold:true}));
 },20000);
 
+
+test('strict production admits exactly the redundant native frame-zero header speed and preserves the complete plan',async()=>{
+ const old=await decoded(productionPlaceBytes);
+ const startup=await decoded(withAuthoredFrameZeroSpeed(productionPlaceBytes));
+ expect(startup.t).toEqual(old.t);
+ expect(bindNativeProduction(startup.s,startup.t,fixtureBindings,generated())).toEqual(
+  bindNativeProduction(old.s,old.t,fixtureBindings,generated()));
+ // Source header speed is native index 0..6. No conversion is made here.
+ for(let speed=0;speed<=6;speed++){
+  const b=tape(raw(record([event(14)],[[4,1,speed]])),0);b.writeUInt32LE(speed,1040);
+  const t=await readNativeEvents(new Blob([Uint8Array.from(b)]),undefined,'production-orders');
+  expect(t).toMatchObject({kind:'timeline',firstFrame:0,productionOrderCount:1,otherEvents:0});
+ }
+ for(const blocks of [[[4,0]],[[4,2,5,0]],[[4,1,4]],[[4,1,7]],[[4,1,5],[4,1,5]]])
+  await expect(decoded(raw(record([event(14)],blocks)),0)).rejects.toThrow();
+ for(const bytes of [
+  raw(record([event(14)]),record([event(11)],[[4,1,5]])),
+  raw(record([event(14)],[[4,1,5]]),record([event(11)],[[4,1,5]])),
+  Uint8Array.of(4,...record([event(14)],[[4,1,5]]).slice(1),0) // first record frame1, not frame0
+ ]) await expect(decoded(bytes,1)).rejects.toThrow('Unsupported production replay block 4');
+ for(const speed of [7,0xffffffff]){
+  const bad=tape(raw(record([event(14)],[[4,1,7]])),0);bad.writeUInt32LE(speed,1040);
+  await expect(readNativeEvents(new Blob([Uint8Array.from(bad)]),undefined,'production-orders')).rejects.toThrow();
+ }
+});
+
 test('strict production collector is bounded independently of the ordinary preview and refuses mixed/same-frame/nonzero-delta events',async()=>{
  const many=await decoded(raw(...Array.from({length:1024},()=>record([event(14)]))),1023);
  expect(many.t.productionOrderCount).toBe(1024);expect(many.t.preview).toHaveLength(1024);
@@ -66,8 +92,8 @@ test('strict production collector is bounded independently of the ordinary previ
   await expect(decoded(raw(record([event(14,3,z)])),0)).rejects.toThrow('zero-delta');
 });
 
-test('strict production collector refuses unknown, selection-trigger, side-channel, speed and dropped-house frame blocks; validates known observations',async()=>{
- for(const block of [[3,1,0],[4,1,5],[5,2,1,7],[5,1,0],[9,3,1,3,0],[9,1,0],[200,1,0]])
+test('strict production collector refuses unknown, selection-trigger, side-channel, changing speed and dropped-house frame blocks; validates known observations',async()=>{
+ for(const block of [[3,1,0],[4,1,4],[5,2,1,7],[5,1,0],[9,3,1,3,0],[9,1,0],[200,1,0]])
   await expect(decoded(raw(record([event(14)],[block])),0)).rejects.toThrow('Unsupported production replay block');
  const blockSet=[[1,2,0,0],[2,1,0],[6,85,1,...Array(84).fill(0)],
   [7,13,1,...Array(12).fill(0)],[8,36,...Array(36).fill(0)],[8,36,...Array(36).fill(0)],[10,1,3]];
@@ -152,18 +178,30 @@ test('read-only CLI emits complete bound plan and no project bytes, and fails cl
  const root=await mkdtemp(join(tmpdir(),'cnc-native-production-'));
  try{
   const paths=['fixture.yrrp','bindings.json','spawnmap.ini'].map(p=>join(root,p));
-  await Promise.all([writeFile(paths[0],tape(productionPlaceBytes)),writeFile(paths[1],JSON.stringify(fixtureBindings)),writeFile(paths[2],generated())]);
+  await Promise.all([writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(productionPlaceBytes))),writeFile(paths[1],JSON.stringify(fixtureBindings)),writeFile(paths[2],generated())]);
   const run=async()=>{
    const p=Bun.spawn([process.execPath,new URL('../../../scripts/qualify-cncnet-replay.ts',import.meta.url).pathname,'native-production-plan',...paths],{stdout:'pipe',stderr:'pipe'});
    const [out,err,exit]=await Promise.all([new Response(p.stdout).text(),new Response(p.stderr).text(),p.exited]);return {out,err,exit};
   };
   const yes=await run();expect(yes.exit).toBe(0);const parsed=JSON.parse(yes.out);
+  const inspect=async()=>{
+   const p=Bun.spawn([process.execPath,new URL('../../../scripts/qualify-cncnet-replay.ts',import.meta.url).pathname,'native-events',paths[0]],{stdout:'pipe',stderr:'pipe'});
+   const [out,err,exit]=await Promise.all([new Response(p.stdout).text(),new Response(p.stderr).text(),p.exited]);
+   expect(exit).toBe(0);expect(err).toBe('');return out;
+  };
+  const startupInspection=await inspect();
+  await writeFile(paths[0],tape(productionPlaceBytes));
+  expect(await inspect()).toEqual(startupInspection);
+  expect(startupInspection).toContain('Frame 10 / scheduled 10 / house 3: Produce');
+  await writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(productionPlaceBytes)));
   expect(parsed.orders).toHaveLength(2);expect(parsed.orders[1]).toMatchObject({name:'PLANT',engineIndex:1,nativeHeap:42,cell:{x:19,y:22}});
   expect(yes.out).not.toContain('engineBytes');
   await writeFile(paths[2],'changed');
   const invalidMap=await run();expect(invalidMap.exit).toBe(2);expect(invalidMap.out).toBe('');expect(invalidMap.err).toContain('Generated map differs');
   await writeFile(paths[2],generated());await writeFile(paths[0],tape(raw(record([event(14)]),record([event(15)])),1));
   const mixed=await run();expect(mixed.exit).toBe(2);expect(mixed.out).toBe('');expect(mixed.err).toContain('Unsupported mixed production');
+  await writeFile(paths[0],tape(withAuthoredFrameZeroSpeed(productionPlaceBytes,4)));
+  const speed=await run();expect(speed.exit).toBe(2);expect(speed.out).toBe('');expect(speed.err).toContain('Unsupported production replay block 4');
   await writeFile(paths[0],tape(productionSelectionTriggerBytes));
   const trigger=await run();expect(trigger.exit).toBe(2);expect(trigger.out).toBe('');expect(trigger.err).toContain('Unsupported production replay block 5');
  }finally{await rm(root,{recursive:true,force:true})}

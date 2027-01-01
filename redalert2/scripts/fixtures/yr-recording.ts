@@ -71,3 +71,16 @@ export function withRecordedPackage(ini: string, guest = false) {
         '\n'
     );
 }
+
+
+/** Authored extension to the existing literal pinned-writer fixture's
+ * frame-zero camera/selection prefix. Native FrameWriter::Reset uses
+ * LastRecordedGameSpeed=-1; a capture at frame0 with speed5 emits tag4.
+ * This literal TLV is independent of the project decoder. No stock data. */
+export function withAuthoredFrameZeroSpeed(raw: Uint8Array, speed = 5) {
+    const initial = Uint8Array.of(3, 0x34, 0x12, 0, 1, 2, 0, 0, 2, 1, 0, 0);
+    if (!initial.every((value, i) => raw[i] === value))
+        throw new Error("Expected authored writer's frame-zero camera and selection bytes.");
+    const at = initial.length - 1; // just before the block-list end
+    return Uint8Array.of(...raw.subarray(0, at), 4, 1, speed, 10, 1, 0, ...raw.subarray(at));
+}
