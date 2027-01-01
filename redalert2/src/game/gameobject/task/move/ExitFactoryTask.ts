@@ -56,6 +56,20 @@ export class ExitFactoryTask extends MoveTask {
         if(this.targetTile===rally&&this.cancellable)return "outer";
         return undefined;
     }
+    /** Mixed campaign pair only: observe the same actual ordinary unmarked
+     * second-category exit after normal task completion. It does not obtain
+     * player-paid snapshot provenance or construct/retry any movement. */
+    matchesCampaignVehicleExitSettlement(world:any,host:any,internal:any,rally:any,actor:any,outerObserved:boolean):boolean{
+        return this.constructor===ExitFactoryTask&&this.game===world&&this.factory===host&&
+            host.factoryTrait?.type===FactoryType.UnitType&&!this.paidActor&&!this.paidVehicle&&
+            this.status===TaskStatus.Finished&&outerObserved&&this.targetTile===rally&&
+            (internal===rally?!this.rallyPoint&&!this.cancellable:this.rallyPoint?.tile===rally&&!this.rallyPoint.onBridge&&this.cancellable)&&
+            !this.toBridge&&actor.isVehicle()&&actor.unitOrderTrait.isIdle()&&actor.zone===ZoneType.Ground&&!actor.onBridge&&
+            actor.moveTrait.captureState().lastMoveResult===MoveResult.Success&&actor.tile===rally&&
+            world.map.tiles.getByMapCoords(rally.rx,rally.ry)===rally&&world.map.isWithinBounds(rally)&&
+            world.map.getTileZone(rally)===ZoneType.Ground&&!world.map.tileOccupation.getBridgeOnTile(rally)&&
+            world.map.terrain.getPassableSpeed(rally,actor.rules.speedType,false,false)>0&&this.canStopAtTile(actor,rally,false);
+    }
     /** Read-only identity of the actual marked paid AI infantry delivery.
      * For a second member, its actual first-delivery resolver chose the
      * captured point and same outside node. No retarget/retry is admitted. */

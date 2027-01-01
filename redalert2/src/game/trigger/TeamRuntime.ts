@@ -1,4 +1,4 @@
-import { StockCampaignPaidAiDemand, type StockCampaignPaidAiDemandState } from "./StockCampaignPaidAiDemand";
+import { StockCampaignPaidAiDemand, type CampaignPaidAiDemandState } from "./StockCampaignPaidAiDemand";
 import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
 
@@ -17,7 +17,7 @@ export interface TeamRuntimeState {
     teams: { id: string; memberIds: number[] }[];
     /** Optional: old saves and games with no active ScriptType remain unchanged. */
     scripts?: TeamScriptState[];
-    pendingPaidAiDemand?: StockCampaignPaidAiDemandState;
+    pendingPaidAiDemand?: CampaignPaidAiDemandState;
 }
 
 function normalized(value: unknown): string {
