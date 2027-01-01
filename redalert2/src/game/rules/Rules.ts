@@ -1,3 +1,4 @@
+import {YR_ORDINARY_INCOME_STARTUP_POLICY,type YrOrdinaryIncomeStartupPolicy} from "./YrOrdinaryIncomeStartupPolicy";
 import type { TechnoRules } from "@/game/rules/TechnoRules";
 import { parseAresTunnelTypes, type AresTunnelType } from "@/extensions/ares/AresTunnelTypes";
 import { readNpatchBasePlanningCounts } from "@/extensions/npatch/BasePlanningCount";
@@ -233,13 +234,17 @@ export class Rules {
     public readonly yrOrdinaryAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy;
     public readonly yrOrdinaryFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy;
     public readonly yrOrdinaryHospitalTreatmentPolicy: YrOrdinaryHospitalTreatmentPolicy;
+    public readonly yrOrdinaryIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy;
     public readonly yrOrdinaryNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy;
     public readonly yrAreaArmorBounds?: YrAreaArmorBounds;
     isYrAreaArmorNeutralHouse(country: string, houseName?: string): boolean {
         return this.yrOrdinaryAreaArmorPolicy === YR_ORDINARY_AREA_ARMOR_POLICY &&
             yrAreaArmorNeutralHouse(this.ini, country, houseName);
     }
-    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy") {
+    constructor(ini: IniFile, logger?: Logger, public readonly multiEngineerPolicy: MultiEngineerPolicy = "legacy", public readonly npatchEdition: NpatchEdition = "none", public readonly phobosEdition: import("@/extensions/phobos/MissionVariables").PhobosEdition = "none", yrAreaArmorPolicy: YrOrdinaryAreaArmorPolicy = "legacy", yrNavalFloatBeachPolicy: YrOrdinaryNavalFloatBeachPolicy = "legacy", yrNavalRepairFundsPolicy: YrOrdinaryNavalRepairFundsPolicy = "legacy", yrAircraftRearmPriorityPolicy: YrOrdinaryAircraftRearmPriorityPolicy = "legacy", yrFactoryPlantResalePolicy: YrOrdinaryFactoryPlantResalePolicy = "legacy",yrHospitalTreatmentPolicy:YrOrdinaryHospitalTreatmentPolicy="legacy", yrNavalUnnaturalPolicy: YrOrdinaryNavalUnnaturalPolicy = "legacy", yrIncomeStartupPolicy: YrOrdinaryIncomeStartupPolicy = "legacy") {
+        this.yrOrdinaryIncomeStartupPolicy = yrIncomeStartupPolicy === YR_ORDINARY_INCOME_STARTUP_POLICY &&
+            multiEngineerPolicy === "legacy" && npatchEdition === "none" && phobosEdition === "none"
+            ? YR_ORDINARY_INCOME_STARTUP_POLICY : "legacy";
         this.yrOrdinaryNavalUnnaturalPolicy = yrNavalUnnaturalPolicy === YR_ORDINARY_NAVAL_UNNATURAL_POLICY &&
             multiEngineerPolicy === "legacy" && npatchEdition === "none" && phobosEdition === "none"
             ? YR_ORDINARY_NAVAL_UNNATURAL_POLICY : "legacy";

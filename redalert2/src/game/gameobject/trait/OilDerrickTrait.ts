@@ -1,3 +1,4 @@
+import { YR_ORDINARY_INCOME_STARTUP_POLICY } from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { fnv32aStrings } from "@/util/math";
 import { NotifyOwnerChange } from './interface/NotifyOwnerChange';
 import { NotifyTick } from './interface/NotifyTick';
@@ -26,6 +27,13 @@ export class OilDerrickTrait {
         this.displayCash(gameObject, world, gameObject.owner.credits - before);
     }
 
+    private isOrdinaryNeutralReward(gameObject:GameObject,world?:World):boolean {
+        const amount=gameObject.rules.produceCashStartup;
+        // Preserve unusual signed/invalid startup authoring and upgrade
+        // semantics; only conventional positive stock rewards are qualified.
+        return world?.rules?.yrOrdinaryIncomeStartupPolicy===YR_ORDINARY_INCOME_STARTUP_POLICY &&
+            Number.isSafeInteger(amount)&&amount>0&&amount<=0x7fffffff&&!gameObject.aresUpgradeTrait;
+    }
     payUpgradeStartup(gameObject: GameObject, world: any, amount: number): void {
         this.transact(gameObject, world, amount);
     }
@@ -35,7 +43,10 @@ export class OilDerrickTrait {
         if (!this.initialized) {
             this.initialized = true;
             this.produceCashCooldown = this.interval(gameObject);
-            this.transact(gameObject, world, gameObject.rules.produceCashStartup);
+            // Grand opening schedules passive income but does not grant
+            // an ordinary stock neutral-capture reward.
+            if(!this.isOrdinaryNeutralReward(gameObject,world))
+                this.transact(gameObject, world, gameObject.rules.produceCashStartup);
         }
     }
     [NotifyOwnerChange.onChange](gameObject: GameObject, oldOwner: any, world: World): void {
@@ -44,7 +55,9 @@ export class OilDerrickTrait {
         this.produceCashCooldown = this.interval(gameObject);
         // Ownership changes prime the timer even when startup is zero.
         // A capture by a multiplayer-passive house never transfers cash.
-        this.transact(gameObject, world, (gameObject.rules.produceCashStartup ?? 0) +
+        const startup=this.isOrdinaryNeutralReward(gameObject,world)&&oldOwner?.country?.isMultiplayerPassive===false
+            ?0:(gameObject.rules.produceCashStartup??0);
+        this.transact(gameObject, world, startup +
             (gameObject.aresUpgradeTrait?.resetIncome() ?? 0));
     }
     [NotifyTick.onTick](gameObject: GameObject, world?: World): void {

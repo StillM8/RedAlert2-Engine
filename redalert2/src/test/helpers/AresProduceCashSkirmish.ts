@@ -13,11 +13,22 @@ import { QueueType, QueueStatus } from "@/game/player/production/ProductionQueue
 import { OrderType } from "@/game/order/OrderType";
 import { SoloPlayTurnManager } from "@/network/gamestate/SoloPlayTurnManager";
 import { captureWorldState, restoreWorldState } from "@/game/state/WorldStateSnapshot";
+import type { YrAreaArmorProfile } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
+import { Replay } from "@/network/gamestate/Replay";
+import { ReplayRecorder } from "@/network/gamestate/ReplayRecorder";
+import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
 import { EventType } from "@/game/event/EventType";
 import { rules, art, solidOverlayPack } from "./AuthoredRelayContent";
 
+type AuditRow={tick:number;hash:number;wallet:number[];owner:string|null;cooldown?:number};
+export interface IncomeAudit {
+    profile?: YrAreaArmorProfile;
+    rows: AuditRow[];
+    serialized?: string;
+    replayInput?: string;
+}
 type Case="capture"|"recapture"|"power"|"place"|"restore"|"return";
-export function produceCashSkirmish(startup:number, amount:number, delay:number, operation:Case="capture",credits=100) {
+export function produceCashSkirmish(startup:number, amount:number, delay:number, operation:Case="capture",credits=100,audit?:IncomeAudit) {
     const cfg=rules.clone(), ar=art.clone(), placement=operation==="place",powered=operation==="power";
     cfg.mergeWith(new IniFile(`[General]
 BuildSpeed=0.5
@@ -82,16 +93,42 @@ ${infantry}`);
     const humanPlayers=["Blue","Amber"].map((name,i)=>({name,countryId:i,colorId:i,startPos:i,teamId:i}));
     const game=GameFactory.create(map as any,terrain,cfg,ar,new IniFile(),new IniFile(),[],71,1,
         {gameSpeed:5,gameMode:0,credits,unitCount:0,maxSlots:2,shortGame:false,multiEngineer:false,cratesAppear:false,superWeapons:false,humanPlayers,aiPlayers:[]} as any,
-        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1));
+        modes,true,{},undefined,new BoxedVar(false),new BoxedVar(-1),undefined,"legacy","none","none",undefined,audit?.profile);
     const blue=game.getPlayerByName("Blue"),amber=game.getPlayerByName("Amber");game.init(blue);game.start();
+    const row=():AuditRow=>{
+        const building=game.world.getAllObjects().find(o=>o.name==="INCOME");
+        return {tick:game.currentTick,hash:game.getHash(),wallet:[blue.credits,amber.credits],owner:building?.owner.name??null,
+            cooldown:building?.oilDerrickTrait?.captureState().cooldown};
+    };
+    if(audit?.replayInput){
+        const recording=new Replay();recording.unserialize(audit.replayInput);
+        const factory=new ActionFactory();new ActionFactoryReg().register(factory,game,blue.name);
+        const viewer=new ReplayTurnManager(game,recording,factory);viewer.init();
+        try{
+            while(game.currentTick<recording.finishedTick){
+                if(!viewer.doGameTurn(game.currentTick*viewer.getTurnMillis()))throw Error("Recorded turn refused");
+                audit.rows.push(row());
+            }
+            viewer.doGameTurn(game.currentTick*viewer.getTurnMillis());
+            if(!viewer.isFinished())throw Error("Record-only replay did not finish");
+            return undefined as any;
+        }finally{viewer.dispose();game.dispose();}
+    }
+    const recording=audit?new Replay():undefined;
+    if(recording){recording.gameOpts=game.gameOpts;recording.gameTimestamp=game.startTimestamp;recording.name="Authored income ownership";}
+    const recorder=recording?new ReplayRecorder(game,recording):{recordActions(){}};
     const controller=(owner:any)=>{
         const factory=new ActionFactory(),queue=new ActionQueue();
         new ActionFactoryReg().register(factory,game,owner.name);
-        const turns=new SoloPlayTurnManager(game,owner,queue,undefined,{recordActions(){}});
+        const turns=new SoloPlayTurnManager(game,owner,queue,undefined,recorder);
         turns.init();return {turns,api:new ActionsApi(game as any,factory,queue,owner)};
     };
     const b=controller(blue),a=controller(amber);
-    let active=b;const tick=()=>active.turns.doGameTurn(game.currentTick*active.turns.getTurnMillis());
+    let active=b;const tick=()=>{
+        const advanced=active.turns.doGameTurn(game.currentTick*active.turns.getTurnMillis());
+        if(audit&&advanced)audit.rows.push(row());
+        return advanced;
+    };
     const step=(n:number)=>{for(let i=0;i<n;i++)tick();};
     const payouts:{tick:number,amount:number,owner:string}[]=[];
     game.events.subscribe(EventType.AresProduceCash,(e:any)=>{
@@ -160,5 +197,8 @@ ${infantry}`);
         }
         step(2*Math.max(1,delay)+1);
         return {initialCredits,neutralBefore,afterCapture,captureTick,afterAmberInitial,finalCredits:blue.credits,payouts,owner:source.owner.name};
-    } finally {a.turns.dispose();b.turns.dispose();game.dispose();}
+    } finally {
+        if(recording&&audit){recording.finish(game.currentTick);audit.serialized=recording.serialize();}
+        a.turns.dispose();b.turns.dispose();game.dispose();
+    }
 }

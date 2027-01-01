@@ -1,3 +1,4 @@
+import { resolveYrOrdinaryIncomeStartupPolicy,YR_ORDINARY_INCOME_STARTUP_POLICY } from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { MapDigest } from "./MapDigest";
 import { composeLanCanonicalHashIdentity } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { assertOrdinaryNavalAiPolicy, composeOrdinaryNavalAiReplayIdentity, hasOrdinaryNavalAiMarker,
@@ -807,6 +808,9 @@ export class Engine {
         if (resolveYrOrdinaryNavalUnnaturalPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
             this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_NAVAL_UNNATURAL_POLICY)
             crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_NAVAL_UNNATURAL_POLICY));
+        if (resolveYrOrdinaryIncomeStartupPolicy(this.getYrAreaArmorProfile(), engineerPolicy,
+            this.getNpatchEdition(), this.getPhobosEdition()) === YR_ORDINARY_INCOME_STARTUP_POLICY)
+            crc.append(stringUtils.binaryStringToUint8Array("|" + YR_ORDINARY_INCOME_STARTUP_POLICY));
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
         // #169 direct ordinary radiation immunity admission is a pure

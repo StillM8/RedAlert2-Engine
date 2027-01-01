@@ -1,3 +1,4 @@
+import {YR_ORDINARY_INCOME_STARTUP_POLICY,resolveYrOrdinaryIncomeStartupPolicy} from "@/game/rules/YrOrdinaryIncomeStartupPolicy";
 import { expect, test } from "bun:test";
 import { IniFile } from "@/data/IniFile";
 import { Engine } from "@/engine/Engine";
@@ -191,7 +192,23 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
             Engine.setActiveEngine(profile.engine);e.activeProfile=profile;Engine.setActiveMod(mod,extensions);
             const context=Engine.getYrAreaArmorProfile();expect(Object.isFrozen(context)).toBe(true);
             if(selected)selectedSnapshot=context;
-            writes=[];const actual=Engine.computeModHash();
+            writes=[];const fullActual=Engine.computeModHash();
+            const incomeMarker="|"+YR_ORDINARY_INCOME_STARTUP_POLICY,incomeDecoder=new TextDecoder();
+            const fullWrites=writes;
+            const incomeIndices=fullWrites.flatMap((bytes,i)=>incomeDecoder.decode(bytes)===incomeMarker?[i]:[]);
+            expect(incomeIndices).toHaveLength(selected?1:0);
+            if(selected)expect(incomeDecoder.decode(fullWrites[incomeIndices[0]-1])).toBe("|"+YR_ORDINARY_NAVAL_UNNATURAL_POLICY);
+            writes=fullWrites.filter(bytes=>incomeDecoder.decode(bytes)!==incomeMarker);
+            const oldCrc=new Crc32(),newProjection=new Crc32();
+            for(const bytes of writes){
+                append.call(oldCrc,bytes);append.call(newProjection,bytes);
+                if(selected&&incomeDecoder.decode(bytes)==="|"+YR_ORDINARY_NAVAL_UNNATURAL_POLICY)
+                    append.call(newProjection,new TextEncoder().encode(incomeMarker));
+            }
+            const actual=oldCrc.get();
+            expect(newProjection.get()).toBe(fullActual);
+            expect(actual===fullActual).toBe(!selected);
+            expect(actual).toBe(selected?0x4a28a829:[0,0x5e628883,0x0f3a0690,0x5e628883,0x755560e0,0x27a3b1c1][index]);
             const marker="|"+YR_ORDINARY_AREA_ARMOR_POLICY,decoder=new TextDecoder();
             const mode3Marker="|"+YR_ORDINARY_NAVAL_UNNATURAL_POLICY;
             const beforeMode3Writes=writes.filter(bytes=>decoder.decode(bytes)!==mode3Marker);
@@ -304,4 +321,15 @@ test("actual Engine content CRC emits exactly one selected-stock marker and none
         Crc32.prototype.append=append;Engine.setActiveEngine(priorEngine);Object.assign(e,prior);
         for(const [engine,value] of oldTheaters)if(value)Engine.theaterSettings.set(engine,value);else Engine.theaterSettings.delete(engine);
     }
+});
+
+test("ordinary positive neutral income startup policy uses an independent stock-only marker",()=>{
+    expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_INCOME_STARTUP_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryIncomeStartupPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryIncomeStartupPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });

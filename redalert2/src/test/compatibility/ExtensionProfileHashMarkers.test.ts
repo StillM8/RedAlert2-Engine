@@ -558,7 +558,18 @@ test("the combined opted-in profile fingerprints every independent edition/switc
         expect(actualOmissions).toEqual([[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x8c2c9eab,0x01242e12,0x01242e12,0x01242e12],[0x5bbaf621,0xefb456d1,0xefb456d1,0x68129d92],[0xe2529a5f,0xabb47348,0x3d427c18,0x3befb276],[0x51f71d77,0xd019d50b,0x46efda5b,0x2ec22966],[0xec553018,0x4ce0e1da,0xda16ee8a,0x4519e3b5],[0xf3263886,0x21fbd8cb,0x21fbd8cb,0xb56ea18f]]);
         Engine.setActiveEngine(EngineType.RedAlert2);expect(Engine.getNpatchEdition()).toBe("none");expect(Engine.getPhobosEdition()).toBe("none");expect(Engine.getPhobosInclude()).toBe(false);expect(Engine.getPhobosInheritance()).toBe(false);
         Engine.setActiveEngine(EngineType.YurisRevenge);Engine.setActiveMod(undefined,cases.at(-1)![0]);writes=[];
-        const stockHash=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
+        const fullStockHash=Engine.computeModHash(),stockMarker="|yr-ordinary-positive-blast-armor-v1";
+        const incomeMarker="|yr-ordinary-neutral-income-startup-v1",incomeDecoder=new TextDecoder();
+        const actualIncomeWrite=writes.findIndex(bytes=>incomeDecoder.decode(bytes)===incomeMarker);
+        expect(writes.filter(bytes=>incomeDecoder.decode(bytes)===incomeMarker)).toHaveLength(1);
+        expect(incomeDecoder.decode(writes[actualIncomeWrite-1])).toBe("|yr-ordinary-water-unnatural-mode3-v1");
+        writes=writes.filter(bytes=>incomeDecoder.decode(bytes)!==incomeMarker);
+        const oldStockCrc=new Crc32(),newStockProjection=new Crc32();
+        for(const bytes of writes){append.call(oldStockCrc,bytes);append.call(newStockProjection,bytes);
+            if(incomeDecoder.decode(bytes)==="|yr-ordinary-water-unnatural-mode3-v1")
+                append.call(newStockProjection,new TextEncoder().encode(incomeMarker));}
+        const stockHash=oldStockCrc.get();expect(stockHash).toBe(0x4a28a829);
+        expect(newStockProjection.get()).toBe(fullStockHash);expect(fullStockHash).not.toBe(stockHash);
         const navalMarker="|yr-ordinary-visible-floatbeach-mode4-v1",repairMarker="|yr-ordinary-naval-full-fee-repair-v1",airMarker="|yr-ordinary-aircraft-rearm-before-repair-v1",resaleMarker="|yr-ordinary-factory-plant-resale-v1",hospitalMarker="|yr-ordinary-hospital-incremental-treatment-v1",mode3Marker="|yr-ordinary-water-unnatural-mode3-v1",decoder=new TextDecoder();
         const stockWrites=writes.map(bytes=>decoder.decode(bytes));
         expect(stockWrites.filter(marker=>marker===stockMarker)).toHaveLength(1);
