@@ -5,7 +5,7 @@ import {LocomotorType} from "@/game/type/LocomotorType";
 import {SpeedType} from "@/game/type/SpeedType";
 import {MovementZone} from "@/game/type/MovementZone";
 import {FactoryType} from "@/game/rules/TechnoRules";
-import {FactoryStatus} from "@/game/gameobject/trait/FactoryTrait";
+import {FactoryStatus} from "@/game/gameobject/trait/FactoryStatus";
 import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
 import {Coords} from "@/game/Coords";
 import {isMountedStockYrLegacyProfile,type YrAreaArmorProfile} from "./YrOrdinaryAreaArmorPolicy";

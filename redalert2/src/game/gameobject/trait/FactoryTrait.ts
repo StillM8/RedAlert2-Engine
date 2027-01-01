@@ -1,3 +1,5 @@
+import { FactoryStatus } from "./FactoryStatus";
+export { FactoryStatus } from "./FactoryStatus";
 import { ObjectType } from "@/engine/type/ObjectType";
 import {LocomotorType} from "@/game/type/LocomotorType";
 import {MovementZone} from "@/game/type/MovementZone";
@@ -115,10 +117,6 @@ export function findOrdinaryCoastalYardExteriorBerth(anchor: any, art: any, map:
     if (!internal) return undefined;
     const berth = new RallyTrait().findOrdinaryNavalSpawnTile(internal, map, anchor.z);
     return exterior(berth) ? berth : undefined;
-}
-export enum FactoryStatus {
-    Idle = 0,
-    Delivering = 1
 }
 export class FactoryTrait {
     public type: FactoryType;

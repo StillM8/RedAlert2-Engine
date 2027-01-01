@@ -1,7 +1,7 @@
 import {ObjectType} from "@/engine/type/ObjectType";
 import {BuildStatus} from "@/game/gameobject/BuildStatus";
 import {BuildCat,FactoryType} from "./TechnoRules";
-import {FactoryStatus} from "@/game/gameobject/trait/FactoryTrait";
+import {FactoryStatus} from "@/game/gameobject/trait/FactoryStatus";
 import {QueueType,QueueStatus} from "@/game/player/production/ProductionQueue";
 import {isMountedStockYrLegacyProfile,type YrAreaArmorProfile} from "./YrOrdinaryAreaArmorPolicy";
 import type {MultiEngineerPolicy} from "./MultiEngineerPolicy";
