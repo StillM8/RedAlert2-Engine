@@ -3,6 +3,8 @@
 Cross-platform TypeScript engine and native shells for user-provided Red Alert
 2, Yuri's Revenge, and compatible community content.
 
+**[Download beta.15 technical preview](https://github.com/StillM8/RedAlert2-Engine/releases/tag/engine-v0.1.0-beta.15)** — Windows, Linux, macOS and Android installers. Bring your own lawfully obtained game files; see release notes for development signing, upstream permission status and gameplay limitations. Native CnCNet crossplay is not verified.
+
 This repository contains the engine, platform integrations, import pipeline,
 and development tools. It does **not** include retail MIX archives or full game
 resource packs. Players provide their own game files through the platform's
