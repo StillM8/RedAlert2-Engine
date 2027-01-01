@@ -153,20 +153,26 @@ owned game content/profile/mod version/map. Use the same game settings.
    Choose the actual private LAN address, not a VPN, public or loopback
    address (except for one-machine testing).
 3. The host needs Bun 1.3.10 (the engine's pinned runtime) installed. Check
-   bun --version. Open another terminal in the extracted package folder
-   (the folder containing lan-relay.ts and PROTOTYPE.json), and run:
+   bun --version. Stop the normal host launcher (Ctrl+C), then from the
+   same extracted package folder run:
 
-       bun lan-relay.ts --listen 192.168.1.2 --port 4001
+       bun serve.mjs --lan-host 192.168.1.2
 
    Replace 192.168.1.2 with the host's actual private IPv4 address. For both
-   clients on one machine, use 127.0.0.1 instead. The relay prints separate
-   host/guest access codes. Keep the host code private and share only the
-   guest code privately; never include either code in a public screenshot.
+   clients on one machine only, use 127.0.0.1 instead. The combined launcher
+   keeps the engine at its usual loopback URL, explicitly starts this
+   package's relay, and prints the separate host/guest access codes after
+   successful startup. Keep the host code private and share only the guest
+   code privately; never include either code in a public screenshot.
    If a local firewall asks, allow only the trusted private network. Do not
-   disable the firewall. Leave the relay terminal open during the match.
+   disable the firewall. Leave the host launcher terminal open during play.
    The guest does not run a relay or visit the host's engine URL; it keeps
    its own loopback engine open. If the browser asks for local-network
    access, allow it only for the known local host.
+   Advanced: the original separate terminal command is still available:
+
+       bun lan-relay.ts --listen 192.168.1.2 --port 4001
+
 4. HOST: enter local multiplayer/LAN, select Create Room, choose a map,
    then select Local Relay in the waiting-room sidebar. In Connect this room
    to your relay, paste the Host relay code and choose Connect Local Relay.
@@ -181,10 +187,18 @@ owned game content/profile/mod version/map. Use the same game settings.
    relay, extract the same updated ZIP on both computers, and retry.
    If a connection is refused, check host connected first, correct private
    IPv4 and port, private-network firewall permission and Wi-Fi isolation.
-   Ctrl+C ends the relay; restart it for another match. If you deliberately
-   changed an engine port, allow each alternate exact local origin, e.g.:
+   Ctrl+C ends the combined host launcher and its relay; restart it for
+   another match. With the separate terminal command, stop only that relay
+   if you want the host browser launcher to keep running. Default relay port
+   is 4001; choose --relay-port NUMBER only if needed. The combined launcher
+   automatically admits its own actual loopback Origin. Explicitly add each
+   guest's deliberate alternate exact loopback Origin, for example:
 
-       bun lan-relay.ts --listen 192.168.1.2 --port 4001 --origin http://127.0.0.1:4002
+       bun serve.mjs --lan-host 192.168.1.2 --lan-origin http://127.0.0.1:4002
+
+   For the separate relay command use --origin instead of --lan-origin.
+   Do not change the engine's browser port silently: changing it separates
+   imports and saves from the old Origin.
 
 The relay uses plaintext private-network WebSocket traffic; do not use it on
 an untrusted/public network. The installed Android/iOS/Tauri shells and stock

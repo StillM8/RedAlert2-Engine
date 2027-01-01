@@ -204,6 +204,9 @@ if(import.meta.main){
         console.log("Host: create a LAN room/map, then choose Local Relay and enter this private code:\n"+relay.hostCode);
         console.log("Guests: choose Local Relay in LAN entry and enter this separate code:\n"+relay.guestCode);
         console.log("Closing this terminal stops the transient room.");
+        // Bounded token-free handshake for the optional portable launcher.
+        // The bind and exact packaged/development identity already succeeded.
+        console.log("LAN_RELAY_READY="+JSON.stringify({buildId:options.buildId,listen:options.listen,port:relay.server.port}));
         process.on("SIGINT",()=>{relay.close();process.exit(0);});
         process.on("SIGTERM",()=>{relay.close();process.exit(0);});
     } catch(error){

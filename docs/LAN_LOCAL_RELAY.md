@@ -39,11 +39,35 @@ or matchmaking services. No retail game files are part of the relay or its test.
    bun scripts/lan-relay.ts --listen 192.168.1.20 --port 4001 --development $(git rev-parse HEAD)
    ```
 
-   In a portable bundle the equivalent is `bun lan-relay.ts --listen ...`
-   from the directory containing both relay scripts and `PROTOTYPE.json`, with
-   no `--development` flag (the packaged relay derives its required source
-   commit from that manifest). Development IDs cannot join portable rooms. For one-computer testing
-   only, use `--listen 127.0.0.1`. Leave the terminal running. If necessary,
+   For a portable bundle, the recommended host path runs the packaged
+   launcher and relay together. Stop the ordinary host launcher first, if
+   running, to retain the same browser storage URL. From the fully extracted
+   package folder containing `serve.mjs`, both relay scripts and
+   `PROTOTYPE.json`, run (replace the private IPv4 as above):
+
+   ```sh
+   bun serve.mjs --lan-host 192.168.1.20
+   ```
+
+   This still serves web assets only on the host's loopback origin, starts
+   the existing packaged Bun relay as its own child, and prints the normal
+   launcher URL and separate host/guest codes after the exact package identity
+   and explicit relay address/port are verified. The ordinary launcher does
+   not start any relay unless `--lan-host` is provided. `--relay-port 4001`
+   is the default; use a different port deliberately if needed. The combined
+   launcher automatically admits its actual local web Origin, including a
+   deliberate nondefault `--port`. For another client's deliberately changed
+   browser launcher port, explicitly add its exact local Origin, e.g.
+   `--lan-origin http://127.0.0.1:4002`. It does not install Bun, configure
+   firewalls, select a network interface or broaden Origin acceptance.
+   Use `--lan-host 127.0.0.1` only for one-computer testing.
+   Ctrl+C stops the combined launcher and its owned relay.
+
+   The separate portable relay command remains
+   `bun lan-relay.ts --listen ...` with no `--development` flag (the packaged
+   relay derives its required source commit from that manifest). Development IDs
+   cannot join portable rooms. For one-computer testing only, use
+   `--listen 127.0.0.1`. Leave the relay terminal running. If necessary,
    allow inbound TCP **4001 only on your trusted private LAN** in the host's
    firewall. Do not enable router port forwarding or publish the host
    endpoint. AP/client isolation on guest Wi-Fi can prevent local connections.
@@ -71,7 +95,7 @@ or matchmaking services. No retail game files are part of the relay or its test.
 The relay is one transient room, with no late join after match start and no
 host migration. The host leaving closes the room for everyone. To start a
 fresh match, leave the room, stop the relay, and start it again to generate
-new codes. If guests cannot connect, verify the host connected first, all players and the host use the same exact updated ZIP, both
+new codes (restart the combined host launcher if you used that option). If guests cannot connect, verify the host connected first, all players and the host use the same exact updated ZIP, both
 devices are on the same trusted LAN (not isolated guest Wi-Fi), the host address
 and port match the code, and the firewall allows the private connection.
 The default accepted HTTP Origins are exactly localhost/127.0.0.1 port 4000.
