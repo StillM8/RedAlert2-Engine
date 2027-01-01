@@ -6,6 +6,11 @@ import {Crc32} from "@/data/Crc32";
 export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],append:typeof Crc32.prototype.append){
     const decoder=new TextDecoder(),predecessor="|yr-ordinary-medic-infantry-target-v1",exactMarker="|yr-stock-trigger-house-type-outcome-v1";
     const newMarker="|yr-ordinary-naval-funded-full-step-v1";
+    const techMarker="|yr-ordinary-captured-tech-ground-heal-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===newMarker)){
+        const projected=projectMarker(actual,writes,append,techMarker,newMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===techMarker))throw Error("Unexpected selected stock tech ground heal marker");
     if(writes.some(bytes=>decoder.decode(bytes)===exactMarker)){
         const projected=projectMarker(actual,writes,append,newMarker,exactMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

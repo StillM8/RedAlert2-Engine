@@ -1,3 +1,4 @@
+import {applyYrOrdinaryTechGroundHeal} from "@/game/rules/YrOrdinaryTechGroundHealPolicy";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { HarvesterTrait } from "@/game/gameobject/trait/HarvesterTrait";
 import { TransportTrait } from "@/game/gameobject/trait/TransportTrait";
@@ -184,6 +185,7 @@ export class Vehicle extends Techno {
             }
         }
         super.update(deltaTime);
+        applyYrOrdinaryTechGroundHeal(this,deltaTime);
     }
     applyRocking(facing: number, factor: number): void {
         if (!this.rules.consideredAircraft) {

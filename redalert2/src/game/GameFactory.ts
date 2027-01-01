@@ -1,3 +1,4 @@
+import {resolveYrOrdinaryTechGroundHealPolicy} from "./rules/YrOrdinaryTechGroundHealPolicy";
 import {resolveYrStockTriggerOutcomePolicy,stockYrTriggerCountryTypes} from "./rules/YrStockTriggerOutcomePolicy";
 import {resolveYrOrdinaryMedicTargetPolicy} from "./rules/YrOrdinaryMedicTargetPolicy";
 import {resolveYrOrdinaryInfantryPronePolicy} from "./rules/YrOrdinaryInfantryPronePolicy";
@@ -147,7 +148,8 @@ export class GameFactory {
             resolveYrOrdinaryInfantryPronePolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
             resolveYrOrdinaryMedicTargetPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
             resolveYrStockTriggerOutcomePolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition),
-            stockYrTriggerCountryTypes(baseRules,mergedRules));
+            stockYrTriggerCountryTypes(baseRules,mergedRules),
+            resolveYrOrdinaryTechGroundHealPolicy(yrAreaArmorProfile,engineerPolicy,npatchEdition,phobosEdition));
         if(phobosEdition==="0.4.0.2") rules.phobosInnateEffects=new PhobosInnateEffects(mergedRules);
         if (engineerPolicy !== "legacy") {
             // The existing single-player flag is supplied by the launch path; never count
