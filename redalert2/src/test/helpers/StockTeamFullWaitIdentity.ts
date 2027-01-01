@@ -8,6 +8,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const newMarker="|yr-ordinary-naval-funded-full-step-v1";
     const techMarker="|yr-ordinary-captured-tech-ground-heal-v1";
     const veteranMarker="|yr-ordinary-direct-exact-first-veteran-v1";
+    const airReturnMarker="|yr-ordinary-uncached-near-primary-air-return-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===veteranMarker)){
+        const projected=projectMarker(actual,writes,append,airReturnMarker,veteranMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===airReturnMarker))throw Error("Unexpected selected stock air return marker");
     if(writes.some(bytes=>decoder.decode(bytes)===techMarker)){
         const projected=projectMarker(actual,writes,append,veteranMarker,techMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

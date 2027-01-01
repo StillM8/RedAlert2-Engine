@@ -1,3 +1,4 @@
+import {selectYrOrdinaryUncachedReturn} from "@/game/rules/YrOrdinaryAirReturnPolicy";
 import { Coords } from "@/game/Coords";
 import { FacingUtil } from "@/game/gameobject/unit/FacingUtil";
 import { TargetUtil } from "@/game/gameobject/unit/TargetUtil";
@@ -96,6 +97,7 @@ export class WingedLocomotor {
                     if (!airport?.dockTrait?.isDocked(s)) {
                         if (!airport?.dockTrait?.getAvailableDockCount()) {
                             airport = s.airportBoundTrait.findAvailableAirport(s);
+                            airport = selectYrOrdinaryUncachedReturn(a, s, airport) ?? airport;
                             s.airportBoundTrait.preferredAirport = airport;
                             if (airport) {
                                 const dockNumber = airport.dockTrait.getFirstAvailableDockNumber();

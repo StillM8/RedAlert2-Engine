@@ -1,3 +1,4 @@
+import {YR_ORDINARY_AIR_RETURN_POLICY,resolveYrOrdinaryAirReturnPolicy} from "@/game/rules/YrOrdinaryAirReturnPolicy";
 import {priorStockTeamWaitIdentity} from "../helpers/StockTeamFullWaitIdentity";
 import {YR_ORDINARY_MEDIC_TARGET_POLICY,resolveYrOrdinaryMedicTargetPolicy} from "@/game/rules/YrOrdinaryMedicTargetPolicy";
 import {YR_ORDINARY_INFANTRY_PRONE_POLICY,resolveYrOrdinaryInfantryPronePolicy,yrOrdinaryProneDamage} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
@@ -415,4 +416,16 @@ test("ordinary infantry medic target marker selects only mounted stock YR",()=>{
     expect(resolveYrOrdinaryMedicTargetPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
     expect(resolveYrOrdinaryMedicTargetPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
     expect(resolveYrOrdinaryMedicTargetPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
+});
+
+test("ordinary unbound air return has independent mounted stock marker and holds excluded profiles",()=>{
+    expect(resolveYrOrdinaryAirReturnPolicy(stock,"legacy","none","none")).toBe(YR_ORDINARY_AIR_RETURN_POLICY);
+    expect(YR_ORDINARY_AIR_RETURN_POLICY).not.toBe(YR_ORDINARY_AIRCRAFT_REARM_PRIORITY_POLICY);
+    for(const profile of [undefined,{...GAME_PROFILES.ra2,activeEngine:EngineType.RedAlert2},
+        {...GAME_PROFILES["mental-omega"],activeEngine:EngineType.YurisRevenge},{...stock,activeMod:"named"},
+        {...stock,activeMod:""},{...stock,activeEngine:EngineType.RedAlert2},{...stock,extensionRuntime:"ares" as const}])
+        expect(resolveYrOrdinaryAirReturnPolicy(profile,"legacy","none","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAirReturnPolicy(stock,"legacy","extended-169","none")).toBe("legacy");
+    expect(resolveYrOrdinaryAirReturnPolicy(stock,"legacy","none","0.4.0.2")).toBe("legacy");
+    expect(resolveYrOrdinaryAirReturnPolicy(stock,"ares-skirmish-choice","none","none")).toBe("legacy");
 });
