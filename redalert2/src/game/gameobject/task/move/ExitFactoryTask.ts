@@ -10,7 +10,8 @@ import {capturePaidInfantryExitIdentity,supportedPaidInfantryExitPath,validatePa
 import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
 import {TaskStatus} from "../system/TaskStatus";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
-import { MoveState } from "@/game/gameobject/trait/MoveTrait";
+import { MoveState, MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { FactoryType } from "@/game/rules/TechnoRules";
 import { ScatterTask } from "@/game/gameobject/task/ScatterTask";
 import { AttackTask } from "@/game/gameobject/task/AttackTask";
@@ -54,6 +55,32 @@ export class ExitFactoryTask extends MoveTask {
         if(this.targetTile===internal&&!this.cancellable)return "internal";
         if(this.targetTile===rally&&this.cancellable)return "outer";
         return undefined;
+    }
+    /** Read-only identity of the actual marked paid AI infantry delivery.
+     * For a second member, its actual first-delivery resolver chose the
+     * captured point and same outside node. No retarget/retry is admitted. */
+    private hasCampaignInfantryExitIdentity(world:any,host:any,point:any,node:any,actor:any):boolean{
+        return this.constructor===ExitFactoryTask&&this.game===world&&this.factory===host&&
+            host.factoryTrait?.type===FactoryType.InfantryType&&this.paidActor===actor&&
+            this.paidPrice===actor.purchaseValue&&Number.isSafeInteger(this.paidPrice)&&this.paidPrice!>0&&!this.paidVehicle&&
+            this.rallyPoint===node&&(!node||node.tile===point&&!node.onBridge)&&
+            (!!node||!this.cancellable)&&!this.toBridge&&!this.checkRampTiles&&!this.rampBlockersPushed&&this.targetTile===point;
+    }
+    matchesCampaignInfantryFirstExit(world:any,host:any,point:any,node:any,actor:any):boolean{
+        return this.hasCampaignInfantryExitIdentity(world,host,point,node,actor)&&!this.cancellable&&this.status===TaskStatus.NotStarted;
+    }
+    matchesCampaignInfantryExitProgress(world:any,host:any,point:any,node:any,actor:any):boolean{
+        return this.hasCampaignInfantryExitIdentity(world,host,point,node,actor)&&
+            (this.status===TaskStatus.NotStarted||this.status===TaskStatus.Running);
+    }
+    matchesCampaignInfantryExitSettlement(world:any,host:any,point:any,node:any,actor:any):boolean{
+        const tile=actor.tile;
+        return this.hasCampaignInfantryExitIdentity(world,host,point,node,actor)&&this.status===TaskStatus.Finished&&
+            (!node||this.cancellable)&&actor.isInfantry()&&actor.unitOrderTrait.isIdle()&&actor.zone===ZoneType.Ground&&!actor.onBridge&&
+            actor.moveTrait.captureState().lastMoveResult===MoveResult.Success&&
+            tile===point&&world.map.tiles.getByMapCoords(tile.rx,tile.ry)===tile&&world.map.isWithinBounds(tile)&&
+            world.map.getTileZone(tile)===ZoneType.Ground&&!world.map.tileOccupation.getBridgeOnTile(tile)&&
+            world.map.terrain.getPassableSpeed(tile,actor.rules.speedType,true,false)>0&&this.canStopAtTile(actor,tile,false);
     }
     static forPaidInfantryDelivery(game:any,factory:any,targetTile:any,rallyPoint:any,actor:any,price:number):ExitFactoryTask{
         return new ExitFactoryTask(game,factory,targetTile,rallyPoint,actor,price);

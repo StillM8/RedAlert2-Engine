@@ -15,7 +15,7 @@ export function vehicleDemandMap(source:string,v:VehicleDemandVariant={}){
     // Same independently authored two-line team mission as infantry, but a
     // real conventional tracked vehicle and actual weapons factory.
     let s=paidDemandMap(source,{teamGroup:null,taskForceGroup:null,...v,...(v.humanPurchase?{mode:"no-demand" as const}:{})})
-      .replaceAll("BARRACK","GARAGE").replace("0=1,RANGER","0=1,SCOUT");
+      .replaceAll("BARRACK","GARAGE").replace("0="+(v.teamCount??1)+",RANGER","0="+(v.teamCount??1)+",SCOUT");
     // A second real rectangular factory must not overlap the first.
     if(v.scenario==="multifactory"||v.scenario==="other-house")s=s.replace(/3=(Guard|Support),GARAGE,256,27,21/,"3=$1,GARAGE,256,29,25");
     if(v.iq!==undefined)s=s.replace("IQ=0\nCredits=","IQ="+v.iq+"\nCredits=");

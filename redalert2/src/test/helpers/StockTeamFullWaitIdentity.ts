@@ -11,7 +11,7 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const airReturnMarker="|yr-ordinary-uncached-near-primary-air-return-v1";
     const lowPowerMarker="|yr-ordinary-single-factory-low-power-rate-v1";
     const aiCreditsMarker="|yr-stock-campaign-ai-credits-hundreds-v1";
-    const paidDemandMarker="|yr-stock-campaign-single-paid-ai-demand-v3";
+    const paidDemandMarker="|yr-stock-campaign-single-paid-ai-demand-v4";
     if(writes.some(bytes=>decoder.decode(bytes)===aiCreditsMarker)){
         const projected=projectMarker(actual,writes,append,paidDemandMarker,aiCreditsMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

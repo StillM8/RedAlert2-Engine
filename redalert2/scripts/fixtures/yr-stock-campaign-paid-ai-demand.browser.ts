@@ -38,12 +38,13 @@ import {ScoreTable} from "@/gui/screen/mainMenu/score/ScoreTable";
 const w=window as any,noop=()=>{},strings={get:(s:string,...args:any[])=>args.length?s+" "+args.join(" "):s},pause=(ms=5)=>new Promise(r=>setTimeout(r,ms));
 const prefs={getItem:(k:string)=>localStorage.getItem(k)??undefined,setItem:(k:string,v:string)=>{localStorage.setItem(k,v);return true;},removeItem:(k:string)=>localStorage.removeItem(k)};
 const vehicleProbe=new URLSearchParams(location.search).get("kind")==="vehicle";
-const settleTick=vehicleProbe?240:130,memberName=vehicleProbe?"SCOUT":"RANGER";
+const pairProbe=new URLSearchParams(location.search).get("kind")==="pair";
+const settleTick=pairProbe?260:vehicleProbe?240:130,memberName=vehicleProbe?"SCOUT":"RANGER";
 async function mount(scenario:"normal"|"settled"="normal"){
  const useDefault=new URLSearchParams(location.search).get("group")==="default";
  const group=useDefault?{teamGroup:null,taskForceGroup:null}:{teamGroup:"-1",taskForceGroup:"-2"};
  const v={scenario,...group,eco:"ownable" as const,iq:"0",foundation:"3x2"};
- const authored=vehicleProbe?vehicleDemandMap(mapText(1),v):paidDemandMap(mapText(1),{scenario,...group});
+ const authored=vehicleProbe?vehicleDemandMap(mapText(1),v):paidDemandMap(mapText(1),{scenario,...group,...(pairProbe?{teamCount:2}:{})});
  const overlay=vehicleProbe?vehicleDemandProfile(v):{rulesOverlay:creditRules,artOverlay:creditArt};
  const m=await deferredMount(50,authored,{},"[Battle]\n1=Battle,Authored,fixture.ini,standard,yes");
  mountIniFiles(m.vfs,"authored-credit-scenario",{[Engine.customRulesFileName]:overlay.rulesOverlay.toString(),[Engine.customArtFileName]:overlay.artOverlay.toString(),[Engine.getTheaterSettings(Engine.getActiveEngine(),TheaterType.Snow).theaterIni]:"[General]\n[TileSet0000]\nTilesInSet=1\nFileName=fixturetile\nSetName=Authored"},ResourceLayer.MapOverride);
@@ -105,7 +106,7 @@ w.createPaidMission=async(scenario:"normal"|"settled"="normal")=>{
  await s.onEnter(params);if(!s.game)throw Error(JSON.stringify(errors));const init=read(s.game);
  await s.saveGame(s.game);const initialEntry=(await x.storage.loadList(true)).find(e=>e.name.startsWith("[SAVE] "))!;
  const initialSave=await x.storage.loadReplay(initialEntry);const rows:any[]=[];select(s);
- let active:any,settled:any,forged:any;
+ let active:any,settled:any,forged:any;const pairHolds:any[]=[];
  while(s.game.status!==GameStatus.Ended&&s.game.currentTick<(scenario==="settled"?settleTick+1:320)){
   rows.push(advance(s));
   if(s.game.currentTick===20&&scenario==="normal"){
@@ -122,6 +123,12 @@ w.createPaidMission=async(scenario:"normal"|"settled"="normal")=>{
     forged={id,autoId,marker:{replayId:autoId,engineVersion:rec.engineVersion,modHash:rec.modHash,profileId:Engine.getActiveProfile().id,modId:Engine.getActiveMod()??null}};
    }
   }
+  if(pairProbe&&scenario==="normal"&&[85,100,160,195].includes(s.game.currentTick)&&s.game.teamRuntime.hasActivePaidAiDemand()){
+   const before=(await x.storage.loadListExact()).length,hash=s.game.getHash();let error:string|null=null;
+   try{await s.saveGame(s.game);}catch(e){error=String(e);}
+   await s.saveBackgroundGameState(s.game,1);
+   pairHolds.push({tick:s.game.currentTick,before,after:(await x.storage.loadListExact()).length,error,marker:prefs.getItem(StorageKey.BackgroundResume)??null,unchanged:hash===s.game.getHash(),row:read(s.game)});
+  }
   if(scenario==="settled"&&s.game.currentTick===settleTick){
    const row=read(s.game);await s.saveGame(s.game);
    const list=await x.storage.loadListExact();const entry=list.find(e=>e.id!==initialEntry.id&&e.name.startsWith("[SAVE] "))!;
@@ -131,7 +138,7 @@ w.createPaidMission=async(scenario:"normal"|"settled"="normal")=>{
  const final=read(s.game),terminal=await terminalEntry(x,s,routes),entry=(await x.storage.loadList(true)).find(e=>e.id===terminal.id)!;
  const complete=await x.storage.loadReplay(entry);
  await s.onLeave();
- return {scenario,init,rows,final,events,score:terminal.score,initialId:initialEntry.id,terminalId:terminal.id,initialSave:receipt(initialSave),complete:receipt(complete),active,settled,forged,identity:Engine.getContentIdentity(),witness:x.witness,errors,notices,media:x.media,playback:w.authoredPlaybackCalls};
+ return {scenario,init,rows,final,events,score:terminal.score,initialId:initialEntry.id,terminalId:terminal.id,initialSave:receipt(initialSave),complete:receipt(complete),active,settled,forged,...(pairProbe?{pairHolds}:{}),identity:Engine.getContentIdentity(),witness:x.witness,errors,notices,media:x.media,playback:w.authoredPlaybackCalls};
 };
 w.createPaidBackground=async()=>{
  const x=await mount(),errors:any[]=[],notices:any[]=[],routes:any[]=[],events:any[]=[],s=actualScreen(x,errors,notices,routes,events);

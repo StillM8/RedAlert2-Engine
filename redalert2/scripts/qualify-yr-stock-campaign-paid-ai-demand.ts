@@ -3,8 +3,8 @@ import {chromium} from "playwright";
 const entry="/scripts/fixtures/yr-stock-campaign-paid-ai-demand.browser.ts";
 const group=process.env.RA2_PAID_DEMAND_PROBE_GROUP??"wildcard";
 const kind=process.env.RA2_PAID_DEMAND_PROBE_KIND??"infantry";
-if(!["infantry","vehicle"].includes(kind))throw Error("Unknown authored paid demand member kind");
-const vehicle=kind==="vehicle",settleTick=vehicle?240:130,expectedEnd=vehicle?196:123;
+if(!["infantry","vehicle","pair"].includes(kind))throw Error("Unknown authored paid demand member kind");
+const vehicle=kind==="vehicle",pair=kind==="pair",settleTick=pair?260:vehicle?240:130,expectedEnd=pair?232:vehicle?196:123,expectedBank=pair?0:100;
 if(!["wildcard","default"].includes(group))throw Error("Unknown authored paid-demand qualification group");
 const oldRoot=process.env.RA2_OLD_SOURCE_ROOT;if(!oldRoot)throw Error("Need exact frozen previous source with identical authored fixture");
 const build=async(root:string)=>{const r=await Bun.build({entrypoints:[root+entry],target:"browser",define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"',"__RA2_TAURI_BUILD__":"false"}});if(!r.success)throw Error(r.logs.map(l=>l.message).join("\n"));return r.outputs.find(o=>o.path.endsWith(".js"))!.text();};
@@ -30,13 +30,25 @@ try{
   console.log("CREATOR",JSON.stringify({creatorOld,result:r}));
   assert.deepEqual(r.init.banks,[10,200]);assert.deepEqual(r.init.raw,[10,2]);assert.deepEqual(r.initialSave.worldBanks?.map((a:any)=>a[1]),[10,200,0]);
   assert.equal(r.initialSave.finishedTick,0);assert.equal(r.final.ended,!creatorOld);
-  assert.equal(r.final.tick,creatorOld?320:expectedEnd);assert.deepEqual(r.final.banks,[10,creatorOld?200:100]);assert.equal(r.final.flags[0],!creatorOld);
+  assert.equal(r.final.tick,creatorOld?320:expectedEnd);assert.deepEqual(r.final.banks,[10,creatorOld?200:expectedBank]);assert.equal(r.final.flags[0],!creatorOld);
   assert.equal(r.score,creatorOld?null:"gui:gameresultvictory");
-  assert.deepEqual(r.events,creatorOld?[]:[{tick:63,target:vehicle?"SCOUT":"RANGER",owner:"Guard",id:7,paid:true,price:100,hp:vehicle?200:100}]);
+  assert.deepEqual(r.events,creatorOld?[]:[{tick:63,target:vehicle?"SCOUT":"RANGER",owner:"Guard",id:7,paid:true,price:100,hp:vehicle?200:100},...(pair?[{tick:143,target:"RANGER",owner:"Guard",id:8,paid:true,price:100,hp:100}]:[])]);
   assert.deepEqual(r.errors,[]);assert.deepEqual(r.media,[]);assert.deepEqual(r.playback,[]);
   assert.equal(r.active.unchanged,true);
   if(creatorOld){assert.equal(r.active.error,null);assert(r.active.marker);assert.equal(r.active.after-r.active.before,2);}
   else {assert.match(r.active.error,/active stock campaign paid AI team demand/i);assert.equal(r.active.marker,null);assert.equal(r.active.after,r.active.before);assert(r.forged);}
+  if(pair){
+   if(creatorOld)assert.deepEqual(r.pairHolds,[]);
+   else{
+    assert.deepEqual(r.pairHolds.map((h:any)=>h.tick),[85,100,160,195]);
+    for(const h of r.pairHolds){assert.match(h.error,/active stock campaign paid AI team demand/i);assert.equal(h.before,h.after);assert.equal(h.marker,null);assert.equal(h.unchanged,true);}
+    const first=r.rows[83],second=r.rows[143],script=r.rows[189];
+    assert.deepEqual(first.team.pendingPaidAiDemand.pair,{required:2,first:7,factory:2,rally:[25,22],secondExit:null,secondNode:null});
+    assert.deepEqual(second.team.pendingPaidAiDemand.pair,{required:2,first:7,factory:2,rally:[25,22],secondExit:[26,23],secondNode:[26,23]});
+    assert.deepEqual(script.team.scripts[0].members,[7,8]);
+    assert.deepEqual(r.final.people.map((x:any)=>[x.id,x.tile,x.hp,x.purchase]),[[7,[24,24],100,100],[8,[24,24],100,100]]);
+   }
+  }
   assert.equal(r.complete.identity,r.identity);assert.equal(r.complete.finishedTick,r.final.tick);assert.equal(r.complete.records.length,1);assert.equal(r.complete.records[0][2],16);
   assert(r.witness.every((x:any)=>x.profile.id==="yr"&&x.profile.engine===4&&x.profile.activeEngine===4&&x.preInit.bank===200&&x.preInit.raw===2&&x.postInit.bank===200));
   if(vehicle)assert(r.witness.every((x:any)=>x.priority.iq===0&&JSON.stringify(x.priority.harvesters)===JSON.stringify(["MINERPROOF"])&&JSON.stringify(x.priority.refineries)===JSON.stringify(["SLAVEPOST"])));
@@ -61,7 +73,7 @@ try{
    }
    const z:any=await page(false,p=>p.evaluate(()=>(window as any).createPaidMission("settled")));
    console.log("SETTLED",JSON.stringify(z));
-   assert(z.settled);assert.equal(z.settled.row.tick,settleTick);assert.deepEqual(z.settled.row.banks,[10,100]);assert.equal(z.settled.row.ended,false);assert.equal(z.settled.row.team.pendingPaidAiDemand,undefined);assert.equal(z.final.ended,true);
+   assert(z.settled);assert.equal(z.settled.row.tick,settleTick);assert.deepEqual(z.settled.row.banks,[10,expectedBank]);assert.equal(z.settled.row.ended,false);assert.equal(z.settled.row.team.pendingPaidAiDemand,undefined);assert.equal(z.final.ended,true);
    assert.deepEqual(z.errors,[]);assert.deepEqual(z.media,[]);assert.deepEqual(z.playback,[]);
    for(const kind of ["load","direct-load"]){
     const x:any=await page(false,p=>p.evaluate(({kind,id})=>(window as any).openPaidMission({kind,id,scenario:"settled"}),{kind,id:z.settled.id}));

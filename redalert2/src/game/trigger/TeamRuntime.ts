@@ -112,12 +112,16 @@ export class TeamRuntime {
         return this.paidDemand.compete(owner,this);
     }
     hasActivePaidAiDemand():boolean {return this.paidDemand.hasHold();}
-    paidDemandScriptInstance(team:string,actor:number):number|undefined {
-        return [...this.scripts.values()].find(run=>run.team===team&&run.members.length===1&&run.members[0]===actor)?.instance;
+    private matchesPaidDemandMembers(run:TeamScriptState,team:string,actor:number|readonly number[]):boolean {
+        const expected=typeof actor==="number"?[actor]:[...actor].sort((a,b)=>a-b);
+        return run.team===team&&run.members.length===expected.length&&run.members.every((id,i)=>id===expected[i]);
     }
-    cancelPaidDemandScript(instance:number,team:string,actor:number):void {
+    paidDemandScriptInstance(team:string,actor:number|readonly number[]):number|undefined {
+        return [...this.scripts.values()].find(run=>this.matchesPaidDemandMembers(run,team,actor))?.instance;
+    }
+    cancelPaidDemandScript(instance:number,team:string,actor:number|readonly number[]):void {
         const run=this.scripts.get(instance);
-        if(run?.team===team&&run.members.length===1&&run.members[0]===actor)this.scripts.delete(instance);
+        if(run&&this.matchesPaidDemandMembers(run,team,actor))this.scripts.delete(instance);
     }
     update(context: any): void {
         this.paidDemand.update(context,this);
@@ -129,7 +133,7 @@ export class TeamRuntime {
     }
 
     getMembers(teamId: string): number[] {
-        const memberIds = [...(this.memberships.get(teamId) ?? [])];
+        const memberIds = [...(this.memberships.get(teamId) ?? []),...this.paidDemand.recruitedMembers(teamId)];
         for (const run of this.scripts.values()) if (run.team === teamId) memberIds.push(...run.members);
         return memberIds.sort((a,b) => a-b);
     }

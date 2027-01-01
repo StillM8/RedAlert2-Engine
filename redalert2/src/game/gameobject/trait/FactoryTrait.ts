@@ -336,6 +336,31 @@ export class FactoryTrait {
         return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
             rally:{rx:point.rx,ry:point.ry},rallyNode:null};
     }
+    /** Second paid infantry in the bounded same-kind campaign team.
+     * The genuine first-delivery resolver already chose this adjacent
+     * internal point and same outside node because the first member
+     * occupies the visible default rally. Never choose or alter a cell. */
+    captureCampaignSecondPaidInfantryExitDelivery(building:any,unit:any,world:any,first:any,defaultPoint:any):{point:any;node:any}|undefined{
+        const delivery=this.deliveryRally,point=delivery?.rallyPoint,node=delivery?.rallyNode,map=world.map;
+        if(this.type!==FactoryType.InfantryType||this.isCloningVats||this.status!==FactoryStatus.Delivering||
+            this.deliveringUnit!==unit||this.buildingProductionTicks!==undefined||this.exitRetryTicks!==90||
+            !this.unitIsInsideFactory(unit,building,world)||!defaultPoint||!point||point===defaultPoint||node?.tile!==point||node.onBridge||
+            building.rallyTrait?.getRallyPoint()!==defaultPoint||this.computeDefaultRallyPoint(building,this.type,map)!==defaultPoint||
+            map.tiles.getByMapCoords(defaultPoint.rx,defaultPoint.ry)!==defaultPoint||
+            map.tiles.getByMapCoords(point.rx,point.ry)!==point||!map.isWithinBounds(point)||map.getTileZone(point)!==ZoneType.Ground||
+            map.tileOccupation.getBridgeOnTile(point)||map.tileOccupation.isTileOccupiedBy(point,building)||
+            Math.max(Math.abs(defaultPoint.rx-point.rx),Math.abs(defaultPoint.ry-point.ry))!==1||
+            !first?.isSpawned||first.isDestroyed||first.isDisposed||first.limboData||first.owner!==unit.owner||
+            first.rules!==unit.rules||first.tile!==defaultPoint||!first.unitOrderTrait?.isIdle?.()||
+            !map.terrain.getPassableSpeed(point,unit.rules.speedType,true,false))return undefined;
+        const occupants=map.tileOccupation.getGroundObjectsOnTile(defaultPoint);
+        if(occupants.length!==1||occupants[0]!==first||map.tileOccupation.getGroundObjectsOnTile(point).length)return undefined;
+        // The resolver used this unit's genuine original subcell. Only
+        // the one actual already recruited member may be the obstacle.
+        const blockers=map.terrain.findObstacles({tile:defaultPoint,onBridge:undefined},unit);
+        if(blockers.length!==1||blockers[0].obj!==first)return undefined;
+        return {point,node};
+    }
     /** Read-only ordinary campaign AI vehicle delivery geometry. Unlike the
      * single-leg player snapshot codec, this recognizes only the separately
      * qualified rectangular stock-like internal + default outside rally route.
