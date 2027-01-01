@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { parseLanRelayCode, formatLanRelayCode, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH, isLanRelayBuildId } from "../../../scripts/lan-relay-protocol";
 import { startLanRelay, resolveRelayBuildId } from "../../../scripts/lan-relay";
 
+const expectedNameConflict="This player name is already in use in the room. Choose a different Player Name and reconnect.";
 const source="1".repeat(40),buildId=`portable:${source}`,otherBuildId=`portable:${"2".repeat(40)}`;
 const wait=async (fn:()=>boolean) => {
     const until=Date.now()+2500;
@@ -129,5 +130,70 @@ test("relay admits at most nine authenticated members and will not accept a seco
         const excess=add();await excess.auth(relay.guestCode,"excess");await wait(()=>excess.closed);
         expect(excess.messages).toEqual([]);
         expect(host.messages.at(-1).members.length).toBe(9);
+    }finally{all.forEach(p=>p.socket.close());relay.close();}
+},10000);
+
+
+test("actual relay reserves distinct exact player names and releases a disconnected guest name",async()=>{
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0});
+    const url=`ws://127.0.0.1:${relay.server.port}/lan`,all:ReturnType<typeof peer>[]=[];
+    const add=()=>{const p=peer(url);all.push(p);return p;};
+    const roster=(p:ReturnType<typeof peer>)=>p.messages.filter(m=>m.type==="welcome"||m.type==="members").at(-1)?.members;
+    try{
+        const host=add();await host.auth(relay.hostCode,"host","Blue");await wait(()=>!!roster(host));
+        // Do not reveal name existence to a client with the wrong token.
+        const wrong=add(),bad=parseLanRelayCode(relay.guestCode);bad.token="0".repeat(32);
+        await wrong.auth(formatLanRelayCode(bad),"wrong","Blue");await wait(()=>wrong.closed);
+        expect(wrong.closeReason).not.toBe(expectedNameConflict);
+        expect(wrong.messages).toEqual([]);
+        const conflict=add();await conflict.auth(relay.guestCode,"guest","Blue");
+        await wait(()=>conflict.closed||!!roster(conflict));
+        expect(conflict.closed).toBe(true);
+        expect(conflict.closeCode).toBe(1008);
+        expect(conflict.closeReason).toBe(expectedNameConflict);
+        expect(conflict.messages).toEqual([]);
+        expect(roster(host)).toEqual([{id:"host",name:"Blue"}]);
+        const guest=add();await guest.auth(relay.guestCode,"guest","Amber");
+        await wait(()=>roster(host)?.length===2);
+        // Existing same-name no-op and distinct exact rename are supported.
+        guest.send({type:"name",name:"Amber"});
+        guest.send({type:"name",name:"Gold"});
+        await wait(()=>roster(host)?.some((m:any)=>m.id==="guest"&&m.name==="Gold"));
+        const before=roster(host);expect(before).toEqual([{id:"host",name:"Blue"},{id:"guest",name:"Gold"}]);
+        const other=add();await other.auth(relay.guestCode,"other","Gold");
+        await wait(()=>other.closed);expect(other.closeReason).toBe(expectedNameConflict);
+        // Conflicting in-room rename cannot enter the authoritative roster.
+        guest.send({type:"name",name:"Blue"});
+        await wait(()=>guest.closed&&roster(host)?.length===1);
+        expect(guest.closeReason).toBe(expectedNameConflict);
+        const rejoin=add();await rejoin.auth(relay.guestCode,"guest","Gold");
+        await wait(()=>roster(host)?.some((m:any)=>m.id==="guest"&&m.name==="Gold"));
+        expect(roster(rejoin)).toEqual(before);
+        for(const m of host.messages.filter(m=>m.type==="members"||m.type==="welcome"))
+            expect(new Set(m.members.map((x:any)=>x.name)).size).toBe(m.members.length);
+    }finally{all.forEach(p=>p.socket.close());relay.close();}
+},10000);
+
+test("relay name equality is exact: case and internal whitespace remain meaningful",async()=>{
+    const relay=startLanRelay({buildId,listen:"127.0.0.1",port:0});
+    const url=`ws://127.0.0.1:${relay.server.port}/lan`,all:ReturnType<typeof peer>[]=[];
+    const add=()=>{const p=peer(url);all.push(p);return p;};
+    try{
+        const host=add();await host.auth(relay.hostCode,"host","Blue Team");
+        await wait(()=>host.messages.some(m=>m.type==="welcome"));
+        for(const [id,name] of [["case","blue Team"],["space","Blue  Team"]]){
+            const g=add();await g.auth(relay.guestCode,id,name);
+            await wait(()=>g.messages.some(m=>m.type==="welcome")||g.closed);
+            expect(g.closed).toBe(false);
+            expect(g.messages[0].members).toContainEqual({id,name});
+        }
+        // Outer whitespace was already refused by the raw name validator;
+        // the real profile input trims first. Do not reinterpret it as a
+        // new collision or introduce additional case/space normalization.
+        const padded=add();await padded.auth(relay.guestCode,"padded"," Blue Team ");
+        await wait(()=>padded.closed);
+        expect(padded.closeReason).not.toBe(expectedNameConflict);
+        const roster=host.messages.at(-1).members;
+        expect(roster.map((r:any)=>r.name)).toEqual(["Blue Team","blue Team","Blue  Team"]);
     }finally{all.forEach(p=>p.socket.close());relay.close();}
 },10000);

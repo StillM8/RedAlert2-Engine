@@ -4,7 +4,7 @@ import {randomBytes, timingSafeEqual} from "node:crypto";
 import {existsSync, readFileSync} from "node:fs";
 import {
     formatLanRelayCode, isPrivateLanAddress, isLocalRelayBrowserOrigin, isLanRelayBuildId, LAN_RELAY_AUTH_VERSION,
-    LAN_RELAY_BUILD_MISMATCH, LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME,
+    LAN_RELAY_BUILD_MISMATCH, LAN_RELAY_NAME_CONFLICT, LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME,
     LAN_RELAY_MAX_MEMBERS, type RelayIdentity, type RelayServerMessage,
 } from "./lan-relay-protocol";
 
@@ -48,6 +48,13 @@ export function startLanRelay({listen,port,buildId,origins=[]}: LanRelayOptions)
     function roster() {
         const list=Array.from(members.values()).map(s=>s.data.self as RelayIdentity);
         for (const ws of members.values()) send(ws,{type:"members",members:list});
+    }
+    // New LAN command contexts address exact player names, independently
+    // of transport IDs. Never allow a roster which the engine cannot launch.
+    function nameConflict(name: string, exceptId?: string): boolean {
+        for (const [id, ws] of members)
+            if (id !== exceptId && ws.data.self.name === name) return true;
+        return false;
     }
     function closeRoom() {
         permanentlyClosed=true;
@@ -98,6 +105,11 @@ export function startLanRelay({listen,port,buildId,origins=[]}: LanRelayOptions)
                     if(!authenticated||permanentlyClosed||members.has(identity?.id)||members.size>=LAN_RELAY_MAX_MEMBERS){
                         ws.close(1008,"Invalid code, host not ready, or room unavailable");return;
                     }
+                    // Only an otherwise authenticated client receives this
+                    // reason; invalid tokens still have the generic refusal.
+                    if(nameConflict(identity!.name)){
+                        ws.close(1008,LAN_RELAY_NAME_CONFLICT);return;
+                    }
                     clearTimeout(d.timer);
                     d.host=asHost; d.self={id:identity!.id,name:identity!.name};
                     if(asHost)hostSocket=ws;
@@ -110,6 +122,13 @@ export function startLanRelay({listen,port,buildId,origins=[]}: LanRelayOptions)
                     return;
                 }
                 if(m.type==="name"&&validName(m.name)){
+                    // Keep the invariant after admission as well. A client
+                    // changes its local identity optimistically, so closing
+                    // is safer than leaving its identity inconsistent with
+                    // the authenticated roster.
+                    if(nameConflict(m.name,d.self.id)){
+                        ws.close(1008,LAN_RELAY_NAME_CONFLICT);return;
+                    }
                     d.self={id:d.self.id,name:m.name};roster();return;
                 }
                 if(m.type==="chat"&&typeof m.text==="string"&&m.text.length<=512&&m.text.trim()){

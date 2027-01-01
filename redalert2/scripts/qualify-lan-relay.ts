@@ -20,13 +20,22 @@ const web=Bun.serve({hostname:"127.0.0.1",port:0,fetch(req){
 }});
 const origin=`http://127.0.0.1:${web.port}`,relay=startLanRelay({buildId,listen:"127.0.0.1",port:0,origins:[origin]});
 const relayOrigin=`ws://127.0.0.1:${relay.server.port}/lan`;
-const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined});
+const browser=await chromium.launch({executablePath:process.env.RA2_CHROMIUM||undefined, args:["--disable-dev-shm-usage","--disable-background-networking"]});
 try{
     const contexts=await Promise.all([0,1].map(()=>browser.newContext({serviceWorkers:"block"})));
     const errors:string[]=[],external:string[]=[],socketUrls:string[][]=[[],[]];
     const pages=await Promise.all(contexts.map(async(ctx,i)=>{
         await ctx.route("**/*",route=>{
-            const u=new URL(route.request().url());if(u.origin!==origin){external.push(u.origin);return route.abort();}return route.continue();
+            const u=new URL(route.request().url());if(u.origin!==origin||/\.(mix|mp3|wav|ogg|aud|bik|vqa|mid|midi)$/i.test(u.pathname)){external.push(u.origin);return route.abort();}return route.continue();
+        });
+        await ctx.routeWebSocket(url=>url.toString()!==relayOrigin,ws=>{external.push(ws.url());ws.close();});
+        await ctx.addInitScript(()=>{
+            (window as any).__privateRelayAttempts={rtc:0,media:0};
+            if (typeof RTCPeerConnection !== "undefined") window.RTCPeerConnection=class {
+                constructor(){(window as any).__privateRelayAttempts.rtc++;throw Error("RTC forbidden in relay qualification");}
+            } as any;
+            HTMLMediaElement.prototype.play=function(){(window as any).__privateRelayAttempts.media++;
+                return Promise.reject(Error("Media disabled in relay qualification"));};
         });
         const p=await ctx.newPage();p.on("pageerror",e=>errors.push(String(e)));p.on("websocket",ws=>socketUrls[i].push(ws.url()));
         await p.goto(i===0?origin:origin+"/other");await p.waitForFunction(()=>typeof (window as any).setupRelayFixture==="function");
@@ -59,12 +68,53 @@ try{
     // Updating to the exact same compiled identity restores the normal route.
     await guest.goto(origin);await guest.waitForFunction(()=>typeof (window as any).setupRelayFixture==="function");
     await guest.evaluate(()=>(window as any).setupRelayFixture(false));
+
+    // Two independent clients may enter an identical name, e.g. copied
+    // preferences on another machine. Authenticate via the actual profile
+    // entry input and Local Relay modal, not an injected socket envelope.
+    const conflictMessage="This player name is already in use in the room. Choose a different Player Name and reconnect.";
+    const nameInput=guest.locator("[data-lan-input=self-name]");
+    await nameInput.fill("Blue");await nameInput.press("Enter");
+    await connect(guest,relay.guestCode);
+    await guest.waitForFunction(msg=>window.document.querySelector('[role="alert"]')?.textContent===msg ||
+        (window as any).relayFixture.snapshot().mesh.isInRoom,conflictMessage,{timeout:15000});
+    const conflict=await snapshot(guest);
+    if(conflict.mesh.isInRoom) {
+        await until(host,"window.relayFixture.snapshot().canStart");
+        assert(await host.getByRole("button",{name:"Start Game",exact:true}).isEnabled());
+        let launchRefusal="";
+        try{await call(host,"begin");}catch(e){launchRefusal=String(e);}
+        assert(launchRefusal.includes("Invalid canonical LAN hash or launch seed marker"));
+        console.log("Duplicate-name RED witness: admitted independent peers", (await snapshot(host)).mesh.members.map((m:any)=>m.name),
+            "with map verified and visible Start enabled, but the actual startGame rejected the ambiguous name roster.");
+    }
+    assert.equal(conflict.mesh.isInRoom,false,"duplicate exact player name must be rejected before admission");
+    await guest.getByRole("alert").getByText(conflictMessage,{exact:true}).waitFor();
+    assert.equal((await snapshot(host)).mesh.members.length,1);
+    assert.equal((await snapshot(host)).canStart,false);
+    await guest.locator(".lan-dialog-close").click();
+    await nameInput.fill("Amber");await nameInput.press("Enter");
     await connect(guest,relay.guestCode);
     await until(host,"window.relayFixture.snapshot().canStart");
     await until(guest,"window.relayFixture.snapshot().isRoomActive");
     const first=await Promise.all(pages.map(snapshot));
     const expectedFirst=MapDigest.compute(authoredLanFile("a.map","first",true));
     assert(first.every(r=>r.digest===expectedFirst));
+    // The same browser leaves before start; the host must remove the old
+    // seat/verification, disable Start, release the old name, and allow the
+    // exact guest identity to rejoin through the modal with fresh map sync.
+    const guestPeerId=first[1].mesh.self.id;
+    await call(guest,"leave");
+    await until(host,"window.relayFixture.snapshot().mesh.members.length===1&&!window.relayFixture.snapshot().canStart");
+    assert(await host.getByRole("button",{name:"Start Game",exact:true}).isDisabled());
+    await until(guest,"!window.relayFixture.snapshot().mesh.isInRoom");
+    await connect(guest,relay.guestCode);
+    await until(host,"window.relayFixture.snapshot().canStart");
+    await until(guest,"window.relayFixture.snapshot().isRoomActive&&window.relayFixture.snapshot().transfer.every(t=>t.status==='complete')");
+    const rejoined=await Promise.all(pages.map(snapshot));
+    assert(rejoined.every(r=>r.digest===expectedFirst&&r.transfer.every(t=>t.status==="complete")));
+    assert.equal(rejoined[1].mesh.self.id,guestPeerId);
+    assert.equal(rejoined[0].mesh.members.filter((m:any)=>m.name==="Amber").length,1);
     await call(guest,"chooseGuest");
     await until(host,"window.relayFixture.snapshot().gameOpts.humanPlayers[1]?.colorId === 3");
     await call(guest,"chat",["real private relay"]);
@@ -94,9 +144,11 @@ try{
     await call(host,"leave");
     await until(guest,"!window.relayFixture.snapshot().mesh.isInRoom");
     await Promise.all(pages.map(p=>call(p,"dispose")));
-    assert.deepEqual(socketUrls.map(urls=>urls.length),[1,2]); assert(socketUrls.every(urls=>urls.every(url=>url===relayOrigin)));assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+    const activity=await Promise.all(pages.map(p=>p.evaluate(()=>(window as any).__privateRelayAttempts)));
+    assert.deepEqual(activity,[{rtc:0,media:0},{rtc:0,media:0}]);
+    assert.deepEqual(socketUrls.map(urls=>urls.length),[1,4]); assert(socketUrls.every(urls=>urls.every(url=>url===relayOrigin)));assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:browser.version(),separateContexts:contexts.length,transport:"actual localhost WebSocket",
         firstDigest:expectedFirst,selectedDigest:expectedSecond,launch:launched,matchedTicks:played[0].hashes.length,finalHash:played[0].hashes.at(-1),
-        positions:played[0].positions,mismatchedBuildRejectedBeforeRoster:true,actualSocketConnections:socketUrls.map(x=>x.length),externalRequests:external.length,pageErrors:errors.length},null,2));
-    console.log("PASS 2 independent Chromium clients, different compiled build rejected, matching update joins, exact transferred map, real lockstep commands, host disconnect");
+        positions:played[0].positions,mismatchedBuildRejectedBeforeRoster:true,duplicateNameRejectedBeforeRoster:true,renamedGuestRejoined:true,prestartLeaveAndSamePeerRejoin:true,zeroWebRtcOrMediaAttempts:true,actualSocketConnections:socketUrls.map(x=>x.length),externalRequests:external.length,pageErrors:errors.length},null,2));
+    console.log("PASS 2 independent Chromium clients, different compiled build rejected, matching update and distinct name join, exact transferred map, real lockstep commands, host disconnect");
 }finally{await browser.close();relay.close();web.stop(true);}

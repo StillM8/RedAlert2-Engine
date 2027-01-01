@@ -1,5 +1,5 @@
 import { EventDispatcher } from '@/util/event';
-import { LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH,
+import { LAN_RELAY_MAX_BUFFER, LAN_RELAY_MAX_FRAME, LAN_RELAY_AUTH_VERSION, LAN_RELAY_BUILD_MISMATCH, LAN_RELAY_NAME_CONFLICT,
     isLanRelayBuildId, isLocalRelayBrowserOrigin, parseLanRelayCode,
     type LanRelayRole, type RelayClientMessage, type RelayServerMessage } from '../../../scripts/lan-relay-protocol';
 import {
@@ -293,7 +293,7 @@ export class LanMeshSession {
             socket.onclose = event => {
                 if (this.relay !== relay) return;
                 this.relay=undefined;
-                fail(event.reason === LAN_RELAY_BUILD_MISMATCH ? event.reason :
+                fail(event.reason === LAN_RELAY_BUILD_MISMATCH || event.reason === LAN_RELAY_NAME_CONFLICT ? event.reason :
                     (event.reason ? `${event.reason}. Check the same updated prototype ZIP, code, and host connection.` :
                         'Local relay refused or closed the connection. Check the same updated prototype ZIP, code, and that the host connected first.'));
                 if (relay.connected) {

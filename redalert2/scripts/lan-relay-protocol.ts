@@ -4,6 +4,7 @@ export const LAN_RELAY_PROTOCOL = "RA2-LAN-1";
 // route to one exact portable build (or a separately opted-in dev identity).
 export const LAN_RELAY_AUTH_VERSION = 2;
 export const LAN_RELAY_BUILD_MISMATCH = "Local relay build mismatch. Use the same updated prototype ZIP on every client and host.";
+export const LAN_RELAY_NAME_CONFLICT = "This player name is already in use in the room. Choose a different Player Name and reconnect.";
 export function isLanRelayBuildId(id: unknown): id is string {
     return typeof id === "string" && /^(?:portable|development):[0-9a-f]{40}$/.test(id);
 }

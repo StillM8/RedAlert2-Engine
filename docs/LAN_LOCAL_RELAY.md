@@ -55,8 +55,11 @@ or matchmaking services. No retail game files are part of the relay or its test.
 
 4. Send the printed **guest code** only to the friends you want in this room.
    After the host connects, guests enter **LAN / Local Multiplayer → Local
-   Relay**, paste the guest code, and connect. In some browser versions a
-   local-network permission may appear; allow only your known local host.
+   Relay**, paste the guest code, and connect. Each client must choose a
+   distinct Player Name. If a name is already in use, close the join dialog,
+   change the Player Name on the entry screen and reconnect with the same
+   guest code. In some browser versions a local-network permission may
+   appear; allow only your known local host.
    Do not use the QR dialog for this transport.
 
 5. Choose the slots/teams. A custom map is transferred automatically;
@@ -81,9 +84,12 @@ Origins are intentionally excluded.
 Use only a trusted private network. The room codes are random 128-bit tokens;
 the server has separate host and guest admission codes, accepts an exact local
 Origin, rejects wildcard/public addresses, binds only the explicitly named
-private address, authenticates the transport sender and roster, and blocks
-guest host-only messages. Connections, payload sizes, initial authentication
-time, traffic rate and backpressure buffers are bounded; oversized/congested
+private address, authenticates the transport sender and roster, refuses
+duplicate exact player names before admission (and closes a client attempting
+a conflicting in-room rename), and blocks guest host-only messages. Case and
+internal whitespace remain significant, consistent with exact game player
+names. Connections, payload sizes, initial authentication time, traffic rate
+and backpressure buffers are bounded; oversized/congested
 connections are closed rather than dropping decisive messages. It admits at
 most nine members and stops new guest admission when the host starts.
 
@@ -115,8 +121,13 @@ spoofed host-state message, late join, oversized payload, member cap and host
 departure are rejected/handled. The Chromium fixture uses two independent
 browser contexts, each through the actual screen's Local Relay sidebar and
 React modal, and each with a real WebSocket to the Bun loopback relay (not
-WebRTC, MessageChannel, request mocking or simulated sockets). The guest first uses a different compiled build ID and is visibly refused before room admission, then updates to the matching build and connects. A host changes
-one synthetic map to a different synthetic map; both pages verify the same
+WebRTC, MessageChannel, request mocking or simulated sockets). The guest
+first uses a different compiled build ID and is visibly refused before room
+admission, then updates to the matching build, is refused if their profile
+uses the existing host name, edits the actual Player Name field and joins
+with a distinct name. Pre-start guest departure revokes Start availability;
+the same browser and peer ID can rejoin through the modal and verify the map
+anew. A host changes one synthetic map to a different synthetic map; both pages verify the same
 new map, retain the guest color/seat/AI/credits, and chat. Both independently
 create a normal game world and submit ordinary serialized movement commands;
 300 per-tick state hashes match, both units arrive at the selected tiles, and
