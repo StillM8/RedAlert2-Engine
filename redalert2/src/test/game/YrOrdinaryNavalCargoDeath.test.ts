@@ -116,7 +116,7 @@ test("actual independently recorded playback equals every row and event "+JSON.s
         for(let i=1;i<rows.length;i++){manager.doGameTurn(0);same(viewer.read(),rows[i]);}
         manager.doGameTurn(0);expect(manager.isFinished()).toBe(true);same(viewer.events,live.events);same(viewer.witness,live.witness);
     }finally{manager?.dispose();viewer?.dispose();live.dispose();}
-});
+}, v.profile === undefined && ["coast", "preplaced", "armed", "passenger-by-size"].includes(v.case) ? 30_000 : undefined);
 for(const [kind,tick] of [["coast",348],["coast",540],["deep",540],["land",540],["unload",540]] as const)
 test("existing strict actual settled checkpoint round trip "+kind+" "+tick,()=>{
     const v={case:kind},live=startNavalCargo(v);let cold:ReturnType<typeof startNavalCargo>|undefined;

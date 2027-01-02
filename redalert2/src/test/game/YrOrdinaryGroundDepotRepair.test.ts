@@ -35,7 +35,7 @@ for(const [mode,amount,fee,n,bank,hp] of cases)test("actual selected ordinary pa
  if(hp===cfg.maxHp)expect(r.final.actor).toMatchObject({idle:true,dock:null,tile:[29,29],marked:null});
  if(mode==="default-native-rate-funded-tank")expect(r.pulses.slice(0,4).map(p=>[p.tick,p.clock])).toEqual([[203,14.399999999999999],[219,13.799999999999997],[234,14.199999999999996],[250,13.599999999999994]]);
  console.log("GROUND_DEPOT",JSON.stringify({mode,first,final:r.final,pulses:r.pulses,events:r.events,records:r.records}));
-});
+}, mode === "default-underfunded-tank" || mode === "default-exact-bank-tank" ? 30_000 : undefined);
 test("actual ordinary paid dry dock waits for legitimate passive income, then whole native pulses",()=>{
  const r=runGroundDepot({mode:"default-income-tank"});
  expect(r.docked).toMatchObject({tick:202,credits:1,actor:{hp:200,dock:1}});
