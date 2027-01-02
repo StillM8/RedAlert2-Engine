@@ -1,3 +1,4 @@
+import { shouldDestroyYrOrdinaryNavalCargo } from "@/game/rules/YrOrdinaryNavalCargoDeathPolicy";
 import { LocomotorType } from "@/game/type/LocomotorType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { fnv32aStrings } from '@/util/math';
@@ -205,10 +206,12 @@ export class TransportTrait implements NotifyDestroy, NotifyCrash {
             world.map.getTileZone(gameObject.tile,true) === ZoneType.Ground &&
             !!context?.weapon?.warhead?.rules && !context.weapon.warhead.rules.temporal &&
             this.units.every(unit=>unit.isInfantry());
+        const ordinaryOwnCellCargoDeath = !explicitAresChance && !hasDeathWeapon && !isParasite &&
+            shouldDestroyYrOrdinaryNavalCargo(world, gameObject, this, context, forceDestroy);
         // Silent/forced destruction remains a hard cleanup path. Without an
         // authored Ares chance, retain the legacy death-weapon/air/parasite
         // behavior; explicit survivor settings are the modder's override.
-        const hardKill = !!forceDestroy || (!explicitAresChance && !npatchGroundEscape &&
+        const hardKill = ordinaryOwnCellCargoDeath || !!forceDestroy || (!explicitAresChance && !npatchGroundEscape &&
             (hasDeathWeapon || gameObject.zone === ZoneType.Air || isParasite));
         if (hardKill) {
             for (const unit of this.units) {

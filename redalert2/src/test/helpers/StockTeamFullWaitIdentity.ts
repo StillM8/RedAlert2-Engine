@@ -25,6 +25,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const nonCrawlingMarker="|yr-ordinary-explicit-noncrawling-infantry-v1";
     const derivedStanceMarker="|yr-ordinary-derived-infantry-stance-checkpoint-v1";
     const aircraftRepairMarker="|yr-ordinary-paid-aircraft-whole-repair-v1";
+    const navalCargoMarker="|yr-ordinary-naval-own-cell-cargo-death-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===aircraftRepairMarker)){
+        const projected=projectMarker(actual,writes,append,navalCargoMarker,aircraftRepairMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===navalCargoMarker))throw Error("Unexpected selected ordinary naval cargo marker");
     if(writes.some(bytes=>decoder.decode(bytes)===derivedStanceMarker)){
         const projected=projectMarker(actual,writes,append,aircraftRepairMarker,derivedStanceMarker);
         actual=projected.priorHash;writes=projected.priorWrites;
