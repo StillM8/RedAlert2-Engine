@@ -54,6 +54,18 @@ export class Art {
             : new ObjectRules(type, new IniSection(name));
         artMap.set(name, ObjectArt.factory(type, rules, this.artIni, section));
     }
+    /** Ordinary native InfantryType reads Crawls from its actual Graphic_Name
+     * art section, not a map image override, fallback, inheritance or alternate. */
+    isExplicitOrdinaryNonCrawlingInfantry(name: string, objectArt: ObjectArt): boolean {
+        const rule=this.rules.hasObject(name,ObjectType.Infantry)&&this.rules.getObject(name,ObjectType.Infantry);
+        const section=this.artIni.getSection(name);
+        return !!rule && rule.imageName===name && !rule.alternateTheaterArt && !rule.alternateArcticArt &&
+            !this.mapFile?.artOverrides && !this.mapFile?.getSection(name)?.has("Image") &&
+            !!section && section.name===name && section instanceof IniSection &&
+            section.sourceSectionFor("Crawls")===section && section.getString("Crawls")==="no" &&
+            this.objectArt.get(ObjectType.Infantry)?.get(name)===objectArt && objectArt.rules===rule &&
+            objectArt.art===section && !objectArt.alternateTheaterImageName && objectArt.crawls===false;
+    }
     getAnimation(name: string): ObjectArt {
         return this.getObject(name, ObjectType.Animation);
     }

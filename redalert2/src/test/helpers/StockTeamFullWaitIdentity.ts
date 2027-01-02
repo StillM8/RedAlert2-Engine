@@ -22,6 +22,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const spyWaypointMarker="|yr-stock-campaign-spy-waypoint-v1";
     const landClearedMarker="|yr-stock-campaign-land-cleared-v1";
     const groundDepotMarker="|yr-ordinary-ground-depot-whole-pulse-v1";
+    const nonCrawlingMarker="|yr-ordinary-explicit-noncrawling-infantry-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===groundDepotMarker)){
+        const projected=projectMarker(actual,writes,append,nonCrawlingMarker,groundDepotMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===nonCrawlingMarker))throw Error("Unexpected selected stock noncrawling infantry marker");
     if(writes.some(bytes=>decoder.decode(bytes)===landClearedMarker)){
         const projected=projectMarker(actual,writes,append,groundDepotMarker,landClearedMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

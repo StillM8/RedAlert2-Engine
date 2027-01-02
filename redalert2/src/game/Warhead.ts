@@ -1,3 +1,4 @@
+import {skipsOrdinaryNonCrawlingSuppression} from "@/game/rules/YrOrdinaryNonCrawlingInfantryPolicy";
 import {yrOrdinaryProneDamage,YR_ORDINARY_INFANTRY_PRONE_POLICY,type YrOrdinaryInfantryPronePolicy} from "@/game/rules/YrOrdinaryInfantryPronePolicy";
 import { PhobosImpactCreditDisplayEvent } from "./event/PhobosImpactCreditDisplayEvent";
 import type {ImpactCreditDisplay} from "@/extensions/phobos/ImpactCreditDisplay";
@@ -634,7 +635,7 @@ export class Warhead {
         return damage > 0 ? Math.floor(damage) : Math.ceil(damage);
     }
     inflictDamage(damage: number, target: GameObject, weaponInfo: WeaponInfo | undefined, gameWorld: GameWorld,
-        isDirectHit = false, options?: { fixedAmount?: boolean }): boolean {
+        isDirectHit = false, options?: { fixedAmount?: boolean; ordinaryTargetedBodyImpact?: boolean }): boolean {
         // A projectile/effect can retain a target reference after another
         // impact in the same simulation tick has removed that object.  The
         // retail engine treats that as a stale hit, not as a second death.
@@ -657,6 +658,7 @@ export class Warhead {
                 damage = culled;
             }
         }
+        const beforeBodyHp=healthTrait.getHitPoints();
         // The currently executing warhead owns this policy (including
         // unattributed area damage and any alternate warhead), not the
         // source object's current weapon. Leave other damage effects intact.
@@ -673,7 +675,9 @@ export class Warhead {
             gameWorld.events.dispatch(new ObjectAttackedEvent(target, weaponInfo, isDirectHit));
         }
         if (target.isTechno() && !this.rules.temporal && !this.rules.preventScatter) {
-            this.suppressOrScatterTarget(target as TechnoObject, gameWorld);
+            this.suppressOrScatterTarget(target as TechnoObject, gameWorld,
+                options?.ordinaryTargetedBodyImpact===true&&damage>0&&healthTrait.getHitPoints()>0&&
+                healthTrait.getHitPoints()<beforeBodyHp&&skipsOrdinaryNonCrawlingSuppression(gameWorld,target,weaponInfo));
         }
         if (!healthTrait.health) {
             if (target.isInfantry()) {
@@ -847,7 +851,7 @@ export class Warhead {
         ));
         return "nonmutation";
     }
-    private suppressOrScatterTarget(target: TechnoObject, gameWorld: GameWorld): void {
+    private suppressOrScatterTarget(target: TechnoObject, gameWorld: GameWorld, skipOrdinaryNonCrawling=false): void {
         if (target.rules.fraidycat || (target.isVehicle() && !target.owner.isCombatant() && target.rules.insignificant)) {
             if (!target.unitOrderTrait.hasTasks()) {
                 if (target.isInfantry()) {
@@ -867,7 +871,7 @@ export class Warhead {
             if (gameWorld.rules.npatchEdition === "extended-169" && infantry.zone === ZoneType.Water) {
                 return;
             }
-            if ((infantry.moveTrait.isIdle() || infantry.suppressionTrait?.isSuppressed()) && infantry.suppressionTrait) {
+            if (!skipOrdinaryNonCrawling && (infantry.moveTrait.isIdle() || infantry.suppressionTrait?.isSuppressed()) && infantry.suppressionTrait) {
                 infantry.suppressionTrait.suppress();
             }
         }
@@ -1317,7 +1321,11 @@ export class Warhead {
                         this.applyNpatchBunkerPenetration(obj, weaponInfo, gameWorld);
                     }
                     if (finalDamage > 0 && this.penetratesPhobosProtection(obj)) penetratedBodyDamage = true;
-                    if (this.inflictDamage(finalDamage, obj, weaponInfo, gameWorld, !directHitTarget)) {
+                    const ordinaryTargetedBodyImpact=weaponInfo?.ordinaryProjectileImpact===true&&
+                        weaponInfo.yrOrdinaryUnmodifiedProjectile===true&&obj===target.obj&&cellSpread===0&&distance===0&&
+                        !areaDetonation&&customSpread===undefined&&!isWeatherStorm&&zone===ZoneType.Ground;
+                    if (this.inflictDamage(finalDamage, obj, weaponInfo, gameWorld, !directHitTarget,
+                        ordinaryTargetedBodyImpact?{ordinaryTargetedBodyImpact:true}:undefined)) {
                         break;
                     }
                     if (obj.isVehicle() && this.rules.rocker) {
