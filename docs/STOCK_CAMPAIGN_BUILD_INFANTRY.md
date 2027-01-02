@@ -1,0 +1,22 @@
+# Stock YR campaign Event21: Build Infantry
+
+Event 21 now has a bounded native-style last-built infantry latch in an explicitly recorded, offline solo campaign with the mounted stock legacy Yuri's Revenge profile. The change is not a general native trigger, paid AI, or native-match compatibility claim.
+
+## Reference and admission
+
+The community-matched public YR 1.001 decompilation pinned at [gibbo101/ra2-decomp c2166a428ebb1393ed1ec78b404eecdb1d9e803d](https://github.com/gibbo101/ra2-decomp/tree/c2166a428ebb1393ed1ec78b404eecdb1d9e803d) provides these landmarks:
+
+- [tevent.cpp](https://github.com/gibbo101/ra2-decomp/blob/c2166a428ebb1393ed1ec78b404eecdb1d9e803d/tevent.cpp), 193–199, 292–295: Build Infantry is evaluated against the owning house's `JustBuiltInfantry` value instead of requiring the currently delivered event type. A matching type trips the condition.
+- [house.cpp](https://github.com/gibbo101/ra2-decomp/blob/c2166a428ebb1393ed1ec78b404eecdb1d9e803d/house.cpp), 255–258, 1259–1262, 2134–2247, 2263–2296: per-category values begin at NONE; normal successful factory placement records the actual category-local built type. Resetting the general `IsBuiltSomething` bit does not reset the category values.
+- [building.cpp](https://github.com/gibbo101/ra2-decomp/blob/c2166a428ebb1393ed1ec78b404eecdb1d9e803d/building.cpp), 6240–6254: the successful AI factory placement path also calls `HouseClass::Just_Built`.
+- [trigger.cpp](https://github.com/gibbo101/ra2-decomp/blob/c2166a428ebb1393ed1ec78b404eecdb1d9e803d/trigger.cpp), 183–215: disabled triggers do not spring, and enabled conditions inspect their resolved house.
+
+The selected event has a canonical authored raw Event21 one-operand encoding, a type that resolves to an actual category-local infantry rule, and an unambiguous existing named map-house owner. Disabled authored watchers are registered too. A real `FactoryProduceUnitEvent` with `paid=true`, exact actual owned spawned infantry object and exact registered rules supplies the latest successful normal delivery for that same house. This existing event is emitted after the actual factory product has been spawned; this is not a prediction from queue progress, actor price or the appearance of an infantry. It does not wait for rally arrival. No native absolute timing equivalence is asserted.
+
+A later real paid different infantry overwrites that house's latch. Free action 7, canceled orders, preplaced actors, garrison re-entry and another house's factory do not write it. The latch is scalar, not tied to the lifetime of the produced actor. Ambiguous paid infantry identity cannot retain a stale matching value. Unselected map events/profiles and Events 19, 20 and 22 retain the existing behavior. Trigger marks, repeat lifetimes, order/payment, AI and movement are not changed.
+
+## Identity and persistence
+
+The selected mounted stock profile adds exactly one content marker, `yr-stock-campaign-build-infantry-latch-v1`. The optional canonical sorted `stockBuiltInfantry` trigger-state rows contain only player slot and native infantry index and contribute to the deterministic hash only when populated. The value is computed independently by replay; offered checkpoints never install the latch. Strict restore compares the exact independently reconstructed rows before either solo-resume or viewer checkpoint envelope mutates the game, including a missing trigger state or extension envelope when a latch was actually reconstructed. Ordinary recorded playback without checkpoint envelopes continues to derive the latch naturally. Alternate profiles cannot introduce offered latch state. The existing unsupported active post-clear infantry exit checkpoint remains outside this change; the two-paid-infantry browser save is taken after both actual exit tasks settle, while the watcher is still disabled.
+
+The authored qualification uses real campaign launch, normal paid queue, factory delivery, actual enable timer, re-entry and objective/Score routes. It covers a paid different-type overwrite, a free later different-type arrival, refund/cancel before and after a genuine paid delivery, other-house delivery and an independent house-owned watcher, original malformed and alternate-profile behavior, independent record/replay and forged checkpoint refusals. Authored fixtures contain no original retail assets/audio. This is source-based selected behavior and is not an original retail mission or native executable test.

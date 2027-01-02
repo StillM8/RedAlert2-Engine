@@ -691,6 +691,7 @@ export function restoreExtensionState(
     if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(snapshot);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(snapshot);
     const parsed = parseSnapshot(snapshot);
+    game?.triggers?.validateStockBuildInfantry?.(parsed.triggerState);
     validatePlayerNeutralGarrisonExtension(parsed,neutralGarrison,()=>captureExtensionState(game));
     validateOrdinaryPaidOreGatherExtension(parsed,paidInitialGather,()=>captureExtensionState(game));
     validateEasyNeutralGarrisonExtension(parsed,easyNeutralGarrison,()=>captureExtensionState(game));

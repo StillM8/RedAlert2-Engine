@@ -136,6 +136,8 @@ export class ReplayTurnManager {
             try{
                 preflightOrdinaryHospitalSnapshotResume(this.game,this.replay.worldState,this.replay.extensionState);
                 preflightStockCampaignTeamReplay(this.game,this.replay.worldState,this.replay.extensionState);
+                if (this.replay.worldState !== undefined || this.replay.extensionState !== undefined)
+                    this.game.triggers?.validateStockBuildInfantry?.(this.replay.extensionState?.triggerState);
             }catch(error){
                 this.setErrorState();throw error;
             }

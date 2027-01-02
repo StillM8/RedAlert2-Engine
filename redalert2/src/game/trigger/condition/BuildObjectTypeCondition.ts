@@ -1,3 +1,4 @@
+import { ObjectType } from "@/engine/type/ObjectType";
 import { EventType } from "@/game/event/EventType";
 import { resolveTriggerHousePlayer } from "@/game/trigger/HouseReference";
 import { TriggerCondition } from "@/game/trigger/TriggerCondition";
@@ -14,6 +15,10 @@ export class BuildObjectTypeCondition extends TriggerCondition {
         const owner = this.player ?? resolveTriggerHousePlayer(context, this.trigger);
         if (!owner) {
             return false;
+        }
+        if (this.objectType === ObjectType.Infantry) {
+            const stock = context.triggers?.checkStockBuildInfantry?.(this.event, owner);
+            if (stock !== undefined) return stock;
         }
         return events.some((event) =>
             event.type === EventType.ObjectSpawn &&

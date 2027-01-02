@@ -315,6 +315,8 @@ export class SoloPlayTurnManager {
             // can mutate state, including the new tick-zero resume frontier.
             preflightOrdinaryHospitalSnapshotResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             assertNoActiveStockCampaignTeamSnapshot(this.game,this.resumeWorldState);
+            if (this.resumeWorldState !== undefined || this.resumeExtensionState !== undefined)
+                this.game.triggers?.validateStockBuildInfantry?.((this.resumeExtensionState as any)?.triggerState);
             preflightExclusiveOrdinaryPersistenceResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             preflightPlayerNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);

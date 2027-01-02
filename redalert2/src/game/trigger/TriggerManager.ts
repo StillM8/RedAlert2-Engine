@@ -1,3 +1,4 @@
+import { StockCampaignBuildInfantry, type StockCampaignBuiltInfantryRow } from "./StockCampaignBuildInfantry";
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import { ObjectType } from "@/engine/type/ObjectType";
 import type { PhobosMissionVariables, PhobosVariableSnapshot } from "@/extensions/phobos/MissionVariables";
@@ -103,6 +104,7 @@ interface PendingScriptedInfantryDeathProof {
 export interface TriggerManagerState {
     version: typeof TRIGGER_MANAGER_STATE_VERSION;
     phobosVariables?: PhobosVariableSnapshot;
+    stockBuiltInfantry?: StockCampaignBuiltInfantryRow[];
     instances: TriggerManagerInstanceState[];
     /** Completed one-shot actions may have no replay command (e.g. local unit selection). */
     retired?: { triggers: string[]; tags: string[] };
@@ -403,6 +405,16 @@ export class TriggerManager {
         this.allowWinHolds = new Map();
     }
 
+    private readonly stockBuildInfantry = new StockCampaignBuildInfantry();
+
+    validateStockBuildInfantry(state: unknown): void {
+        this.stockBuildInfantry.validateOffered(state);
+    }
+
+    checkStockBuildInfantry(event: any, owner: any): boolean | undefined {
+        return this.stockBuildInfantry.check(event, owner);
+    }
+
     init(context: GameContext): void {
         this.triggerInstances.clear();
         this.retiredTriggerIds.clear();
@@ -416,6 +428,7 @@ export class TriggerManager {
         this.localVariables.clear();
         this.pendingGameEvents.length = 0;
         this.context = context;
+        this.stockBuildInfantry.init(context);
 
         const authoredTags = [...(context.map.getTags?.() ?? [])];
         const findTag = indexTagsById(authoredTags);
@@ -472,7 +485,10 @@ export class TriggerManager {
         this.initializeAllowWinHolds(context);
         const subscribe = context.events?.subscribe;
         if (subscribe) {
-            const subscription = subscribe.call(context.events, event => this.pendingGameEvents.push(event));
+            const subscription = subscribe.call(context.events, event => {
+                this.stockBuildInfantry.observe(context, event);
+                this.pendingGameEvents.push(event);
+            });
             if (subscription) {
                 this.disposables.add(subscription);
             }
@@ -732,7 +748,7 @@ export class TriggerManager {
             this.targetsByTag.size || this.tagRuntimes.size || this.globalVariables.size ||
             this.localVariables.size || this.pendingTagDestructions.size ||
             this.pendingSemiDetachments.size || this.springingTags.size ||
-            this.allowWinHolds.size || this.phobosVariables);
+            this.allowWinHolds.size || this.phobosVariables || this.stockBuildInfantry.capture());
     }
 
     getHash(): number {
@@ -766,6 +782,8 @@ export class TriggerManager {
             ? `${entry.house}:${entry.count}`
             : `${entry.playerIndex}:${entry.count}`).join(",")}`);
         parts.push(scalarStateHash("pendingGameEvents", this.pendingGameEvents));
+        const stockBuiltInfantry = this.stockBuildInfantry.capture();
+        if (stockBuiltInfantry) parts.push(scalarStateHash("stock-build-infantry-v1", stockBuiltInfantry));
         const retired = this.retiredState();
         if (retired) parts.push(scalarStateHash("retired", retired));
         if (this.phobosVariables) parts.push(scalarStateHash("phobos-variables-v1",this.phobosVariables.snapshot()));
@@ -914,11 +932,13 @@ export class TriggerManager {
     }
 
     captureState(): TriggerManagerState {
+        const stockBuiltInfantry = this.stockBuildInfantry.capture();
         const retired = this.retiredState();
         const pendingOwnerChanges = this.pendingOwnerChangeProof();
         const pendingScriptedInfantryDeaths = pendingOwnerChanges ? undefined : this.pendingScriptedInfantryDeathProof();
         return {
             ...(retired ? {retired} : {}),
+            ...(stockBuiltInfantry ? {stockBuiltInfantry} : {}),
             version: TRIGGER_MANAGER_STATE_VERSION,
             ...(this.phobosVariables ? {phobosVariables:this.phobosVariables.snapshot()} : {}),
             instances: [...this.triggerInstances.entries()]
@@ -1049,6 +1069,7 @@ export class TriggerManager {
             throw new Error("Invalid trigger manager state: expected an object");
         }
         const candidate = state as TriggerManagerState;
+        this.stockBuildInfantry.validateOffered(candidate);
         if (candidate.version !== TRIGGER_MANAGER_STATE_VERSION) {
             throw new Error(`Unsupported trigger manager state version: ${String((state as any).version)}`);
         }
