@@ -1,3 +1,4 @@
+import { YR_STOCK_CAMPAIGN_ATTACK_WAYPOINT_POLICY } from "@/game/rules/YrStockCampaignAttackWaypointPolicy";
 import {YR_STOCK_CAMPAIGN_PAID_AI_DEMAND_POLICY} from "@/game/rules/YrStockCampaignPaidAiDemandPolicy";
 import {resolveYrStockCampaignAiCreditsPolicy,YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY} from "@/game/rules/YrStockCampaignAiCredits";
 import {resolveYrOrdinaryLowPowerPolicy,YR_ORDINARY_LOW_POWER_POLICY} from "@/game/rules/YrOrdinaryLowPowerPolicy";
@@ -852,6 +853,7 @@ export class Engine {
             {
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_AI_CREDITS_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_PAID_AI_DEMAND_POLICY));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_ATTACK_WAYPOINT_POLICY));
             }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

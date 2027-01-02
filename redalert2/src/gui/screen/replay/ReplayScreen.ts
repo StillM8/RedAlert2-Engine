@@ -1,4 +1,4 @@
-import {assertNoActiveStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
+import {assertNoActiveStockCampaignTeamSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { replaySeedTimestamp } from "@/network/gamestate/ReplaySeedTimestamp";
 import { powerFrameCap } from '@/engine/PowerState';
 import { Engine } from '@/engine/Engine';
@@ -294,7 +294,7 @@ export class ReplayScreen extends RootScreen {
         };
         const mapName = gameOpts.mapName;
         try {
-            assertNoActiveStockCampaignPaidAiDemandSnapshot(undefined,params.replay.worldState);
+            assertNoActiveStockCampaignTeamSnapshot(undefined,params.replay.worldState);
             const mapFileData = await this.mapFileLoader.load(mapName);
             if (MapDigest.compute(mapFileData) !== gameOpts.mapDigest ||
                 (preparedLan && mapFileData.getSize() !== gameOpts.mapSizeBytes)) {

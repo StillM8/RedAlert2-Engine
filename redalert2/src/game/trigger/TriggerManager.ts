@@ -1265,6 +1265,13 @@ export class TriggerManager {
         return { applyPhobos, preservePendingEvents, retiredTriggers, retiredTags, restores, globalVariables, localVariables, pendingTagDestructions, allowWinHolds };
     }
 
+    /** Exact actual destruction/owner events already dispatched this tick,
+     * before the team controller runs and normal trigger processing consumes
+     * them. No event is synthesized, removed or reordered. */
+    stockTeamAttackWaypointEvents(actor:unknown,target:unknown):(ObjectDestroyEvent|ObjectOwnerChangeEvent)[] {
+        return this.pendingGameEvents.filter(event=>(event instanceof ObjectDestroyEvent||
+            event instanceof ObjectOwnerChangeEvent)&&(event.target===actor||event.target===target));
+    }
     update(context: GameContext): void {
         const events = this.pendingGameEvents.splice(0, this.pendingGameEvents.length);
         const hasSpecificReverseEvent = hasReverseEngineeringEvent(events, "type");

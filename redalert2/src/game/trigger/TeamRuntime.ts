@@ -1,3 +1,4 @@
+import { canStartStockTeamAttackWaypoint } from "./StockTeamAttackWaypoint";
 import { StockCampaignPaidAiDemand, type CampaignPaidAiDemandState } from "./StockCampaignPaidAiDemand";
 import { fnv32aStrings } from "@/util/math";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -74,6 +75,7 @@ export class TeamRuntime {
         if (!teamId || !memberObjects.length) return false;
         const steps = teamScriptSteps(context, team);
         if (!validTeamProgram(steps, context)) return false;
+        if (steps[0].action === 1 && !canStartStockTeamAttackWaypoint(context,team,memberObjects,steps[0].argument))return false;
         if (steps[0].action === 14) {
             const pair = stockTeamTransportPair(context, memberObjects);
             if (!pair || !canStartStockTeamBoarding(context, pair) ||
@@ -111,6 +113,7 @@ export class TeamRuntime {
     noteCompetingPaidAiDemand(owner:any):boolean {
         return this.paidDemand.compete(owner,this);
     }
+    hasActiveAttackWaypoint():boolean {return [...this.scripts.values()].some(run=>run.steps.some(step=>step.action===1));}
     hasActivePaidAiDemand():boolean {return this.paidDemand.hasHold();}
     private matchesPaidDemandMembers(run:TeamScriptState,team:string,actor:number|readonly number[]):boolean {
         const expected=typeof actor==="number"?[actor]:[...actor].sort((a,b)=>a-b);
@@ -237,6 +240,9 @@ export class TeamRuntime {
         const actual = [...this.scripts.values()].filter(hasReplayBoundTeamStep).sort((a,b) => a.instance-b.instance);
         const source = state as TeamRuntimeState | undefined;
         const offered = Array.isArray(source?.scripts) ? source.scripts.filter(hasReplayBoundTeamStep) : [];
+        if([...actual,...offered].some(run=>run.steps.some(step=>step?.action===1))||
+            (Array.isArray(source?.scripts)&&source.scripts.some(run=>Object.prototype.hasOwnProperty.call(run??{},"attackWaypoint"))))
+            throw Error("Unsupported active stock team waypoint attack snapshot");
         if (!actual.length && !offered.length) return [];
         const parsed = this.validateState(state);
         const expected = (parsed.scripts ?? []).filter(hasReplayBoundTeamStep).sort((a,b) => a.instance-b.instance);

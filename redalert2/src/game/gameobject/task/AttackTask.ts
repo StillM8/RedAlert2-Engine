@@ -143,6 +143,11 @@ export class AttackTask extends Task {
     duplicate(): AttackTask {
         return new AttackTask(this.game, this.target, this.weapon, this.options);
     }
+    /** Read-only exact witness for the narrow autonomous campaign script. */
+    matchesStockTeamAttackWaypoint(target:unknown,weapon:unknown):boolean {
+        return this.target?.obj===target&&this.weapon===weapon&&!this.needsTargetUpdate&&
+            !this.forceDropTarget&&!this.options.force&&!this.options.passive;
+    }
     getWeapon(): any {
         return this.weapon;
     }

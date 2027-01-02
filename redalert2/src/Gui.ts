@@ -1,4 +1,4 @@
-import {hasOfferedStockCampaignPaidAiDemandSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
+import {hasOfferedUnsupportedStockCampaignTeamSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { Renderer } from './engine/gfx/Renderer.js';
 import { isNativeShell, selectNativeMenuVideoSource } from './shell/nativeShell.js';
 import { UiScene } from './gui/UiScene.js';
@@ -499,7 +499,7 @@ export class Gui {
                 return undefined;
             }
             const replay = await replayManager.loadReplay(entry);
-            if(hasOfferedStockCampaignPaidAiDemandSnapshot(replay.worldState)){
+            if(hasOfferedUnsupportedStockCampaignTeamSnapshot(replay.worldState)){
                 this.localPrefs.removeItem(StorageKey.BackgroundResume);
                 return undefined;
             }

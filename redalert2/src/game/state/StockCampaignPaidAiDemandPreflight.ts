@@ -21,3 +21,27 @@ export function preflightStockCampaignPaidAiDemandReplay(game:any,worldState:unk
     if(worldState!==undefined||extensionState!==undefined)
         assertNoActiveStockCampaignPaidAiDemandSnapshot(game,worldState);
 }
+
+/** The exact live autonomous waypoint attack task/target and its completion
+ * receipt cannot be reconstructed from a caller-supplied checkpoint either. */
+export class ActiveStockCampaignAttackWaypointSnapshotError extends Error {
+    constructor(){super("Cannot safely checkpoint active stock team waypoint attack. Wait for the team attack to settle or load an earlier completed save.");}
+}
+export function hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld:unknown):boolean {
+    const scripts=(offeredWorld as any)?.teamState?.scripts;
+    return Array.isArray(scripts)&&scripts.some(run=>run&&typeof run==="object"&&(
+        Object.prototype.hasOwnProperty.call(run,"attackWaypoint")||
+        Array.isArray(run.steps)&&run.steps.some((step:any)=>step?.action===1)));
+}
+export function hasOfferedUnsupportedStockCampaignTeamSnapshot(world:unknown):boolean {
+    return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world);
+}
+export function assertNoActiveStockCampaignTeamSnapshot(game:any,offeredWorld?:unknown):void {
+    assertNoActiveStockCampaignPaidAiDemandSnapshot(game,offeredWorld);
+    if(hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveAttackWaypoint?.()===true)
+        throw new ActiveStockCampaignAttackWaypointSnapshotError();
+}
+export function preflightStockCampaignTeamReplay(game:any,worldState:unknown,extensionState:unknown):void {
+    if(worldState!==undefined||extensionState!==undefined)
+        assertNoActiveStockCampaignTeamSnapshot(game,worldState);
+}

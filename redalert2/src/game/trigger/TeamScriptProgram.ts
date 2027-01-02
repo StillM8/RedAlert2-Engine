@@ -1,3 +1,4 @@
+import { YR_ORDINARY_AREA_ARMOR_POLICY } from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import { isOfflineSoloCampaignReplayOpts } from "@/game/gameopts/CampaignReplayOpts";
 import { hasLanCanonicalHashMarker } from "@/game/gameopts/LanCanonicalHashPolicy";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -50,6 +51,13 @@ export function stockTeamLoopWaypoint(context: any, argument: number) {
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    if(value.some(step=>step?.action===1)){
+        return value.length===2&&value[0]?.action===1&&value[1]?.action===39&&
+            hasStockTeamObjectivePolicy(context)&&!hasLanCanonicalHashMarker(context.gameOpts)&&
+            context.rules?.yrOrdinaryAreaArmorPolicy===YR_ORDINARY_AREA_ARMOR_POLICY&&
+            !!stockTeamLoopWaypoint(context,value[0].argument)&&
+            Number.isSafeInteger(value[1].argument)&&value[1].argument>=0&&value[1].argument<100;
+    }
     if(value.some(step=>step?.action===5)){
         // Only one bounded positive ordinary timer between two distinct
         // real Ground waypoints, not arbitrary guard/move/control flow.

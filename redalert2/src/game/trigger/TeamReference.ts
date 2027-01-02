@@ -123,22 +123,29 @@ export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{ac
             !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) return [];
         steps.push({action: Number(values[0]), argument: Number(values[1])});
     }
+    if(steps.some(step=>step.action===1)&&lines.some(([,raw],index)=>
+        String(Array.isArray(raw)?raw.join(","):raw).trim()!==steps[index].action+","+steps[index].argument))return [];
     // Jump operands address authored one-based line numbers; the narrow
     // timed-guard path also requires its exact three authored lines.
     // Never compact a sparse, aliased or noncanonical special program.
-    if(steps.some(step=>step.action===5||step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
+    if(steps.some(step=>step.action===1||step.action===5||step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
     return steps;
 }
 
 /** CreateTeam recruits the named task force from existing units of its owner.
  * It must not steal a unit, spawn a replacement, or commit a partial formation. */
 export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, owner: any): any[] | undefined {
-    if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(teamScriptSteps(context, team), context)) return undefined;
+    const steps=teamScriptSteps(context,team);
+    if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(steps, context)) return undefined;
+    // Script1 qualifies an already-existing exact ordinary member only.
+    // Preserve the previous legacy recruitment fallback if it is missing;
+    // do not admit this program to a paid-demand controller.
+    const missing=steps[0].action===1?undefined:[];
     // Explicit mission/group recruitment still uses the existing runtime.
     const group = sectionValue(team.section, "Group");
     if ((group && group !== "-1") || sectionValue(team.section, "Mission")) return undefined;
     const specs = taskForceEntries(context, team);
-    if (!specs.length) return [];
+    if (!specs.length) return missing;
     const free = (context.world?.getAllObjects?.() ?? [])
         .filter((unit: any) => unit?.owner === owner && unit.isSpawned &&
             !unit.isDestroyed && !unit.isDisposed && !unit.limboData &&
@@ -148,7 +155,7 @@ export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, o
     for (const spec of specs) {
         const matches = free.filter((unit: any) => String(unit.name).toUpperCase() === spec.type.toUpperCase() &&
             !selected.includes(unit));
-        if (matches.length < spec.count) return [];
+        if (matches.length < spec.count) return missing;
         selected.push(...matches.slice(0, spec.count));
     }
     return selected;
