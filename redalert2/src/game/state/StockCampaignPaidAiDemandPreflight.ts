@@ -42,11 +42,22 @@ export function hasOfferedStockCampaignSpyWaypointSnapshot(offeredWorld:unknown)
         Array.isArray(team.scripts)&&team.scripts.some((run:any)=>run&&typeof run==="object"&&(
             Object.prototype.hasOwnProperty.call(run,"spyWaypoint")||Array.isArray(run.steps)&&run.steps.some((step:any)=>step?.action===15))));
 }
+export class ActiveStockCampaignBattleBunkerSnapshotError extends Error {
+    constructor(){super("Cannot safely checkpoint active stock team battle bunker. Wait for the actual entry task to settle or load an earlier completed save.");}
+}
+export function hasOfferedStockCampaignBattleBunkerSnapshot(offeredWorld:unknown):boolean {
+    const team=(offeredWorld as any)?.teamState;
+    return !!team&&typeof team==="object"&&(Object.prototype.hasOwnProperty.call(team,"detachedBattleBunker")||
+        Array.isArray(team.scripts)&&team.scripts.some((run:any)=>run&&typeof run==="object"&&(
+            Object.prototype.hasOwnProperty.call(run,"battleBunker")||Array.isArray(run.steps)&&run.steps.some((step:any)=>step?.action===63))));
+}
 export function hasOfferedUnsupportedStockCampaignTeamSnapshot(world:unknown):boolean {
-    return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world)||hasOfferedStockCampaignSpyWaypointSnapshot(world);
+    return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world)||hasOfferedStockCampaignSpyWaypointSnapshot(world)||hasOfferedStockCampaignBattleBunkerSnapshot(world);
 }
 export function assertNoActiveStockCampaignTeamSnapshot(game:any,offeredWorld?:unknown):void {
     assertNoActiveStockCampaignPaidAiDemandSnapshot(game,offeredWorld);
+    if(hasOfferedStockCampaignBattleBunkerSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveBattleBunker?.()===true)
+        throw new ActiveStockCampaignBattleBunkerSnapshotError();
     if(hasOfferedStockCampaignSpyWaypointSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveSpyWaypoint?.()===true)
         throw new ActiveStockCampaignSpyWaypointSnapshotError();
     if(hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveAttackWaypoint?.()===true)

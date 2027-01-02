@@ -123,12 +123,12 @@ export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{ac
             !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) return [];
         steps.push({action: Number(values[0]), argument: Number(values[1])});
     }
-    if(steps.some(step=>isStockTeamWaypointAttackAction(step.action)||step.action===15)&&lines.some(([,raw],index)=>
+    if(steps.some(step=>isStockTeamWaypointAttackAction(step.action)||step.action===15||step.action===63)&&lines.some(([,raw],index)=>
         String(Array.isArray(raw)?raw.join(","):raw).trim()!==steps[index].action+","+steps[index].argument))return [];
     // Jump operands address authored one-based line numbers; the narrow
     // timed-guard path also requires its exact three authored lines.
     // Never compact a sparse, aliased or noncanonical special program.
-    if(steps.some(step=>isStockTeamWaypointAttackAction(step.action)||step.action===15||step.action===5||step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
+    if(steps.some(step=>isStockTeamWaypointAttackAction(step.action)||step.action===15||step.action===63||step.action===5||step.action===6)&&lines.some(([key],index)=>key!==String(index)))return [];
     return steps;
 }
 
@@ -137,10 +137,10 @@ export function teamScriptSteps(context: any, team: ResolvedTeamType): Array<{ac
 export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, owner: any): any[] | undefined {
     const steps=teamScriptSteps(context,team);
     if (!sectionValue(team.section, "TaskForce") || !validTeamProgram(steps, context)) return undefined;
-    // Waypoint attack scripts qualify an already-existing exact ordinary member only.
+    // Waypoint attack and terminal entry scripts qualify already-existing ordinary members only.
     // Preserve the previous legacy recruitment fallback if it is missing;
     // do not admit this program to a paid-demand controller.
-    const missing=isStockTeamWaypointAttackAction(steps[0].action)||steps[0].action===15?undefined:[];
+    const missing=isStockTeamWaypointAttackAction(steps[0].action)||steps[0].action===15||steps[0].action===63?undefined:[];
     // Explicit mission/group recruitment still uses the existing runtime.
     const group = sectionValue(team.section, "Group");
     if ((group && group !== "-1") || sectionValue(team.section, "Mission")) return undefined;
@@ -149,7 +149,7 @@ export function scriptedTaskForceMembers(context: any, team: ResolvedTeamType, o
     const free = (context.world?.getAllObjects?.() ?? [])
         .filter((unit: any) => unit?.owner === owner && unit.isSpawned &&
             !unit.isDestroyed && !unit.isDisposed && !unit.limboData &&
-            !context.teamRuntime?.getTeamForObject?.(unit.id))
+            !context.teamRuntime?.getTeamForObject?.(unit.id)&&!context.teamRuntime?.hasDetachedBattleBunkerActor?.(unit.id))
         .sort((a: any, b: any) => a.id - b.id);
     const selected: any[] = [];
     for (const spec of specs) {

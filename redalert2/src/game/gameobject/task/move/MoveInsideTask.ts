@@ -35,8 +35,8 @@ export class MoveInsideTask extends MoveTask {
         this.target = target;
     }
     /** Only the actual ordinary entry child may explain an early reserved
-     * target-cell footprint before the infiltrator's live tile changes. */
-    hasStockSpyTargetReservation(actor:any,target:any,tile:any):boolean {
+     * target-cell footprint before the entrant's live tile changes. */
+    hasStockTeamEntryReservation(actor:any,target:any,tile:any):boolean {
         return this.target===target && target.tile===tile && this.hasBoundGroundReservation(actor,tile);
     }
     /** Only called by the supported explicit first-entry parent. Other

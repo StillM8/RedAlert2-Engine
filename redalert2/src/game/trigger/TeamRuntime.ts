@@ -1,3 +1,4 @@
+import {canStartStockTeamBattleBunker,detachStockTeamBattleBunker,holdDetachedStockTeamBattleBunker,isDetachedStockTeamBattleBunkerLive,type DetachedStockTeamBattleBunker,type DetachedStockTeamBattleBunkerState} from "./StockTeamBattleBunker";
 import {canStartStockTeamSpyWaypoint,detachStockTeamSpyWaypoint,holdDetachedStockTeamSpyWaypoint,type DetachedStockTeamSpyWaypoint,type DetachedStockTeamSpyWaypointState} from "./StockTeamSpyWaypoint";
 import { canStartStockTeamAttackWaypoint } from "./StockTeamAttackWaypoint";
 import { StockCampaignPaidAiDemand, type CampaignPaidAiDemandState } from "./StockCampaignPaidAiDemand";
@@ -20,6 +21,7 @@ export interface TeamRuntimeState {
     /** Optional: old saves and games with no active ScriptType remain unchanged. */
     scripts?: TeamScriptState[];
     pendingPaidAiDemand?: CampaignPaidAiDemandState;
+    detachedBattleBunker?:DetachedStockTeamBattleBunkerState[];
     detachedSpyWaypoint?:DetachedStockTeamSpyWaypointState[];
 }
 
@@ -68,6 +70,7 @@ export class TeamRuntime {
 
     private readonly scripts = new Map<number, TeamScriptState>();
     private readonly paidDemand = new StockCampaignPaidAiDemand();
+    private readonly detachedBattleBunker=new Map<number,DetachedStockTeamBattleBunker>();
     private readonly detachedSpyWaypoint=new Map<number,DetachedStockTeamSpyWaypoint>();
 
     constructor(private readonly gameContext?: any) {}
@@ -78,6 +81,7 @@ export class TeamRuntime {
         if (!teamId || !memberObjects.length) return false;
         const steps = teamScriptSteps(context, team);
         if (!validTeamProgram(steps, context)) return false;
+        if (steps[0].action===63&&!canStartStockTeamBattleBunker(context,team,memberObjects))return false;
         if (steps[0].action===15&&!canStartStockTeamSpyWaypoint(context,team,memberObjects,steps[0].argument))return false;
         if (isStockTeamWaypointAttackAction(steps[0].action) && !canStartStockTeamAttackWaypoint(context,team,memberObjects,steps[0].argument,steps[0].action))return false;
         if (steps[0].action === 14) {
@@ -98,7 +102,7 @@ export class TeamRuntime {
             if(!unit||!canStartStockTeamLoopMove(unit))return false;
         }
         const members = [...new Set<number>(memberObjects.map(unit => unit?.id))].sort((a,b) => a-b);
-        if (members.some(id => !Number.isSafeInteger(id) || id < 0 || [...this.scripts.values()].some(run => run.members.includes(id)) ||
+        if (members.some(id => !Number.isSafeInteger(id) || id < 0 || this.hasDetachedBattleBunkerActor(id) || [...this.scripts.values()].some(run => run.members.includes(id)) ||
             [...this.memberships].some(([other, set]) => other !== teamId && set.has(id)))) return false;
         const recruited = this.memberships.get(teamId);
         if (recruited) {
@@ -117,9 +121,21 @@ export class TeamRuntime {
     noteCompetingPaidAiDemand(owner:any):boolean {
         return this.paidDemand.compete(owner,this);
     }
+    /** Native Can_Add excludes an entrant until its actual entering
+     * structure order settles. This is only a reservation, never membership. */
+    hasDetachedBattleBunkerActor(id:number):boolean{
+        const detached=this.detachedBattleBunker.get(id);
+        return !!detached&&isDetachedStockTeamBattleBunkerLive(detached);
+    }
+    isCurrentStockBattleBunkerRun(run:TeamScriptState):boolean{return this.scripts.get(run.instance)===run;}
+    hasActiveBattleBunker():boolean{return this.detachedBattleBunker.size>0||[...this.scripts.values()].some(run=>run.steps.some(step=>step.action===63));}
     isCurrentStockSpyWaypointRun(run:TeamScriptState):boolean{return this.scripts.get(run.instance)===run;}
     hasActiveSpyWaypoint():boolean{return this.detachedSpyWaypoint.size>0||[...this.scripts.values()].some(run=>run.steps.some(step=>step.action===15));}
     private retireScript(id:number,run:TeamScriptState):void {
+        if(run.steps[0]?.action===63){
+            const detached=detachStockTeamBattleBunker(run);
+            if(detached)this.detachedBattleBunker.set(detached.state.actor,detached);
+        }
         if(run.steps[0]?.action===15){
             const detached=detachStockTeamSpyWaypoint(run);
             if(detached)this.detachedSpyWaypoint.set(detached.state.actor,detached);
@@ -140,6 +156,7 @@ export class TeamRuntime {
         if(run&&this.matchesPaidDemandMembers(run,team,actor))this.retireScript(instance,run);
     }
     update(context: any): void {
+        for(const [id,detached] of this.detachedBattleBunker)if(!holdDetachedStockTeamBattleBunker(detached))this.detachedBattleBunker.delete(id);
         for(const [id,detached] of this.detachedSpyWaypoint)if(!holdDetachedStockTeamSpyWaypoint(detached))this.detachedSpyWaypoint.delete(id);
         this.paidDemand.update(context,this);
         if (!this.scripts.size) {this.paidDemand.afterScripts(this);return;}
@@ -173,7 +190,7 @@ export class TeamRuntime {
         this.memberships.set(teamId, members);
         const candidates = (context?.world?.getAllObjects?.() ?? [])
             .filter((object: any) => object && !object.isDestroyed && !object.isDisposed &&
-                object.owner === owner && !members.has(object.id) && this.getTeamForObject(object.id) === undefined)
+                object.owner === owner && !members.has(object.id) && !this.hasDetachedBattleBunkerActor(object.id) && this.getTeamForObject(object.id) === undefined)
             .filter((object: any) => {
                 const record = mapRecordFor(object, context);
                 const values = rawValuesFor(object, context);
@@ -207,6 +224,7 @@ export class TeamRuntime {
                 .map(([id, members]) => ({ id, memberIds: [...members].sort((a, b) => a - b) }))
                 .sort((a, b) => a.id.localeCompare(b.id)),
             ...(this.paidDemand.hasHold()?{pendingPaidAiDemand:this.paidDemand.capture()}:{}),
+            ...(this.detachedBattleBunker.size?{detachedBattleBunker:[...this.detachedBattleBunker.values()].sort((a,b)=>a.state.actor-b.state.actor).map(v=>({...v.state}))}:{}),
             ...(this.detachedSpyWaypoint.size?{detachedSpyWaypoint:[...this.detachedSpyWaypoint.values()].sort((a,b)=>a.state.actor-b.state.actor).map(v=>({...v.state}))}:{}),
             ...(this.scripts.size ? {scripts: [...this.scripts.values()].sort((a,b) => a.instance-b.instance).map(copyTeamScript)} : {}),
         };
@@ -217,6 +235,7 @@ export class TeamRuntime {
             throw new Error("Invalid team runtime state");
         }
         const candidate = state as TeamRuntimeState;
+        if(Object.prototype.hasOwnProperty.call(candidate,"detachedBattleBunker")||this.hasActiveBattleBunker())throw Error("Unsupported active stock team battle bunker snapshot");
         if(Object.prototype.hasOwnProperty.call(candidate,"detachedSpyWaypoint")||this.hasActiveSpyWaypoint())throw Error("Unsupported active stock team spy waypoint snapshot");
         if(Object.prototype.hasOwnProperty.call(candidate,"pendingPaidAiDemand")||this.paidDemand.hasHold())throw Error("Unsupported active stock campaign paid AI team demand snapshot");
         if (candidate.version !== TEAM_RUNTIME_STATE_VERSION || !Array.isArray(candidate.teams)) {
@@ -256,6 +275,10 @@ export class TeamRuntime {
         const actual = [...this.scripts.values()].filter(hasReplayBoundTeamStep).sort((a,b) => a.instance-b.instance);
         const source = state as TeamRuntimeState | undefined;
         const offered = Array.isArray(source?.scripts) ? source.scripts.filter(hasReplayBoundTeamStep) : [];
+        if(this.hasActiveBattleBunker()||Object.prototype.hasOwnProperty.call(source??{},"detachedBattleBunker")||
+            [...actual,...offered].some(run=>run.steps.some(step=>step?.action===63))||
+            Array.isArray(source?.scripts)&&source.scripts.some(run=>Object.prototype.hasOwnProperty.call(run??{},"battleBunker")))
+            throw Error("Unsupported active stock team battle bunker snapshot");
         if(this.hasActiveSpyWaypoint()||Object.prototype.hasOwnProperty.call(source??{},"detachedSpyWaypoint")||
             [...actual,...offered].some(run=>run.steps.some(step=>step?.action===15))||
             Array.isArray(source?.scripts)&&source.scripts.some(run=>Object.prototype.hasOwnProperty.call(run??{},"spyWaypoint")))
@@ -325,6 +348,7 @@ export class TeamRuntime {
             ...state.teams.flatMap(team => [team.id, team.memberIds.length, ...team.memberIds]),
             ...(state.scripts ? ["CampaignTeamScripts", JSON.stringify(state.scripts)] : []),
             ...(state.pendingPaidAiDemand?["StockCampaignPaidAiDemand",JSON.stringify(state.pendingPaidAiDemand)]:[]),
+            ...(state.detachedBattleBunker?["StockTeamBattleBunkerDetached",JSON.stringify(state.detachedBattleBunker)]:[]),
             ...(state.detachedSpyWaypoint?["StockTeamSpyWaypointDetached",JSON.stringify(state.detachedSpyWaypoint)]:[]),
         ]);
     }

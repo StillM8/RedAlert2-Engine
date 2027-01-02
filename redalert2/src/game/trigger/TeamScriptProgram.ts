@@ -52,6 +52,11 @@ export function stockTeamLoopWaypoint(context: any, argument: number) {
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
+    if(value.some(step=>step?.action===63)){
+        return value.length===1&&value[0]?.action===63&&value[0].argument===0&&
+            hasStockTeamObjectivePolicy(context)&&!hasLanCanonicalHashMarker(context.gameOpts)&&
+            context.rules?.yrOrdinaryAreaArmorPolicy===YR_ORDINARY_AREA_ARMOR_POLICY;
+    }
     if(value.some(step=>step?.action===15)){
         return value.length===1&&value[0]?.action===15&&hasStockTeamObjectivePolicy(context)&&
             !hasLanCanonicalHashMarker(context.gameOpts)&&

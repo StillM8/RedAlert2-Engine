@@ -1,3 +1,4 @@
+import {stockTeamBattleBunkerTaskAllowed} from "./StockTeamBattleBunkerGuard";
 import {PLAYER_GARRISON_TASK,supportsPlayerGroundGarrison,supportedPlayerGarrisonInside,validatePlayerGarrisonParent} from "./PlayerGroundGarrisonCheckpoint";
 import {registerTaskStateFactory,captureTaskCell,type TaskStateContext} from "./TaskStateRegistry";
 import {PLAYER_NEUTRAL_GARRISON_TASK,capturePlayerNeutralGarrisonOrigin,startPlayerNeutralGarrisonBinding,
@@ -109,6 +110,7 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
         return task;
     }
     onTick(unit: any): boolean {
+        if(!stockTeamBattleBunkerTaskAllowed(this,unit))this.cancel();
         const finished = super.onTick(unit);
         // An accepted garrison entry transfers the infantry into limbo. It
         // will no longer tick its order queue there, so finish this entry
@@ -117,12 +119,14 @@ export class GarrisonBuildingTask extends EnterBuildingTask {
             this.target.garrisonTrait?.getOccupantsInEntryOrder().includes(unit));
     }
     isAllowed(e: any): boolean {
+        if(!stockTeamBattleBunkerTaskAllowed(this,e))return false;
         const garrison = this.target.garrisonTrait;
         return (!this.target.isDestroyed &&
             !!garrison &&
             garrison.canAcceptOccupant(e, this.game));
     }
-    onEnter(e: any): void {
+    onEnter(e: any): boolean|void {
+        if(!stockTeamBattleBunkerTaskAllowed(this,e))return false;
         this.game.limboObject(e, {
             selected: false,
             controlGroup: this.game

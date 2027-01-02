@@ -1,3 +1,4 @@
+import { YR_STOCK_CAMPAIGN_BATTLE_BUNKER_POLICY } from "@/game/rules/YrStockCampaignBattleBunkerPolicy";
 import { YR_STOCK_CAMPAIGN_SPY_WAYPOINT_POLICY } from "@/game/rules/YrStockCampaignSpyWaypointPolicy";
 import { YR_STOCK_CAMPAIGN_ATTACK_BUILDING_WAYPOINT_POLICY } from "@/game/rules/YrStockCampaignAttackBuildingWaypointPolicy";
 import { YR_STOCK_CAMPAIGN_ATTACK_WAYPOINT_POLICY } from "@/game/rules/YrStockCampaignAttackWaypointPolicy";
@@ -858,6 +859,7 @@ export class Engine {
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_ATTACK_WAYPOINT_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_ATTACK_BUILDING_WAYPOINT_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_SPY_WAYPOINT_POLICY));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_BATTLE_BUNKER_POLICY));
             }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

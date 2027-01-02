@@ -93,7 +93,7 @@ function spyTarget(context:any,actor:any,waypoint:number,entryTask?:InfiltrateBu
     const target=other[0],r=target?.rules,owner=target?.owner,footprint=target?.getFoundation?.();
     if(entryTask && all.includes(actor) && actor.tile!==tile &&
         !(entryTask.children.length===1 && entryTask.children[0].constructor===MoveInsideTask &&
-            (entryTask.children[0] as MoveInsideTask).hasStockSpyTargetReservation(actor,target,tile)))return;
+            (entryTask.children[0] as MoveInsideTask).hasStockTeamEntryReservation(actor,target,tile)))return;
     if(target?.isBuilding?.()!==true||target.tile!==tile||footprint?.width!==1||footprint?.height!==1||
         !owner||owner.isNeutral||owner.isObserver||owner===actor.owner||context.areFriendly(actor,target)||
         !Number.isSafeInteger(owner.playerListIndex)||!Number.isSafeInteger(target.id)||
