@@ -26,6 +26,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const derivedStanceMarker="|yr-ordinary-derived-infantry-stance-checkpoint-v1";
     const aircraftRepairMarker="|yr-ordinary-paid-aircraft-whole-repair-v1";
     const navalCargoMarker="|yr-ordinary-naval-own-cell-cargo-death-v1";
+    const purifierMarker="|yr-ordinary-low-power-ore-purifier-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===navalCargoMarker)){
+        const projected=projectMarker(actual,writes,append,purifierMarker,navalCargoMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===purifierMarker))throw Error("Unexpected selected ordinary ore purifier marker");
     if(writes.some(bytes=>decoder.decode(bytes)===aircraftRepairMarker)){
         const projected=projectMarker(actual,writes,append,navalCargoMarker,aircraftRepairMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

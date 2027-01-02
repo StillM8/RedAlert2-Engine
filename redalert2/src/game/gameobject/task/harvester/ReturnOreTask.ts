@@ -1,6 +1,8 @@
 import {prepareFirstPaidUnload,finishFirstPaidUnload} from "./OrdinaryPaidOreGatherCheckpoint";
 import type {PaidGatherCollectionBinding} from "./OrdinaryPaidOreGatherType";
-import {captureOrdinaryPaidUnloadIdentity,ordinaryPaidOreRefinery,supportedOrdinaryUnloadWait,validateOrdinaryUnloadParent} from "./OrdinaryPaidOreUnloadCheckpoint";
+import {hasYrOrdinaryLowPowerOrePurifier} from "@/game/rules/YrOrdinaryOrePurifierPolicy";
+import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
+import {captureOrdinaryPaidUnloadIdentity,ordinaryMiner,ordinaryPaidOreRefinery,supportedOrdinaryUnloadWait,validateOrdinaryUnloadParent} from "./OrdinaryPaidOreUnloadCheckpoint";
 import {ORDINARY_PAID_ORE_UNLOAD_TASK,ORDINARY_PAID_ORE_UNLOAD_CHILD,type PaidHarvestReturnOrigin,type PaidOreDockReceipt} from "./OrdinaryPaidOreUnloadType";
 import {registerTaskStateFactory,type TaskStateContext} from "../TaskStateRegistry";
 import {TaskStatus} from "../system/TaskStatus";
@@ -16,7 +18,7 @@ import { HarvesterTrait, HarvesterStatus } from "@/game/gameobject/trait/Harvest
 import { TeleportMoveToRefineryTask } from "@/game/gameobject/task/harvester/TeleportMoveToRefineryTask";
 import { GatherOreTask } from "@/game/gameobject/task/harvester/GatherOreTask";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
-import { MoveTrait, MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { MoveTrait, MoveResult, MoveState, CollisionState } from "@/game/gameobject/trait/MoveTrait";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Vector2 } from "@/game/math/Vector2";
 import { SpeedType } from "@/game/type/SpeedType";
@@ -264,6 +266,7 @@ export class ReturnOreTask extends Task {
         // house's storage, where a Silo converts it, instead of straight to
         // the bank. The purifier bonus always goes to the bank.
         const useStorage = (this.target.rules as any)?.aresAntaresType?.refinery?.useStorage === true;
+        const cashBefore = this.target.owner.credits;
         if (useStorage) {
             this.target.owner.tiberiumStorage += oreAmount + gemAmount;
         }
@@ -272,6 +275,21 @@ export class ReturnOreTask extends Task {
         }
         let purifierCount = [...this.target.owner.buildings].filter((building: any) => building.rules.orePurifier &&
             (!building.poweredTrait || !this.target.owner.powerTrait?.isLowPower())).length;
+        if (purifierCount===0 && !useStorage && !this.forceTarget && !this.explicitOrder &&
+            !this.resetLastOreSite && this.reservedDockNumber===undefined &&
+            unit.unitOrderTrait.isIsolatedTask(this) && ordinaryMiner(this.game,unit) &&
+            harvesterTrait.captureState().lastGatherExplicit===false) {
+            const move=unit.moveTrait.captureState(),link=unit.traits.find(DockableTrait),
+                dock=this.target.dockTrait.captureState();
+            if (move.moveState===MoveState.Idle && move.collisionState===CollisionState.Resolved &&
+                !move.disabled && !move.currentWaypoint && !move.reservedPathNodes.length &&
+                move.locomotorKind===null && move.velocity.x===0 && move.velocity.y===0 && move.velocity.z===0 &&
+                link?.dock===this.target && link.reservedDock===this.target &&
+                dock.docked.length===1 && dock.docked[0]===unit.id &&
+                dock.reserved.length===1 && dock.reserved[0]===unit.id &&
+                hasYrOrdinaryLowPowerOrePurifier(this.game,unit,this.target,oreAmount,gemAmount,oreValue,purifierCount,cashBefore))
+                purifierCount=1;
+        }
         // Retail AIVirtualPurifiers=4,2,0: AI houses refine ore as if they
         // owned extra Ore Purifiers, scaled by difficulty (brutal +100%,
         // normal +50% at PurifierBonus=0.25). This is THE hidden economy

@@ -1,3 +1,4 @@
+import { YR_ORDINARY_ORE_PURIFIER_MARKER } from "@/game/rules/YrOrdinaryOrePurifierPolicy";
 import { YR_ORDINARY_NAVAL_CARGO_DEATH_MARKER } from "@/game/rules/YrOrdinaryNavalCargoDeathPolicy";
 import {YR_ORDINARY_PAID_AIRCRAFT_REPAIR_POLICY} from "@/game/rules/YrOrdinaryPaidAircraftRepairPolicy";
 import { YR_ORDINARY_DERIVED_INFANTRY_STANCE_MARKER } from "@/game/rules/YrOrdinaryDerivedInfantryStancePolicy";
@@ -880,6 +881,7 @@ export class Engine {
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_DERIVED_INFANTRY_STANCE_MARKER));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_PAID_AIRCRAFT_REPAIR_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_NAVAL_CARGO_DEATH_MARKER));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_ORE_PURIFIER_MARKER));
             }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));
