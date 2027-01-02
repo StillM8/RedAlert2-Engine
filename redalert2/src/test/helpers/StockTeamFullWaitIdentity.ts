@@ -24,6 +24,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const groundDepotMarker="|yr-ordinary-ground-depot-whole-pulse-v1";
     const nonCrawlingMarker="|yr-ordinary-explicit-noncrawling-infantry-v1";
     const derivedStanceMarker="|yr-ordinary-derived-infantry-stance-checkpoint-v1";
+    const aircraftRepairMarker="|yr-ordinary-paid-aircraft-whole-repair-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===derivedStanceMarker)){
+        const projected=projectMarker(actual,writes,append,aircraftRepairMarker,derivedStanceMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===aircraftRepairMarker))throw Error("Unexpected selected ordinary paid aircraft repair marker");
     if(writes.some(bytes=>decoder.decode(bytes)===nonCrawlingMarker)){
         const projected=projectMarker(actual,writes,append,derivedStanceMarker,nonCrawlingMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

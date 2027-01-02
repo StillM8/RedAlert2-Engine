@@ -1,3 +1,4 @@
+import {recordOrdinaryPaidAircraftRepairOrigin} from "@/game/rules/YrOrdinaryPaidAircraftRepairPolicy";
 import { FactoryStatus } from "./FactoryStatus";
 export { FactoryStatus } from "./FactoryStatus";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -633,6 +634,7 @@ export class FactoryTrait {
         if (unit.isAircraft() && unit.airportBoundTrait) {
             unit.airportBoundTrait.preferredAirport = building;
         }
+        recordOrdinaryPaidAircraftRepairOrigin(world,unit,building,item,dockNumber);
         world.traits.filter(NotifyProduceUnit).forEach((trait: any) => {
             trait[NotifyProduceUnit.onProduce](unit, world);
         });

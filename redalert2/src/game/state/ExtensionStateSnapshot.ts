@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidAircraftRepairExtension} from "./OrdinaryPaidAircraftRepairPreflight";
 import {assertNoActiveOrdinaryHospitalSnapshot} from "./YrOrdinaryHospitalPreflight";
 import {requireExclusiveOrdinaryPersistenceWitnesses} from "./ExclusiveOrdinaryPersistencePreflight";
 import {preflightOrdinaryPaidBuildingBuildupProduction} from "./OrdinaryPaidBuildingBuildupPreflight";
@@ -703,6 +704,7 @@ export function restoreExtensionState(
     preflightPaidVehicleExitProduction(game,parsed,strict);
     preflightOrdinaryPaidOreUnloadProduction(game,parsed,strict);
     preflightOrdinaryPaidDepotRepairProduction(game,parsed,strict);
+    preflightOrdinaryPaidAircraftRepairExtension(game,parsed,strict);
     preflightOrdinaryPaidBuildingBuildupProduction(game,parsed,strict,()=>captureExtensionState(game));
     if (pendingSelections) {
         if (!strict || (options.pendingSelectionPolicy !== "solo-resume" && options.pendingSelectionPolicy !== "viewer"))

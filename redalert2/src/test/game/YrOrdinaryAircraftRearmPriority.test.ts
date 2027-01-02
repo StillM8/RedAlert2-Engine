@@ -375,8 +375,13 @@ function run(c:Case){
         const costPerHP=0.25*price/maxHp,fee=Math.max(1,Math.floor(costPerHP*repairStep)),
             prospectiveHp=Math.floor(fee/costPerHP);
         if(actualAfterRepair){
-            expect(actualAfterRepair.after.actor!.hp-actualAfterRepair.before.actor!.hp).toBe(Math.min(maxHp-actualAfterRepair.before.actor!.hp,prospectiveHp));
-            expect(actualAfterRepair.before.credits-actualAfterRepair.after.credits).toBe(fee);
+            const newOrigin=wing.traits.find(DockableTrait)?.getOrdinaryPaidAircraftRepairOrigin?.();
+            // Historical early/last-round quote remains unchanged. The
+            // selected genuine fully rearmed paid pulse now has its own
+            // whole native fee/step policy.
+            const nativeFee=newOrigin?Math.max(1,Math.floor(Math.floor(price/Math.floor(maxHp/repairStep))*.25)):fee;
+            expect(actualAfterRepair.after.actor!.hp-actualAfterRepair.before.actor!.hp).toBe(Math.min(maxHp-actualAfterRepair.before.actor!.hp,newOrigin?repairStep:prospectiveHp));
+            expect(actualAfterRepair.before.credits-actualAfterRepair.after.credits).toBe(nativeFee);
         }
         if(c.kind!=="ammo-only"&&full.actor!.hp===maxHp)
             expect(actualAfterRepair).toBeUndefined();

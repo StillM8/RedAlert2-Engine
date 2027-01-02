@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidAircraftRepairResume} from "@/game/state/OrdinaryPaidAircraftRepairPreflight";
 import {preflightOrdinarySuppressionResume} from "@/game/state/OrdinarySuppressionStancePreflight";
 import {assertNoActiveStockCampaignTeamSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import {preflightOrdinaryHospitalSnapshotResume} from "@/game/state/YrOrdinaryHospitalPreflight";
@@ -320,6 +321,7 @@ export class SoloPlayTurnManager {
             if (this.resumeWorldState !== undefined || this.resumeExtensionState !== undefined)
                 this.game.triggers?.validateStockBuildInfantry?.((this.resumeExtensionState as any)?.triggerState);
             preflightOrdinarySuppressionResume(this.game,this.resumeWorldState,this.resumeExtensionState,()=>captureWorldState(this.game),validateExtensionState);
+            preflightOrdinaryPaidAircraftRepairResume(this.game,this.resumeWorldState,this.resumeExtensionState,()=>captureWorldState(this.game),validateExtensionState);
             preflightExclusiveOrdinaryPersistenceResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             preflightPlayerNeutralGarrisonResume(this.game,this.resumeWorldState,this.resumeExtensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.resumeActionsByTick?.values()??[]);

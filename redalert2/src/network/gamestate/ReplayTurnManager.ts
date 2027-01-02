@@ -1,3 +1,4 @@
+import {preflightOrdinaryPaidAircraftRepairResume} from "@/game/state/OrdinaryPaidAircraftRepairPreflight";
 import {preflightOrdinarySuppressionResume} from "@/game/state/OrdinarySuppressionStancePreflight";
 import {preflightAdjacentInfantryTailResume} from "@/game/state/PaidInfantryExitPreflight";
 import {assertNoActiveStockCampaignTeamSnapshot,preflightStockCampaignTeamReplay} from "@/game/state/StockCampaignPaidAiDemandPreflight";
@@ -145,6 +146,7 @@ export class ReplayTurnManager {
                 this.setErrorState();throw error;
             }
             preflightOrdinarySuppressionResume(this.game,this.replay.worldState,this.replay.extensionState,()=>captureWorldState(this.game),validateExtensionState);
+            preflightOrdinaryPaidAircraftRepairResume(this.game,this.replay.worldState,this.replay.extensionState,()=>captureWorldState(this.game),validateExtensionState);
             preflightExclusiveOrdinaryPersistenceResume(this.game,this.replay.worldState,this.replay.extensionState);
             preflightPlayerNeutralGarrisonResume(this.game,this.replay.worldState,this.replay.extensionState,validateWorldState,validateExtensionState,
                 ()=>captureWorldState(this.game),()=>captureExtensionState(this.game),this.actionsByTick.values());

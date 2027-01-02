@@ -1,3 +1,5 @@
+import {ORDINARY_PAID_AIRCRAFT_ORIGIN_KEY} from "@/game/rules/YrOrdinaryPaidAircraftRepairPolicy";
+import {preflightOrdinaryPaidAircraftRepairWorld} from "./OrdinaryPaidAircraftRepairPreflight";
 import {captureOrdinarySuppressionStance,ORDINARY_SUPPRESSION_STANCE_KEY,type OrdinarySuppressionStance} from "@/game/rules/YrOrdinaryDerivedInfantryStancePolicy";
 import {preflightOrdinarySuppressionWorld} from "./OrdinarySuppressionStancePreflight";
 import {assertNoActiveStockCampaignTeamSnapshot} from "./StockCampaignPaidAiDemandPreflight";
@@ -327,6 +329,8 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
             .filter((entry: WorldTraitState | undefined): entry is WorldTraitState => !!entry),
         ...(attachedTraits.length ? { attachedTraits } : {}),
     };
+    const paidAircraft=object?.traits?.find?.(DockableTrait)?.getOrdinaryPaidAircraftRepairOrigin?.();
+    if(paidAircraft)record.core[ORDINARY_PAID_AIRCRAFT_ORIGIN_KEY]=paidAircraft;
     const crateOrigin = game?.crateGeneratorTrait?.getGeneratedOrigin?.(object);
     if (crateOrigin) record.core.generatedCrateOrigin = { ...crateOrigin };
     const landing=spawned?captureAirportLandingDescent(object):undefined;
@@ -1141,6 +1145,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
     const parsed = parseWorldState(state);
     const provenSuppression=preflightOrdinarySuppressionWorld(game,parsed,()=>captureWorldState(game),strict);
+    const provenAircraft=preflightOrdinaryPaidAircraftRepairWorld(game,parsed,()=>captureWorldState(game),strict);
     validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
     validateOrdinaryPaidOreGatherWorld(parsed,paidInitialGather,()=>captureWorldState(game));
     validateEasyNeutralGarrisonWorld(parsed,easyNeutralGarrison,()=>captureWorldState(game));
@@ -1163,6 +1168,10 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return undefined;
     });
+    for(const id of provenAircraft.objects)if(resolveObject(id)!==game.getWorld().getObjectById(id))
+        throw Error("Invalid ordinary paid aircraft repair checkpoint resolver "+id);
+    for(const id of provenAircraft.owners)if(resolvePlayer(id)!==game.playerList.getAll()[id])
+        throw Error("Invalid ordinary paid aircraft repair owner resolver "+id);
     for(const id of provenSuppression)if(resolveObject(id)!==game.getWorld().getObjectById(id))
         throw Error("Invalid ordinary suppressed infantry stance checkpoint resolver "+id);
     preflightOrdinaryBuildingCrew(parsed,game,resolveObject,strict);

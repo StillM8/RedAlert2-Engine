@@ -1,3 +1,4 @@
+import {quoteYrOrdinaryPaidAircraftRepairPulse} from "@/game/rules/YrOrdinaryPaidAircraftRepairPolicy";
 import {captureOrdinaryPaidDepotPulse,captureOrdinaryPaidDepotRepairIdentity,quoteStockYrGroundDepotRepairPulse} from "../task/OrdinaryPaidDepotRepairCheckpoint";
 import type {OrdinaryPaidDepotPulse} from "../task/OrdinaryPaidDepotRepairType";
 import {DockableTrait} from "./DockableTrait";
@@ -124,12 +125,18 @@ export class UnitRepairTrait {
         let repairAmount: number;
         let repairCost = 0;
         const groundNative = quoteStockYrGroundDepotRepairPulse(world,unit,repairBuilding);
+        const aircraftNative = quoteYrOrdinaryPaidAircraftRepairPulse(world,unit,repairBuilding);
         if (groundNative) {
             // Native ground depot radio repair buys one whole independent
             // step only when the complete raw type fee is affordable.
             if (unit.owner.credits < groundNative.fee) return false;
             repairAmount = groundNative.step;
             repairCost = groundNative.fee;
+        }
+        else if (aircraftNative) {
+            if (unit.owner.credits < aircraftNative.fee) return false;
+            repairAmount=aircraftNative.step;
+            repairCost=aircraftNative.fee;
         }
         else if (repairPercent) {
             const costPerHP = (repairPercent * unit.purchaseValue) / unit.healthTrait.maxHitPoints;
