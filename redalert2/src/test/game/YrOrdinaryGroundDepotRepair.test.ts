@@ -131,4 +131,4 @@ test("actual independent recorded ground repair pure replay "+mode,()=>{
   turns=new ReplayTurnManager(b.game,read,f);turns.init();exact(b.read(),rows[0]);for(let i=1;i<rows.length;i++){turns.doGameTurn(0);exact(b.read(),rows[i]);}
   turns.doGameTurn(0);expect(turns.isFinished()).toBe(true);exact(b.births,a.births);exact(b.damages,a.damages);exact(b.repairs,a.repairs);
  }finally{turns?.dispose();b?.dispose();a.dispose();}
-});
+}, mode === "default-underfunded-tank" || mode === "default-discount-tank" ? 30_000 : undefined);

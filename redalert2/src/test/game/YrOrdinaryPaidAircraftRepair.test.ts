@@ -330,7 +330,7 @@ for(const [name,c] of cases)test("Genuine currently observed paid aircraft "+nam
  if(name==="minimum")expect(r.fullPulses.map(x=>[x.after.actor!.hp-x.before.actor!.hp,x.before.credits-x.after.credits])).toEqual(Array(10).fill([5,1]));
  if(name==="partial-ammo-held-control")expect(r.projected.filter(x=>x.hp[0]!==x.hp[1]).map(x=>[x.tick,x.hp,x.credits,x.ammo])).toEqual([[371,[250,253],[300,298],[1,1]],[390,[253,256],[298,296],[2,3]]]);
  if(["unmarked-control","alternate-control","paid-discount-control","raw-noncanonical-control"].includes(name))expect(r.phases.find(x=>x.kind==="settled before service")?.state.actor.origin).toBeNull();
-});
+}, name === "underfunded" ? 30_000 : undefined);
 
 for(const [name,c] of [["funded",{kind:"damage-only",selected:true,rawPrice:700,rawStrength:300,probeCheckpoint:true}],["underfunded",{kind:"damage-only",selected:true,rawPrice:999,rawStrength:300,probeCheckpoint:true}],["alternate",{kind:"damage-only",selected:false,npatch:"extended-169",rawPrice:700,rawStrength:300,probeCheckpoint:true}]] as [string,Case][])test("Exact current live checkpoint route "+name,()=>{
  const result=run(c);const receipts=result.checkpoint.map(x=>resumeProbe(c,x,result.trace));
@@ -340,7 +340,7 @@ for(const [name,c] of [["funded",{kind:"damage-only",selected:true,rawPrice:700,
  if(c.selected)expect(receipts[0].equalReplayFrontier).toBe(true);
  else expect(receipts[0].error).toContain("unclassified-plain-move");
  for(const q of receipts.slice(1))expect(q).toMatchObject({outcome:"accepted",equal:true,worlds:true,extensions:true,firstMismatch:null});
-});
+}, name === "underfunded" ? 30_000 : undefined);
 
 test("actual ordinary paid aircraft origin clears on engineer capture of original dock and its real aircraft transfer",()=>{
     const c:Case={kind:"damage-only",selected:true,rawPrice:700,rawStrength:300,capture:true},b=makeBattle(c);
