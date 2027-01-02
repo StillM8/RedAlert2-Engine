@@ -6,6 +6,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 // Supported Westwood ScriptType instructions. Reject programs containing unknown
 // actions rather than manufacturing the later effects of an unexecuted action.
 export type TeamScriptStep = { action: number; argument: number };
+export const isStockTeamWaypointAttackAction=(action:unknown):boolean=>action===1||action===59;
 
 // Stock RA2/YR script action 4 uses the legacy 128-wide coordinate encoding.
 // The explicit Phobos edition changes this to 1000-wide coordinates; do not
@@ -51,8 +52,8 @@ export function stockTeamLoopWaypoint(context: any, argument: number) {
 
 export function validTeamProgram(value: unknown, context?: any): value is TeamScriptStep[] {
     if (!Array.isArray(value) || !value.length || value.length > 1024) return false;
-    if(value.some(step=>step?.action===1)){
-        return value.length===2&&value[0]?.action===1&&value[1]?.action===39&&
+    if(value.some(step=>isStockTeamWaypointAttackAction(step?.action))){
+        return value.length===2&&isStockTeamWaypointAttackAction(value[0]?.action)&&value[1]?.action===39&&
             hasStockTeamObjectivePolicy(context)&&!hasLanCanonicalHashMarker(context.gameOpts)&&
             context.rules?.yrOrdinaryAreaArmorPolicy===YR_ORDINARY_AREA_ARMOR_POLICY&&
             !!stockTeamLoopWaypoint(context,value[0].argument)&&

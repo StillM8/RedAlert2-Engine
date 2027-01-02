@@ -30,8 +30,8 @@ export class ActiveStockCampaignAttackWaypointSnapshotError extends Error {
 export function hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld:unknown):boolean {
     const scripts=(offeredWorld as any)?.teamState?.scripts;
     return Array.isArray(scripts)&&scripts.some(run=>run&&typeof run==="object"&&(
-        Object.prototype.hasOwnProperty.call(run,"attackWaypoint")||
-        Array.isArray(run.steps)&&run.steps.some((step:any)=>step?.action===1)));
+        Object.prototype.hasOwnProperty.call(run,"attackWaypoint")||Object.prototype.hasOwnProperty.call(run,"attackWaypointSkip")||
+        Array.isArray(run.steps)&&run.steps.some((step:any)=>(step?.action===1||step?.action===59))));
 }
 export function hasOfferedUnsupportedStockCampaignTeamSnapshot(world:unknown):boolean {
     return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world);

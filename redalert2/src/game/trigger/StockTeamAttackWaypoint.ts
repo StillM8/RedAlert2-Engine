@@ -1,3 +1,9 @@
+import { TerrainType } from "@/engine/type/TerrainType";
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { StanceType } from "@/game/gameobject/infantry/StanceType";
+import { LocomotorType } from "@/game/type/LocomotorType";
+import { MovementZone } from "@/game/type/MovementZone";
+import { SpeedType } from "@/game/type/SpeedType";
 import { AttackOrder } from "@/game/order/AttackOrder";
 import { AttackTask } from "@/game/gameobject/task/AttackTask";
 import { TaskStatus } from "@/game/gameobject/task/system/TaskStatus";
@@ -16,6 +22,23 @@ export interface StockTeamAttackWaypointState {
     weapon:string;
     destroyedTick:number|null;
 }
+export interface StockTeamAttackWaypointSkipState {
+    actor:number;
+    actorOwner:number;
+    actorCell:[number,number];
+    waypoint:number;
+    cell:[number,number];
+    occupant:{id:number;type:number;name:string;owner:number}|null;
+    resolvedTick:number;
+}
+interface SkipWitness {
+    actor:any;
+    actorOwner:any;
+    actorTile:any;
+    tile:any;
+    occupant:any|null;
+    occupantOwner:any|null;
+}
 interface Witness {
     actor:any;
     actorOwner:any;
@@ -25,6 +48,7 @@ interface Witness {
     task:AttackTask;
 }
 const active=new WeakMap<TeamScriptState,Witness>();
+const skips=new WeakMap<TeamScriptState,SkipWitness>();
 
 /** One conventional unlimited-ammo single direct infantry weapon. Hold
  * alternate selection, splash/cell attacks, special effects and cargo. */
@@ -75,15 +99,60 @@ function ordinaryTarget(context:any,actor:any,argument:number) {
         context.isValidTarget(target)!==true)return;
     return target;
 }
+/** Native Cell_Object checks aircraft first, then the nearest techno and
+ * finally terrain. Without a complete native occupancy/selection codec,
+ * qualify only an actual empty clear ground cell or exactly one ground
+ * object in the complete occupancy index; never select among candidates. */
+function wholeCell(context:any,argument:number):{tile:any;object:any|null}|undefined {
+    const tile=stockTeamLoopWaypoint(context,argument);
+    if(!tile||tile.terrainType!==TerrainType.Clear)return;
+    const all=context.map.tileOccupation.getObjectsOnTile(tile),ground=context.map.getGroundObjectsOnTile(tile);
+    if(!Array.isArray(all)||!Array.isArray(ground)||all.length>1||ground.length!==all.length||
+        all.some((o:any,i:number)=>o!==ground[i]))return;
+    return {tile,object:all[0]??null};
+}
+function ordinaryNonBuilding(context:any,o:any,tile:any):boolean {
+    const r=o?.rules,owner=o?.owner;
+    return o?.isInfantry?.()===true&&o.isBuilding?.()===false&&o.tile===tile&&o.zone===ZoneType.Ground&&!o.onBridge&&
+        !!owner&&!owner.isNeutral&&!owner.isObserver&&Number.isSafeInteger(owner.playerListIndex)&&
+        Number.isSafeInteger(o.id)&&owner.getOwnedObjectById(o.id)===o&&context.world.hasObjectId(o.id)&&
+        context.world.getObjectById(o.id)===o&&o.isSpawned===true&&!o.isDestroyed&&!o.isDisposed&&!o.limboData&&
+        !o.isCrashing&&!o.isPanicked&&!o.warpedOutTrait?.isActive?.()&&!o.invulnerableTrait?.isActive?.()&&
+        !o.mindControllableTrait?.isActive?.()&&!o.mindControllerTrait?.isActive?.()&&
+        !!o.healthTrait&&o.healthTrait.getHitPoints()>0&&context.isValidTarget(o)===true&&
+        r.locomotor===LocomotorType.Infantry&&r.movementZone===MovementZone.Infantry&&r.speedType===SpeedType.Foot&&
+        !r.naval&&!r.consideredAircraft&&!r.balloonHover&&!r.deployer&&!r.deploysInto&&!r.undeploysInto&&
+        !r.engineer&&!r.agent&&!r.infiltrate&&!r.c4&&!r.harvester&&!r.occupier&&!r.spawned&&!r.slaved&&
+        !o.transportTrait&&!o.disguiseTrait&&!o.cloakableTrait&&o.stance===StanceType.None&&
+        !!o.unitOrderTrait&&!!o.moveTrait&&!o.moveTrait.isDisabled()&&canStartStockTeamLoopMove(o)&&
+        (!o.attackTrait||o.attackTrait.isSettledWithoutTargets());
+}
+function buildingResolution(context:any,actor:any,argument:number):{tile:any;target:any|null;occupant:any|null}|undefined {
+    const cell=wholeCell(context,argument);
+    if(!cell)return;
+    const {object,tile}=cell;
+    if(!object)return {tile,target:null,occupant:null};
+    if(object.isBuilding?.()===true){
+        return ordinaryTarget(context,actor,argument)===object?{tile,target:object,occupant:null}:undefined;
+    }
+    if(ordinaryNonBuilding(context,object,tile))return {tile,target:null,occupant:object};
+}
+function actorSettled(actor:any):boolean {
+    return canStartStockTeamLoopMove(actor)&&actor.attackTrait.isSettledWithoutTargets()&&
+        !actor.guardMode&&!actor.guardArea&&Number.isSafeInteger(actor.owner.playerListIndex);
+}
 function makeOrder(context:any,actor:any,target:any) {
     const order=new AttackOrder(context,{noIvanBomb:true});
     order.set(actor,context.createTarget(target,target.tile));
     return order.isValid()&&order.isAllowed()?order:undefined;
 }
-export function canStartStockTeamAttackWaypoint(context:any,team:ResolvedTeamType,members:readonly any[],argument:number):boolean {
+export function canStartStockTeamAttackWaypoint(context:any,team:ResolvedTeamType,members:readonly any[],argument:number,action=1):boolean {
     const actor=ordinaryArmedMember(context,team,members);
-    if(!actor||!canStartStockTeamLoopMove(actor)||!actor.attackTrait.isSettledWithoutTargets()||
-        actor.guardMode||actor.guardArea||!Number.isSafeInteger(actor.owner.playerListIndex))return false;
+    if(!actor||!actorSettled(actor))return false;
+    if(action===59){
+        const resolution=buildingResolution(context,actor,argument);
+        return !!resolution&&(!resolution.target||!!makeOrder(context,actor,resolution.target));
+    }
     const target=ordinaryTarget(context,actor,argument);
     return !!target&&!!makeOrder(context,actor,target);
 }
@@ -91,13 +160,41 @@ export function canStartStockTeamAttackWaypoint(context:any,team:ResolvedTeamTyp
 /** Retain the exact real order-produced task, target and attributable kill.
  * Never retry, retarget, force-fire a cell or infer success from absence. */
 export function tickStockTeamAttackWaypoint(context:any,run:TeamScriptState,members:readonly any[]):boolean {
-    const finish=()=>{active.delete(run);return true;};
+    const finish=()=>{active.delete(run);skips.delete(run);return true;};
     const team=resolveTeamType(context,run.team),actor=team&&ordinaryArmedMember(context,team,members);
     if(!actor)return finish();
-    const argument=run.steps[0].argument;
+    const {argument,action}=run.steps[0];
+    if(run.attackWaypointSkip){
+        // Native 59 explicitly nulls the target on a valid cell with no
+        // building. Follow its next instruction only for the exact retained
+        // empty/nonbuilding basis, never because an attack disappeared.
+        const witness=skips.get(run),resolved=buildingResolution(context,actor,argument);
+        if(action!==59||run.pc!==1||run.steps[1].action!==39||run.lastOrderTick!==null||
+            !witness||!resolved||resolved.target||resolved.tile!==witness.tile||
+            resolved.occupant!==witness.occupant||actor!==witness.actor||actor.owner!==witness.actorOwner||
+            actor.tile!==witness.actorTile||!actorSettled(actor)||
+            (resolved.occupant?.owner??null)!==witness.occupantOwner||
+            context.triggers.stockTeamAttackWaypointEvents(actor,witness.occupant).length)return finish();
+        context.triggers.toggleLocalVariable(run.steps[1].argument,true);
+        return finish();
+    }
     if(!run.attackWaypoint){
-        if(run.pc!==0||run.lastOrderTick!==null||!canStartStockTeamAttackWaypoint(context,team!,members,argument))return finish();
-        const target=ordinaryTarget(context,actor,argument),order=target&&makeOrder(context,actor,target);
+        if(run.pc!==0||run.lastOrderTick!==null||!canStartStockTeamAttackWaypoint(context,team!,members,argument,action))return finish();
+        const resolution=action===59?buildingResolution(context,actor,argument):undefined;
+        if(action===59){
+            if(!resolution)return finish();
+            if(!resolution.target){
+                const {tile,occupant}=resolution;
+                skips.set(run,{actor,actorOwner:actor.owner,actorTile:actor.tile,tile,occupant,occupantOwner:occupant?.owner??null});
+                run.attackWaypointSkip={actor:actor.id,actorOwner:actor.owner.playerListIndex,
+                    actorCell:[actor.tile.rx,actor.tile.ry],waypoint:argument,cell:[tile.rx,tile.ry],
+                    occupant:occupant?{id:occupant.id,type:occupant.type,name:occupant.name,owner:occupant.owner.playerListIndex}:null,
+                    resolvedTick:context.currentTick};
+                run.pc=1;
+                return false;
+            }
+        }
+        const target=action===59?resolution?.target:ordinaryTarget(context,actor,argument),order=target&&makeOrder(context,actor,target);
         const tasks=order?.process(),task=tasks?.[0],weapon=actor.primaryWeapon;
         if(tasks?.length!==1||task?.constructor!==AttackTask||!task.matchesStockTeamAttackWaypoint(target,weapon))return finish();
         // The real plain AttackOrder validates/chooses the weapon and builds
@@ -124,9 +221,10 @@ export function tickStockTeamAttackWaypoint(context:any,run:TeamScriptState,memb
         }
     }
     if(state.destroyedTick===null){
-        if(ordinaryTarget(context,actor,argument)!==ref.target)return finish();
+        if(ordinaryTarget(context,actor,argument)!==ref.target||action===59&&wholeCell(context,argument)?.object!==ref.target)return finish();
     }else if(!ref.target.isDestroyed||!ref.target.isDisposed||ref.target.isSpawned||
-        ref.target.healthTrait.getHitPoints()!==0||context.world.hasObjectId(ref.target.id))return finish();
+        ref.target.healthTrait.getHitPoints()!==0||context.world.hasObjectId(ref.target.id)||
+        action===59&&wholeCell(context,argument)?.object!==null)return finish();
     if(ref.task.status===TaskStatus.Cancelled||ref.task.status===TaskStatus.Cancelling)return finish();
     if(ref.task.status!==TaskStatus.Finished){
         return !actor.unitOrderTrait.isIsolatedTask(ref.task)||run.pc!==0?finish():false;

@@ -41,7 +41,8 @@ for(const kind of ["manual","manual-objective"] as const)test("ordinary manually
  expect(end.decoy).toEqual(r.initial.decoy);expect(end.result?.victory??false).toBe(kind==="manual-objective");
  expect(r.records.filter(a=>a.type===ActionType.OrderUnits)).toHaveLength(1);
 });
-for(const v of [{kind:"bad-waypoint"},{kind:"unknown-tail"},{kind:"empty"},{kind:"friendly"},{kind:"unarmed"},{kind:"multi"},{kind:"reinforcement"},{kind:"no-flag"},{kind:"finite"},{kind:"script59"},{kind:"nonbuilding"},{kind:"sparse"},{profile:"legacy"},{profile:"ra2"},{profile:"mod"},{profile:"mo"},{profile:"phobos"},{profile:"npatch"},{noMarker:true}] as AttackVariant[])
+// ScriptType59 now has its separate actual building/null continuation qualification.
+for(const v of [{kind:"bad-waypoint"},{kind:"unknown-tail"},{kind:"empty"},{kind:"friendly"},{kind:"unarmed"},{kind:"multi"},{kind:"reinforcement"},{kind:"no-flag"},{kind:"finite"},{kind:"nonbuilding"},{kind:"sparse"},{profile:"legacy"},{profile:"ra2"},{profile:"mod"},{profile:"mo"},{profile:"phobos"},{profile:"npatch"},{noMarker:true}] as AttackVariant[])
 test("unsupported program, actor, target or compatibility held "+JSON.stringify(v),()=>{
  const r=observeAttackWaypoint(v),end=r.rows.at(-1)!;
  expect(r.rows.every(x=>!x.team.scripts&&!x.flag&&!x.ended&&!x.loss)).toBe(true);

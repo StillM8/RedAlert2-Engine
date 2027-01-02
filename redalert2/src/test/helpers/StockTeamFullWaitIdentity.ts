@@ -13,6 +13,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const aiCreditsMarker="|yr-stock-campaign-ai-credits-hundreds-v1";
     const paidDemandMarker="|yr-stock-campaign-single-paid-ai-demand-v5";
     const attackWaypointMarker="|yr-stock-campaign-attack-waypoint-v1";
+    const attackBuildingWaypointMarker="|yr-stock-campaign-attack-building-waypoint-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===attackWaypointMarker)){
+        const projected=projectMarker(actual,writes,append,attackBuildingWaypointMarker,attackWaypointMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===attackBuildingWaypointMarker))throw Error("Unexpected selected stock campaign building waypoint attack marker");
     if(writes.some(bytes=>decoder.decode(bytes)===paidDemandMarker)){
         const projected=projectMarker(actual,writes,append,attackWaypointMarker,paidDemandMarker);
         actual=projected.priorHash;writes=projected.priorWrites;
