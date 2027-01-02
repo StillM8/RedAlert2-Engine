@@ -33,11 +33,22 @@ export function hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld:unkno
         Object.prototype.hasOwnProperty.call(run,"attackWaypoint")||Object.prototype.hasOwnProperty.call(run,"attackWaypointSkip")||
         Array.isArray(run.steps)&&run.steps.some((step:any)=>(step?.action===1||step?.action===59))));
 }
+export class ActiveStockCampaignSpyWaypointSnapshotError extends Error {
+    constructor(){super("Cannot safely checkpoint active stock team spy waypoint. Wait for the actual spy task to settle or load an earlier completed save.");}
+}
+export function hasOfferedStockCampaignSpyWaypointSnapshot(offeredWorld:unknown):boolean {
+    const team=(offeredWorld as any)?.teamState;
+    return !!team&&typeof team==="object"&&(Object.prototype.hasOwnProperty.call(team,"detachedSpyWaypoint")||
+        Array.isArray(team.scripts)&&team.scripts.some((run:any)=>run&&typeof run==="object"&&(
+            Object.prototype.hasOwnProperty.call(run,"spyWaypoint")||Array.isArray(run.steps)&&run.steps.some((step:any)=>step?.action===15))));
+}
 export function hasOfferedUnsupportedStockCampaignTeamSnapshot(world:unknown):boolean {
-    return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world);
+    return hasOfferedStockCampaignPaidAiDemandSnapshot(world)||hasOfferedStockCampaignAttackWaypointSnapshot(world)||hasOfferedStockCampaignSpyWaypointSnapshot(world);
 }
 export function assertNoActiveStockCampaignTeamSnapshot(game:any,offeredWorld?:unknown):void {
     assertNoActiveStockCampaignPaidAiDemandSnapshot(game,offeredWorld);
+    if(hasOfferedStockCampaignSpyWaypointSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveSpyWaypoint?.()===true)
+        throw new ActiveStockCampaignSpyWaypointSnapshotError();
     if(hasOfferedStockCampaignAttackWaypointSnapshot(offeredWorld)||game?.teamRuntime?.hasActiveAttackWaypoint?.()===true)
         throw new ActiveStockCampaignAttackWaypointSnapshotError();
 }

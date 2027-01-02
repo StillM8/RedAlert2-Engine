@@ -1,3 +1,4 @@
+import {tickStockTeamSpyWaypoint,type StockTeamSpyWaypointState} from "./StockTeamSpyWaypoint";
 import { tickStockTeamAttackWaypoint,type StockTeamAttackWaypointState,type StockTeamAttackWaypointSkipState } from "./StockTeamAttackWaypoint";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { EvacuateTransportTask } from "@/game/gameobject/task/EvacuateTransportTask";
@@ -19,19 +20,22 @@ export interface TeamScriptState {
     pc: number;
     lastOrderTick: number | null;
     members: number[];
+    spyWaypoint?:StockTeamSpyWaypointState;
     attackWaypoint?:StockTeamAttackWaypointState;
     attackWaypointSkip?:StockTeamAttackWaypointSkipState;
 }
 
 export function copyTeamScript(run: TeamScriptState): TeamScriptState {
-    return {...run, steps: run.steps.map(({action,argument}) => ({action,argument})), members: [...run.members],...(run.attackWaypoint?{attackWaypoint:{...run.attackWaypoint}}:{}),...(run.attackWaypointSkip?{attackWaypointSkip:{...run.attackWaypointSkip,actorCell:[...run.attackWaypointSkip.actorCell],cell:[...run.attackWaypointSkip.cell],occupant:run.attackWaypointSkip.occupant?{...run.attackWaypointSkip.occupant}:null}}:{})};
+    return {...run, steps: run.steps.map(({action,argument}) => ({action,argument})), members: [...run.members],...(run.spyWaypoint?{spyWaypoint:{...run.spyWaypoint}}:{}),...(run.attackWaypoint?{attackWaypoint:{...run.attackWaypoint}}:{}),...(run.attackWaypointSkip?{attackWaypointSkip:{...run.attackWaypointSkip,actorCell:[...run.attackWaypointSkip.actorCell],cell:[...run.attackWaypointSkip.cell],occupant:run.attackWaypointSkip.occupant?{...run.attackWaypointSkip.occupant}:null}}:{})};
 }
 
 export const hasReplayBoundTeamStep = (run: unknown): run is TeamScriptState =>
     !!run && Array.isArray((run as TeamScriptState).steps) &&
-    (run as TeamScriptState).steps.some(step => isStockTeamWaypointAttackAction(step?.action) || step?.action === 4 || step?.action === 5 || step?.action === 6 || step?.action === 37 || step?.action === 9 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
+    (run as TeamScriptState).steps.some(step => isStockTeamWaypointAttackAction(step?.action) || step?.action===15 || step?.action === 4 || step?.action === 5 || step?.action === 6 || step?.action === 37 || step?.action === 9 || step?.action === 14 || isStockTeamObjectiveAction(step?.action));
 
 export function validateTeamScript(run: TeamScriptState, used: Set<number>, instances: Set<number>, context?: any): void {
+    if(Array.isArray(run?.steps)&&run.steps.some(step=>step?.action===15)||Object.prototype.hasOwnProperty.call(run??{},"spyWaypoint"))
+        throw Error("Unsupported active stock team spy waypoint snapshot");
     if(Array.isArray(run?.steps)&&run.steps.some(step=>isStockTeamWaypointAttackAction(step?.action))||Object.prototype.hasOwnProperty.call(run??{},"attackWaypoint")||Object.prototype.hasOwnProperty.call(run??{},"attackWaypointSkip"))
         throw Error("Unsupported active stock team waypoint attack snapshot");
     if (!run || !Number.isSafeInteger(run.instance) || run.instance < 0 || instances.has(run.instance) ||
@@ -76,6 +80,7 @@ function resolve(context: any, id: number): any {
 export function tickTeamScript(context: any, run: TeamScriptState): boolean {
     const live = run.members.map(id => resolve(context, id)).filter(u => u && !u.isDestroyed && !u.isDisposed);
     run.members = live.map(u => u.id);
+    if(run.steps.some(step=>step.action===15))return tickStockTeamSpyWaypoint(context,run,live);
     if(run.steps.some(step=>isStockTeamWaypointAttackAction(step.action)))return tickStockTeamAttackWaypoint(context,run,live);
     if(run.steps.some(step=>step.action===5))return tickStockTeamTimedGuard(context,run,live);
     if(run.steps.some(step=>step.action===6||step.action===37))return tickStockTeamWaypointLoop(context,run,live);

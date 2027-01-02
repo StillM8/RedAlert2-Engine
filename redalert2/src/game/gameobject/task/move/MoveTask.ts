@@ -399,6 +399,13 @@ export class MoveTask extends Task {
     /** A moving unit's current waypoint is a reference into this path, not
      * merely another object containing the same tile. Keep identity even if a
      * route repeats a cell, without mutating the already-restored MoveTrait. */
+    /** Read-only exact live ground reservation belonging to this actual
+     * movement path, not merely another node with matching coordinates. */
+    protected hasBoundGroundReservation(unit:any,tile:any):boolean {
+        return this.status===TaskStatus.Running && !this.isCancelling() &&
+            (unit?.moveTrait?.reservedPathNodes??[]).some((node:any)=>
+                node.tile===tile && !node.onBridge && this.path?.includes(node));
+    }
     protected capturePathBinding(unit:any) {
         return { hasPath:this.path!==undefined,waypointIndex:this.path?.indexOf(unit?.moveTrait?.currentWaypoint)??-1,
             // Generic movement hashes distinguish an own property containing

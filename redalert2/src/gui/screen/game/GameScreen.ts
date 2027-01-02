@@ -1,4 +1,4 @@
-import {ActiveStockCampaignAttackWaypointSnapshotError,ActiveStockCampaignPaidAiDemandSnapshotError,assertNoActiveStockCampaignTeamSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
+import {ActiveStockCampaignSpyWaypointSnapshotError,ActiveStockCampaignAttackWaypointSnapshotError,ActiveStockCampaignPaidAiDemandSnapshotError,assertNoActiveStockCampaignTeamSnapshot} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import { canvasLogicalToClient } from "@/gui/CanvasMetrics";
 import { isE2eQualificationEnabled } from '@/engine/gameRes/e2eMode';
 import { captureExtensionState, restoreExtensionState } from "@/game/state/ExtensionStateSnapshot";
@@ -1737,7 +1737,7 @@ export class GameScreen extends RootScreen {
         menu.onSave.subscribe(() => {
             this.saveGame(game).catch((error: any) => {
                 console.error('[GameScreen] Failed to save game', error);
-                this.toastApi?.push?.((error instanceof ReplaySaveRecoveryError||error instanceof ActiveOrdinaryHospitalSnapshotError||error instanceof ActiveStockCampaignPaidAiDemandSnapshotError||error instanceof ActiveStockCampaignAttackWaypointSnapshotError)
+                this.toastApi?.push?.((error instanceof ReplaySaveRecoveryError||error instanceof ActiveOrdinaryHospitalSnapshotError||error instanceof ActiveStockCampaignPaidAiDemandSnapshotError||error instanceof ActiveStockCampaignAttackWaypointSnapshotError||error instanceof ActiveStockCampaignSpyWaypointSnapshotError)
                     ? error.message : this.strings.get('GUI:SaveReplayError'));
             });
         });

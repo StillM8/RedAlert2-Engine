@@ -34,6 +34,11 @@ export class MoveInsideTask extends MoveTask {
         });
         this.target = target;
     }
+    /** Only the actual ordinary entry child may explain an early reserved
+     * target-cell footprint before the infiltrator's live tile changes. */
+    hasStockSpyTargetReservation(actor:any,target:any,tile:any):boolean {
+        return this.target===target && target.tile===tile && this.hasBoundGroundReservation(actor,tile);
+    }
     /** Only called by the supported explicit first-entry parent. Other
      * building/boarding/AI inside tasks keep the unclassified descriptor. */
     capturePlayerGroundBoardingInside(actor:any,host:any):Record<string,unknown>|undefined{
