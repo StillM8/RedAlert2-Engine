@@ -21,6 +21,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const buildInfantryMarker="|yr-stock-campaign-build-infantry-latch-v1";
     const spyWaypointMarker="|yr-stock-campaign-spy-waypoint-v1";
     const landClearedMarker="|yr-stock-campaign-land-cleared-v1";
+    const groundDepotMarker="|yr-ordinary-ground-depot-whole-pulse-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===landClearedMarker)){
+        const projected=projectMarker(actual,writes,append,groundDepotMarker,landClearedMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===groundDepotMarker))throw Error("Unexpected selected ordinary stock ground depot marker");
     if(writes.some(bytes=>decoder.decode(bytes)===navyClearedMarker)){
         const projected=projectMarker(actual,writes,append,landClearedMarker,navyClearedMarker);
         actual=projected.priorHash;writes=projected.priorWrites;

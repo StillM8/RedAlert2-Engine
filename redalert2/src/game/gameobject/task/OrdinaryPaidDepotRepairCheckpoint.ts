@@ -1,3 +1,4 @@
+import {YR_ORDINARY_AREA_ARMOR_POLICY} from "@/game/rules/YrOrdinaryAreaArmorPolicy";
 import {ObjectType} from "@/engine/type/ObjectType";
 import {FactoryType} from "@/game/rules/TechnoRules";
 import {QueueStatus} from "@/game/player/production/ProductionQueue";
@@ -19,7 +20,73 @@ const ground=(game:any,t:any)=>!!t&&game.map.tiles.getByMapCoords(t.rx,t.ry)===t
     game.map.getTileZone(t)===ZoneType.Ground&&!game.map.tileOccupation.getBridgeOnTile(t);
 const cell=(t:any)=>({rx:t.rx,ry:t.ry});
 const ownerHuman=(o:any)=>!!o&&!o.isAi&&!o.isNeutral&&!o.isObserver;
-export function ordinaryDepotRepairMath(game:any,actor:any):{period:number;step:number;fee:number;percent:number;rate:number}|undefined{
+const positiveInt32=(v:number)=>Number.isSafeInteger(v)&&v>0&&v<=0x7fffffff;
+// Native UnitTypeClass uses the configured RepairStep. Repair_Cost uses
+// Raw_Cost/(MaxStrength/step) with two integer divisions before applying the
+// percentage. The whole fee and HP step are independent; a partial balance
+// cannot buy a fraction of a pulse.
+function stockGroundDepotTypeMath(game:any,actor:any):{step:number;fee:number;percent:number;rate:number}|undefined{
+    const rules=game?.rules,r=actor?.rules,o=actor?.owner,paid=actor?.traits?.find?.(DockableTrait)?.getOrdinaryPaidDepotDelivery?.();
+    if(rules?.yrOrdinaryAreaArmorPolicy!==YR_ORDINARY_AREA_ARMOR_POLICY||rules.multiEngineerPolicy!=="legacy"||
+        rules.npatchEdition!=="none"||rules.phobosEdition!=="none"||!paid||!r||!o||o.isAi!==false||
+        o.isCombatant?.()!==true||o.tiberiumStorage!==0||!Number.isSafeInteger(o.credits)||o.credits<0||
+        !paidFactory(game,actor,paid)||r.type!==ObjectType.Vehicle||rules.vehicleRules.get(r.name)!==r||
+        r.underwater||r.organic||r.naval||r.harvester||r.passengers||r.spawns||r.spawned||r.missileSpawn||
+        r.carryall||r.manualReload||r.deployer||r.deploysInto||r.undeploysInto||r.operatorAny||r.operator?.length||
+        r.aresAntaresType?.convert||r.aresChronoPrison||r.aresAttachEffect||r.aresAntaresType?.fakeOf||
+        actor.submergibleTrait||actor.cloakableTrait||actor.disguiseTrait||actor.airSpawnTrait||
+        actor.phobosShieldTrait||actor.aresAttachEffectTrait||actor.parasiteableTrait?.isInfested?.()||
+        actor.parasiteableTrait?.isParalyzed?.()||actor.invulnerableTrait?.isActive?.()||
+        actor.magnetizedTrait?.isActive?.())return;
+    const raw=r.cost,max=actor.healthTrait.getMaxHitPoints(),repair=rules.general.repair,
+        step=repair.repairStep,percent=repair.repairPercent,rate=repair.uRepairRate,
+        section=rules.getIni().getSection(r.name);
+    if(!positiveInt32(raw)||!positiveInt32(max)||max!==r.strength||raw!==r.effectiveCost||raw!==paid.price||
+        raw!==actor.purchaseValue||section?.get("Cost")!==String(raw)||section?.get("Strength")!==String(max)||
+        !positiveInt32(step)||step>max||!Number.isFinite(percent)||percent<=0||percent>1||
+        !Number.isFinite(rate)||rate<=0||
+        (r.aresUnit?.other?.factoryPlantMultiplier!==undefined&&r.aresUnit.other.factoryPlantMultiplier!==1))return;
+    // Scope the currently undiscounted, cash-only paid owner. Don't infer
+    // an effective stock price from a malformed or discounted provider.
+    for(const b of o.buildings??[]){
+        const bonus=b.rules?.factoryPlantBonuses?.Units;
+        if(b.owner===o&&b.isSpawned&&!b.isDestroyed&&!b.isDisposed&&bonus!==undefined&&bonus!==1)return;
+    }
+    const denominator=Math.floor(max/step),base=Math.floor(raw/denominator),
+        integerFee=Math.floor(base*percent),floatBoundary=Math.floor(Math.fround(Math.fround(base)*Math.fround(percent)));
+    if(integerFee!==floatBoundary||!Number.isSafeInteger(integerFee)||integerFee<0||integerFee>0x7fffffff)return;
+    return {step,fee:Math.max(1,integerFee),percent,rate};
+}
+/** Selected-native host scope only. Do not broaden or narrow the existing
+ * legacy ordinary paid depot codec/geometry predicate. */
+function stockGroundDepotHostMath(game:any,actor:any,host:any):ReturnType<typeof stockGroundDepotTypeMath>{
+    const r=host?.rules,f=host?.getFoundation?.();
+    if(!r||r.type!==ObjectType.Building||game.rules.buildingRules.get(r.name)!==r||
+        !f||f.custom||f.width!==4||f.height!==3||r.unitRepair!==true||r.waterBound||r.underwater||r.naval||
+        r.cloning||r.grinding||r.bunker||r.canBeOccupied||r.hospital||r.deployTime||r.deployer||
+        r.undeploysInto||r.deploysInto||r.passengers||host.garrisonTrait||host.transportTrait||
+        host.hospitalTrait||host.tankBunkerTrait||host.tunnelTrait||host.aresUpgradeTrait||
+        host.aresAdvancedRubbleTrait||host.aresSecretLabPlanTrait||host.superWeaponTrait||host.superWeaponTraits?.length||
+        r.aresBuilding?.fake||r.aresBuilding?.isPassable||r.aresBuilding?.tunnel||r.aresBuilding?.factoryExplicitOnly||
+        r.aresBuilding?.cloningFacility)return;
+    const section=game.rules.getIni().getSection(r.name);
+    if(!section||!/^yes$/i.test(section.get("UnitRepair")??"")||
+        (section.get("NumberOfDocks")!==undefined&&section.get("NumberOfDocks")!=="1")||
+        section.get("UndeploysInto")!==undefined||section.get("DeploysInto")!==undefined)return;
+    for(const flag of ["WaterBound","Underwater","Naval","Cloning","Grinding","Bunker","CanBeOccupied","Hospital","InfantryAbsorb","UnitAbsorb"]){
+        const v=section.get(flag);
+        if(v!==undefined&&!(typeof v==="string"&&/^no$/i.test(v)))return;
+    }
+    return stockGroundDepotTypeMath(game,actor);
+}
+export function ordinaryDepotRepairMath(game:any,actor:any,host?:any):{period:number;step:number;fee:number;percent:number;rate:number}|undefined{
+    const native=stockGroundDepotHostMath(game,actor,host);
+    if(native){
+        const period=GameSpeed.BASE_TICKS_PER_SECOND*native.rate*60;
+        // The existing clock envelope supports only integral, independently
+        // replayed successful pulses. Fractional clocks stay unqualified.
+        return Number.isSafeInteger(period)&&period>0?{period,...native}:undefined;
+    }
     const r=game.rules.general.repair,rate=r.uRepairRate,percent=r.repairPercent,step=r.repairStep,
         period=GameSpeed.BASE_TICKS_PER_SECOND*rate*60,costPerHp=percent*actor.purchaseValue/actor.healthTrait.maxHitPoints,
         fee=Math.max(1,Math.floor(costPerHp*step));
@@ -72,9 +139,12 @@ function damaged(actor:any):boolean{
 export function eligibleOrdinaryPaidDepotOrder(game:any,actor:any,host:any):boolean{
     const link=actor?.traits?.find?.(DockableTrait),paid=link?.getOrdinaryPaidDepotDelivery?.();
     if(!paid)return false;
-    const math=ordinaryDepotRepairMath(game,actor);
-    return !!math&&!!paidFactory(game,actor,paid)&&ordinaryDepot(game,actor,host)&&damaged(actor)&&
-        stationary(actor)&&!link.dock&&!link.reservedDock&&actor.owner.credits>=math.fee&&
+    const math=ordinaryDepotRepairMath(game,actor,host),native=stockGroundDepotHostMath(game,actor,host);
+    // The existing genuine explicit route receipt may mark a selected
+    // underfunded/fractional-clock route, but that is NOT a pulse receipt.
+    // The strict snapshot preflight already refuses a marked unproved clock.
+    return (!!native||!!math&&actor.owner.credits>=math.fee)&&!!paidFactory(game,actor,paid)&&ordinaryDepot(game,actor,host)&&damaged(actor)&&
+        stationary(actor)&&!link.dock&&!link.reservedDock&&
         host.unitRepairTrait.isFreshOrdinaryPaidDepotClock?.()===true&&same(host.dockTrait.captureState(),{version:1,docked:[null],reserved:[null]})&&
         game.map.tileOccupation.getGroundObjectsOnTile(host.dockTrait.getDockTile(0)).length===0&&
         game.map.tileOccupation.getGroundObjectsOnTile(host.rallyTrait.getRallyPoint()).length===0;
@@ -84,18 +154,37 @@ export function eligibleOrdinaryPaidDepotOrder(game:any,actor:any,host:any):bool
 export function captureOrdinaryPaidDepotDock(game:any,actor:any,host:any,slot:number):OrdinaryPaidDepotDock|undefined{
     const link=actor?.traits?.find?.(DockableTrait),paid=link?.getOrdinaryPaidDepotDelivery?.();
     if(!paid)return;
-    const math=ordinaryDepotRepairMath(game,actor);
-    if(slot!==0||!math||!paidFactory(game,actor,paid)||!ordinaryDepot(game,actor,host)||!damaged(actor)||
+    const math=ordinaryDepotRepairMath(game,actor,host),native=stockGroundDepotHostMath(game,actor,host);
+    if(slot!==0||(!native&&(!math||actor.owner.credits<math.fee))||!paidFactory(game,actor,paid)||!ordinaryDepot(game,actor,host)||!damaged(actor)||
         link.dock!==host||link.reservedDock||actor.tile!==host.dockTrait.getDockTile(0)||
-        !same(host.dockTrait.captureState(),{version:1,docked:[actor.id],reserved:[null]})||actor.owner.credits<math.fee||
+        !same(host.dockTrait.captureState(),{version:1,docked:[actor.id],reserved:[null]})||
         host.unitRepairTrait.isFreshOrdinaryPaidDepotClock?.()!==true)return;
     return Object.freeze({version:1,actor:actor.id,host:host.id,owner:actor.owner.playerListIndex,slot:0,tick:game.currentTick,
         hp:actor.healthTrait.getHitPoints(),credits:actor.owner.credits,rally:Object.freeze(cell(host.rallyTrait.getRallyPoint()))});
 }
+/** Actual settled, explicitly admitted paid service-depot lease, not a
+ * purchase-value inference or a fabricated clock. Does not mutate money,
+ * hit points, tasks, timing or docking state. */
+export function quoteStockYrGroundDepotRepairPulse(game:any,actor:any,host:any):{step:number;fee:number}|undefined{
+    const native=stockGroundDepotHostMath(game,actor,host);
+    if(!native)return;
+    const link=actor.traits.find(DockableTrait),paid=link.getOrdinaryPaidDepotDelivery?.(),dock=link.getOrdinaryPaidDepotDock?.();
+    if(!paid||!dock||!ordinaryDepot(game,actor,host)||dock.version!==1||dock.actor!==actor.id||
+        dock.host!==host.id||dock.owner!==actor.owner.playerListIndex||dock.slot!==0||
+        !Number.isSafeInteger(dock.tick)||dock.tick<=paid.tick||dock.tick>game.currentTick||
+        !same(dock.rally,cell(host.rallyTrait.getRallyPoint()))||!damaged(actor)||!stationary(actor)||
+        !actor.unitOrderTrait?.isIdle?.()||actor.tile!==host.dockTrait.getDockTile(0)||link.dock!==host||link.reservedDock||
+        !host.dockTrait.isDocked(actor)||!host.dockTrait.occupiesDockTile(actor)||
+        !same(host.dockTrait.captureState(),{version:1,docked:[actor.id],reserved:[null]})||
+        !same(game.map.tileOccupation.getGroundObjectsOnTile(actor.tile).map((o:any)=>o.id),[actor.id])||
+        game.map.tileOccupation.getGroundObjectsOnTile(host.rallyTrait.getRallyPoint()).length!==0)return;
+    for(const o of game.world.getAllObjects())if(o!==host&&o.dockTrait&&(o.dockTrait.isDocked(actor)||o.dockTrait.hasReservedDockForUnit(actor)))return;
+    return {step:native.step,fee:native.fee};
+}
 function dockIdentity(game:any,actor:any,host:any){
     const link=actor?.traits?.find?.(DockableTrait),paid=link?.getOrdinaryPaidDepotDelivery?.(),dock=link?.getOrdinaryPaidDepotDock?.();
     if(!paid||!dock)return;
-    const factory=paidFactory(game,actor,paid),math=ordinaryDepotRepairMath(game,actor);
+    const factory=paidFactory(game,actor,paid),math=ordinaryDepotRepairMath(game,actor,host);
     if(!factory||!math||!ordinaryDepot(game,actor,host)||!dock||dock.version!==1||dock.actor!==actor.id||dock.host!==host.id||dock.owner!==actor.owner.playerListIndex||dock.slot!==0||
         !Number.isSafeInteger(dock.tick)||dock.tick<=paid.tick||dock.tick>game.currentTick||!same(dock.rally,cell(host.rallyTrait.getRallyPoint()))||
         !stationary(actor)||!actor.unitOrderTrait?.isIdle?.()||actor.tile!==host.dockTrait.getDockTile(0)||link.dock!==host||link.reservedDock||

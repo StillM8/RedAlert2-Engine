@@ -1,4 +1,4 @@
-import {captureOrdinaryPaidDepotPulse,captureOrdinaryPaidDepotRepairIdentity} from "../task/OrdinaryPaidDepotRepairCheckpoint";
+import {captureOrdinaryPaidDepotPulse,captureOrdinaryPaidDepotRepairIdentity,quoteStockYrGroundDepotRepairPulse} from "../task/OrdinaryPaidDepotRepairCheckpoint";
 import type {OrdinaryPaidDepotPulse} from "../task/OrdinaryPaidDepotRepairType";
 import {DockableTrait} from "./DockableTrait";
 import { selectedGroundDockRepair, repairDockVehicle } from "@/extensions/phobos/GroundDockRepair";
@@ -123,7 +123,15 @@ export class UnitRepairTrait {
         const repairPercent = repairRules.repairPercent;
         let repairAmount: number;
         let repairCost = 0;
-        if (repairPercent) {
+        const groundNative = quoteStockYrGroundDepotRepairPulse(world,unit,repairBuilding);
+        if (groundNative) {
+            // Native ground depot radio repair buys one whole independent
+            // step only when the complete raw type fee is affordable.
+            if (unit.owner.credits < groundNative.fee) return false;
+            repairAmount = groundNative.step;
+            repairCost = groundNative.fee;
+        }
+        else if (repairPercent) {
             const costPerHP = (repairPercent * unit.purchaseValue) / unit.healthTrait.maxHitPoints;
             if (shouldHoldYrOrdinaryNavalRepairFunds(world, unit, repairBuilding, repairStep, repairPercent, costPerHP)) return false;
             const maxCost = Math.min(unit.owner.credits, Math.max(1, Math.floor(costPerHP * repairStep)));
