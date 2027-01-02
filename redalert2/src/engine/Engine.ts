@@ -1,3 +1,4 @@
+import { YR_STOCK_CAMPAIGN_BUILDINGS_CLEARED_POLICY } from "@/game/rules/YrStockCampaignBuildingsClearedPolicy";
 import { YR_STOCK_CAMPAIGN_PAID_INFANTRY_ADJACENT_TAIL_POLICY } from "@/game/rules/YrStockCampaignPaidInfantryAdjacentTailPolicy";
 import { YR_STOCK_CAMPAIGN_BUILD_INFANTRY_POLICY } from "@/game/rules/YrStockCampaignBuildInfantryPolicy";
 import { YR_STOCK_CAMPAIGN_BATTLE_BUNKER_POLICY } from "@/game/rules/YrStockCampaignBattleBunkerPolicy";
@@ -864,6 +865,7 @@ export class Engine {
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_BATTLE_BUNKER_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_BUILD_INFANTRY_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_PAID_INFANTRY_ADJACENT_TAIL_POLICY));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_BUILDINGS_CLEARED_POLICY));
             }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

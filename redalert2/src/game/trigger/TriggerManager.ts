@@ -1,3 +1,4 @@
+import { DestroyedAllBuildingsCondition } from "./condition/DestroyedAllBuildingsCondition";
 import { StockCampaignBuildInfantry, type StockCampaignBuiltInfantryRow } from "./StockCampaignBuildInfantry";
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import { ObjectType } from "@/engine/type/ObjectType";
@@ -1240,6 +1241,11 @@ export class TriggerManager {
                         throw new Error(`Cannot restore trigger state: event mark ${mark} is unresolved`);
                     }
                     continue;
+                }
+                if (instance.conditions.some((condition, index) =>
+                    condition instanceof DestroyedAllBuildingsCondition &&
+                    condition.usesStockStandingOwnership() && conditionEventIndex(condition, index) === mark)) {
+                    throw new Error("Cannot restore stock campaign standing Buildings Cleared as a latched event mark");
                 }
                 if (eventMarks.has(mark)) {
                     if (strict) {
