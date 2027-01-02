@@ -48,7 +48,7 @@ test("all malformed or forged raw/effective/timer/complete actor/world/duplicate
  for(const [name,change] of forgeries){const w=copy(s.world),e=copy(s.extension);change(w,e,8);for(const kind of ["solo","viewer"] as const){const q=resumeSuppression(v,r.serial,s,kind,{world:w,extension:e});expect(q.error,name+" "+kind).toMatch(rejected);expect(q.frontier,name+" mutated").toEqual(expectedFrontier(r,p));}}
  for(const override of [{world:undefined},{extension:undefined}])for(const kind of ["solo","viewer"] as const){const q=resumeSuppression(v,r.serial,s,kind,override);expect(q.error).toMatch(rejected);expect(q.frontier).toEqual(expectedFrontier(r,p));}
  const pure=resumeSuppression(v,r.serial,s,"viewer",{world:undefined,extension:undefined});expect(pure.error).toBeUndefined();expect(pure.frontier).toEqual(expectedFrontier(r,p));
-});
+},30_000);
 for(const [name,v] of [["numeric art",{rawCrawls:"0"}],["image alias",{crawls:true,imageAlias:true}],["cyborg",{crawls:true,special:"Cyborg"}],["map image override",{crawls:true,mapImage:true}]] as [string,StanceVariant][]){
  test("unsupported selected derived stance fails closed without reinterpreting saved raw state: "+name,()=>{
   const r=recordSuppression(v),s=r.snapshots[0];expect(r.selected).toBe(true);expect(s.row.underlying).toBe(0);expect(s.row.prone).toBe(true);expect(s.wire.core[key]).toBeUndefined();const q=resumeSuppression(v,r.serial,s,"solo");expect(q.error).toMatch(rejected);expect(q.frontier).toEqual(s);

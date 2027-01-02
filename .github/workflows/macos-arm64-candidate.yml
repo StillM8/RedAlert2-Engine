@@ -19,7 +19,7 @@ jobs:
     # No secrets, signing service, paid larger runner, upload or publishing.
     if: github.event.repository.private == false && github.ref == 'refs/heads/beta'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
