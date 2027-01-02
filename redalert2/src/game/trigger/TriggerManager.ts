@@ -1,3 +1,4 @@
+import { DestroyedAllUnitsNavalCondition } from "./condition/DestroyedAllUnitsNavalCondition";
 import { DestroyedAllBuildingsCondition } from "./condition/DestroyedAllBuildingsCondition";
 import { StockCampaignBuildInfantry, type StockCampaignBuiltInfantryRow } from "./StockCampaignBuildInfantry";
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
@@ -1246,6 +1247,11 @@ export class TriggerManager {
                     condition instanceof DestroyedAllBuildingsCondition &&
                     condition.usesStockStandingOwnership() && conditionEventIndex(condition, index) === mark)) {
                     throw new Error("Cannot restore stock campaign standing Buildings Cleared as a latched event mark");
+                }
+                if (instance.conditions.some((condition, index) =>
+                    condition instanceof DestroyedAllUnitsNavalCondition &&
+                    condition.usesStockStandingOwnership() && conditionEventIndex(condition, index) === mark)) {
+                    throw new Error("Cannot restore stock campaign standing Navy Cleared as a latched event mark");
                 }
                 if (eventMarks.has(mark)) {
                     if (strict) {
