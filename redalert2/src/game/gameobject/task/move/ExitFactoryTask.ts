@@ -1,3 +1,5 @@
+import {PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK} from "../PaidInfantryAdjacentTailExitType";
+import {captureAdjacentInfantryRelease,captureAdjacentInfantryTailIdentity,supportedAdjacentInfantryTailPath,validateAdjacentInfantryTail,type PaidInfantryAdjacentTailReleaseReceipt} from "../PaidInfantryAdjacentTailExitCheckpoint";
 import {DockableTrait} from "@/game/gameobject/trait/DockableTrait";
 import {PAID_VEHICLE_TAIL_EXIT_TASK} from "../PaidVehicleTailExitType";
 import {capturePaidVehicleTailIdentity,validatePaidVehicleTail,type PaidVehicleTailReleaseReceipt} from "../PaidVehicleTailExitCheckpoint";
@@ -25,6 +27,7 @@ export class ExitFactoryTask extends MoveTask {
     private paidVehicleRampWasEmpty=false;
     private paidVehicleTailRelease?:PaidVehicleTailReleaseReceipt;
     private paidInfantryTailRelease?:PaidInfantryTailReleaseReceipt;
+    private paidInfantryAdjacentTailRelease?:PaidInfantryAdjacentTailReleaseReceipt;
     constructor(game: any, factory: any, targetTile: any, rallyPoint: any,private readonly paidActor?:any,private readonly paidPrice?:number,private readonly paidVehicle=false) {
         super(game, targetTile, false, {
             ignoredBlockers: [factory],
@@ -187,7 +190,8 @@ export class ExitFactoryTask extends MoveTask {
     isUnsupportedPostClearPaidExit():boolean {
         const actor=this.paidActor,host=this.factory;
         return !!actor?.isInfantry?.()&&actor.isSpawned&&!!host?.factoryTrait&&
-            !host.factoryTrait.unitIsInsideFactory(actor,host,this.game)&&!this.capturePaidInfantryTailCheckpoint();
+            !host.factoryTrait.unitIsInsideFactory(actor,host,this.game)&&!this.capturePaidInfantryTailCheckpoint()&&
+            !this.capturePaidInfantryAdjacentTailCheckpoint();
     }
     capturePaidInfantryTailCheckpoint():Record<string,unknown>|undefined{
         const actor=this.paidActor,host=this.factory;
@@ -203,11 +207,75 @@ export class ExitFactoryTask extends MoveTask {
     /** Called only at the real FactoryTrait release, *before* its member
      * and deliveryRally clear. Remember provenance in this concrete task. */
     recordPaidInfantryTailRelease(factory:any,actor:any,world:any):void{
-        if(this.paidInfantryTailRelease||world!==this.game||factory!==this.factory||actor!==this.paidActor)return;
+        if(this.paidInfantryTailRelease||this.paidInfantryAdjacentTailRelease||world!==this.game||factory!==this.factory||actor!==this.paidActor)return;
         const held=this.capturePaidInfantryTailCheckpoint() as any;
-        if(held?.phase!=="held-outside"||held.delivery?.member!==actor.id)return;
-        this.paidInfantryTailRelease=Object.freeze({version:1,factory:factory.id,member:actor.id,
-            price:this.paidPrice!,tick:world.currentTick,rally:Object.freeze({...held.delivery.rally})});
+        if(held?.phase==="held-outside"&&held.delivery?.member===actor.id){
+            this.paidInfantryTailRelease=Object.freeze({version:1,factory:factory.id,member:actor.id,
+                price:this.paidPrice!,tick:world.currentTick,rally:Object.freeze({...held.delivery.rally})});
+            return;
+        }
+        // Separate adjacent proof, only at the same real holder release.
+        // Never infer a receipt later from the actor's current destination.
+        if(!this.hasAdjacentPaidOrigin(actor,factory,world)||this.cancellable||
+            !Array.isArray(this.options?.ignoredBlockers)||this.options!.ignoredBlockers.length!==1||
+            this.options!.ignoredBlockers[0]!==factory||this.options!.pathFinderIgnoredBlockers!==undefined||
+            Object.prototype.hasOwnProperty.call(this.options,"pathFinderIgnoredBlockers"))return;
+        const path=this.captureBoundOrdinaryPath(super.getDeterministicState(),actor);
+        this.paidInfantryAdjacentTailRelease=captureAdjacentInfantryRelease(
+            world,actor,factory,this.paidPrice,this.targetTile,this.rallyPoint,path);
+    }
+    /** Original adjacent node never aliases the separately restored move
+     * nodes. Keep the exact original replay-derived object, not a copy. */
+    private hasAdjacentPaidOrigin(actor:any,host:any,world:any):boolean{
+        const n=this.rallyPoint;
+        return this.constructor===ExitFactoryTask&&this.game===world&&this.factory===host&&
+            this.paidActor===actor&&this.paidPrice===actor?.purchaseValue&&!this.paidVehicle&&
+            host.factoryTrait?.type===FactoryType.InfantryType&&
+            actor?.unitOrderTrait?.isIsolatedTask?.(this)&&this.status===TaskStatus.Running&&
+            this.checkRampTiles===undefined&&!this.rampBlockersPushed&&!this.toBridge&&
+            !!n&&n.tile===this.targetTile&&Object.keys(n).sort().join(",")==="onBridge,tile"&&
+            Object.prototype.hasOwnProperty.call(n,"onBridge")&&n.onBridge===undefined&&
+            this.isIndependentCheckpointNode(n,actor);
+    }
+    capturePaidInfantryAdjacentTailCheckpoint():Record<string,unknown>|undefined{
+        const actor=this.paidActor,host=this.factory,receipt=this.paidInfantryAdjacentTailRelease;
+        if(!receipt||!this.hasAdjacentPaidOrigin(actor,host,this.game)||!this.cancellable||
+            !this.options||this.options.ignoredBlockers!==undefined||
+            !Object.prototype.hasOwnProperty.call(this.options,"ignoredBlockers")||
+            this.options.pathFinderIgnoredBlockers!==undefined||
+            Object.prototype.hasOwnProperty.call(this.options,"pathFinderIgnoredBlockers"))return undefined;
+        const identity=captureAdjacentInfantryTailIdentity(this.game,actor,host,this.paidPrice,this.targetTile,receipt);
+        if(!identity)return undefined;
+        const path=this.captureBoundOrdinaryPath(super.getDeterministicState(),actor);
+        const state={...path,type:PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK,version:1,...identity,
+            ignoredBlockersAbsent:true,pathFinderIgnoredBlockersAbsent:true};
+        return supportedAdjacentInfantryTailPath(state,actor,host,this.game)?state:undefined;
+    }
+    static fromPaidInfantryAdjacentTail(payload:any,context:TaskStateContext):ExitFactoryTask{
+        const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
+        const live=actor?.unitOrderTrait?.getCurrentTask?.();
+        if(!host||context.resolveObjectById?.(payload?.actor)!==actor||
+            !(live instanceof ExitFactoryTask)||live.constructor!==ExitFactoryTask||
+            !live.hasAdjacentPaidOrigin(actor,host,context.game)||!live.paidInfantryAdjacentTailRelease||
+            live.paidPrice!==payload.price||
+            JSON.stringify(live.paidInfantryAdjacentTailRelease)!==JSON.stringify(payload.releaseReceipt)||
+            !live.cancellable||!live.options||live.options.ignoredBlockers!==undefined||
+            !Object.prototype.hasOwnProperty.call(live.options,"ignoredBlockers")||
+            Object.prototype.hasOwnProperty.call(live.options,"pathFinderIgnoredBlockers"))
+            throw Error("Invalid paid infantry adjacent tail live receipt or original node");
+        validateAdjacentInfantryTail(payload,context,actor,host);
+        const target=context.resolveTile?.(payload.targetTile.rx,payload.targetTile.ry);
+        if(target!==live.rallyPoint.tile)throw Error("Invalid paid infantry adjacent tail original target");
+        const task=ExitFactoryTask.forPaidInfantryDelivery(context.game,host,target,live.rallyPoint,actor,payload.price);
+        task.paidInfantryAdjacentTailRelease=live.paidInfantryAdjacentTailRelease;
+        const movement={...payload,type:"move"};
+        task.restoreDeterministicState(movement,context);
+        // A generic empty array is truthy and would re-run the exit's
+        // special retarget branch. Preserve exactly this observed phase.
+        task.options!.ignoredBlockers=undefined;
+        delete task.options!.pathFinderIgnoredBlockers;
+        task.restorePlainCheckpoint(movement,context);
+        return task;
     }
     /** The recorded release belongs to the existing real replay task, not
      * to an independently supplied descriptor. This avoids depending on
@@ -247,7 +315,7 @@ export class ExitFactoryTask extends MoveTask {
         const state={...path,type:PAID_INFANTRY_EXIT_TASK,version:1,...identity};
         return supportedPaidInfantryExitPath(state,actor,host)?state:undefined;
     }
-    getDeterministicState():Record<string,unknown>{return this.capturePaidInfantryExitCheckpoint()??this.capturePaidInfantryTailCheckpoint()??this.capturePaidVehicleExitCheckpoint()??this.capturePaidVehicleTailCheckpoint()??super.getDeterministicState();}
+    getDeterministicState():Record<string,unknown>{return this.capturePaidInfantryExitCheckpoint()??this.capturePaidInfantryTailCheckpoint()??this.capturePaidInfantryAdjacentTailCheckpoint()??this.capturePaidVehicleExitCheckpoint()??this.capturePaidVehicleTailCheckpoint()??super.getDeterministicState();}
     static fromPaidInfantryExit(payload:any,context:TaskStateContext):ExitFactoryTask{
         const actor=context.gameObject,host=context.resolveObjectById?.(payload?.host);
         if(!host||context.resolveObjectById?.(payload?.actor)!==actor)throw Error("Invalid paid infantry exit actor or host");
@@ -344,5 +412,7 @@ registerTaskStateFactory(PAID_INFANTRY_EXIT_TASK,ExitFactoryTask.fromPaidInfantr
 registerTaskStateFactory(PAID_VEHICLE_EXIT_TASK,ExitFactoryTask.fromPaidVehicleExit);
 
 registerTaskStateFactory(PAID_INFANTRY_TAIL_EXIT_TASK,ExitFactoryTask.fromPaidInfantryTail);
+
+registerTaskStateFactory(PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK,ExitFactoryTask.fromPaidInfantryAdjacentTail);
 
 registerTaskStateFactory(PAID_VEHICLE_TAIL_EXIT_TASK,ExitFactoryTask.fromPaidVehicleTail);

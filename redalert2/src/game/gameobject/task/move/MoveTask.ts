@@ -213,6 +213,15 @@ export class MoveTask extends Task {
             useChildTargetLines:this.useChildTargetLines}};
     }
 
+    /** A specialized codec may retain a separate, concrete node only when
+     * it is not one of the ordinary restored movement aliases. Read only. */
+    protected isIndependentCheckpointNode(node:any,actor:any):boolean {
+        const move=actor?.moveTrait as any;
+        return !!node&&!!move&&!(this.path??[]).includes(node)&&
+            !this.targetLinesConfig.pathNodes.includes(node)&&move.currentWaypoint!==node&&
+            !(move.reservedPathNodes??[]).includes(node);
+    }
+
     private supportsPlainCheckpoint(actor: any): boolean {
         // The legacy scalar locomotor codec cannot create curved steering
         // graphs or aerial/teleport task state. Keep those explicitly open.

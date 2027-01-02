@@ -10,7 +10,7 @@ import {offersEasyNeutralGarrison,preflightEasyNeutralGarrisonResume,validateEas
 import {preflightOrdinaryPaidOreUnloadProduction} from "@/game/state/OrdinaryPaidOreUnloadPreflight";
 import {preflightCampaignRedeployResume} from "@/extensions/phobos/CampaignRedeployState";
 import {preflightPaidVehicleExitProduction} from "@/game/state/PaidVehicleExitPreflight";
-import {preflightPaidInfantryExitProduction} from "@/game/state/PaidInfantryExitPreflight";
+import {preflightPaidInfantryExitProduction,preflightAdjacentInfantryTailResume} from "@/game/state/PaidInfantryExitPreflight";
 import {preflightOrdinaryApproachMovement} from "@/game/state/OrdinaryApproachMovementPreflight";
 import { ActionType } from "@/game/action/ActionType";
 import { SelectUnitsAction } from "@/game/action/SelectUnitsAction";
@@ -314,6 +314,7 @@ export class SoloPlayTurnManager {
             // production/movement authority must agree before either envelope
             // can mutate state, including the new tick-zero resume frontier.
             preflightOrdinaryHospitalSnapshotResume(this.game,this.resumeWorldState,this.resumeExtensionState);
+            preflightAdjacentInfantryTailResume(this.game,this.resumeWorldState,this.resumeExtensionState);
             assertNoActiveStockCampaignTeamSnapshot(this.game,this.resumeWorldState);
             if (this.resumeWorldState !== undefined || this.resumeExtensionState !== undefined)
                 this.game.triggers?.validateStockBuildInfantry?.((this.resumeExtensionState as any)?.triggerState);

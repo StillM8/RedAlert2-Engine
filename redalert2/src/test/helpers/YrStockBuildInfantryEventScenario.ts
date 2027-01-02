@@ -11,7 +11,7 @@ import {campaignLaunchToGameScreenParams} from "@/campaign/CampaignLaunch";
 import type {Replay} from "@/network/gamestate/Replay";
 import {startBranchingCampaign,campaignCatalog} from "./BranchingCampaign";
 import {creditRules,creditArt,profile,authoredCreditMap,type Variant} from "./YrStockCampaignAiCreditScenario";
-export type BuildInfantryVariant=Partial<Variant>&{kind?:"free"|"paid"|"delayed"|"overwrite"|"free-other"|"cancel"|"wrong-type"|"preplaced"|"reentry"|"ai-paid"|"ai-both"|"cancel-after";noMarker?:boolean;noncanonical?:boolean};
+export type BuildInfantryVariant=Partial<Variant>&{kind?:"free"|"paid"|"delayed"|"overwrite"|"free-other"|"cancel"|"wrong-type"|"preplaced"|"reentry"|"ai-paid"|"ai-both"|"cancel-after";noMarker?:boolean;noncanonical?:boolean;closeEnough?:number;watchScout?:boolean;tailControl?:"retarget"|"stop"|"blocker-move"|"queue-next"};
 const ops=(...actions:[number,string|number][])=>[actions.length,...actions.flatMap(([id,p])=>[id,0,p,0,0,0,0,0])].join(",");
 export function buildInfantryMap(source:string,v:BuildInfantryVariant={}){
  const kind=v.kind??"free",delayed=["delayed","overwrite","free-other","reentry","cancel-after"].includes(kind);
@@ -36,6 +36,7 @@ export function buildInfantryMap(source:string,v:BuildInfantryVariant={}){
    .replace("[Events]","[Events]\nBUILDWATCH=1,21,0,1")
    .replace("[Actions]","[Actions]\nBUILDWATCH="+ops([56,8]));
  if(v.noncanonical)s=s.replace("BUILDWATCH=1,21,0,1","BUILDWATCH=1,21,0,01");
+ if(v.watchScout)s=s.replace("BUILDWATCH=1,21,0,1","BUILDWATCH=1,21,0,3");
  if(delayed)s=s.replace("[Tags]","[Tags]\nENABLETAG=0,Enable objective,ENABLE").replace("[Triggers]","[Triggers]\nENABLE=Lead,<none>,Enable actual objective,0,1,1,1,0")
    .replace("[Events]","[Events]\nENABLE=1,13,0,"+(kind==="reentry"?8:16))
    .replace("[Actions]","[Actions]\nENABLE="+ops([53,"BUILDWATCH"]));
@@ -48,6 +49,7 @@ export function buildInfantryRules(v:BuildInfantryVariant={}){
  const rules=creditRules.clone();
  rules.mergeWith(new IniFile(`[BARRACK]\nOwner=Indigo,Ochre\n[RANGER]\nOwner=Indigo,Ochre\n[InfantryTypes]\n3=SCOUT\n[SCOUT]\nOwner=Indigo,Ochre\nStrength=100\nCost=100\nArmor=none\nSpeed=6\nSight=6\nTechLevel=1\nPrerequisite=BARRACK\nMovementZone=Infantry\nSpeedType=Foot\nLocomotor={4A582744-9839-11d1-B709-00A024DDAFD1}\nCanPassiveAquire=no\nCanRetaliate=no\n`));
  if(v.kind==="reentry")rules.mergeWith(new IniFile("[BuildingTypes]\n3=SHELTER\n[SHELTER]\nStrength=400\nArmor=steel\nOwner=Indigo\nTechLevel=1\nCanBeOccupied=yes\nMaxNumberOccupants=3\nSight=6\nCanPassiveAquire=no\nCanRetaliate=no\n[RANGER]\nOccupier=yes\nOccupyWeapon=UrbanProbe\n[UrbanProbe]\nDamage=5\nRange=2\nROF=60\nSpeed=100\nProjectile=FixtureFlash\nWarhead=DAMAGE\n"));
+ if(v.closeEnough!==undefined)rules.mergeWith(new IniFile("[General]\nCloseEnough="+v.closeEnough+"\n"));
  return rules;
 }
 export function buildInfantryArt(){const art=creditArt.clone();art.mergeWith(new IniFile("[SCOUT]\n[SHELTER]\nFoundation=1x1\n"));return art;}
@@ -81,6 +83,10 @@ export function startBuildInfantry(v:BuildInfantryVariant={},resume?:Replay,view
   if(k==="cancel"&&t===30)x.actions.unqueueFromProduction(QueueType.Infantry,ObjectType.Infantry,"RANGER",1);
   if(k==="reentry"&&t===10)x.actions.orderUnits([refs[0].id],OrderType.Occupy,host.id);
   if(k==="reentry"&&t===150)x.actions.orderUnits([host.id],OrderType.Deploy,host.id);
+  if(k==="overwrite"&&v.tailControl==="retarget"&&t===195)x.actions.orderUnits([refs.find(a=>a.name==="SCOUT").id],OrderType.Move,29,24);
+  if(k==="overwrite"&&v.tailControl==="stop"&&t===195)x.actions.orderUnits([refs.find(a=>a.name==="SCOUT").id],OrderType.Stop);
+  if(k==="overwrite"&&v.tailControl==="blocker-move"&&t===180)x.actions.orderUnits([refs.find(a=>a.name==="RANGER").id],OrderType.Move,20,20);
+  if(k==="overwrite"&&v.tailControl==="queue-next"&&t===180)x.actions.queueForProduction(QueueType.Infantry,ObjectType.Infantry,"RANGER",1);
  }
  return {...x,read,events,refs,act,dispose(){off.forEach(f=>f());x.dispose();}};
 }

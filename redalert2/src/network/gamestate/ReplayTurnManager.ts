@@ -1,3 +1,4 @@
+import {preflightAdjacentInfantryTailResume} from "@/game/state/PaidInfantryExitPreflight";
 import {assertNoActiveStockCampaignTeamSnapshot,preflightStockCampaignTeamReplay} from "@/game/state/StockCampaignPaidAiDemandPreflight";
 import {preflightOrdinaryHospitalSnapshotResume} from "@/game/state/YrOrdinaryHospitalPreflight";
 import {guardExclusiveOrdinaryPersistenceOffer,preflightExclusiveOrdinaryPersistenceResume} from "@/game/state/ExclusiveOrdinaryPersistencePreflight";
@@ -136,6 +137,7 @@ export class ReplayTurnManager {
             try{
                 preflightOrdinaryHospitalSnapshotResume(this.game,this.replay.worldState,this.replay.extensionState);
                 preflightStockCampaignTeamReplay(this.game,this.replay.worldState,this.replay.extensionState);
+                preflightAdjacentInfantryTailResume(this.game,this.replay.worldState,this.replay.extensionState);
                 if (this.replay.worldState !== undefined || this.replay.extensionState !== undefined)
                     this.game.triggers?.validateStockBuildInfantry?.(this.replay.extensionState?.triggerState);
             }catch(error){

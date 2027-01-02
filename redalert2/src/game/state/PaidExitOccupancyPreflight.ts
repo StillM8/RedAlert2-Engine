@@ -4,10 +4,11 @@ import {BridgeOverlayTypes} from "@/game/map/BridgeOverlayTypes";
 import type {WorldObjectState,WorldStateSnapshot} from "./WorldStateSnapshot";
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 export function preflightPaidExitOccupancy(parsed:WorldStateSnapshot,game:any,actor:any,host:any,
-    liveRecord:(o:any)=>WorldObjectState):void {
-    const cells=[host.tile,host.rallyTrait.getRallyPoint()],occupation=game.map.tileOccupation;
+    liveRecord:(o:any)=>WorldObjectState,extraCells:readonly any[]=[]):void {
+    const cells=[...new Set([host.tile,host.rallyTrait.getRallyPoint(),...extraCells])],occupation=game.map.tileOccupation;
     // Scope: the already-qualified ordinary paid factory ground source and rally. Keep
-    // unrelated objects outside those two cells outside this authority check.
+    // unrelated objects outside these cells outside this authority check.
+    // Only the distinct adjacent-tail codec offers its actual extra cells.
     const live=new Map<number,WorldObjectState>();
     for(const cell of cells)for(const body of occupation.getObjectsOnTile(cell)){
         if(game.world.hasObjectId(body.id)&&game.world.getObjectById(body.id)===body)live.set(body.id,liveRecord(body));

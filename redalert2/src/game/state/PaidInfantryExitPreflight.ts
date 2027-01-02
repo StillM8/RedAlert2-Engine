@@ -1,3 +1,4 @@
+import {PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK} from "@/game/gameobject/task/PaidInfantryAdjacentTailExitType";
 import {PAID_INFANTRY_TAIL_EXIT_TASK} from "@/game/gameobject/task/PaidInfantryTailExitType";
 import {PAID_INFANTRY_EXIT_TASK} from "@/game/gameobject/task/PaidInfantryExitType";
 import {ObjectType} from "@/engine/type/ObjectType";
@@ -5,10 +6,10 @@ import {preflightPaidExitOccupancy} from "./PaidExitOccupancyPreflight";
 import type {WorldObjectState,WorldStateSnapshot} from "./WorldStateSnapshot";
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function capture(task:any):any{
-    return task?.capturePaidInfantryExitCheckpoint?.()??task?.capturePaidInfantryTailCheckpoint?.();
+    return task?.capturePaidInfantryExitCheckpoint?.()??task?.capturePaidInfantryTailCheckpoint?.()??task?.capturePaidInfantryAdjacentTailCheckpoint?.();
 }
 function isPaidInfantryExitType(type:unknown):boolean{
-    return type===PAID_INFANTRY_EXIT_TASK||type===PAID_INFANTRY_TAIL_EXIT_TASK;
+    return type===PAID_INFANTRY_EXIT_TASK||type===PAID_INFANTRY_TAIL_EXIT_TASK||type===PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK;
 }
 function active(game:any):any[]{
     const members=[];
@@ -52,7 +53,11 @@ export function preflightPaidInfantryExit(parsed:WorldStateSnapshot,game:any,res
         hosts.add(host.id);
         if(!same(saved,liveRecord(actor))||!same(savedHost,liveRecord(host)))
             throw Error("Invalid paid infantry exit body, path, member or ticket "+id);
-        preflightPaidExitOccupancy(parsed,game,actor,host,liveRecord);
+        const extra=desc.type===PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK?
+            [desc.releaseReceipt.rally,desc.releaseReceipt.releasedFrom,desc.releaseReceipt.firstWaypoint]
+                .map((p:any)=>game.map.tiles.getByMapCoords(p.rx,p.ry)):[];
+        if(extra.some((tile:any)=>!tile))throw Error("Invalid paid infantry adjacent tail occupancy cell");
+        preflightPaidExitOccupancy(parsed,game,actor,host,liveRecord,extra);
         for(const record of records){
             if(record===saved||record===savedHost)continue;
             const obj=resolveObject(record.id);
@@ -90,4 +95,27 @@ export function preflightPaidInfantryExitProduction(game:any,snapshot:unknown,st
         if(!same(entries[0].buildLimitState,owner.captureBuildLimitState?.()))
             throw Error("Invalid paid infantry exit owner build history "+owner.playerListIndex);
     }
+}
+
+/** This new replay-derived capability needs both offered envelopes whenever
+ * a checkpoint is actually offered. Ordinary record-only playback stays
+ * natural. Check the exact production and movement envelope before either
+ * world or extension state can mutate the independently replayed task. */
+export function preflightAdjacentInfantryTailResume(game:any,worldState:unknown,extensionState:unknown):void{
+    if(worldState===undefined&&extensionState===undefined)return;
+    const current=(game?.world?.getAllObjects?.()??[]).some((actor:any)=>
+        actor.isInfantry?.()&&actor.unitOrderTrait?.getCurrentTask?.()?.capturePaidInfantryAdjacentTailCheckpoint?.());
+    const contains=(state:any):boolean=>{
+        const stack=Array.isArray(state?.tasks)?[...state.tasks]:[];
+        while(stack.length){const t=stack.pop();if(t?.type===PAID_INFANTRY_ADJACENT_TAIL_EXIT_TASK)return true;
+            if(Array.isArray(t?.children))stack.push(...t.children);}
+        return false;
+    };
+    const w=worldState as any;
+    const records=[...(Array.isArray(w?.objects)?w.objects:[]),...(Array.isArray(w?.limboObjects)?w.limboObjects:[])];
+    const offered=records.some((o:any)=>Array.isArray(o?.traits)&&o.traits.some((t:any)=>contains(t?.state)));
+    if(!current&&!offered)return;
+    if(!current||!offered||worldState===undefined||extensionState===undefined)
+        throw Error("Invalid paid infantry adjacent tail exact replay checkpoint envelopes");
+    preflightPaidInfantryExitProduction(game,extensionState);
 }

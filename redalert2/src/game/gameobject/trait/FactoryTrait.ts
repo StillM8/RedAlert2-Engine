@@ -423,6 +423,30 @@ export class FactoryTrait {
         return {factory:building.id,member:unit.id,status:this.status,retryTicks:this.exitRetryTicks,
             rally:cell,rallyNode:null,deliveryRally:{point:cell,node:null}};
     }
+    /** Exact original adjacent resolver node of the real cleared held member.
+     * Called from the marked task's release callback before holder clearing. */
+    captureClearedPaidInfantryAdjacentRelease(building:any,unit:any,world:any,point:any,node:any):boolean {
+        const rally=this.deliveryRally,def=building.rallyTrait?.getRallyPoint();
+        return this.type===FactoryType.InfantryType&&!this.isCloningVats&&this.status===FactoryStatus.Delivering&&
+            this.deliveringUnit===unit&&this.buildingProductionTicks===undefined&&this.exitRetryTicks===90&&
+            !this.unitIsInsideFactory(unit,building,world)&&this.unitHasClearedFactory(unit,building,world)&&
+            !!def&&!!point&&point!==def&&rally?.rallyPoint===point&&rally.rallyNode===node&&
+            !!node&&node.tile===point&&Object.keys(node).sort().join(",")==="onBridge,tile"&&
+            Object.prototype.hasOwnProperty.call(node,"onBridge")&&node.onBridge===undefined&&
+            this.computeDefaultRallyPoint(building,this.type,world.map)===def;
+    }
+    /** Observe already-cleared Idle state. Adjacent target is only the
+     * existing unit's actual tile, never a factory reassignment. */
+    captureReleasedPaidInfantryAdjacentTail(building:any,unit:any,world:any,point:any):Record<string,unknown>|undefined {
+        const def=building.rallyTrait?.getRallyPoint();
+        if(this.type!==FactoryType.InfantryType||this.isCloningVats||this.status!==FactoryStatus.Idle||
+            this.deliveringUnit!==undefined||this.deliveryRally!==undefined||this.buildingProductionTicks!==undefined||
+            this.exitRetryTicks!==90||this.unitIsInsideFactory(unit,building,world)||
+            !this.unitHasClearedFactory(unit,building,world)||!def||point===def||unit.tile!==point||
+            this.computeDefaultRallyPoint(building,this.type,world.map)!==def)return undefined;
+        return {factory:building.id,member:null,status:this.status,retryTicks:this.exitRetryTicks,
+            defaultRally:{rx:def.rx,ry:def.ry},rally:{rx:point.rx,ry:point.ry},rallyNode:null,deliveryRally:null};
+    }
     /** Real Idle state only; never reattach the former delivering unit or
      * synthesize a factory release from this query. Task receipt is separate. */
     captureReleasedPaidInfantryTail(building:any,unit:any,world:any):Record<string,unknown>|undefined{
