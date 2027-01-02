@@ -5,7 +5,7 @@ import {resolveYrOrdinaryExactVeteranPolicy} from "./rules/YrOrdinaryExactVetera
 import {resolveYrOrdinaryTechGroundHealPolicy} from "./rules/YrOrdinaryTechGroundHealPolicy";
 import {resolveYrStockTriggerOutcomePolicy,stockYrTriggerCountryTypes} from "./rules/YrStockTriggerOutcomePolicy";
 import {resolveYrOrdinaryMedicTargetPolicy} from "./rules/YrOrdinaryMedicTargetPolicy";
-import {resolveYrOrdinaryInfantryPronePolicy} from "./rules/YrOrdinaryInfantryPronePolicy";
+import {resolveYrOrdinaryInfantryPronePolicy,YR_ORDINARY_INFANTRY_PRONE_POLICY} from "./rules/YrOrdinaryInfantryPronePolicy";
 import {resolveYrOrdinaryBuildingRepairFeePolicy} from "./rules/YrOrdinaryBuildingRepairFeePolicy";
 import { resolveYrOrdinaryIncomeStartupPolicy } from "./rules/YrOrdinaryIncomeStartupPolicy";
 import {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
@@ -195,6 +195,9 @@ export class GameFactory {
         }
         game.configureCampaign(mapFile, campaignSession, campaignMode);
         game.soloCampaignSelection = campaignMode && isSinglePlayer;
+        game.ordinarySuppressionCheckpointSolo=isSinglePlayer===true&&!campaignMode&&
+            gameOpts.humanPlayers?.length===1&&!hasLanCanonicalHashMarker(gameOpts)&&
+            rules.yrOrdinaryInfantryPronePolicy===YR_ORDINARY_INFANTRY_PRONE_POLICY;
         if(game.campaignMode&&phobosEdition==="0.4.0.2")game.phobosCampaignRedeploy=new PhobosCampaignRedeployState(!!gameOpts.mcvRepacks);
         new ActionFactoryReg().register(actionFactory, game, undefined, game.getLanOrderActionContext("bot"));
         this.setupGameTraits(game, rules, gameMap, alliances, gameOpts, isSinglePlayer, speedCheat);

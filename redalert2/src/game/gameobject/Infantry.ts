@@ -69,6 +69,11 @@ export class Infantry extends Techno {
         this.infDeathType = InfDeathType.Gunfire;
         this.crateBonuses = new CrateBonuses();
     }
+    /** Actual explicitly stored stance, never inferred from the suppression timer.
+     * Rendering/combat continue to consume the effective stance getter. */
+    getUnderlyingStanceForCheckpoint(): StanceType {
+        return this._stance;
+    }
     get stance(): StanceType {
         return this._stance === StanceType.None &&
             this.suppressionTrait?.isSuppressed()

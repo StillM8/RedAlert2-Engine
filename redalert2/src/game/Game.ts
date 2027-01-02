@@ -1,3 +1,4 @@
+import {ordinarySuppressionStanceHash} from "./rules/YrOrdinaryDerivedInfantryStancePolicy";
 import {YR_STOCK_TRIGGER_OUTCOME_POLICY} from "@/game/rules/YrStockTriggerOutcomePolicy";
 import { indexTagsById } from "@/data/map/tag/TagIdIndex";
 import type {PhobosCampaignRedeployState} from "@/extensions/phobos/CampaignRedeployState";
@@ -181,6 +182,8 @@ export class Game {
     /** Explicit solo simulation boundary; authored campaign maps can also
      * be launched through multiplayer and must retain their old contract. */
     public soloCampaignSelection = false;
+    /** Set only by the actual GameFactory offline standard selector. */
+    public ordinarySuppressionCheckpointSolo = false;
     public phobosCampaignRedeploy?: PhobosCampaignRedeployState;
     public campaignSession?: CampaignSession;
     public campaignOutcome?: CampaignGameResult;
@@ -2065,6 +2068,7 @@ export class Game {
     getHash(): number {
         const prngHash = this.prng.getHash();
         const objects = this.world.getAllObjects().slice().sort((a: any, b: any) => a.id - b.id);
+        const ordinarySuppressionHash=ordinarySuppressionStanceHash(this,objects);
         return fnv32a([
             prngHash & 0xff,
             (prngHash >>> 8) & 0xff,
@@ -2074,6 +2078,7 @@ export class Game {
             this.nextObjectId.value,
             this.countdownTimer.getHash(),
             ...objects.map((obj: any) => obj.getHash()),
+            ...(ordinarySuppressionHash===undefined?[]:[ordinarySuppressionHash]),
             ...this.playerList.getAll().map((player: any) => player.getHash()),
             this.alliances.getHash(),
             this.alliances.isFixedAlliance?.() === true ? 1 : 0,

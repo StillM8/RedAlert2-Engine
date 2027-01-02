@@ -66,6 +66,16 @@ export class Art {
             this.objectArt.get(ObjectType.Infantry)?.get(name)===objectArt && objectArt.rules===rule &&
             objectArt.art===section && !objectArt.alternateTheaterImageName && objectArt.crawls===false;
     }
+    isCanonicalOrdinaryCrawlingInfantry(name: string, objectArt: ObjectArt): boolean {
+        const rule=this.rules.hasObject(name,ObjectType.Infantry)&&this.rules.getObject(name,ObjectType.Infantry);
+        const section=this.artIni.getSection(name);
+        return !!rule && rule.imageName===name && !rule.alternateTheaterArt && !rule.alternateArcticArt &&
+            !this.mapFile?.artOverrides && !this.mapFile?.getSection(name)?.has("Image") &&
+            !!section && section.name===name && section instanceof IniSection &&
+            (!section.has("Crawls") || (section.sourceSectionFor("Crawls")===section && section.getString("Crawls")==="yes")) &&
+            this.objectArt.get(ObjectType.Infantry)?.get(name)===objectArt && objectArt.rules===rule &&
+            objectArt.art===section && !objectArt.alternateTheaterImageName && objectArt.crawls===true;
+    }
     getAnimation(name: string): ObjectArt {
         return this.getObject(name, ObjectType.Animation);
     }

@@ -1,3 +1,4 @@
+import { YR_ORDINARY_DERIVED_INFANTRY_STANCE_MARKER } from "@/game/rules/YrOrdinaryDerivedInfantryStancePolicy";
 import { YR_ORDINARY_NONCRAWLING_INFANTRY_POLICY } from "@/game/rules/YrOrdinaryNonCrawlingInfantryPolicy";
 import { YR_ORDINARY_GROUND_DEPOT_REPAIR_POLICY } from "@/game/rules/YrOrdinaryGroundDepotRepairIdentity";
 import { YR_STOCK_CAMPAIGN_LAND_CLEARED_POLICY } from "@/game/rules/YrStockCampaignLandClearedIdentity";
@@ -874,6 +875,7 @@ export class Engine {
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_STOCK_CAMPAIGN_LAND_CLEARED_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_GROUND_DEPOT_REPAIR_POLICY));
                 crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_NONCRAWLING_INFANTRY_POLICY));
+                crc.append(stringUtils.binaryStringToUint8Array("|"+YR_ORDINARY_DERIVED_INFANTRY_STANCE_MARKER));
             }
         if (engineerPolicy !== "legacy") crc.append(stringUtils.binaryStringToUint8Array("|multi-engineer-v1:" + engineerPolicy));
         if (this.getNpatchEdition() !== "none") crc.append(stringUtils.binaryStringToUint8Array("|npatch-v53:" + this.getNpatchEdition()));

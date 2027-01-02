@@ -1,3 +1,5 @@
+import {captureOrdinarySuppressionStance,ORDINARY_SUPPRESSION_STANCE_KEY,type OrdinarySuppressionStance} from "@/game/rules/YrOrdinaryDerivedInfantryStancePolicy";
+import {preflightOrdinarySuppressionWorld} from "./OrdinarySuppressionStancePreflight";
 import {assertNoActiveStockCampaignTeamSnapshot} from "./StockCampaignPaidAiDemandPreflight";
 import {assertNoActiveOrdinaryHospitalSnapshot} from "./YrOrdinaryHospitalPreflight";
 import {preflightOrdinaryBuildingCrew} from "./AresOrdinaryBuildingCrewPreflight";
@@ -195,7 +197,7 @@ function captureTraitState(trait: any): WorldTraitState | undefined {
     return { key: objectKey(trait), state: trait[method]() };
 }
 
-function captureObjectCore(object: any): Record<string, unknown> {
+function captureObjectCore(object: any, game:any): Record<string, unknown> {
     const core: Record<string, unknown> = {
         isCrashing: object?.isCrashing === true,
         isDestroyed: object?.isDestroyed === true,
@@ -241,6 +243,8 @@ function captureObjectCore(object: any): Record<string, unknown> {
     }
     if (object?.isInfantry?.()) {
         core.stance = object.stance;
+        const suppression=captureOrdinarySuppressionStance(game,object);
+        if(suppression)core[ORDINARY_SUPPRESSION_STANCE_KEY]=suppression;
     }
     if (object?.healthTrait && typeof object.healthTrait.getHitPoints === "function") {
         core.healthHitPoints = object.healthTrait.getHitPoints();
@@ -316,7 +320,7 @@ function captureObject(object: any, game: any, spawned: boolean): WorldObjectSta
         name,
         ownerIndex: owner,
         spawned,
-        core: captureObjectCore(object),
+        core: captureObjectCore(object,game),
         traits: objectTraits
             .filter((trait: any) => getRuntimeAttachKey(trait) === undefined)
             .map(captureTraitState)
@@ -681,7 +685,7 @@ function findTrait(object: any, key: string, used: Set<any>): any {
     return traits.find((trait: any) => !used.has(trait) && objectKey(trait) === key);
 }
 
-function restoreObjectCore(object: any, state: WorldObjectState): void {
+function restoreObjectCore(object: any, state: WorldObjectState, provenSuppression:ReadonlySet<number>): void {
     const core = state.core;
     object.isCrashing = core.isCrashing === true;
     object.isDestroyed = core.isDestroyed === true;
@@ -711,7 +715,9 @@ function restoreObjectCore(object: any, state: WorldObjectState): void {
         }
     }
     if (core.stance !== undefined && object.isInfantry?.()) {
-        object.stance = core.stance;
+        object.stance = provenSuppression.has(state.id)
+            ? (core[ORDINARY_SUPPRESSION_STANCE_KEY] as OrdinarySuppressionStance).underlying
+            : core.stance;
     }
     if (core.healthHitPoints !== undefined && object.healthTrait?.setHitPoints) {
         object.healthTrait.setHitPoints(core.healthHitPoints);
@@ -1134,6 +1140,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
     if(neutralGarrison||easyNeutralGarrison)assertPlayerNeutralGarrisonWire(state);
     if(paidInitialGather)assertOrdinaryPaidGatherWire(state);
     const parsed = parseWorldState(state);
+    const provenSuppression=preflightOrdinarySuppressionWorld(game,parsed,()=>captureWorldState(game),strict);
     validatePlayerNeutralGarrisonWorld(parsed,neutralGarrison,()=>captureWorldState(game));
     validateOrdinaryPaidOreGatherWorld(parsed,paidInitialGather,()=>captureWorldState(game));
     validateEasyNeutralGarrisonWorld(parsed,easyNeutralGarrison,()=>captureWorldState(game));
@@ -1156,6 +1163,8 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
         }
         return undefined;
     });
+    for(const id of provenSuppression)if(resolveObject(id)!==game.getWorld().getObjectById(id))
+        throw Error("Invalid ordinary suppressed infantry stance checkpoint resolver "+id);
     preflightOrdinaryBuildingCrew(parsed,game,resolveObject,strict);
     preflightStockTeamCellScripts(parsed, game, resolveObject, strict);
     if (strict && parsed.players.length !== playerList.length) {
@@ -1267,7 +1276,7 @@ export function restoreWorldState(game: any, state: unknown, options: WorldState
             else object.owner = owner;
         }
         restoreObjectMembership(object, objectState, game, options);
-        restoreObjectCore(object, objectState);
+        restoreObjectCore(object, objectState,provenSuppression);
     }
     const traitContext = {
         retiredShotTargets: new Map<number, { sig: string; obj: any }>(),
