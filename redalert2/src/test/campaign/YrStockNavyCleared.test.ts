@@ -94,9 +94,9 @@ test("stock legacy optional multiEngineer checkbox is not an alternate content p
  expect(r).toMatchObject({tick:183,flag:true,ended:true,bank:400,profile:"yr-ordinary-positive-blast-armor-v1"});
  expect(x.events.find(e=>e.kind==="FactoryProduceUnit")).toMatchObject({name:"CUTTER",tick:74,paid:true,price:100});
 });
-test("separate Event56 remains existing behavior; not a native CurUnits claim",()=>{
+test("separate Event56 standing land objective counts the surviving transport",()=>{
  const x=observeNavyCleared({kind:"event56-transport"}),r=x.rows.at(-1)!;
- expect(r).toMatchObject({tick:183,flag:true,ended:true});
+ expect(r).toMatchObject({tick:600,flag:false,ended:false});
  expect(r.guard.find(a=>a.name==="FERRY")).toMatchObject({hp:300,world:true,capacity:2});
  expect(r.guard.some(a=>a.name==="MECHANIC")).toBe(false);
 });

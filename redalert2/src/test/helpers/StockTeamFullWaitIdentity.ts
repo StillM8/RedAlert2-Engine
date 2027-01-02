@@ -20,6 +20,11 @@ export function priorStockTeamWaitIdentity(actual:number,writes:Uint8Array[],app
     const navyClearedMarker="|yr-stock-campaign-navy-cleared-v1";
     const buildInfantryMarker="|yr-stock-campaign-build-infantry-latch-v1";
     const spyWaypointMarker="|yr-stock-campaign-spy-waypoint-v1";
+    const landClearedMarker="|yr-stock-campaign-land-cleared-v1";
+    if(writes.some(bytes=>decoder.decode(bytes)===navyClearedMarker)){
+        const projected=projectMarker(actual,writes,append,landClearedMarker,navyClearedMarker);
+        actual=projected.priorHash;writes=projected.priorWrites;
+    }else if(writes.some(bytes=>decoder.decode(bytes)===landClearedMarker))throw Error("Unexpected selected stock campaign land cleared marker");
     if(writes.some(bytes=>decoder.decode(bytes)===buildingsClearedMarker)){
         const projected=projectMarker(actual,writes,append,navyClearedMarker,buildingsClearedMarker);
         actual=projected.priorHash;writes=projected.priorWrites;
