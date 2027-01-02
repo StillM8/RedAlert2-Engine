@@ -95,6 +95,7 @@ export interface CampaignGameResult {
     houseName?: string;
     nextScenario?: string;
     altNextScenario?: string;
+    alternateNextScenario?: boolean;
     endOfGame: boolean;
     skipScore: boolean;
 }
@@ -192,6 +193,7 @@ export class Game {
     public triggerOutcome: any;
     public nextScenario: string = "";
     public altNextScenario: string = "";
+    private stockRa2MapSelection = false;
     public endOfGame: boolean = false;
     public skipScore: boolean = false;
     public oneTimeOnly: boolean = false;
@@ -364,6 +366,7 @@ export class Game {
         this.constructionWorkers.set(player, this.createConstructionWorker(player));
     }
     configureCampaign(mapFile: any, session?: CampaignSession, campaignMode: boolean = this.campaignMode): void {
+        this.stockRa2MapSelection = false;
         this.campaignMode = Boolean(campaignMode || mapFile?.isCampaign || isCampaignGameOpts(this.gameOpts));
         this.campaignSession = {
             ...(this.campaignSession ?? {}),
@@ -379,6 +382,15 @@ export class Game {
         this.ignoreGlobalAITriggers = Boolean(mapFile?.ignoreGlobalAITriggers || this.campaignSession?.ignoreGlobalAITriggers);
         this.fixedAlliance = Boolean(mapFile?.specialFlags?.fixedAlliance || this.campaignSession?.fixedAlliance);
         this.alliances?.setFixedAlliance(this.fixedAlliance);
+    }
+    /** The real loader has proved one mounted native stock stage selection. */
+    configureStockRa2MapSelection(next: string): void {
+        this.nextScenario = next;
+        this.altNextScenario = "";
+        this.stockRa2MapSelection = true;
+    }
+    getStockRa2MapSelectionState(): { alternateNextScenario?: false } {
+        return this.stockRa2MapSelection ? { alternateNextScenario: false } : {};
     }
     /**
      * Preserve the old engine-only global payout only when explicitly opted
@@ -1803,6 +1815,7 @@ export class Game {
             houseName: target?.houseName ?? target?.name,
             nextScenario: this.getSelectedNextScenario(),
             altNextScenario: this.altNextScenario,
+            ...this.getStockRa2MapSelectionState(),
             endOfGame: this.endOfGame,
             skipScore: this.skipScore,
         };
@@ -1863,6 +1876,7 @@ export class Game {
             session: this.campaignSession,
             nextScenario: this.nextScenario,
             altNextScenario: this.altNextScenario,
+            ...this.getStockRa2MapSelectionState(),
             endOfGame: this.endOfGame,
             skipScore: this.skipScore,
             oneTimeOnly: this.oneTimeOnly,
@@ -1914,6 +1928,7 @@ export class Game {
                     scripted,
                     nextScenario: this.getSelectedNextScenario(),
                     altNextScenario: this.altNextScenario,
+                    ...this.getStockRa2MapSelectionState(),
                     endOfGame: this.endOfGame,
                     skipScore: this.skipScore,
                 };

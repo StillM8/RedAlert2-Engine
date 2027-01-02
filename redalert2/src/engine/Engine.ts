@@ -1,3 +1,4 @@
+import { hasStockRa2MapSelectionArchive, STOCK_RA2_MAP_SELECTION_FILE, STOCK_RA2_MAP_SELECTION_MARKER } from "@/campaign/StockRa2MapSelection";
 import { YR_ORDINARY_ORE_PURIFIER_MARKER } from "@/game/rules/YrOrdinaryOrePurifierPolicy";
 import { YR_ORDINARY_NAVAL_CARGO_DEATH_MARKER } from "@/game/rules/YrOrdinaryNavalCargoDeathPolicy";
 import {YR_ORDINARY_PAID_AIRCRAFT_REPAIR_POLICY} from "@/game/rules/YrOrdinaryPaidAircraftRepairPolicy";
@@ -283,6 +284,14 @@ export class Engine {
             throw new Error("Rules must be loaded first");
         }
         return this.modHash;
+    }
+    /** The installed RA2 archive uses mapsel.ini, not the YR/legacy catalog aliases. */
+    static getStockRa2MapSelectionFile(): VirtualFile | undefined {
+        if ((this.gameResSource !== GameResSource.Local && this.gameResSource !== GameResSource.Archive) ||
+            this.activeProfile.id !== "ra2" || this.activeProfile.engine !== EngineType.RedAlert2 ||
+            this.getActiveEngine() !== EngineType.RedAlert2 || this.getActiveMod() ||
+            this.activeProfile.extensionRuntime || !hasStockRa2MapSelectionArchive(this.vfs)) return undefined;
+        return this.vfs.openFile(STOCK_RA2_MAP_SELECTION_FILE);
     }
     static getActiveMod(): string | undefined {
         return this.activeMod;
@@ -924,6 +933,13 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-building-entry-failed-approach-v1"));
         // Voluntary passenger evacuation checks the eighth direction in every profile.
         crc.append(stringUtils.binaryStringToUint8Array("|ordinary-transport-eighth-evacuation-direction-v1"));
+        // The actual mounted RA2 map-selection graph now determines the
+        // campaign terminal route. Old same-version identities cannot replay it.
+        const stockRa2MapSelection = this.getStockRa2MapSelectionFile();
+        if (stockRa2MapSelection) {
+            crc.append(stringUtils.binaryStringToUint8Array("|" + STOCK_RA2_MAP_SELECTION_MARKER + "|"));
+            crc.append(stockRa2MapSelection.getBytes());
+        }
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }

@@ -38,6 +38,7 @@ import { getCampaignSession, isCampaignGameOpts } from '@/game/gameopts/GameOpts
 import { assertOrdinaryNavalAiPolicy, hasOrdinaryNavalAiMarker, ordinaryNavalAiSupportedProfile, ordinaryNavalAiStandardMode } from "@/game/gameopts/OrdinaryNavalAiPolicy";
 import { resolveCampaignLoadingBriefing } from '@/campaign/CampaignLoadingBriefing';
 import { CampaignCatalogService } from '@/campaign/CampaignService';
+import { resolveMountedStockRa2CampaignNext } from "@/campaign/StockRa2MapSelection";
 // Bound speculative catalog-wide work; on-demand SHP builders already
 // provide the same rendering path used when mobile skips this warm-up.
 export const MAX_EAGER_MATCH_ART_TYPES = 1024;
@@ -208,8 +209,12 @@ export class GameLoader {
             ? {
                 session: campaignSession,
                 theme: String(mapFile.theme ?? "").trim(),
-                nextScenario: String(mapFile.nextScenario ?? "").trim() || campaignSession?.nextScenario || "",
-                altNextScenario: String(mapFile.altNextScenario ?? "").trim() || campaignSession?.altNextScenario || "",
+                ...(game.getStockRa2MapSelectionState().alternateNextScenario === false ? {
+                    nextScenario: game.nextScenario, altNextScenario: game.altNextScenario, alternateNextScenario: false,
+                } : {
+                    nextScenario: String(mapFile.nextScenario ?? "").trim() || campaignSession?.nextScenario || "",
+                    altNextScenario: String(mapFile.altNextScenario ?? "").trim() || campaignSession?.altNextScenario || "",
+                }),
                 endOfGame: Boolean(mapFile.endOfGame || campaignSession?.endOfGame),
                 skipScore: Boolean(mapFile.skipScore || campaignSession?.skipScore),
                 oneTimeOnly: Boolean(mapFile.oneTimeOnly || campaignSession?.oneTimeOnly),
@@ -374,6 +379,12 @@ export class GameLoader {
         // use only this match's caller-provided options. Explicit recorded
         // CnCNet metadata remains intact; the read-only inspector is separate.
         const game = GameFactory.create(mapFile, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), rulesIni, mixinRulesInis, gameId, timestamp, gameOptions, this.gameModes, isSinglePlayer, botsLib, this.iniLogger, this.speedCheat, this.debugBotIndex, this.actionLogger, Engine.getMultiEngineerPolicy(), Engine.getNpatchEdition(), Engine.getPhobosEdition(), filename => Engine.vfs.fileExists(filename), Engine.getYrAreaArmorProfile());
+        const mapSelectionFile = isSinglePlayer && campaign ? Engine.getStockRa2MapSelectionFile() : undefined;
+        if (mapSelectionFile && Engine.vfs) {
+            const next = resolveMountedStockRa2CampaignNext(new IniFile(mapSelectionFile), Engine.vfs, mapFile,
+                gameOptions, game.getSoloCampaignHuman());
+            if (next && !game.endOfGame && !game.oneTimeOnly) game.configureStockRa2MapSelection(next);
+        }
         return { game, theater };
     }
     private async loadBotsLib(): Promise<any> {
